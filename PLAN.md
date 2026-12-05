@@ -51,7 +51,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3 — Reference artifacts and proposed thresholds
 
-- **Status:** in-progress · **Role:** Codex research session ·
+- **Status:** needs-user (tolerance freeze) · **Role:** Codex research session ·
   **Branch:** `spike/g3`
 - **Outcome:** sanitized, independently runnable reference fixtures for both models and a
   proposed tolerance file, following [the verification strategy](docs/validation/verification-strategy.md).
@@ -71,6 +71,13 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Inputs allowed:** model cards, configs, papers, public docs, black-box runs of the
   reference; reading reference source is permitted for this research role only and is
   recorded in `docs/provenance/sessions.md`.
+- **Result:** [G3 reference report](docs/validation/G3-reference.md) and
+  [proposed tolerances](docs/validation/tolerances-proposed.toml), candidate
+  `56c889d0f318b6d00049b40c662bfaa58e501f69`. Pure, GPU and model tiers ran
+  on the reference Mac. The two BF16 runs per model and the separate BF16
+  and FP32 regeneration matched the recorded reference data byte-for-byte.
+  The proposal covers only the recorded text-to-image cases. Claude
+  sanitization review and the decision owner's tolerance freeze are pending.
 
 ## Next after the gates
 
