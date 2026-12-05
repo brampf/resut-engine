@@ -7,20 +7,31 @@ and Z-Image-Turbo, BF16 reference first.
 
 ## Status
 
-Pre-development. Feasibility gates G0, G1 and G3 are open — see [PLAN.md](PLAN.md).
-There is no buildable code, no supported model and no release yet.
+Pre-development. See [PLAN.md](PLAN.md) for feasibility gate status.
+The [G1 Rust/MLX spike](docs/validation/G1-mlx-feasibility.md) passed standalone
+CPU and Metal tests on the M5 Pro reference Mac. There is no production build,
+supported model or release yet.
 
 ## Documents
 
 - Requirements: [docs/requirements/Resut_Engine_Requirements.md](docs/requirements/Resut_Engine_Requirements.md)
 - Verification strategy (proposal): [docs/validation/verification-strategy.md](docs/validation/verification-strategy.md)
+- G0 clean-room process and licensing: [docs/validation/G0-clean-room-licensing.md](docs/validation/G0-clean-room-licensing.md)
 - How agents work in this repository: [AGENTS.md](AGENTS.md)
 
 ## Prerequisites (expected)
 
 Apple Silicon Mac, macOS 27 (initial development target), Xcode command-line tools,
-Rust stable via rustup. Build, run and test commands will be documented here with the
-first implementation milestone.
+Rust stable via rustup. The G1 spike also requires CMake on PATH.
+From the repository root, run its CPU test:
+
+```sh
+CARGO_TARGET_DIR="$PWD/build/g1-target" MLX_RS_METAL_PATH="$PWD/build/g1-metallib-cpu" \
+  cargo test --locked --manifest-path drafts/g1-mlx/Cargo.toml
+```
+
+See the [G1 findings](docs/validation/G1-mlx-feasibility.md) for the opt-in
+reference Mac GPU command.
 
 ## License
 
