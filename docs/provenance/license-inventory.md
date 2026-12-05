@@ -1,0 +1,119 @@
+# G0 license inventory
+
+Evidence accessed 2026-12-05 UTC. The pinned records below describe the initial
+model bundles and candidate software. Dependency selection, asset registration
+and public redistribution each require their own review. Original Engine code
+is [MIT](../../LICENSE).
+
+## Model releases and license text
+
+| Key | Immutable source revision | License text and scope |
+| --- | --- | --- |
+| FLUX | `black-forest-labs/FLUX.2-klein-4B@` `e7b7dc27f91deacad38e78976d1f2b499d76a294` | Publisher's Apache-2.0 [license file][flux-license] and [card][flux-card]. The card explicitly permits commercial use, lists out-of-scope uses and states that its wording does not modify the license. The pinned release is the distilled 4B model. |
+| Z | `Tongyi-MAI/Z-Image-Turbo@` `f332072aa78be7aecdf3ee76d5c247082da564a6` | Apache-2.0 in the pinned [publisher card][z-card] and Hub metadata. The file listing has no standalone license or notice. [Canonical Apache-2.0 text][apache]. The [Z-Image source repository's license][z-code-license] separately applies to that code. |
+| Qwen | `Qwen/Qwen3-4B@` `1cfa9a7208912126459214e8b04321603b3df60c` | Publisher's Apache-2.0 [license file][qwen-license] with a 2024 Alibaba Cloud copyright attribution. |
+| FLUX.1 VAE comparison | `black-forest-labs/FLUX.1-schnell@` `169573f54945f633efbe126a40a5676b4228363c` | The [pinned Hub metadata][flux1-api] declares Apache-2.0 and auto-gating. [Canonical Apache-2.0 text][apache]. The raw card endpoint required authorization. No gate was accepted. This source is corroboration for the Z VAE and adds no acquisition dependency. |
+
+### Component inventory
+
+Each path is relative to that row's pinned bundle. The publisher-declared
+bundle license applies to the recorded component evidence. The upstream
+comparisons below support attribution, with limits recorded separately.
+
+| Bundle | Component and paths | Recorded license and evidence |
+| --- | --- | --- |
+| FLUX | Transformer, `transformer/`. A separately listed `flux-2-klein-4b.safetensors` is another upstream packaging. | Apache-2.0. Black Forest Labs [release license][flux-license] and [component index][flux-index]. |
+| FLUX | Qwen3 text encoder, `text_encoder/`, two shards. | Apache-2.0. [Bundle grant][flux-license], [configuration][flux-te] and [Qwen license][qwen-license]. Configuration matches Qwen3-4B's key dimensions. The two-shard export has different published shard identities from the Qwen three-shard release. |
+| FLUX | Tokenizer, `tokenizer/`, including vocabulary, merges, config, special and added tokens and chat template. | Apache-2.0. [Bundle grant][flux-license]. Core tokenizer JSON, vocabulary and merges have matching published blob IDs with Qwen. Bundle-specific files and config are covered by the bundle declaration. Preserve [Qwen attribution][qwen-license]. |
+| FLUX | FLUX.2 VAE, `vae/`. | Apache-2.0. [Bundle grant][flux-license], [VAE config][flux-vae] and [BFL's separate autoencoder statement][bfl-docs]. The statement corroborates licensing of the FLUX.2 autoencoder family. Asset scope here is the VAE shipped under the pinned 4B grant. |
+| FLUX | Pipeline and scheduler configuration, `model_index.json` and `scheduler/`. | Apache-2.0 per [bundle grant][flux-license]. The [index][flux-index] identifies the external pipeline classes. |
+| Z | Transformer, `transformer/`, three shards. | Apache-2.0 per [publisher card][z-card] and [component index][z-index]. |
+| Z | Qwen3 text encoder, `text_encoder/`, three shards. | Apache-2.0 per [publisher card][z-card] and [Qwen license][qwen-license]. Key dimensions match Qwen3-4B and two published shard digests match. The third differs. See [configuration][z-te]. |
+| Z | Tokenizer, `tokenizer/`, including tokenizer configuration. | Apache-2.0 per [publisher card][z-card]. All four listed tokenizer files share published Git blob IDs with the pinned Qwen release. Preserve [Qwen attribution][qwen-license]. |
+| Z | VAE, `vae/`. | Apache-2.0 per [publisher card][z-card], with corroboration from [FLUX.1-schnell metadata][flux1-api]. The Z VAE weight file and the BFL VAE weight file share the published LFS SHA-256 `f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3`. The shipped config is [Z-specific][z-vae] and differs from the BFL config blob. |
+| Z | Pipeline and scheduler configuration, `model_index.json` and `scheduler/`. | Apache-2.0 per [publisher card][z-card]. The [index][z-index] identifies the external pipeline classes. |
+
+The two P0 bundles were marked ungated. No separate commercial-use condition
+was identified for Z or Qwen in the reviewed materials. Apache-2.0 permits
+use and commercial redistribution subject to its terms, including the limited
+contributor patent grant and patent-litigation termination in §3, the
+distribution conditions in §4 and the trademark boundary in §6.
+These findings apply to these revisions. FLUX.2 9B and dev variants have
+separate terms. The FLUX.2 publisher's autoencoder statement does not extend
+Apache-2.0 to those transformers. [Apache-2.0 text][apache], [BFL documentation][bfl-docs].
+
+## Candidate software
+
+Cargo versions identify published artifacts. Rust crate declarations were
+checked against registry metadata. Links point to the versioned license files
+examined, with repository license files for the two binding crates whose
+package listings lack them. Libraries remain candidates until G1 or a later
+milestone selects exact dependencies and features.
+
+| Candidate and role | Revision | Declared license and text |
+| --- | --- | --- |
+| MLX, native tensor runtime | `v0.32.5`, `cfc675e9e59cb6ee29a647cf8fe87ef844eff879` | MIT, [Apple license](https://github.com/ml-explore/mlx/blob/cfc675e9e59cb6ee29a647cf8fe87ef844eff879/LICENSE). |
+| MLX C API, potential FFI | `663004b70284a9b0dae055bd7e6391224446d7d9` | MIT, [ml-explore license](https://github.com/ml-explore/mlx-c/blob/663004b70284a9b0dae055bd7e6391224446d7d9/LICENSE). |
+| `mlx-rs`, Rust bindings | `0.34.0`, `73f6b47647ed5f573407f832ce7b97f9064da301` | MIT OR Apache-2.0, [MIT](https://github.com/oxiglade/mlx-rs/blob/73f6b47647ed5f573407f832ce7b97f9064da301/LICENSE-MIT), [Apache](https://github.com/oxiglade/mlx-rs/blob/73f6b47647ed5f573407f832ce7b97f9064da301/LICENSE-APACHE). |
+| `mlx-sys`, raw Rust bindings | `0.7.0`, `01595fc4e05648175e4b52a5c209955ecdfb7638` | MIT OR Apache-2.0, [MIT](https://github.com/oxiglade/mlx-rs/blob/01595fc4e05648175e4b52a5c209955ecdfb7638/LICENSE-MIT), [Apache](https://github.com/oxiglade/mlx-rs/blob/01595fc4e05648175e4b52a5c209955ecdfb7638/LICENSE-APACHE). |
+| `safetensors`, tensor file parsing | `0.8.0` | Apache-2.0, [LICENSE](https://docs.rs/crate/safetensors/0.8.0/source/LICENSE). |
+| `rmcp`, MCP SDK | `3.12.1` | Apache-2.0, [LICENSE](https://docs.rs/crate/rmcp/3.12.1/source/LICENSE). |
+| `tokenizers`, tokenizer runtime | `0.23.2` | Apache-2.0, [LICENSE](https://docs.rs/crate/tokenizers/0.23.2/source/LICENSE). |
+| `serde`, serialization | `1.0.229` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/serde/1.0.229/source/LICENSE-MIT), [Apache](https://docs.rs/crate/serde/1.0.229/source/LICENSE-APACHE). |
+| `serde_json`, JSON | `1.0.154` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/serde_json/1.0.154/source/LICENSE-MIT), [Apache](https://docs.rs/crate/serde_json/1.0.154/source/LICENSE-APACHE). |
+| `clap`, command parsing | `4.6.10` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/clap/4.6.10/source/LICENSE-MIT), [Apache](https://docs.rs/crate/clap/4.6.10/source/LICENSE-APACHE). |
+| `tokio`, async runtime | `1.54.1` | MIT, [LICENSE](https://docs.rs/crate/tokio/1.54.1/source/LICENSE). |
+| `tracing`, diagnostics | `0.1.44` | MIT, [LICENSE](https://docs.rs/crate/tracing/0.1.44/source/LICENSE). |
+| `sha2`, artifact integrity | `0.11.3` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-MIT), [Apache](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-APACHE). |
+
+## Release consequences and open questions
+
+- For each shipped binary variant, inventory the resolved dependency graph
+  and distributed content, including statically linked crates, bundled native
+  libraries, vendor code, generated bindings and GPU assets. Capture package
+  versions, features, commits, license choices and distribution scope. Preserve
+  MIT copyright and permission notices. Include Apache license copies,
+  applicable upstream NOTICE attributions and change notices for modified
+  files as §4 requires. Package and inspect the notices with the binaries under
+  REL-004. The project's MIT license covers original code. [MIT text][mit],
+  [Apache-2.0 text][apache].
+- P0 packages use explicit upstream acquisition and ship without weights.
+  Review any proposed inclusion of tokenizer assets, templates, converted
+  weights or third-party-derived fixtures and outputs on their own terms.
+  Any authorized redistribution needs applicable license text, attributions
+  and modification notices. Review attribution for converted or repackaged
+  derivatives before distribution. Model cards establish the publisher's
+  stated terms. They do not settle third-party rights in training inputs,
+  generated content or external patent claims.
+- **Open, model attribution.** Obtain or verify publisher attribution and
+  any required NOTICE or separate terms for the repackaged Qwen encoders and
+  bundle-specific tokenizer files. FLUX and Z shard metadata do not establish
+  complete derivation of the encoder exports. Resolve the notice chain for the
+  Z VAE and confirm the Z publisher's grant for the exact distributed assets if
+  packaging them is proposed. The matching FLUX.1 VAE digest establishes
+  published file identity, not a complete attribution record.
+- **Open, binary contents.** Exact MLX/MLX C/binding revisions, vendored SDK or
+  shader material, macOS SDK redistribution constraints where applicable, the
+  resolved transitive dependencies and their notices are unreviewed until an
+  actual release candidate exists. Reconcile package contents and linkage at
+  G1 and release review. A registry declaration is not the final notices file.
+- **Open, rights and use.** Review rights in generated evidence before
+  publishing it. Obtain legal review if provenance, patents, trademarks,
+  upstream terms or redistribution rights remain uncertain. Any unresolved
+  material rights issue blocks release under GOV-006.
+
+[flux-license]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md
+[flux-card]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md
+[flux-index]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/model_index.json
+[flux-te]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/text_encoder/config.json
+[flux-vae]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/config.json
+[z-card]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/README.md
+[z-code-license]: https://github.com/Tongyi-MAI/Z-Image/blob/26f23eda626ffadda020b04ff79488e1d72004cd/LICENSE
+[z-index]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/model_index.json
+[z-te]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/text_encoder/config.json
+[z-vae]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/vae/config.json
+[qwen-license]: https://huggingface.co/Qwen/Qwen3-4B/blob/1cfa9a7208912126459214e8b04321603b3df60c/LICENSE
+[flux1-api]: https://huggingface.co/api/models/black-forest-labs/FLUX.1-schnell/revision/169573f54945f633efbe126a40a5676b4228363c?blobs=true
+[bfl-docs]: https://github.com/black-forest-labs/flux2/blob/50fe5162777813d869182b139e83b10743caef15/README.md#flux2-autoencoder
+[apache]: https://www.apache.org/licenses/LICENSE-2.0
+[mit]: https://spdx.org/licenses/MIT.html

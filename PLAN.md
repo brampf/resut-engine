@@ -9,7 +9,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G0 — Clean-room process and licensing
 
-- **Status:** todo · **Role:** Codex research session · **Branch:** `spike/g0`
+- **Status:** done (approved by the user 2026-12-05; Claude review: approve, no blocking findings) · **Role:** Codex research session
 - **Outcome:** an approved, written provenance workflow and license inventory that
   later sessions follow.
 - **Deliver:** `docs/provenance/clean-room-process.md` (roles, permitted inputs per role,
@@ -23,6 +23,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Acceptance:** each model component has a recorded license and source revision;
   unresolved rights questions are listed as open; status set to `needs-user` for approval.
 - **Stop:** do not download weights in G0; metadata and license files only.
+- **Result:** [G0 findings](docs/validation/G0-clean-room-licensing.md), handoff hashes in
+  [sessions.md](docs/provenance/sessions.md). Follow-ups carried forward: reconcile the
+  license inventory with the dependencies G1 actually selects; add the G3 reference stack
+  (Diffusers, Transformers, PyTorch) to the inventory; back up `research/` outside Git.
 
 ## G1 — MLX Rust backend on the reference Mac
 
@@ -46,7 +50,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3 — Reference artifacts and proposed thresholds
 
-- **Status:** todo (starts after G0 is approved) · **Role:** Codex research session ·
+- **Status:** in-progress · **Role:** Codex research session ·
   **Branch:** `spike/g3`
 - **Outcome:** sanitized, independently runnable reference fixtures for both models and a
   proposed tolerance file, following [the verification strategy](docs/validation/verification-strategy.md).
