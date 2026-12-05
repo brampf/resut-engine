@@ -1,4 +1,4 @@
-# G0 license inventory
+# License inventory
 
 Evidence accessed 2026-12-05 UTC. The pinned records below describe the initial
 model bundles and candidate software. Dependency selection, asset registration
@@ -65,6 +65,34 @@ milestone selects exact dependencies and features.
 | `tokio`, async runtime | `1.54.1` | MIT, [LICENSE](https://docs.rs/crate/tokio/1.54.1/source/LICENSE). |
 | `tracing`, diagnostics | `0.1.44` | MIT, [LICENSE](https://docs.rs/crate/tracing/0.1.44/source/LICENSE). |
 | `sha2`, artifact integrity | `0.11.3` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-MIT), [Apache](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-APACHE). |
+
+## G3 reference stack
+
+These packages run the isolated G3 oracle. Their licenses apply to the
+upstream packages and any bundled third-party components. The oracle is
+original MIT tooling. The reference environment is outside the Engine runtime
+and its release dependency graph.
+
+| Dependency and role | Pinned release | License evidence |
+| --- | --- | --- |
+| Diffusers, pipeline and scheduler | `0.37.1`, source `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6` | Apache-2.0, [LICENSE](https://github.com/huggingface/diffusers/blob/ad3a3afc3a4d3068bbb12f58129c855087ffc6d6/LICENSE). |
+| Transformers, Qwen3 and tokenizer integration | `4.57.6` | Apache-2.0, [LICENSE](https://github.com/huggingface/transformers/blob/v4.57.6/LICENSE). |
+| PyTorch, tensor operations and MPS | `2.10.0` | BSD-3-Clause with additional component terms and notices, [LICENSE](https://github.com/pytorch/pytorch/blob/v2.10.0/LICENSE). |
+| Accelerate, checkpoint loading support | `1.12.0` | Apache-2.0, [LICENSE](https://github.com/huggingface/accelerate/blob/v1.12.0/LICENSE). |
+| Hugging Face Hub, pinned snapshot lookup | `0.36.2` for the oracle and `2.6.0` for acquisition | Apache-2.0, [0.36.2 LICENSE](https://github.com/huggingface/huggingface_hub/blob/v0.36.2/LICENSE), [2.6.0 LICENSE](https://github.com/huggingface/huggingface_hub/blob/v2.6.0/LICENSE). |
+| Hugging Face Xet, snapshot transfer | `1.8.0` | Apache-2.0, [LICENSE](https://github.com/huggingface/xet-core/blob/v1.8.0/LICENSE). |
+| Safetensors, checkpoint and evidence I/O | `0.7.0` | Apache-2.0, [LICENSE](https://github.com/huggingface/safetensors/blob/v0.7.0/LICENSE). Distinct from the candidate Rust crate above. |
+| Tokenizers, Qwen vocabulary operations | `0.22.2` | Apache-2.0, [LICENSE](https://github.com/huggingface/tokenizers/blob/v0.22.2/LICENSE). |
+| NumPy, schedule arrays and image arrays | `2.5.5` | BSD-3-Clause, [LICENSE](https://github.com/numpy/numpy/blob/v2.5.5/LICENSE.txt). |
+| Pillow, PNG evidence | `13.0.0` | MIT-CMU, [LICENSE](https://github.com/python-pillow/Pillow/blob/13.0.0/LICENSE). |
+| CPython, isolated interpreter | `3.12.12` | PSF terms and included historical notices, [LICENSE](https://github.com/python/cpython/blob/v3.12.12/LICENSE). |
+| uv, isolated environment setup | `0.13.13` | MIT OR Apache-2.0, [MIT](https://github.com/astral-sh/uv/blob/0.13.13/LICENSE-MIT), [Apache](https://github.com/astral-sh/uv/blob/0.13.13/LICENSE-APACHE). |
+
+The [oracle package list](../../tools/oracle/requirements.txt) records the
+resolved Python dependencies. If the oracle environment is redistributed,
+review the wheel contents and included notices, especially native libraries
+bundled with PyTorch, NumPy, Pillow and tokenizers. The G3 evidence handoff
+contains no Python wheels or model weights.
 
 ## Release consequences and open questions
 

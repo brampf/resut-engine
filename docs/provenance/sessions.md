@@ -71,3 +71,38 @@ in [PLAN.md](../../PLAN.md).
   files scanned for source expression; research receipts checked for stripped patch
   fields. Disposition: approve, no blocking findings. Decision owner approved G0 on
   2026-12-05.
+
+## G3 research session, 2026-12-05 UTC
+
+- **Session ID** `g3-research-2026-12-05` (project register identifier).
+- **Role and scope.** Codex researcher / specifier on `spike/g3`, starting
+  at `5c3610ee0c1a790940600e08f12f2a40a4605169`. G3 oracle and reference
+  evidence for two pinned text-to-image models, plus the G0 reference-stack
+  license inventory follow-up. No Engine product implementation or approval.
+- **Engine inputs.** User assignments and AGENTS.md, README, PLAN, approved
+  G0 clean-room process, G0 inventory and session register, verification
+  strategy, and relevant requirements in governance, models, numerical
+  validation and release. Read the local brampf-research-sources skill.
+- **External inputs.** Hub listings, model cards, configs and license metadata
+  for the two G0 model revisions. Versioned Diffusers public pipeline and
+  scheduler documentation, the Z-Image paper, and package/release metadata
+  and license texts. Bounded source reads at Diffusers
+  `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6` covered the Klein and Z-Image
+  text-to-image pipeline boundaries, Z-Image transformer layout, and
+  shared Flow Match Euler scheduler. The six-file source receipt,
+  including the downloaded transformer and autoencoder files, remains
+  under `../research/g3`. The two model acquisitions
+  use the resolved G0 revisions and the normal Hugging Face cache.
+- **Effective access boundary.** Preparation began with managed filesystem
+  restrictions. The user explicitly resumed the same research assignment
+  **unsandboxed** on `spike/g3` so MPS could be used. The operating system
+  then permitted broader account access. Work remained scoped to this
+  worktree and its Git metadata, `research/g3`, and the authorized
+  Hugging Face cache. No system settings or global configuration changed.
+  The Python environment and tool caches are under ignored `build/`.
+- **Incidental observations and exposure.** A cache transfer diagnostic
+  showed the executable path of a concurrently running client process.
+  No client files, requirements, source or outputs were consulted. Target
+  source reads occurred only in this research context. No source was passed
+  to an implementation context. Other prior exposure is unknown, including
+  training exposure.

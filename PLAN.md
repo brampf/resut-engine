@@ -24,9 +24,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   unresolved rights questions are listed as open; status set to `needs-user` for approval.
 - **Stop:** do not download weights in G0; metadata and license files only.
 - **Result:** [G0 findings](docs/validation/G0-clean-room-licensing.md), handoff hashes in
-  [sessions.md](docs/provenance/sessions.md). Follow-ups carried forward: reconcile the
-  license inventory with the dependencies G1 actually selects; add the G3 reference stack
-  (Diffusers, Transformers, PyTorch) to the inventory; back up `research/` outside Git.
+  [sessions.md](docs/provenance/sessions.md). G3 added the reference stack to the
+  [license inventory](docs/provenance/license-inventory.md). Remaining follow-ups:
+  reconcile the inventory with the dependencies G1 actually selects and back up
+  `research/` outside Git.
 
 ## G1 — MLX Rust backend on the reference Mac
 
