@@ -1,7 +1,7 @@
 # G3 reference artifacts and proposed thresholds
 
-Status under [PLAN](../../PLAN.md). The reference concerns MOD-004, NFR-002,
-§14.1 and AT-02. The work uses the pinned [FLUX.2 Klein 4B distilled](../specs/flux2-klein-4b.md)
+The reference concerns MOD-004, NFR-002, §14.1 and AT-02. The work uses the
+pinned [FLUX.2 Klein 4B distilled](../specs/flux2-klein-4b.md)
 and [Z-Image-Turbo](../specs/z-image-turbo.md) Diffusers releases on the
 reference arm64 Mac mini with Apple M5 Pro, 64 GB, macOS 27.2.1 (26B131).
 
@@ -12,6 +12,13 @@ GPU preflight used the PyTorch 2.10.0 arm64 build
 BF16 and FP32 matmul, complex indexing and multiplication, and the stock
 Z-Image Euler scheduler boundary probe completed on MPS. Raw preflight
 records are in `research/g3/mps-probe.log` and `oracle-preflight.log`.
+
+The two pinned tokenizers reproduced the chat encodings in a component
+probe. The pinned FLUX VAE also decoded the rectangular fixture shape on
+MPS in both precisions. The independent schedule probe agreed with the
+FLUX shift equation at the two fixture sequence lengths and across the
+4300-token boundary. The 18 captured FLUX Euler updates agreed bit-for-bit
+with the stated model-to-solver arithmetic. [FLUX spec](../specs/flux2-klein-4b.md).
 
 ## Acquisition and replay
 
@@ -28,10 +35,16 @@ The downloads use the normal Hugging Face cache. FLUX's standalone export
 duplicates parameters already available in the Diffusers components. Cards,
 examples and optional alternative packaging are outside the acquisition
 filter. All generation runs read the pinned cache snapshots offline.
+The asset audit checked each selected file's size and either the publisher's
+LFS SHA-256 or the Hub Git blob ID. The audited file digests and Safetensors
+header dtype counts are in `artifacts/reference/flux2-klein-4b-assets.json`
+and `artifacts/reference/z-image-turbo-assets.json`. Transfers used Hub
+Xet and checksum-verified HTTP ranges for stalled shards. Transfer logs and
+the range recovery helper are in `research/g3/`.
 
-From the Engine worktree root, provision a Python 3.12.12 virtual environment
-and install the package set. For the recorded setup, put the interpreter and
-the dependency cache under ignored `build/`.
+From the Engine worktree root, use uv 0.13.13 to provision a Python 3.12.12
+virtual environment and install the pinned package set. The recorded setup
+keeps the interpreter and dependency cache under ignored `build/`.
 
 ```sh
 mkdir -p build/tmp
@@ -43,7 +56,7 @@ uv venv --python 3.12.12 build/oracle
 uv pip sync --python build/oracle/bin/python tools/oracle/requirements.txt
 ```
 
-With explicit acquisition authorization, fetch the two pinned layouts:
+With explicit acquisition authorization, fetch the two pinned layouts.
 
 ```sh
 export HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1
@@ -74,7 +87,7 @@ build/oracle/bin/python tools/oracle/summarize.py
 
 To compare a fresh regeneration with a checked-in candidate, use a
 separate output path with `reference.py --out artifacts/reference/replay`.
-Then summarize without modifying the tracked candidate:
+The following command summarizes the replay in ignored paths.
 
 ```sh
 build/oracle/bin/python tools/oracle/summarize.py \
@@ -106,9 +119,10 @@ diff -u docs/validation/tolerances-proposed.toml build/replay-tolerances.toml
   for Z, and RGB for pixel tensors. BF16 repeat metrics use the first
   BF16 output as the target and are recorded independently of witness
   distances.
-- The freeze candidate uses a separate maximum per model, stage family
-  and metric, across the two reference cases and all recorded steps in that
-  family. Each proposed bar is 1.25 times that observed BF16-to-FP32
+- The freeze candidate uses a separate maximum per model, stage and
+  metric across the two reference cases. Each selected denoiser and
+  scheduler step has its own bounds. Each proposed bar is 1.25 times its
+  observed BF16-to-FP32
   maximum. All metrics must pass for the applicable stage. Higher-precision
   outputs are end-to-end witness trajectories, so later-stage differences
   include error propagated from earlier stages. A future tensor comparison
@@ -122,22 +136,106 @@ diff -u docs/validation/tolerances-proposed.toml build/replay-tolerances.toml
   tiling artifacts, and clipped or missing channels. Numeric metrics and
   visual checks both apply to the two BF16 reference cases.
 
-Full tensors and PNGs stay in ignored `artifacts/reference/`, accompanied by
-per-run environment and invocation records and a manifest of bytes and SHA-256
-values. Raw transfer, wheel and research receipts stay under the separate
-`research/g3/` directory. Only the sanitized specs, permitted fixtures and
-provenance records are candidates for the clean-room handoff. Candidate
-implementation and publication require the applicable G0 reviews and
-decision-owner approval.
+| Fixture | Prompt | Seed | Output |
+| --- | --- | ---: | --- |
+| Pear | A green pear on a white ceramic plate, side view, soft daylight. | 42 | 256 × 256 |
+| Boat | A red paper boat on still water, with a reflection and a gray sky. | 8675309 | 320 × 256 |
+
+FLUX uses four evaluations, with observations at zero-based steps 0, 2 and
+3. Z-Image uses nine, with observations at 0, 4, 7 and 8. The Z-Image
+checkpoint at step 8 records the final zero-length scheduler update.
+All 24 captured Z-Image velocity signs and Euler updates matched the
+stated contract, including an unchanged latent at step 8.
+
+| Model | Checkpoint storage | BF16 reference boundaries |
+| --- | --- | --- |
+| FLUX | BF16 text encoder, transformer and VAE floating tensors | BF16 conditioning, noise, denoiser output, returned scheduler update and raw decode. Timesteps, sigmas and final normalized RGB are FP32. |
+| Z-Image | BF16 text encoder and VAE, FP32 transformer | BF16 conditioning, denoiser output and raw decode. Noise, scheduler velocity and update, timesteps, sigmas and final normalized RGB are FP32. |
+
+Both FP32 runs use FP32 parameters, including promoted values for tensors
+shipped in BF16. They share the BF16 run's realized initial values. Model
+execution and all probed compute boundaries run on MPS. Tokenization and
+noise generation use the host, and final normalized arrays are copied to it.
+
+Full tensors and PNGs stay in ignored `artifacts/reference/`. The primary
+manifest identifies 44 files totaling 98,362,520 bytes, with byte counts
+and SHA-256 values for tensors, images, per-run environment and invocation
+records, and measurements. The two asset audit files sit alongside that
+manifest. The [small fixtures](../../tests/fixtures/reference) contain two
+JSON manifests and four serialized noise tensors. Raw transfer, wheel and
+research receipts stay under the separate `research/g3/` directory.
+The clean-room process governs reviewer access and the approved handoff.
+[Session record](../provenance/sessions.md).
+
+## Measured results
+
+Pure, GPU and model tiers ran. All four BF16 image and tensor-file pairs
+matched byte-for-byte across the two reference processes. The exact
+observations also matched the FP32 witness inputs where applicable.
+All tensors were finite and all output images had the requested dimensions.
+Visual inspection passed for the two subjects and their settings in
+both model precisions. The boat shows a reflection in both models.
+An independent regeneration in `artifacts/reference/replay/` matched the
+six small fixture files, the tolerance TOML, all 12 full tensor files and
+all 12 PNGs byte-for-byte.
+
+The table gives the largest BF16-to-FP32 observation in each family
+before the 25% margin. The proposal keeps separate bounds for each
+sampled denoiser and scheduler step. [Proposed tolerance file](tolerances-proposed.toml).
+
+| Model | Stage family | Max absolute | RMSE | Cosine distance | Max channel relative L2 | P99 channel relative L2 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| FLUX | Text conditioning | 135.746 | 0.211378 | 0.00007103 | 0.238005 | 0.194963 |
+| FLUX | Denoiser | 3.51735 | 0.160593 | 0.00906103 | 0.223771 | 0.197779 |
+| FLUX | Scheduler | 2.81820 | 0.137712 | 0.0112099 | 0.224642 | 0.224377 |
+| FLUX | VAE decode | 0.921409 | 0.0528678 | 0.00376393 | 0.0986455 | 0.0983534 |
+| FLUX | Final RGB | 0.460704 | 0.0264546 | 0.000582664 | 0.0430725 | 0.0428562 |
+| Z-Image | Text conditioning | 249.465 | 1.03813 | 0.00001819 | 0.0518767 | 0.0372347 |
+| Z-Image | Denoiser | 4.78388 | 0.554154 | 0.0782316 | 0.771102 | 0.757961 |
+| Z-Image | Scheduler | 1.79377 | 0.160007 | 0.00793972 | 0.319352 | 0.307276 |
+| Z-Image | VAE decode | 1.72145 | 0.0561533 | 0.00319662 | 0.0920653 | 0.0917330 |
+| Z-Image | Final RGB | 0.860725 | 0.0281006 | 0.000633847 | 0.0448705 | 0.0446136 |
+
+Z-Image's largest denoiser channel-relative error was 77.1% at step 8 on
+the pear case. That prediction has zero weight in the final Euler update.
+The model's observed step-0 maximum was 2.74%. The explicit step bounds
+preserve the distinction. The larger pixel maximum errors are local
+differences. The largest global RGB RMSE was 0.0265 for FLUX and 0.0281
+for Z-Image on the normalized scale. Across the four model/case pairs,
+between 0.48% and 1.21% of pixels had any channel differ by more than 0.1.
+
+| Model | Run | Pear / boat seconds | Highest sampled MPS driver allocation, GB | Process peak RSS, GB |
+| --- | --- | ---: | ---: | ---: |
+| FLUX | BF16 | 9.67 / 4.07 | 18.48 | 1.41 |
+| FLUX | BF16 repeat | 3.93 / 3.71 | 18.51 | 1.32 |
+| FLUX | FP32 witness | 81.33 / 92.33 | 35.28 | 23.74 |
+| Z-Image | BF16 | 30.20 / 6.64 | 22.60 | 8.58 |
+| Z-Image | BF16 repeat | 4.74 / 3.95 | 22.61 | 18.79 |
+| Z-Image | FP32 witness | 157.40 / 162.26 | 43.69 | 20.73 |
+
+These are synchronized oracle case times with observation overhead and
+potential warmup and memory pressure. MPS recommended a working-set size
+of 55.66 GB. Each reported row stayed below that value at sampled driver
+allocation boundaries. Driver allocations and process RSS have different
+counting rules and can overlap.
+
+## Recommendation
+
+Use the case-specific references in the numerical comparison of the matching
+BF16 pipelines after Claude's sanitization review and the decision owner's
+tolerance freeze. The proposed eligibility is limited to the recorded
+prompts, resolutions, step counts, schedules and original-weight execution
+paths. A qualifying comparison must pass the exact and numeric stage checks
+and visual review together. The tolerance file remains proposed in
+[PLAN](../../PLAN.md).
 
 ## Limits
 
 These are small, single-image, text-to-image cases. The evidence applies to
 this host, operating-system build, dependency set and pinned model pair.
-Kernel-internal accumulator behavior is not inferable from captured tensor
-dtypes alone. MPS driver allocation samples at stage boundaries and process
-peak RSS describe the oracle, with different meanings and potential overlap.
-The Engine's admission plan and low-level MLX counters are future runtime
+Captured dtypes describe observable execution boundaries. Kernel-internal
+accumulators beyond the tested solver arithmetic are unverified. The
+Engine's admission plan and low-level MLX counters are future runtime
 verification. Quantized models, editing, batch generation, other hosts,
 throughput targets and cross-backend bitwise equality are outside these
 measurements.

@@ -88,9 +88,9 @@ in [PLAN.md](../../PLAN.md).
   scheduler documentation, the Z-Image paper, and package/release metadata
   and license texts. Bounded source reads at Diffusers
   `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6` covered the Klein and Z-Image
-  text-to-image pipeline boundaries, Z-Image transformer layout, and
-  shared Flow Match Euler scheduler. The six-file source receipt,
-  including the downloaded transformer and autoencoder files, remains
+  text-to-image pipeline boundaries, FLUX and Z-Image transformer position
+  handling and layout, and the shared Flow Match Euler scheduler. The six-file
+  source receipt, including the downloaded transformer and autoencoder files, remains
   under `../research/g3`. The two model acquisitions
   use the resolved G0 revisions and the normal Hugging Face cache.
 - **Effective access boundary.** Preparation began with managed filesystem
@@ -106,3 +106,20 @@ in [PLAN.md](../../PLAN.md).
   source reads occurred only in this research context. No source was passed
   to an implementation context. Other prior exposure is unknown, including
   training exposure.
+
+### Local evidence
+
+The reusable oracle runs installed reference packages on the physical
+M5 Pro Mac. The two BF16 and FP32 primary reference sets, precision and
+timing receipts, and PNGs are ignored under `artifacts/reference/`.
+The published Hub LFS SHA-256 values or immutable Git blob identities
+were checked for all selected files before inference. The Hub log records
+both model sizes before acquisition. The wheel receipt binds the arm64
+PyTorch build to its PyPI digest.
+
+| Ignored local evidence | SHA-256 |
+| --- | --- |
+| `artifacts/reference/manifest.json` | `ceffb34fad840af0aa0d504fd2f3c2f05ab7f42147228c35cd9d53e5d4ae2aac` |
+| `artifacts/reference/flux2-klein-4b-assets.json` | `ed313bde2a26c1fa843c9f5770c3b010963077fd3e7aa8dfbeb7b11e3c5e7c95` |
+| `artifacts/reference/z-image-turbo-assets.json` | `0418328fb7a127806311211f621601652685f710f7eafc2de5b63ccfd55cdc8a` |
+| `torch-2.10.0-2-cp312-none-macosx_11_0_arm64.whl` | `13ec4add8c3faaed8d13e0574f5cd4a323c11655546f91fbe6afa77b57423574` |

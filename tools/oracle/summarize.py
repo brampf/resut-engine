@@ -119,7 +119,11 @@ def summarize_model(model, artifacts, output):
         if any(dtypes != [expected] for dtypes in environment["parameter_dtypes"].values()):
             raise ValueError(f"Unexpected parameter dtypes for {model}/{run}")
 
-    bounds = {group: dict.fromkeys(METRICS, 0.0) for group in GROUPS}
+    stages_with_bounds = ["text_encoder"]
+    for group in ("denoiser", "scheduler"):
+        stages_with_bounds.extend(f"{group}_{step:02d}" for step in OBSERVED_STEPS[model])
+    stages_with_bounds.extend(("vae_decode", "final_image"))
+    bounds = {stage: dict.fromkeys(METRICS, 0.0) for stage in stages_with_bounds}
     fixtures = {}
     observations = {}
     for case_name, case in CASES.items():
@@ -166,7 +170,7 @@ def summarize_model(model, artifacts, output):
                 witness_error = metrics(tensor, fp32[name], axis)
                 comparison[name] = {"witness": witness_error, "repeat": repeat_error}
                 for metric, value in witness_error.items():
-                    bounds[group][metric] = max(bounds[group][metric], value)
+                    bounds[name][metric] = max(bounds[name][metric], value)
             stages[name] = entry
         for group in GROUPS:
             if not any(group_of(name) == group for name in comparison):

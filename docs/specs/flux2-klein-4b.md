@@ -33,9 +33,12 @@ and divided by 1000. The transformer time embedding uses a scale of 1000.
 Exact fixtures specify the actual floating-point representations.
 
 Euler integration uses `x_next = x + (σ_next - σ) * v` with the raw
-denoiser output `v` as velocity. The sample is widened for the addition and
-the returned update has the velocity dtype. Model tensors, the scheduler
-boundary and the raw decode remain separate verification stages. The
+denoiser output `v` as velocity. In the BF16 MPS reference, the FP32 scalar
+sigma difference multiplied by the BF16 velocity produces a BF16 term.
+The addition to the widened sample is FP32, and the returned update is
+rounded to the velocity dtype. The FP32 witness retains FP32 at all three
+boundaries. Model tensors, the scheduler boundary and the raw decode remain
+separate verification stages. The
 [G3 report](../validation/G3-reference.md) records measured precision and
 comparison scope. [Transformer config][transformer], [VAE config][vae],
 [scheduler config][schedule], [scheduler API][euler].
