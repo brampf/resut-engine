@@ -24,9 +24,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   unresolved rights questions are listed as open; status set to `needs-user` for approval.
 - **Stop:** do not download weights in G0; metadata and license files only.
 - **Result:** [G0 findings](docs/validation/G0-clean-room-licensing.md), handoff hashes in
-  [sessions.md](docs/provenance/sessions.md). Follow-ups carried forward: reconcile the
-  license inventory with the dependencies G1 actually selects; add the G3 reference stack
-  (Diffusers, Transformers, PyTorch) to the inventory; back up `research/` outside Git.
+  [sessions.md](docs/provenance/sessions.md). G3 added the reference stack to the
+  [license inventory](docs/provenance/license-inventory.md). Remaining follow-ups:
+  reconcile the inventory with the dependencies G1 actually selects and back up
+  `research/` outside Git.
 
 ## G1 — MLX Rust backend on the reference Mac
 
@@ -77,7 +78,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3 — Reference artifacts and proposed thresholds
 
-- **Status:** in-progress · **Role:** Codex research session ·
+- **Status:** needs-user (tolerance freeze) · **Role:** Codex research session ·
   **Branch:** `spike/g3`
 - **Outcome:** sanitized, independently runnable reference fixtures for both models and a
   proposed tolerance file, following [the verification strategy](docs/validation/verification-strategy.md).
@@ -97,6 +98,34 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Inputs allowed:** model cards, configs, papers, public docs, black-box runs of the
   reference; reading reference source is permitted for this research role only and is
   recorded in `docs/provenance/sessions.md`.
+- **Result:** [G3 reference report](docs/validation/G3-reference.md) and
+  [proposed tolerances](docs/validation/tolerances-proposed.toml), candidate
+  `56c889d0f318b6d00049b40c662bfaa58e501f69`. Pure, GPU and model tiers ran
+  on the reference Mac. The two BF16 runs per model and the separate BF16
+  and FP32 regeneration matched the recorded reference data byte-for-byte.
+  The proposal covers only the recorded text-to-image cases. Claude
+  sanitization review and the decision owner's tolerance freeze are pending.
+- **Claude review (2026-12-06), candidate `56c889d` (+ `5ac8f74`):** sanitization **approved**
+  for implementation use. Specs are functional/mathematical (no code, no source excerpts);
+  `tools/oracle/` is original hook-based observation of the public Diffusers API; source
+  reads stayed in `research/g3` and are registered. Reviewer re-verified all 44 entries of
+  `artifacts/reference/manifest.json` and the byte-for-byte replay of fixtures and tolerances.
+  Findings for the freeze decision and G5:
+  1. Bars compare end-to-end trajectories, so mid-pipeline bars are loose (FLUX denoiser
+     steps 2–3 ≈ 27% channel-relative). Proposal: add teacher-forced per-stage checks
+     (feed the recorded reference inputs to one stage, compare its output) with tighter bars
+     derived at G5, alongside these end-to-end bars.
+  2. `z-image-turbo.denoiser_08` has zero weight in the final update (bar ≈ 0.96 channel-
+     relative); make it informational, not gating.
+  3. Coverage is 256×256 and 320×256 only; P0 requests default to 1024×1024. Add one
+     1024×1024 case per model before G5 acceptance.
+  4. The Z-Image checkpoint stores its transformer in FP32; the original-weight reference
+     therefore runs it in FP32 (MOD-004). A BF16 transformer would be a precision change
+     with its own validation (MOD-005/OPT-002).
+  5. Specs define stage boundaries, schedules and layouts, not block-internal math
+     (attention/modulation/norm/MLP and weight-name mapping). A research follow-up must
+     deliver block-level specs before G5 implementation.
+
 
 ## Next after the gates
 

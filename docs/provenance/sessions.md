@@ -111,3 +111,82 @@ in [PLAN.md](../../PLAN.md).
   and Cargo's normal cache. No system settings were changed. No research
   corpus, other provenance notes, target model/engine source or client source
   was opened. No accidental restricted exposure observed.
+
+## G3 research session, 2026-12-05 UTC
+
+- **Session ID** `g3-research-2026-12-05` (project register identifier).
+- **Role and scope.** Codex researcher / specifier on `spike/g3`, starting
+  at `5c3610ee0c1a790940600e08f12f2a40a4605169`. G3 oracle and reference
+  evidence for two pinned text-to-image models, plus the G0 reference-stack
+  license inventory follow-up. No Engine product implementation or approval.
+- **Engine inputs.** User assignments and AGENTS.md, README, PLAN, approved
+  G0 clean-room process, G0 inventory and session register, verification
+  strategy, and relevant requirements in governance, models, numerical
+  validation and release. Read the local brampf-research-sources skill.
+- **External inputs.** Hub listings, model cards, configs and license metadata
+  for the two G0 model revisions. Versioned Diffusers public pipeline and
+  scheduler documentation, the Z-Image paper, and package/release metadata
+  and license texts. Bounded source reads at Diffusers
+  `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6` covered the Klein and Z-Image
+  text-to-image pipeline boundaries, FLUX and Z-Image transformer position
+  handling and layout, and the shared Flow Match Euler scheduler. The six-file
+  source receipt, including the downloaded transformer and autoencoder files, remains
+  under `../research/g3`. The two model acquisitions
+  use the resolved G0 revisions and the normal Hugging Face cache.
+- **Effective access boundary.** Preparation began with managed filesystem
+  restrictions. The user explicitly resumed the same research assignment
+  **unsandboxed** on `spike/g3` so MPS could be used. The operating system
+  then permitted broader account access. Work remained scoped to this
+  worktree and its Git metadata, `research/g3`, and the authorized
+  Hugging Face cache. No system settings or global configuration changed.
+  The Python environment and tool caches are under ignored `build/`.
+- **Incidental observations and exposure.** A cache transfer diagnostic
+  showed the executable path of a concurrently running client process.
+  No client files, requirements, source or outputs were consulted. Target
+  source reads occurred only in this research context. No source was passed
+  to an implementation context. Other prior exposure is unknown, including
+  training exposure.
+
+### Local evidence
+
+The reusable oracle runs installed reference packages on the physical
+M5 Pro Mac. The two BF16 and FP32 primary reference sets, precision and
+timing receipts, and PNGs are ignored under `artifacts/reference/`.
+The published Hub LFS SHA-256 values or immutable Git blob identities
+were checked for all selected files before inference. The Hub log records
+both model sizes before acquisition. The wheel receipt binds the arm64
+PyTorch build to its PyPI digest.
+
+| Ignored local evidence | SHA-256 |
+| --- | --- |
+| `artifacts/reference/manifest.json` | `ceffb34fad840af0aa0d504fd2f3c2f05ab7f42147228c35cd9d53e5d4ae2aac` |
+| `artifacts/reference/flux2-klein-4b-assets.json` | `ed313bde2a26c1fa843c9f5770c3b010963077fd3e7aa8dfbeb7b11e3c5e7c95` |
+| `artifacts/reference/z-image-turbo-assets.json` | `0418328fb7a127806311211f621601652685f710f7eafc2de5b63ccfd55cdc8a` |
+| `torch-2.10.0-2-cp312-none-macosx_11_0_arm64.whl` | `13ec4add8c3faaed8d13e0574f5cd4a323c11655546f91fbe6afa77b57423574` |
+
+### Outgoing candidate SHA-256
+
+Candidate commit `56c889d0f318b6d00049b40c662bfaa58e501f69` on
+`spike/g3`. Independent regeneration matched all six small fixture files,
+the proposed tolerance file, and all 12 full tensor files and 12 PNGs.
+Claude's independent sanitization review and the decision owner's
+tolerance freeze are pending. The applicable approvals govern
+implementation receipt. Raw evidence and external source receipts
+remain in the research and ignored evidence locations recorded above.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/provenance/license-inventory.md` | `f9fb6105b4ff165199260c5fdccbaa48a1ac621804545e33d265272207aa2bed` |
+| `docs/specs/flux2-klein-4b.md` | `0f5002807c579a8e7b8c03ef9d038d09e43ebb477731adddfb5c0d77ec53582a` |
+| `docs/specs/z-image-turbo.md` | `a8358a5352fcde16c6599ca20469a7c3fed7ed6661e597c63863b6ecec9bd4ab` |
+| `docs/validation/G3-reference.md` | `60d1bad60dd7e07c642a00621521503337414cd791c01fae3b0c90cb66bd78e0` |
+| `docs/validation/tolerances-proposed.toml` | `91f3cb1e4de2fbdf41aaf34ae02185f3cbc391a2461c18ecfad852cdba2106b7` |
+| `tests/fixtures/reference/flux2-klein-4b-boat-noise.bin` | `ea0d57ffb95dd205c3610161bc662af0780ef4fe605333c723f94e739b4b44e1` |
+| `tests/fixtures/reference/flux2-klein-4b-pear-noise.bin` | `ef1ba1f71a12d91908eb4a468d34b22ee1ad022544bd36ab6e9c6adbfc61b0c3` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `72bc94d85d499a5ac78147cf0b087cb3e52f493b32beefdfea9eae84ce509899` |
+| `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
+| `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
+| `tests/fixtures/reference/z-image-turbo.json` | `4121f1a86f4449f550f55134925c60b79c92b950707019012efe43b4b2f556bc` |
+| `tools/oracle/reference.py` | `5b74ad15076179f10cea75ce1276621d3df3f53c522019111cf86009f29efc7c` |
+| `tools/oracle/requirements.txt` | `16871e25c2d9a74ca04895fbfa74e0648dcdcaef469063670cc14996a11df580` |
+| `tools/oracle/summarize.py` | `eac5d93b23523391a99285e516e092c7e07e6d1a870a062cdb0effad36727f0e` |
