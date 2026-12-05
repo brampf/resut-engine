@@ -30,7 +30,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G1 — MLX Rust backend on the reference Mac
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `spike/g1`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `spike/g1`
 - **Outcome:** a go/no-go on Rust + MLX (mlx-rs or minimal FFI to MLX's C API) for the
   Engine runtime.
 - **Do:** in `drafts/g1-mlx/` (never a production dependency) demonstrate on this Mac:
@@ -46,6 +46,18 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   code that run with `cargo test` in the draft.
 - **Acceptance:** every bullet above is either demonstrated with evidence or recorded as a
   gap with the smallest proposed remedy. No Python anywhere in the Engine path.
+- **Candidate:** `008cb071db153317cc7510dc74f16d4eb1be1e1b` on
+  `spike/g1` in the primary checkout.
+- **Evidence:** [G1 findings](docs/validation/G1-mlx-feasibility.md). The native
+  arm64 CPU tier, formatting, and Clippy with and without Metal passed. Both
+  opt-in Metal tests passed on the unsandboxed M5 Pro. CPU-stream Safetensors
+  loading needs one destination buffer. The measured GPU consumer used no
+  additional payload-sized MLX allocation. Single-buffer oversize rejection
+  returned a synchronous error and the same stream ran a subsequent matmul.
+- **Limits:** synthetic tensors, one host and one Metal build mode.
+  Allocator counters do not measure transfer traffic or prove general
+  memory-pressure recovery.
+- **Next:** Claude independently reviews the candidate against G1 acceptance.
 - **Stop:** do not start the model pipeline or Cargo workspace for production.
 
 ## G3 — Reference artifacts and proposed thresholds
