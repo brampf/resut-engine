@@ -127,6 +127,41 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
      deliver block-level specs before G5 implementation.
 
 
+## G3a — Tolerance amendments before freeze
+
+- **Status:** todo · **Role:** Codex research session (same G3 context) ·
+  **Branch:** `spike/g3a` (worktree `../worktrees/resut-engine-g3`)
+- **Decision (user, 2026-12-06):** freeze with amendments 1–3 from the G3 review.
+- **Do:**
+  1. Mark `z-image-turbo.denoiser_08` informational (non-gating) in the tolerance file,
+     with the reason; keep its numbers.
+  2. Add one 1024×1024 case per model to the fixtures (BF16, BF16 repeat, FP32 witness),
+     regenerate summaries and bars with the same method, and check FLUX's shift near the
+     4300-token boundary at that size.
+  3. Define the teacher-forced per-stage check format: which recorded reference input
+     feeds each stage (text encoder, one denoiser step, scheduler update, VAE decode) and
+     which output it is compared with. Record the inputs needed in the fixtures/artifacts.
+     Bars for these checks are set at G5 from the Engine's own measured BF16 deviation;
+     state them as `pending-g5` in the file, not invented numbers.
+- **Deliver:** updated fixtures, `docs/validation/tolerances-proposed.toml` (schema version
+  bump if needed), `docs/validation/G3-reference.md`, sessions entry with handoff hashes.
+- **Acceptance:** deterministic replay still byte-identical; status `needs-user` for the
+  freeze; sanitization rules unchanged.
+
+## R1 — Block-level model specs for implementation
+
+- **Status:** todo (after G3a) · **Role:** Codex research session · **Branch:** `spike/r1`
+- **Outcome:** sanitized functional/mathematical specs sufficient for an implementer who
+  never sees reference source: per block attention (head layout, QK norm, RoPE
+  application), modulation/conditioning, normalizations, MLP/activation, residual
+  structure, text-encoder layers actually used, VAE decoder blocks, and the mapping from
+  checkpoint tensor names/shapes (from Safetensors headers) to those roles, for both models.
+- **Deliver:** extend `docs/specs/flux2-klein-4b.md` and `docs/specs/z-image-turbo.md` (or
+  per-component spec files), plus teacher-forced fixture inputs where a block needs them.
+- **Acceptance:** Claude sanitization review (math and contracts only; no code,
+  pseudocode transliteration or copied comments); every checkpoint tensor in both bundles is
+  mapped to a role or explicitly marked unused.
+
 ## Next after the gates
 
 G4 (CLI/IPC/job/evidence contracts) and the first BF16 pipeline (G5) are planned after the
