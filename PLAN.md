@@ -78,6 +78,27 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   and FP32 regeneration matched the recorded reference data byte-for-byte.
   The proposal covers only the recorded text-to-image cases. Claude
   sanitization review and the decision owner's tolerance freeze are pending.
+- **Claude review (2026-12-06), candidate `56c889d` (+ `5ac8f74`):** sanitization **approved**
+  for implementation use. Specs are functional/mathematical (no code, no source excerpts);
+  `tools/oracle/` is original hook-based observation of the public Diffusers API; source
+  reads stayed in `research/g3` and are registered. Reviewer re-verified all 44 entries of
+  `artifacts/reference/manifest.json` and the byte-for-byte replay of fixtures and tolerances.
+  Findings for the freeze decision and G5:
+  1. Bars compare end-to-end trajectories, so mid-pipeline bars are loose (FLUX denoiser
+     steps 2–3 ≈ 27% channel-relative). Proposal: add teacher-forced per-stage checks
+     (feed the recorded reference inputs to one stage, compare its output) with tighter bars
+     derived at G5, alongside these end-to-end bars.
+  2. `z-image-turbo.denoiser_08` has zero weight in the final update (bar ≈ 0.96 channel-
+     relative); make it informational, not gating.
+  3. Coverage is 256×256 and 320×256 only; P0 requests default to 1024×1024. Add one
+     1024×1024 case per model before G5 acceptance.
+  4. The Z-Image checkpoint stores its transformer in FP32; the original-weight reference
+     therefore runs it in FP32 (MOD-004). A BF16 transformer would be a precision change
+     with its own validation (MOD-005/OPT-002).
+  5. Specs define stage boundaries, schedules and layouts, not block-internal math
+     (attention/modulation/norm/MLP and weight-name mapping). A research follow-up must
+     deliver block-level specs before G5 implementation.
+
 
 ## Next after the gates
 
