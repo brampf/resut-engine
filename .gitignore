@@ -1,0 +1,9 @@
+/build/
+/target/
+/artifacts/
+/drafts/**/target/
+.DS_Store
+*.safetensors
+*.gguf
+.venv/
+__pycache__/
