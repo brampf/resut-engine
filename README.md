@@ -16,6 +16,7 @@ supported model or release yet.
 
 - Requirements: [docs/requirements/Resut_Engine_Requirements.md](docs/requirements/Resut_Engine_Requirements.md)
 - Verification strategy (proposal): [docs/validation/verification-strategy.md](docs/validation/verification-strategy.md)
+- G0 clean-room process and licensing: [docs/validation/G0-clean-room-licensing.md](docs/validation/G0-clean-room-licensing.md)
 - How agents work in this repository: [AGENTS.md](AGENTS.md)
 
 ## Prerequisites (expected)

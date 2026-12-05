@@ -30,7 +30,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G1 — MLX Rust backend on the reference Mac
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `spike/g1`
+- **Status:** done (Claude review 2026-12-05: approve, no blocking findings; merged to `main`) · **Role:** Codex implementation session
 - **Outcome:** a go/no-go on Rust + MLX (mlx-rs or minimal FFI to MLX's C API) for the
   Engine runtime.
 - **Do:** in `drafts/g1-mlx/` (never a production dependency) demonstrate on this Mac:
@@ -57,7 +57,22 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Limits:** synthetic tensors, one host and one Metal build mode.
   Allocator counters do not measure transfer traffic or prove general
   memory-pressure recovery.
-- **Next:** Claude independently reviews the candidate against G1 acceptance.
+- **Review:** candidate `008cb07` (+ status commit `a621938`). Reviewer re-ran the CPU tier
+  and both Metal tests on the M5 Pro: all passed; oversize child exited 0 with the
+  synchronous `[metal::malloc]` error. Follow-ups carried forward (not blocking a spike):
+  1. `xcrun -sdk macosx metal` still reports a missing toolchain after the component
+     download; the Metal build relied on an uncommitted wrapper in `build/g1-tools`.
+     Production builds need a committed, documented solution (G9 reproducibility).
+  2. `reference_gpu_oversize` also passes if the child aborts with SIGABRT, so it does not
+     guard the observed synchronous-error behavior. Make it strict when RUN-004/005
+     depend on it.
+  3. MLX cannot evaluate Safetensors loads on the GPU stream; weights load through a CPU
+     stream into separate (non file-backed) memory. Memory planning (RUN-004) must count
+     full resident weights, not mapped file pages.
+  4. Reconcile `docs/provenance/license-inventory.md` with the selected tuple (mlx-rs 0.34.0,
+     mlx-sys 0.7.0, mlx-c `a341b49`, MLX 0.32.2) — G0 follow-up.
+  5. CHANGELOG should hold user-visible changes only; fold the spike entry out at the first
+     real release entry.
 - **Stop:** do not start the model pipeline or Cargo workspace for production.
 
 ## G3 — Reference artifacts and proposed thresholds
