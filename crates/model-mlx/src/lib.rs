@@ -1,8 +1,11 @@
 //! MLX primitives and model blocks shared by the pinned inference profiles.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod ops;
+#[allow(unsafe_code)]
+mod png;
 pub mod qwen3;
+pub mod service;
 pub mod vae;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;

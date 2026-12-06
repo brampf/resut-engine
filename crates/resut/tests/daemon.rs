@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 
 const MODEL: &str = resut_model_store::MODEL;
 const REVISION: &str = resut_model_store::REVISION;
+const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
+const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
 
 fn repo() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -32,7 +34,8 @@ fn repo() -> &'static Path {
 
 struct Fixture {
     temp: tempfile::TempDir,
-    model: bool,
+    model_store: Option<PathBuf>,
+    budget: Option<u64>,
 }
 
 impl Fixture {
@@ -43,7 +46,11 @@ impl Fixture {
             .prefix("rt")
             .tempdir_in(base)
             .unwrap();
-        Self { temp, model }
+        Self {
+            temp,
+            model_store: model.then(|| repo().join("build/g5a-model-store")),
+            budget: None,
+        }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -64,12 +71,13 @@ impl Fixture {
             .env_remove("RESUT_MEMORY_BUDGET_BYTES")
             .env(
                 "RESUT_MODEL_STORE_ROOT",
-                if self.model {
-                    repo().join("build/g5a-model-store")
-                } else {
-                    self.path("models")
-                },
+                self.model_store
+                    .clone()
+                    .unwrap_or_else(|| self.path("models")),
             );
+        if let Some(budget) = self.budget {
+            command.env("RESUT_MEMORY_BUDGET_BYTES", budget.to_string());
+        }
         command
     }
 
@@ -130,6 +138,36 @@ impl Fixture {
             .as_str()
             .unwrap()
             .into()
+    }
+
+    fn wait(&self, job: &str, code: i32) -> Value {
+        self.json(&["job", "wait", job, "--json"], code, "generation-result")
+    }
+
+    fn generate(&self, request: &Path) -> Value {
+        self.json(
+            &["generate", "--request", request.to_str().unwrap(), "--json"],
+            0,
+            "generation-result",
+        )
+    }
+
+    fn stopped_after_crash(&self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self
+            .cli(&["status", "--json"])
+            .output()
+            .is_ok_and(|output| {
+                serde_json::from_slice::<Value>(&output.stdout)
+                    .is_ok_and(|status| status["state"] == "stopped")
+            })
+        {
+            assert!(
+                Instant::now() < deadline,
+                "crashed daemon did not release its endpoint"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn state(&self, job: &str) -> Value {
@@ -403,6 +441,7 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
     let measurements = result["outcome"]["measurements"].as_array().unwrap();
     let metric = |name| measurements.iter().find(|m| m["metric"] == name);
     let active = metric("mlx_active_bytes").unwrap();
+    let cache = metric("mlx_cache_bytes").unwrap();
     let peak = metric("mlx_peak_bytes").unwrap();
     let estimate = metric("estimated_peak_bytes").unwrap();
     assert_eq!(peak["source"], "mlx_allocator");
@@ -410,6 +449,7 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
     assert_eq!(peak["observation"]["availability"], "measured");
     assert_eq!(peak["observation"]["method"]["aggregation"], "high_water");
     assert_eq!(active["observation"]["method"]["aggregation"], "instant");
+    assert_eq!(cache["observation"]["method"]["aggregation"], "instant");
     assert_eq!(estimate["observation"]["availability"], "estimated");
     let value = |m: &Value| m["observation"]["value"].as_f64().unwrap();
     let measured_bytes = value(peak);
@@ -467,7 +507,7 @@ fn public_flux_daemon_acceptance() {
         refusal["message"]
             .as_str()
             .unwrap()
-            .contains("estimated peak 106697198022 bytes (resident weights 14078577094,")
+            .contains("with requested model alone (resident weights 14078577094,")
     );
     let unsupported = fixture.request("unsupported.json", json!({"precision":"f16"}), 256, 256);
     let result = fixture.json(
@@ -698,25 +738,7 @@ fn public_flux_daemon_acceptance() {
     fixture.active(&orphan);
     let pending = fixture.detach(&pear);
     kill_peer(&fixture.stream());
-    // Wait until the old process has actually released its endpoint before restarting.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if fixture
-            .cli(&["status", "--json"])
-            .output()
-            .is_ok_and(|output| {
-                serde_json::from_slice::<Value>(&output.stdout)
-                    .is_ok_and(|value| value["state"] == "stopped")
-            })
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "crashed daemon did not release its endpoint"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
+    fixture.stopped_after_crash();
     fixture.start();
     for job in [&orphan, &pending] {
         assert_eq!(fixture.state(job), "interrupted");
@@ -728,4 +750,286 @@ fn public_flux_daemon_acceptance() {
     println!(
         "FLUX pear PNG SHA-256 {artifact_id}; original and repeated jobs used the same single resident load"
     );
+}
+
+fn at_model_load(
+    fixture: &Fixture,
+    path: &Path,
+) -> (Child, BufReader<std::process::ChildStdout>, String) {
+    let mut child = fixture
+        .cli(&[
+            "generate",
+            "--request",
+            path.to_str().unwrap(),
+            "--events",
+            "jsonl",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    for line in stdout.by_ref().lines() {
+        let event: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        check(&event, "job-event");
+        if event["event"]["stage"] == "model_load" {
+            return (child, stdout, event["job_id"].as_str().unwrap().into());
+        }
+    }
+    let status = child.wait().unwrap();
+    panic!("expected model_load event, client exited with {status}");
+}
+
+fn metric(result: &Value, metric: &str) -> f64 {
+    result["outcome"]["measurements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["metric"] == metric)
+        .unwrap()["observation"]["value"]
+        .as_f64()
+        .unwrap()
+}
+
+fn host_memory(label: &str) {
+    let output = Command::new("/usr/sbin/sysctl")
+        .args(["kern.memorystatus_vm_pressure_level", "vm.swapusage"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    println!("{label}\n{}", String::from_utf8_lossy(&output.stdout));
+}
+
+fn resized(fixture: &Fixture, original: &Path, name: &str, size: u32) -> PathBuf {
+    let mut request: Value = serde_json::from_slice(&fs::read(original).unwrap()).unwrap();
+    request["width"] = size.into();
+    request["height"] = size.into();
+    let path = fixture.path(name);
+    fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+    path
+}
+
+fn valid_png(fixture: &Fixture, result: &Value, size: u32) -> Vec<u8> {
+    let artifact = &result["outcome"]["outputs"][0];
+    let path = fixture.path(&format!(
+        "data/objects/{}.png",
+        artifact["id"].as_str().unwrap()
+    ));
+    let output = Command::new("/usr/bin/sips")
+        .args(["-g", "format", "-g", "pixelWidth", "-g", "pixelHeight"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let info = String::from_utf8_lossy(&output.stdout);
+    for expected in [
+        String::from("format: png"),
+        format!("pixelWidth: {size}"),
+        format!("pixelHeight: {size}"),
+    ] {
+        assert!(info.contains(&expected), "{info}");
+    }
+    fs::read(&path).unwrap()
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
+fn public_two_model_daemon_acceptance() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    const FLUX_BYTES: f64 = 14_078_577_094.0;
+    const Z_BYTES: f64 = 20_252_118_470.0;
+    let mut fixture = Fixture::new(false);
+    fixture.model_store = Some(repo().join("build/g6a-model-store"));
+    let flux = repo().join("tests/fixtures/g5c/pear.json");
+    let z = repo().join("tests/fixtures/g6c/pear-z-image.json");
+    host_memory("Before Z-Image serving runs");
+    fixture.start();
+
+    let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
+    let z_capability = &capabilities["models"][1];
+    assert_eq!(z_capability["model"], Z_MODEL);
+    assert_eq!(z_capability["revision"], Z_REVISION);
+    assert_eq!(z_capability["state"], "available");
+    assert_eq!(
+        z_capability["width"],
+        json!({"min":256,"max":2048,"multiple_of":16})
+    );
+    assert_eq!(z_capability["height"], z_capability["width"]);
+    assert_eq!(z_capability["guidance"], json!({"min":0.0,"max":0.0}));
+    assert_eq!(z_capability["steps"], json!({"min":2,"max":50}));
+    assert_eq!(z_capability["schedulers"], json!(["z_image_euler"]));
+    let page = fixture.json(
+        &["model", "list", "--limit", "1", "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(page["reply"]["models"][0]["model"], MODEL);
+    let cursor = page["reply"]["next_cursor"].as_str().unwrap();
+    let page = fixture.json(
+        &["model", "list", "--cursor", cursor, "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(page["reply"]["models"][0]["model"], Z_MODEL);
+
+    let first = fixture.detach(&flux);
+    fixture.active(&first);
+    let second = fixture.detach(&z);
+    let third = fixture.detach(&flux);
+    let queued = fixture.json(&["job", "list", "--json"], 0, "ipc-response");
+    let jobs = queued["reply"]["jobs"].as_array().unwrap();
+    assert_eq!(
+        jobs.iter()
+            .map(|job| job["job_id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [&first, &second, &third]
+    );
+    assert_eq!(jobs[0]["state"], "running");
+    assert_eq!(jobs[1]["state"], "queued");
+    assert_eq!(jobs[2]["state"], "queued");
+    let status = fixture.json(&["status", "--json"], 0, "daemon-status");
+    assert_eq!(status["active_job"], first);
+    assert_eq!(status["waiting_jobs"], 2);
+
+    let first = fixture.wait(&first, 0);
+    let second = fixture.wait(&second, 0);
+    let third = fixture.wait(&third, 0);
+    check_allocator_peak(&first, 256, true);
+    check_allocator_peak(&second, 256, true);
+    check_allocator_peak(&third, 256, false);
+    assert_eq!(metric(&first, "resident_weights_bytes"), FLUX_BYTES);
+    for result in [&second, &third] {
+        assert_eq!(
+            metric(result, "resident_weights_bytes"),
+            FLUX_BYTES + Z_BYTES
+        );
+        assert_eq!(metric(result, "model_loads"), 1.0);
+    }
+    assert_eq!(metric(&second, "retained_other_model_bytes"), FLUX_BYTES);
+    assert_eq!(metric(&third, "retained_other_model_bytes"), Z_BYTES);
+    assert_eq!(first["outcome"]["outputs"], third["outcome"]["outputs"]);
+    assert_eq!(second["outcome"]["effective_settings"]["steps"], 9);
+    assert_eq!(second["outcome"]["effective_settings"]["guidance"], 0.0);
+    assert_eq!(
+        second["outcome"]["effective_settings"]["scheduler"],
+        "z_image_euler"
+    );
+    let flux_png = valid_png(&fixture, &first, 256);
+    let z_png = valid_png(&fixture, &second, 256);
+    assert_ne!(flux_png, z_png);
+    let z_repeat = fixture.generate(&z);
+    check_allocator_peak(&z_repeat, 256, false);
+    assert_eq!(z_repeat["outcome"]["outputs"], second["outcome"]["outputs"]);
+    assert_eq!(valid_png(&fixture, &z_repeat, 256), z_png);
+    println!(
+        "Z-Image pear PNG SHA-256 {}",
+        second["outcome"]["outputs"][0]["sha256"]
+    );
+
+    let too_large = resized(&fixture, &z, "refuse.json", 2048);
+    let error = fixture.json(
+        &[
+            "generate",
+            "--request",
+            too_large.to_str().unwrap(),
+            "--detach",
+            "--json",
+        ],
+        7,
+        "structured-error",
+    );
+    assert_eq!(error["code"], "resource_refused");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("additional resident weights 14078577094"),
+        "{error}"
+    );
+    println!("Combined residency refusal {message}");
+    let jobs = fixture.json(&["job", "list", "--json"], 0, "ipc-response");
+    assert_eq!(jobs["reply"]["jobs"].as_array().unwrap().len(), 4);
+    let flux_large = resized(&fixture, &flux, "large-flux.json", 1536);
+    let large_job = fixture.detach(&flux_large);
+    fixture.active(&large_job);
+    let queued_switch = fixture.detach(&z);
+    assert_eq!(fixture.state(&queued_switch), "queued");
+    let cancelled = fixture.json(
+        &["job", "cancel", &queued_switch, "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(cancelled["reply"]["job"]["state"], "cancelled");
+    assert_eq!(
+        fixture.wait(&queued_switch, 6)["outcome"]["state"],
+        "cancelled"
+    );
+    let after_refusal = fixture.wait(&large_job, 0);
+    check_allocator_peak(&after_refusal, 1536, false);
+    assert_eq!(
+        metric(&after_refusal, "unloaded_other_model_bytes"),
+        Z_BYTES
+    );
+    assert_eq!(metric(&after_refusal, "resident_weights_bytes"), FLUX_BYTES);
+
+    let z_large = resized(&fixture, &z, "large-z.json", 1536);
+    let (mut client, stdout, switching) = at_model_load(&fixture, &z_large);
+    let response = fixture.json(
+        &["model", "inspect", MODEL, "--revision", REVISION, "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(response["reply"]["model"]["state"], "available");
+    let cancelled = fixture.json(&["job", "cancel", &switching, "--json"], 0, "ipc-response");
+    assert_eq!(cancelled["reply"]["job"]["state"], "cancelling");
+    let last: Value = serde_json::from_str(&stdout.lines().last().unwrap().unwrap()).unwrap();
+    assert_eq!(last["event"]["result"]["outcome"]["state"], "cancelled");
+    assert_eq!(client.wait().unwrap().code(), Some(6));
+    let z_after_cancel = fixture.generate(&z_large);
+    check_allocator_peak(&z_after_cancel, 1536, true);
+    valid_png(&fixture, &z_after_cancel, 1536);
+
+    let (mut client, stdout, orphan) = at_model_load(&fixture, &flux);
+    let pending = fixture.detach(&z);
+    assert_eq!(fixture.state(&pending), "queued");
+    kill_peer(&fixture.stream());
+    drop(stdout);
+    client.wait().unwrap();
+    fixture.stopped_after_crash();
+    fixture.start();
+    for job in [&orphan, &pending] {
+        assert_eq!(fixture.state(job), "interrupted");
+        assert_eq!(
+            fixture.wait(job, 6)["outcome"]["error"]["code"],
+            "interrupted"
+        );
+    }
+    assert_eq!(valid_png(&fixture, &second, 256), z_png);
+    fixture.stop();
+    host_memory("After Z-Image serving runs and daemon stop");
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
+fn public_flux_2048_with_explicit_budget() {
+    public_2048("tests/fixtures/g5c/pear.json", 56 << 30);
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
+fn public_z_image_2048_with_explicit_budget() {
+    public_2048("tests/fixtures/g6c/pear-z-image.json", 61 << 30);
+}
+
+fn public_2048(workload: &str, budget: u64) {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let mut fixture = Fixture::new(false);
+    fixture.model_store = Some(repo().join("build/g6a-model-store"));
+    fixture.budget = Some(budget);
+    host_memory(&format!("Before 2048 job at budget {budget}"));
+    fixture.start();
+    let pear = repo().join(workload);
+    let large = resized(&fixture, &pear, "large.json", 2048);
+    let result = fixture.generate(&large);
+    check_allocator_peak(&result, 2048, true);
+    valid_png(&fixture, &result, 2048);
+    fixture.stop();
+    host_memory("After 2048 job and daemon stop");
 }

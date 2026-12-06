@@ -9,7 +9,8 @@ and Z-Image-Turbo, BF16 reference first.
 
 The [G4 public contracts](schemas/README.md) include Engine-owned JSON Schemas,
 Rust types, state machines and labelled conformance fixtures. The `resut`
-CLI manages the pinned FLUX.2 Klein 4B and Z-Image-Turbo bundles offline.
+CLI manages the pinned FLUX.2 Klein 4B and Z-Image-Turbo bundles offline
+and serves both through the local daemon.
 Runtime milestones are tracked in [PLAN.md](PLAN.md).
 
 The internal `resut-flux` and `resut-z-image` crates run the pinned BF16
@@ -20,20 +21,28 @@ Pipeline verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
 ## Generate the pear workload through the CLI
 
 From the checkout root, prepare the documented [native environment](#development-checks)
-and build the two sibling executables. Use the already imported and converted
-FLUX store. On the reference checkout the retained G5a store is at
-`build/g5a-model-store`; omit its override to use the default store.
+and build the two sibling executables. Use a single local store containing
+both imported and converted bundles. The reference checkout's verified
+store is `build/g6a-model-store`. Omit the override to use the default store.
+On the shared reference Mac, hold `lockf ../logs/gpu.lock`
+around the entire generation sequence, including daemon stop.
 
 ```sh
 . ./tools/native/env.sh
 cargo build --locked --release -p resut
-export RESUT_MODEL_STORE_ROOT="$PWD/build/g5a-model-store"
-export RESUT_DATA_ROOT="$PWD/build/g5c-pear-data"
-export RESUT_RUNTIME_ROOT="$PWD/build/g5c-pear-run"
+export RESUT_MODEL_STORE_ROOT="$PWD/build/g6a-model-store"
+export RESUT_DATA_ROOT="$PWD/build/g6c-pear-data"
+export RESUT_RUNTIME_ROOT="$PWD/build/g6c-pear-run"
 resut_cli="$PWD/build/target/release/resut"
+flux_pear="$PWD/tests/fixtures/g5c/pear.json"
+z_pear="$PWD/tests/fixtures/g6c/pear-z-image.json"
 
 "$resut_cli" start --json
-"$resut_cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json
+"$resut_cli" generate --request "$flux_pear" --json
+"$resut_cli" generate --request "$flux_pear" --json
+"$resut_cli" generate --request "$z_pear" --json
+"$resut_cli" generate --request "$z_pear" --json
+"$resut_cli" generate --request "$flux_pear" --json
 "$resut_cli" stop --json
 ```
 
@@ -45,8 +54,15 @@ daemon is running. Managed output and job records survive a clean stop.
 The result reports the measured MLX allocator high-water mark as
 `mlx_peak_bytes`, including model load on a cold job. The result also
 reports end-of-job active and cached bytes and the admission estimate.
-An external cold/warm harness can issue the same request twice between a
-single start and stop to exercise the resident model.
+For external CLI measurements, the sequence covers cold FLUX, warm FLUX,
+the switch to Z-Image, warm Z-Image and the switch back with both models
+resident. For cold Z-Image, start a fresh daemon and reverse the request
+order. Use the same budget in both runs and record it with the results.
+Use `status --json`, `model list --json` and the generation results
+to identify daemon readiness, residency and allocator scope. Prefix each
+blocking `generate` with `/usr/bin/time -p` for elapsed CLI time and sample
+the `resutd` process separately for system memory. The result's MLX
+high-water mark measures the allocator inside that daemon.
 
 `generate --detach --json` returns the job ID immediately.
 `job list --json`, `job status ID --json`, `job wait ID --json` and
@@ -63,10 +79,20 @@ override paths with private, user-owned roots and physical directory
 components. The runtime socket path must
 fit macOS `sockaddr_un`. The start command inherits daemon settings.
 `RESUT_MEMORY_BUDGET_BYTES` sets the admission budget (default 75% of physical
-memory). `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
+memory). Switching is driven by the pinned model and revision in the
+request. The daemon keeps the other resident model when its full weights
+and the requested peak fit together, or unloads it before allocating
+for the next job. If the requested job exceeds the budget on its own,
+the daemon refuses admission before creating a job.
+On the 64 GiB reference Mac, both 2048 × 2048 workloads exceed the
+default admission budget. The registered maximum was verified at
+explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
+[Measured peaks and budget decision](docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
+
+`RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
 default limits of 16 waiting jobs and 32 connections.
 [Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).
-[Memory and seed decision](docs/adr/0012-flux-memory-and-seed.md).
+[Two-model residency, memory and seed decision](docs/adr/0015-two-model-serving.md).
 
 ## Offline model store
 
@@ -111,7 +137,7 @@ store="$PWD/build/g6a-model-store"
 The model becomes `available` after conversion. Offline list and inspect
 verify committed files by SHA-256. Use `--store-root` to select offline
 catalog discovery while the daemon is running. Live daemon discovery reports
-the FLUX generation profile and its residency. Full verification runs
+both generation profiles and their residency. Full verification runs
 before model load. Stop the daemon before mutating its leased store. `resut model remove MODEL --revision SHA` removes the originals
 and conversion for the specified revision from the Engine store. Add
 `--json` to any model operation for the public machine contract.
@@ -154,18 +180,20 @@ store integrity, CLI model management and exact pipeline fixtures on the
 CPU. The native dependency build uses the repository-local Metal compiler
 wrapper. [Metal build decision](docs/adr/0005-metal-shader-build.md).
 
-Run the opt-in tiers on the reference M5 Pro Mac. The synthetic GPU check
+Run the opt-in tiers on the reference M5 Pro Mac under the shared GPU lock.
+The synthetic GPU check
 uses no weights. The model tests read the retained stores at
 `build/g5a-model-store` and `build/g6a-model-store`. Full acceptance also
 requires the approved G3a handoff for both models under `artifacts/g3a/`,
-including its manifest and original BF16 and FP32 tensors. The combined
-command runs both model suites serially.
+including its manifest and original BF16 and FP32 tensors.
 
 ```sh
-RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture
-RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model verified_store_smoke -- --ignored --nocapture
-RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture
-RESUT_GPU_TESTS=1 cargo test --locked --release -p resut --test daemon public_flux_daemon_acceptance -- --ignored --nocapture
+export RESUT_GPU_TESTS=1
+resut_gpu_lock=../logs/gpu.lock
+lockf "$resut_gpu_lock" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
+lockf "$resut_gpu_lock" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
+lockf "$resut_gpu_lock" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
+lockf "$resut_gpu_lock" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
 ```
 
 ## License

@@ -3,6 +3,7 @@
 
 mod denoiser;
 mod inputs;
+pub mod service;
 
 use std::path::{Path, PathBuf};
 
@@ -78,6 +79,13 @@ impl Pipeline {
             transformer: load(TRANSFORMER_SHARDS)?,
             vae: load(&["vae/diffusion_pytorch_model.safetensors"])?,
         })
+    }
+
+    fn materialize_weights(&self, mut checkpoint: impl FnMut() -> Result<()>) -> Result<()> {
+        for weights in [&self.text, &self.transformer, &self.vae] {
+            weights.materialize(&mut checkpoint)?;
+        }
+        Ok(())
     }
 
     pub fn encode(&self, input: &ConditioningInput) -> Result<Array> {

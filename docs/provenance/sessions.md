@@ -711,3 +711,34 @@ the change. Schema 5 has SHA-256
 | `tests/fixtures/r2/bf16-boundaries.json` | `c2649d5cc206bb1fd1428ff1ad97999fe5d75f668cf13ee7b793f4cc509c0179` |
 | `tests/fixtures/r2/fp32-blocks.tsv` | `a44e260ac3594022d481ef310a1c03344f052ec2ba16d7ae6659a8a4458ac253` |
 | `tests/fixtures/r2/fp32-first-evaluation.json` | `4777d8ff2901b31f3a7fee84b2889c6ef9ef3364b02bc8e8832786465a4fae72` |
+
+## 2026-12-06 — G6c implementation session
+
+- **Session ID.** `g6c-implementation-2026-12-06`.
+- **Role and scope.** Implementer/tester for G6c on `m/g6c-zimage-serving`
+  from `c0d469dcf776f723625d4841b9720bcf7b1d45e8`. The user authorized
+  unsandboxed access for Metal work. GPU commands use the shared GPU lock.
+- **Inputs.** User assignment, AGENTS.md, README, PLAN, relevant runtime
+  and acceptance requirements, verification and ADR records, the Engine
+  workspace sources and tests, project/Rust/Cargo skills, and the sanitized
+  inputs below. The pinned G6a and G5a model stores were read-only inputs.
+- **Boundary and exposure.** Product work stayed in the Engine checkout.
+  No research workspace, reference source, research worktree or client
+  source was opened. No new models were acquired. No accidental restricted
+  exposure was observed.
+- **Outgoing artifact.** Candidate and verification results are tracked
+  in [PLAN.md](../../PLAN.md) and [RESULTS.md](../validation/RESULTS.md).
+  The Engine-owned `tests/fixtures/g6c/pear-z-image.json` request has
+  SHA-256 `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a`.
+
+| Received handoff | SHA-256 |
+| --- | --- |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/z-image-turbo.md` | `2430f8aea7bff7dd99965cc3fa92a7b7c6d19543c3f86ec8097682002413ba06` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/validation/tolerances.toml` | `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+| `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |

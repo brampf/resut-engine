@@ -9,7 +9,7 @@ use rustix::fs::{self as at, AtFlags, Mode, OFlags};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    backend::MemoryPlan,
+    admission::MemoryPlan,
     sqlite::{Db, quote},
 };
 use crate::{
@@ -113,6 +113,14 @@ impl Store {
             }
             _ => return Err(io::Error::other("unsupported job index revision")),
         }
+        // Revision 1 readers use named columns. A nullable extension preserves
+        // their job records and leaves existing rows readable in both builds.
+        if db
+            .query("SELECT name FROM pragma_table_info('jobs') WHERE name='residency_plan'")?
+            .is_empty()
+        {
+            db.exec("ALTER TABLE jobs ADD COLUMN residency_plan TEXT")?;
+        }
         let objects = directory(&root.join("objects"), true)?;
         let store = Self {
             db,
@@ -147,6 +155,19 @@ impl Store {
         self.db.exec(&format!(
             "UPDATE jobs SET {fields} WHERE id={}",
             quote(record.snapshot.job_id.as_str())
+        ))
+    }
+
+    pub fn record_plan(&self, record: &Record) -> io::Result<()> {
+        let decision = serde_json::json!({
+            "decision": record.plan.residency,
+            "other_weights_bytes": record.plan.other_bytes,
+        });
+        self.db.exec(&format!(
+            "UPDATE jobs SET record={}, residency_plan={} WHERE id={}",
+            quote(&serde_json::to_string(record)?),
+            quote(&decision.to_string()),
+            quote(record.snapshot.job_id.as_str()),
         ))
     }
 

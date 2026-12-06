@@ -1,0 +1,12 @@
+{
+  "request_revision": 1,
+  "task": "text_to_image",
+  "model": "Tongyi-MAI/Z-Image-Turbo",
+  "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
+  "prompt": "A green pear on a white ceramic plate, side view, soft daylight.",
+  "width": 256,
+  "height": 256,
+  "seed": "000000000000002a",
+  "profile": "reference",
+  "parameters": {}
+}

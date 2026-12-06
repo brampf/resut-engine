@@ -69,6 +69,7 @@ fn daemon_transport_and_jobs_do_not_own_model_math() {
         "wire.rs",
         "lib.rs",
         "runtime/mod.rs",
+        "runtime/admission.rs",
         "runtime/jobs.rs",
         "runtime/store.rs",
         "runtime/host.rs",
@@ -90,17 +91,27 @@ fn model_profiles_share_blocks_without_depending_on_each_other() {
         assert!(!manifest.contains(other), "{profile} depends on {other}");
     }
 
-    let daemon_manifest = fs::read_to_string(crates.join("daemon/Cargo.toml")).unwrap();
-    assert!(!daemon_manifest.contains("resut-model-mlx"));
+    let daemon = crates.join("daemon");
+    let daemon_manifest = fs::read_to_string(daemon.join("Cargo.toml")).unwrap();
+    assert!(!daemon_manifest.contains("mlx-rs"));
+    let assembly = fs::read_to_string(daemon.join("src/runtime/backend.rs")).unwrap();
+    for forbidden in [
+        "bfloat16",
+        "rotary",
+        "denoiser",
+        "packed_latent",
+        "rgb",
+        "pixel",
+    ] {
+        assert!(
+            !assembly.contains(forbidden),
+            "backend assembly contains {forbidden}"
+        );
+    }
 
     let support = crates.join("model-mlx");
     let manifest = fs::read_to_string(support.join("Cargo.toml")).unwrap();
-    for forbidden in [
-        "resut-flux",
-        "resut-z-image",
-        "resut-model-store",
-        "resut-contracts",
-    ] {
+    for forbidden in ["resut-flux", "resut-z-image", "resut-model-store"] {
         assert!(
             !manifest.contains(forbidden),
             "shared model code depends on {forbidden}"

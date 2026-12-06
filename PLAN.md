@@ -579,7 +579,22 @@ user. G6c and R2 run in parallel (user: "Both").
 
 ## G6c — Serve Z-Image through the daemon and CLI, model switching and admission
 
-- **Status:** in-progress (started 2026-12-06 on the user's instruction) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Status:** done (Claude review 2026-12-06: approved; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Candidate:** `4c4840388811f654f353570347775fae0fb02196`. 
+- **Checks:** Pure tier passed formatting, all-target Clippy and the full workspace
+  suite (37 tests passed). The serialized opt-in tiers passed the synthetic Metal
+  test, both frozen schema 5 reference suites, the FLUX smoke and Z-Image
+  diagnostics, and four public CLI model tests, including alternating-model
+  lifecycle and both 2048 peak measurements.
+- **Limits:** 2048 stays in capabilities with budget-based refusal at the default
+  48 GiB. Successful 2048 runs used explicit 56 GiB (FLUX) and 61 GiB (Z-Image)
+  budgets on the reference Mac. External cold/warm/switch timing and
+  process-memory measurement remains with the reviewer. Serving ended at
+  normal pressure with lower swap usage. The preliminary combined numerical
+  replay saw a host-wide swap increase. Physical pressure and disk-full
+  stress remain outside the milestone.
+- **Evidence:** [G6c verification](docs/validation/RESULTS.md#g6c-two-model-daemon-serving)
+  and [residency decision](docs/adr/0015-two-model-serving.md).
 - **Outcome:** `resut generate` produces Z-Image and FLUX PNGs through the same daemon,
   with explicit model switching and memory admission that accounts for both models.
 - **Do:** register the Z-Image profile in capabilities (sizes, steps, scheduler,
@@ -611,6 +626,27 @@ user. G6c and R2 run in parallel (user: "Both").
 - **Stop:** physical memory-pressure and disk-full stress stay out of scope unless the
   user asks; any change to frozen tolerances, confirmed requirements or the advertised
   public limits beyond the 2048 decision above goes to the user.
+- **Claude review (2026-12-06), candidate `a08c410` (code `4c48403`):** approved, no
+  blocking findings. Admission refuses before allocation at submit and re-plans at
+  FIFO dispatch; a switch unloads the other model and clears the cache before load;
+  the high-water mark spans starting residency, load and inference; the decision is
+  persisted in an additive column (ADR 0015). Reviewer suite on the reference Mac:
+  fmt, all-target Clippy, `cargo test --workspace`, and with `RESUT_GPU_TESTS=1` both
+  G3a model suites and all four public CLI tests (two-model lifecycle, FLUX lifecycle,
+  both explicit-budget 2048 runs) pass.
+  **External CLI-only measurement** (pear 256², release build `a08c410` dirty=false,
+  `logs/G6c-measure/`, outside the repo). Default budget: cold FLUX 12.7 s, warm FLUX
+  1.4 s, cold Z-Image with FLUX retained 25.1 s, warm Z-Image 3.2 s, switch back to
+  FLUX with both resident 1.6 s; fresh daemon cold Z-Image 22.8 s, warm 2.6 s, cold
+  FLUX with Z-Image retained 14.5 s. Forced unload at a 30 GiB budget: FLUX → Z-Image
+  23.3 s, Z-Image → FLUX 13.3 s, each switch recording the unloaded bytes and never
+  holding both. Peak `resutd` RSS 20–25 GB; phys_footprint 14 GB (FLUX), 20 GB
+  (Z-Image), 33 GB (both). Every measured MLX peak stayed below its estimate.
+  Memory pressure stayed normal; swap 4,720 → 4,704 MiB across all runs, so the G2
+  Z-Image swap-recovery concern did not reproduce on CLI serving (the host-wide
+  increase during the combined AT-02 replay stays recorded as a Benchmark finding).
+  G6 stays open pending R2 round 2 (the user chose "Investigate further" on the
+  residual FP32 gap).
 
 ## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
 
