@@ -711,3 +711,45 @@ the change. Schema 5 has SHA-256
 | `tests/fixtures/r2/bf16-boundaries.json` | `c2649d5cc206bb1fd1428ff1ad97999fe5d75f668cf13ee7b793f4cc509c0179` |
 | `tests/fixtures/r2/fp32-blocks.tsv` | `a44e260ac3594022d481ef310a1c03344f052ec2ba16d7ae6659a8a4458ac253` |
 | `tests/fixtures/r2/fp32-first-evaluation.json` | `4777d8ff2901b31f3a7fee84b2889c6ef9ef3364b02bc8e8832786465a4fae72` |
+
+### R2 round 2 (2026-12-06)
+
+- The same RESEARCHER / SPECIFIER continued on
+  `r/r2-zimage-fp32-gap` from the reviewed round-1 merge
+  `c0d469dcf776f723625d4841b9720bcf7b1d45e8` after the user requested
+  further investigation. Inputs read included the R2 findings,
+  fixture indexes, retained capture tensors and diagnostic tooling,
+  the G3a manifest, environment receipts, original and replay
+  tensors, the pinned reference transformer and normalization
+  implementation, and the Engine's denoiser and MLX interfaces.
+- The reference ran in the existing pinned G3 oracle environment
+  against the same local checkpoint. The MLX diagnostic used
+  the read-only G6a original transformer shards and a detached
+  research copy of the Engine at the round-1 merge. The main
+  checkout, G6c branch and build products remained read-only.
+  The session acquired no new dependencies or weights. Source
+  access was intentional and confined to the research role, with
+  no accidental exposure or cross-role transfer observed.
+- Model-tier work ran on the reference Apple M5 Pro, 64 GiB,
+  macOS 27.2.1 (26B131), with PyTorch 2.10.0, Diffusers 0.37.1 and
+  MLX 0.32.2 via mlx-rs 0.34.0. All Metal model commands held the
+  shared GPU lock. Lock pathname turnover briefly overlapped two
+  CPU-only probes. The auxiliary probe was stopped, the queued
+  commands were restarted with an inode check, and the CPU replays
+  were repeated serially. Both full CPU outputs matched
+  byte-for-byte for every case.
+- The local `research/r2/round2` directory retained 43 raw tensor
+  files totaling 2,772,465,562 bytes (2.58 GiB), plus receipts,
+  logs and research instrumentation. The tensors include selected
+  first-image-refiner, joint-block and final-layer observations,
+  attention length inputs and FP64 targets, and the full-evaluation
+  outputs. A local SHA-256 inventory covers the evidence. The
+  scratch Cargo target was cleaned. The G3a manifest and schema 5
+  tolerance hashes retain their round-1 values.
+
+| Round-2 handoff | SHA-256 |
+| --- | --- |
+| `docs/validation/R2-zimage-fp32-gap.md` | `4003124cdf1621c40b986cda16ead27ecdd0749993ee447a4d9149d525ff98bb` |
+| `tests/fixtures/r2/fp32-round2-blocks.tsv` | `1b7712e3d46cae27f89514bb9883bc24cf81555caaccf6c6b9226c55a9e49723` |
+| `tests/fixtures/r2/fp32-round2-summary.json` | `5ccfd626d3ee4a3d004b3cf93bc63717d3c3966fc8819465571e4fa6c3f10d1f` |
+| Local round-2 evidence inventory | `ac060d670b0bf79f4f1fff2ecdd5cf88db03d50c60d5108944b840b55047d550` |

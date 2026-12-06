@@ -165,3 +165,222 @@ reference assets and G6a store were opened read-only. CPU-side
 checks verified the input manifest, phase fingerprints, decoder
 words and fixture contents. No crate or tolerance changes are in
 the handoff. [Provenance](../provenance/sessions.md).
+
+## Round 2 — TF32-disabled FP32 residual
+
+The scope is the first denoiser evaluation of the same G3a pear,
+boat and pitcher inputs. The frame, caption conditioning, timestep and
+original FP32 transformer parameters come from the pinned handoff.
+The three captured streams use 256, 320 and 4,096 image tokens,
+respectively, and 32 aligned caption tokens each. The actual caption
+lengths are 23, 24 and 28.
+
+### FP32 comparison design
+
+The stored native PyTorch MPS output is the common anchor. The
+separate retained G3a replay matches its first-call inputs and output
+byte-for-byte in all three cases. This provides a repeatability check
+for one pinned configuration. The other arms measure differences
+between valid FP32 computations:
+
+- Native PyTorch CPU execution evaluates the same denoiser in FP32
+  using the same weights and inputs.
+- Explicit MPS attention uses FP32 query-key products, score scaling,
+  softmax and weight-value products. Query tiles preserve the full
+  key and value spans.
+- Split affine evaluation sums two FP32 partial dot products and
+  adds the same bias. A separate arm also partitions the attention
+  keys into two groups, using a common maximum for the exponentials
+  and combining both sums and weighted numerators before division.
+- A fixed-input joint block probe also splits the FP32 sum of
+  squares across two feature groups for the RMS norms.
+
+For full evaluations, each arm propagates its own activations.
+For fixed-input block replays, each arm starts from the same
+captured block input, phases, mask eligibility and conditioning.
+The measured reference radius is the greatest observed distance to
+native MPS among the reference arms. The reference diameter is the
+greatest pairwise distance among those arms. Both exclude the Engine.
+These are workload-specific measurements on the reference Mac,
+with no implication of a universal cross-backend error limit.
+
+### Output bound
+
+The Engine with TF32 disabled falls within the measured
+reference radius for both metrics in all three original cases.
+The controls that set each radius can differ by metric.
+
+| Case | Engine RMSE | Reference RMSE radius | Engine maximum absolute error | Reference maximum absolute radius |
+| --- | ---: | ---: | ---: | ---: |
+| pear | 9.513e-6 | 1.192e-5 | 9.501e-5 | 1.218e-4 |
+| boat | 3.355e-6 | 3.814e-6 | 4.487e-5 | 4.974e-5 |
+| pitcher | 1.912e-5 | 2.197e-5 | 3.154e-4 | 3.372e-4 |
+
+CPU versus MPS for pitcher gives `1.114e-5` RMSE and
+`3.262e-4` maximum absolute error. Changing attention alone on MPS
+gives `9.047e-6` RMSE. Changing the affine reduction alone gives
+`2.080e-5` RMSE, and changing both gives `2.197e-5`. This explains
+why an attention-only comparison understated the observed FP32
+spread. The bound is based on independent arithmetic orders and
+devices. It requires no run-to-run variation of the native witness.
+Both native CPU executions also match one another byte-for-byte.
+
+### First local differences
+
+The first exceedance in the free runs is in the image rotary phase
+lanes. All measured reference order arms reuse the same phases.
+The Engine's different angle rounding gives cosine-lane RMSE of
+`6.31e-8` to `1.51e-7`. The round-1 phase substitution left a
+first-output gap of comparable magnitude.
+
+With the same phase and block inputs, the first exceedance is the
+image refiner block 0 input to attention, after RMS normalization
+and modulation. Its RMSE is `1.32e-7` to `1.35e-7` versus
+`8.38e-8` to `8.39e-8` for the largest measured local reference
+control. The raw MLP output in that block also exceeds the MPS
+controls. Fixing the MLP input gives bit-identical first two affine
+projections to native MPS and a SwiGLU relative L₂ error below
+`2.88e-8`. Fixing the SwiGLU result as well isolates the
+10,240-term output projection. That output matches PyTorch CPU
+byte-for-byte in all three cases and differs from native MPS by
+about `7.1e-3` RMSE, or `1.07e-6` relative L₂. The largest
+projection difference in each case occurs at feature 1,238, at
+native MPS magnitudes of about 83,500 to 110,100. An FP64 dot
+product at each of those coordinates confirms that MPS is closer
+there. The saved probe identifies an early affine
+reduction-order difference shared by the Engine and the CPU
+reference.
+
+The table gives the first **block outputs** strictly exceeding
+the largest reference control measured at that boundary. Free
+and fixed comparisons are separate. A crossing compares sampled
+orders at one boundary and may be as small as a few FP32 words.
+
+| Case | Free RMSE | Free maximum absolute | Fixed-input RMSE | Fixed-input maximum absolute |
+| --- | --- | --- | --- | --- |
+| pear | joint 8 | joint 10 | joint 2 | joint 2 |
+| boat | joint 14 | joint 19 | joint 2 | joint 2 |
+| pitcher | image refiner 1 | joint 11 | caption refiner 1 | joint 0 |
+
+For example, the first free pitcher block-output RMSE crossing is
+`1.964e-7` versus `1.899e-7`. The later amplification is much
+larger in absolute terms. Some intermediate outputs exceed the
+measured local controls even when the final output is inside the
+full-evaluation bound.
+
+### Depth and concentration
+
+Pitcher's cumulative error grows unevenly. Its joint-block output
+RMSE goes from `1.955e-5` at block 19 to `4.041e-5` at block 20
+and `7.732e-5` at block 21. The CPU replay shows a similar jump
+from `1.600e-5` to `4.24e-5` and `7.97e-5`. At joint block 21
+the largest errors in both paths occur at image token 1,282,
+feature 85, where the reference activation is about 1,049.
+That single token accounts for 86% of the squared Engine error at
+the block output. The caption span accounts for about 0.5%.
+The profile then spreads across more features by the last joint
+block. Large activations alone are insufficient to predict error.
+The three cases have similar maximum reference magnitudes at
+block 21, around 6,770 to 6,810, while pitcher has a much larger
+error concentrated at a different location.
+
+Resetting to the captured input at every block reduces the Engine's
+pitcher RMSE at blocks 20 and 21 to `2.933e-6` and `3.982e-6`.
+That is 14× and 19× below the corresponding cumulative errors.
+With a reset at block 29, RMSE is `8.469e-6` instead of
+`1.580e-4`. Fixing the final layer's hidden state and timestep
+gives `4.268e-7` RMSE on the image patch projection. Applying
+the native PyTorch final layer only to the image span reproduces
+the corresponding projection from the full joint span byte-for-byte.
+
+In the fixed-input block 20, Engine Q and K relative L₂ errors
+are `2.42e-7` and `2.40e-7` after head normalization and
+`2.46e-7` and `2.44e-7` after pair rotation. Holding the rotated
+Q and K and the V inputs byte-identical still produces an attention
+context RMSE of `6.999e-7`. The reference branch with explicit
+attention and the same block input gives context RMSE of `7.201e-7`.
+The fixed-input SwiGLU relative L₂ error is `3.96e-7`; the
+split-affine control gives `1.34e-6`. The Engine's large raw MLP
+output error is concentrated in large-magnitude caption values.
+With the MLP input pinned, its output RMSE is `1.781e-4`
+against a reference tensor RMS of 191, with 99.8% of the squared
+error in the caption span. The ensuing RMS-normalized output
+differs by `2.51e-6` relative L₂ on the fixed-input block,
+compared with `2.39e-6` in the split-affine arm. These probes
+show small errors at several operations and amplification when
+blocks propagate their own inputs.
+
+### Key count and case sensitivity
+
+The attention length probe uses four sampled heads and 16 fixed
+queries from pitcher joint block 20. It compares native and
+explicit attention against a CPU FP64 calculation rounded to FP32.
+The prefix series takes progressively more of the recorded keys
+and values. In the repeated series every one of the first 256
+keys and values has the same multiplicity, so the exact softmax
+weighted average is invariant. From 256 to 4,096 repeated keys,
+Engine RMSE against the FP64 calculation increases from
+`3.08e-7` to `1.29e-6`. Native PyTorch MPS increases from
+`3.30e-7` to `1.31e-6`, and the explicit MPS arm ends at
+`3.18e-7`. A 16× increase in key count can therefore raise
+accumulation error in this isolated calculation, with the
+observed increase depending on the selected kernel.
+
+Full denoiser error varies nonmonotonically with token count. Crop
+probes take the top-left portion of pitcher's stored latent and
+keep its caption and timestep. The caption swap keeps the original
+pitcher frame and timestep and uses pear's captured conditioning.
+The swap preserves the 32 aligned caption positions.
+
+| Pitcher probe | Image tokens | Engine RMSE vs native MPS | Split-affine MPS RMSE vs native MPS |
+| --- | ---: | ---: | ---: |
+| 256 × 256 | 256 | 4.513e-5 | 5.154e-5 |
+| 320 × 256 | 320 | 4.011e-5 | 3.678e-5 |
+| 512 × 512 | 1,024 | 1.454e-5 | 2.071e-5 |
+| 768 × 768 | 2,304 | 2.820e-5 | 2.633e-5 |
+| 1,024 × 1,024 | 4,096 | 1.912e-5 | 2.080e-5 |
+| 1,024 × 1,024, pear caption | 4,096 | 9.734e-6 | 4.718e-6 |
+
+Both smallest crops have more Engine error than the original
+full-frame pitcher. The caption swap roughly halves the error
+at the same total token count. The concentration in specific image
+features and the crop and caption controls support sensitivity
+to the particular activations in pitcher, with length-dependent
+rounding as one contributor. The crop series uses one reference
+order variant and probes sensitivity. The output bound above
+covers the three original fixtures.
+
+### Recommendation and handoff
+
+The measured first-output spread supports accepting the TF32-disabled
+diagnostic residual for the three original G3a inputs. The block
+probes did not isolate a structural or mathematical correction that
+would account for the remaining gap. The comparisons are limited
+to evaluation zero on the pinned stack. Later trajectory steps,
+other input cases and other hardware have no measured bound here.
+The decision to accept the residual for G6 remains with the user.
+
+- [Round 2 block comparisons](../../tests/fixtures/r2/fp32-round2-blocks.tsv)
+  give the complete free and fixed block-output series and the
+  selected operation comparisons. `fixed-joint20` measures
+  operations within block 20 with a shared block input.
+  `pinned-joint20` also fixes the immediate inputs to the named
+  branch or attention operation. `pinned-image0-mlp` uses the
+  recorded input to the image refiner MLP, with an additional
+  fixed SwiGLU result for its output projection. `fixed-final`
+  uses the captured final hidden state and timestep. `NA` denotes
+  a field outside the recorded probe. Flat indices use row-major order. Error
+  fractions are squared error in the named span, token or feature
+  divided by total squared error.
+- [Round 2 output and length controls](../../tests/fixtures/r2/fp32-round2-summary.json)
+  give the pairwise output distances, the native-MPS-centered radii
+  and reference diameters, the first image-refiner output projection
+  digests and FP64 samples, and the attention length probe.
+
+Model-tier checks ran on the same reference Apple M5 Pro as round 1
+with the same pinned PyTorch, Diffusers and MLX versions. The CPU
+reference used eight PyTorch threads and the MPS reference used
+one, with deterministic algorithms requested on both. The
+instrumented MLX output matched its unobserved replay byte-for-byte
+for all three cases. Pure checks verified the fixtures and handoff
+digests. [Provenance](../provenance/sessions.md).
