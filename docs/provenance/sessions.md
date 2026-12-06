@@ -630,3 +630,22 @@ precision wording has SHA-256
 `d879a5b7b9c0aa988c005da5970647dad25b7e6dd805e2390c6d6204d1e9dd6f`.
 The approved G3a manifest, R1 index and frozen tolerance file retain
 their recorded digests. See [review results](../validation/RESULTS.md#g6b-review-follow-up).
+
+### G6b bisect continuation (2026-12-06)
+
+The same IMPLEMENTATION session investigated Claude's changes-required
+review of `cebf122` and `0b40695`. Detached source copies under
+`build/g6b-bisect/` were populated from tracked Engine revisions.
+The runs used the pinned, offline native build and the same reference
+M5 Pro with unsandboxed access for Metal. The G6a store and G3a
+handoff remained read-only. The FP32 comparisons used original
+transformer shards from that verified store. The session read Engine
+source, the tracked R1 index and validation report, G3a capture
+metadata and tensors, and prior local evidence. It did not access
+the isolated research workspace, reference implementation source,
+client repositories or the Hugging Face model cache.
+
+The research-owned Z-Image spec was restored byte-for-byte to
+`0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d`.
+The original G3a manifest, R1 index and schema 4 tolerances retain
+their recorded digests. [Bisect and final verification](../validation/RESULTS.md#g6b-bisect-and-final-verification).
