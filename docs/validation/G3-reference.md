@@ -94,7 +94,7 @@ build/oracle/bin/python tools/oracle/summarize.py \
   --artifacts artifacts/g3a/replay --fixtures build/g3a-replay-fixtures \
   --tolerances build/g3a-replay-tolerances.toml
 diff -r tests/fixtures/reference build/g3a-replay-fixtures
-diff -u docs/validation/tolerances-proposed.toml build/g3a-replay-tolerances.toml
+diff -u docs/validation/tolerances.toml build/g3a-replay-tolerances.toml
 ```
 
 ## Verification contract
@@ -216,7 +216,7 @@ The primary MPS sweep completed all 18 cases across BF16, BF16 repeat
 and FP32 witness. All six BF16 repeat tensor files and PNGs matched the
 first BF16 run byte-for-byte. The four large-case images inspected in
 BF16 and FP32 show the blue pitcher, three lemons and window lighting.
-The [proposed TOML](tolerances-proposed.toml) applies a 25% margin to each
+The [proposed TOML](tolerances.toml) applies a 25% margin to each
 case's own stage distances. For example, the FLUX final RGB
 maximum channel-relative L₂ bars are about 0.054 for pear and 0.133 for pitcher.
 An independent full replay matched all six tracked fixture files, the
@@ -257,7 +257,7 @@ all 12 PNGs byte-for-byte.
 
 The table gives the largest BF16-to-FP32 observation in each family
 before the 25% margin. The proposal keeps separate bounds for each
-sampled denoiser and scheduler step. [Proposed tolerance file](tolerances-proposed.toml).
+sampled denoiser and scheduler step. [Proposed tolerance file](tolerances.toml).
 
 | Model | Stage family | Max absolute | RMSE | Cosine distance | Max channel relative L2 | P99 channel relative L2 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

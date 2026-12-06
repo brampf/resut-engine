@@ -1,7 +1,9 @@
-# G3a freeze candidate. See G3-reference.md for scope, gates and metric definitions.
+# Frozen G3 tolerances (frozen by the user 2026-12-06). See G3-reference.md for scope, gates
+# and metric definitions. Changing any gating bar requires an explicit user decision and a
+# new schema_version; teacher-forced bars stay pending-g5 until frozen after G5 measurements.
 schema_version = 3
-status = "proposed"
-decision = "needs-user"
+status = "frozen"
+decision = "approved by the user 2026-12-06"
 witness_multiplier = 1.25
 channel_norm_floor = 1e-12
 

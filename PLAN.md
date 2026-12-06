@@ -78,7 +78,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3 — Reference artifacts and proposed thresholds
 
-- **Status:** needs-user (tolerance freeze) · **Role:** Codex research session ·
+- **Status:** done (tolerances frozen by the user 2026-12-06) · **Role:** Codex research session ·
   **Branch:** `spike/g3`
 - **Outcome:** sanitized, independently runnable reference fixtures for both models and a
   proposed tolerance file, following [the verification strategy](docs/validation/verification-strategy.md).
@@ -91,7 +91,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   functional/mathematical specs per model in `docs/specs/` (no code, no source excerpts).
 - **Deliver:** `docs/specs/flux2-klein-4b.md`, `docs/specs/z-image-turbo.md`,
   `tests/fixtures/reference/` (small), full tensors in `artifacts/reference/` with a
-  manifest, `docs/validation/tolerances-proposed.toml`, `docs/validation/G3-reference.md`.
+  manifest, `docs/validation/tolerances.toml`, `docs/validation/G3-reference.md`.
 - **Acceptance:** fixtures regenerate deterministically from the documented command;
   exact stages are identical across repeat runs; specs pass Claude's sanitization review;
   tolerances set to `needs-user` for freezing.
@@ -99,7 +99,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   reference; reading reference source is permitted for this research role only and is
   recorded in `docs/provenance/sessions.md`.
 - **Result:** [G3 reference report](docs/validation/G3-reference.md) and
-  [proposed tolerances](docs/validation/tolerances-proposed.toml), candidate
+  [proposed tolerances](docs/validation/tolerances.toml), candidate
   `56c889d0f318b6d00049b40c662bfaa58e501f69`. Pure, GPU and model tiers ran
   on the reference Mac. The two BF16 runs per model and the separate BF16
   and FP32 regeneration matched the recorded reference data byte-for-byte.
@@ -129,7 +129,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3a — Tolerance amendments before freeze
 
-- **Status:** needs-user (tolerance freeze) · **Role:** Codex research session (same G3 context) ·
+- **Status:** done (frozen by the user 2026-12-06) · **Role:** Codex research session (same G3 context) ·
   **Branch:** `spike/g3a` (worktree `../worktrees/resut-engine-g3`)
 - **Decision (user, 2026-12-06):** freeze with amendments 1–3 from the G3 review.
 - **Do:**
@@ -143,7 +143,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
      which output it is compared with. Record the inputs needed in the fixtures/artifacts.
      Bars for these checks are set at G5 from the Engine's own measured BF16 deviation;
      state them as `pending-g5` in the file, not invented numbers.
-- **Deliver:** updated fixtures, `docs/validation/tolerances-proposed.toml` (schema version
+- **Deliver:** updated fixtures, `docs/validation/tolerances.toml` (schema version
   bump if needed), `docs/validation/G3-reference.md`, sessions entry with handoff hashes.
 - **Acceptance:** deterministic replay still byte-identical; status `needs-user` for the
   freeze; sanitization rules unchanged.
@@ -164,7 +164,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## R1 — Block-level model specs for implementation
 
-- **Status:** review · **Role:** Codex research session · **Branch:** `spike/r1`
+- **Status:** done (Claude sanitization review approved 2026-12-06) · **Role:** Codex research session
 - **Outcome:** sanitized functional/mathematical specs sufficient for an implementer who
   never sees reference source: per block attention (head layout, QK norm, RoPE
   application), modulation/conditioning, normalizations, MLP/activation, residual

@@ -284,7 +284,7 @@ def main():
     parser.add_argument("--artifacts", type=Path, default=Path("artifacts/g3a"))
     parser.add_argument("--fixtures", type=Path, default=Path("tests/fixtures/reference"))
     parser.add_argument("--tolerances", type=Path,
-                        default=Path("docs/validation/tolerances-proposed.toml"))
+                        default=Path("build/tolerances-candidate.toml"))
     args = parser.parse_args()
     torch.set_num_threads(1)
     args.fixtures.mkdir(parents=True, exist_ok=True)

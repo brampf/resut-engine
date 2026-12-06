@@ -374,3 +374,12 @@ hashes apply unchanged. Renewed sanitization review is pending.
 | `docs/specs/z-image-turbo.md` | `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d` |
 | `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
 | `tests/fixtures/r1/block-inputs.json` | `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68` |
+
+## 2026-12-06 — Tolerance freeze (decision owner)
+
+- The user froze the G3/G3a tolerance proposal (candidate `ce9c36e`, merged in `6c6e245`).
+  The file was renamed to `docs/validation/tolerances.toml` with `status = "frozen"`; gating
+  values are unchanged from the reviewed candidate (only the header comment, `status` and
+  `decision` lines differ). Earlier hash rows above refer to the pre-freeze filename.
+- `tools/oracle/summarize.py` now writes regenerated candidates to
+  `build/tolerances-candidate.toml` by default so a replay cannot overwrite the frozen file.
