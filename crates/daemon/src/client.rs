@@ -177,6 +177,7 @@ pub fn start() -> Result<DaemonStatus> {
     if let Ok(socket) = endpoint.connect() {
         return Connection::open(socket)?.status(Command::Status {}, RPC_TIMEOUT_MS);
     }
+    endpoint.validate_root().map_err(transport)?;
     let exe = std::env::current_exe()
         .map_err(transport)?
         .with_file_name("resutd");

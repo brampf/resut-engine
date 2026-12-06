@@ -46,9 +46,14 @@ pub(crate) fn directory(path: &Path, create: bool) -> io::Result<File> {
             Component::Normal(name) => name,
             _ => return Err(unsafe_path()),
         };
-        let open = || at::openat(&parent, name, DIRECTORY, Mode::empty());
+        let open = || {
+            at::openat(&parent, name, DIRECTORY, Mode::empty()).map_err(|error| match error {
+                rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP => unsafe_path(),
+                error => error.into(),
+            })
+        };
         let next = match open() {
-            Err(rustix::io::Errno::NOENT) if create => {
+            Err(error) if error.kind() == io::ErrorKind::NotFound && create => {
                 match at::mkdirat(&parent, name, Mode::from_bits_truncate(0o700)) {
                     Ok(()) => parent.sync_all()?,
                     Err(rustix::io::Errno::EXIST) => {}
@@ -132,6 +137,14 @@ impl Endpoint {
             ));
         }
         Ok(Self(root))
+    }
+
+    pub fn validate_root(&self) -> io::Result<()> {
+        match directory(&self.0, false) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn connect(&self) -> io::Result<UnixStream> {

@@ -368,6 +368,38 @@ fn live_transport_and_endpoint_lifecycle() {
 }
 
 #[test]
+fn symlinked_root_components_report_private_path_error() {
+    let fixture = Fixture::new(false);
+    let target = fixture.path("real");
+    fs::create_dir(&target).unwrap();
+    let link = fixture.path("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for (variable, operation) in [
+        ("RESUT_RUNTIME_ROOT", "status"),
+        ("RESUT_RUNTIME_ROOT", "start"),
+        ("RESUT_DATA_ROOT", "start"),
+    ] {
+        let args = [operation, "--json"];
+        let output = fixture
+            .cli(&args)
+            .env(variable, link.join("root"))
+            .output()
+            .unwrap();
+        expect_status(&output, 4, &args);
+        let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+        check(&document, "structured-error");
+        assert_eq!(document["code"], "permission_denied");
+        let message = document["message"].as_str().unwrap();
+        assert!(
+            message.contains("private, user-owned") && message.contains("without symlinks"),
+            "{document}"
+        );
+        assert!(!target.join("root").exists());
+    }
+    assert!(!fixture.socket().exists());
+}
+
+#[test]
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_flux_daemon_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
