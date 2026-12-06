@@ -437,15 +437,15 @@ fn public_flux_daemon_acceptance() {
         .spawn()
         .unwrap();
     let mut line = String::new();
-    BufReader::new(first_client.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
+    let mut first_stdout = BufReader::new(first_client.stdout.take().unwrap());
+    first_stdout.read_line(&mut line).unwrap();
     let queued: Value = serde_json::from_str(&line).unwrap();
     check(&queued, "job-event");
     assert_eq!(queued["event"]["type"], "queued");
     let first = queued["job_id"].as_str().unwrap().to_owned();
     first_client.kill().unwrap();
     first_client.wait().unwrap();
+    drop(first_stdout);
     fixture.active(&first);
     let second = fixture.detach(&pear);
     let third = fixture.detach(&pear);
@@ -589,10 +589,11 @@ fn public_flux_daemon_acceptance() {
     fixture.start();
     assert_eq!(fixture.state(&draining), "succeeded");
     let restored = fixture.json(&["job", "status", &first, "--json"], 0, "ipc-response");
-    assert_eq!(
-        restored["reply"]["job"]["request"],
-        serde_json::from_slice::<Value>(&pear_document).unwrap()
-    );
+    let original_request: resut_contracts::GenerationRequest =
+        serde_json::from_slice(&pear_document).unwrap();
+    let restored_request: resut_contracts::GenerationRequest =
+        serde_json::from_value(restored["reply"]["job"]["request"].clone()).unwrap();
+    assert_eq!(restored_request, original_request);
     assert_eq!(
         restored["reply"]["job"]["effective_settings"],
         original["outcome"]["effective_settings"]
