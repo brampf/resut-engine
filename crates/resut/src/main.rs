@@ -221,9 +221,15 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
         )
     };
     match &response.reply {
-        Reply::Models { models, .. } => {
+        Reply::Models {
+            models,
+            next_cursor,
+        } => {
             for model in models {
                 show_model(model)?;
+            }
+            if let Some(cursor) = next_cursor {
+                writeln!(stdout, "Next page --cursor {}", cursor.as_str())?;
             }
         }
         Reply::Model { model, manifest } => {

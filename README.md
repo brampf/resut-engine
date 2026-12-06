@@ -9,8 +9,8 @@ and Z-Image-Turbo, BF16 reference first.
 
 The [G4 public contracts](schemas/README.md) include Engine-owned JSON Schemas,
 Rust types, state machines and labelled conformance fixtures. The `resut`
-CLI manages the pinned FLUX.2 Klein 4B bundle offline. Runtime milestones
-are tracked in [PLAN.md](PLAN.md).
+CLI manages the pinned FLUX.2 Klein 4B and Z-Image-Turbo bundles offline.
+Runtime milestones are tracked in [PLAN.md](PLAN.md).
 
 The internal `resut-flux` crate runs the pinned BF16 pipeline from a verified
 local conversion and an explicit packed initial sample. Pipeline
@@ -92,13 +92,30 @@ conversion together. Add `--store-root "$PWD/build/local-model-store"`
 to every invocation to use an isolated store. The default data root is
 `~/Library/Application Support/de.brampf.resut.engine`.
 
+For Z-Image-Turbo, use these values and an isolated store root with the
+same commands. Its 19 originals and six converted shards occupy about
+49.5 GiB together. The conversion rounds the FP32 transformer to BF16.
+
+```sh
+model=Tongyi-MAI/Z-Image-Turbo
+revision=f332072aa78be7aecdf3ee76d5c247082da564a6
+snapshot="$HOME/.cache/huggingface/hub/models--Tongyi-MAI--Z-Image-Turbo/snapshots/$revision"
+store="$PWD/build/g6a-model-store"
+
+"$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" --store-root "$store"
+"$resut_cli" model convert "$model" --revision "$revision" --store-root "$store"
+"$resut_cli" model list --store-root "$store"
+```
+
 The model becomes `available` after conversion. Offline list and inspect
-verify committed files by SHA-256. A running daemon returns its cached
-manifest and live residency for list and inspect. Full verification runs
+verify committed files by SHA-256. Use `--store-root` to select offline
+catalog discovery while the daemon is running. Live daemon discovery reports
+the FLUX generation profile and its residency. Full verification runs
 before model load. Stop the daemon before mutating its leased store. `resut model remove MODEL --revision SHA` removes the originals
 and conversion for the specified revision from the Engine store. Add
 `--json` to any model operation for the public machine contract.
-[Store and conversion format](docs/adr/0009-offline-flux-model-store.md).
+[FLUX store and conversion](docs/adr/0009-offline-flux-model-store.md),
+[Z-Image-Turbo catalog and conversion](docs/adr/0013-z-image-model-store.md).
 
 ## Documents
 

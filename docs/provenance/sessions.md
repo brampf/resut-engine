@@ -547,3 +547,34 @@ continued unsandboxed for Metal on the reference Mac with isolated
 runtime and data roots in this checkout. The research corpus and
 reference implementation source remained outside the session. The
 schema 4 tolerance file retained its recorded SHA-256.
+
+## 2026-12-06 — G6a Z-Image-Turbo model store (IMPLEMENTATION)
+
+- Codex implementation on `m/g6a-zimage-store` from
+  `f51e97edb69aeec1ce063ad288a951de5f8a6120`. The user approved the G6 plan
+  on 2026-12-06. The implementation commit is named in [PLAN.md](../../PLAN.md).
+- Inputs included repository instructions, README, PLAN, CHANGELOG, the
+  requirements, G4 contracts and schemas, the existing store, CLI and
+  runtime boundary, ADRs 0009 and 0011, the license inventory, the
+  verification strategy and the approved handoff below. For compatibility
+  verification the session read the retained G5a entry and CLI receipts.
+- Model data came from the local read-only snapshot at
+  `Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6`
+  and its cached Hub tree. The cached tree JSON at that revision had
+  SHA-256 `32a3bf425cdc9eb37be7bf197633b5e3b57176b2790af0b25429585f28a71f1b`.
+  The compiled Z-Image asset receipt at
+  `crates/model-store/src/z-image-assets.json` has SHA-256
+  `dadafa6ab7f578d8005b27c4bbe3265a50fe6503b8beb7a3a5697cfa7b4bc7eb`.
+- Effective access was the workspace-write sandbox on the reference Mac.
+  The session recorded no exposure to research materials, implementation
+  source from target projects or client repositories. It performed no
+  downloads or Metal workload. The full workspace run reported no Metal
+  device during existing FLUX exact tests.
+
+| Approved input | Verified SHA-256 |
+| --- | --- |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/specs/z-image-turbo.md` | `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d` |
+| `docs/validation/G3-reference.md` | `1dee5f3df86b44de7a58552d1595ed107408a0941a5449df8ea609a2d02f3bd8` |
+| `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |

@@ -5,72 +5,66 @@ use std::{
 
 use resut_contracts::{
     Command, Conversion, Count, ErrorCode, Identifier, IpcResponse, ModelManifest, ModelState,
-    ModelSummary, Positive, Quantization, Reply, Revision1,
+    ModelSummary, Page, Positive, Quantization, Reply, Revision1,
     json::{decode_object, decode_object_value},
 };
 
 use crate::{
-    Failure, MODEL, REVISION, Result,
-    catalog::{Catalog, FORMAT},
+    Failure, Result,
+    catalog::{Bundle, Catalog, FLUX, FORMAT},
     files::{Deadline, Directory, Source, asset_error},
     safetensors,
 };
 
-pub(crate) const PIPELINE_DIR: &str = "flux2-klein-4b";
 const MANIFEST: &str = "manifest.json";
 const PENDING_IMPORT: &str = "pending-import";
 const PENDING_CONVERSION: &str = "pending-conversion";
 const PENDING_REMOVE: &str = "pending-remove";
 
-pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Result<IpcResponse> {
-    let (create, mutate) = match &command {
-        Command::ModelList { page } => {
-            if page.limit.get() > 100 || page.cursor.is_some() {
-                return Err(Failure::new(
-                    ErrorCode::InvalidInput,
-                    "model list requires a limit from 1 to 100 and a cursor issued by this store",
-                ));
-            }
-            (false, false)
-        }
+pub(crate) fn execute(root: &Path, catalogs: &[Catalog], command: Command) -> Result<IpcResponse> {
+    let deadline = Deadline::start();
+    let (model, revision) = match &command {
+        Command::ModelList { page } => return list(root, catalogs, page, deadline).map(response),
         Command::ModelInspect { model, revision }
         | Command::ModelImport {
             model, revision, ..
         }
         | Command::ModelConvert { model, revision }
-        | Command::ModelRemove { model, revision } => {
-            if model.as_str() != MODEL || revision.as_str() != REVISION {
-                return Err(Failure::new(
-                    ErrorCode::UnsupportedCapability,
-                    format!("this build supports {MODEL} at revision {REVISION} only"),
-                ));
-            }
-            (
-                matches!(command, Command::ModelImport { .. }),
-                !matches!(command, Command::ModelInspect { .. }),
-            )
-        }
+        | Command::ModelRemove { model, revision } => (model, revision),
         _ => {
             return Err(Failure::new(
                 ErrorCode::UnsupportedCapability,
-                "expected a local G5a model command",
+                "expected an offline model command",
             ));
         }
     };
 
-    let deadline = Deadline::start();
-    let mut store_lock = None;
+    let catalog = catalogs
+        .iter()
+        .find(|catalog| {
+            catalog.bundle.model == model.as_str() && catalog.bundle.revision == revision.as_str()
+        })
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorCode::UnsupportedCapability,
+                "model and revision are not a pinned bundle; use resut model list",
+            )
+        })?;
+    let bundle = catalog.bundle;
+    let create = matches!(command, Command::ModelImport { .. });
+    let mutate = !matches!(command, Command::ModelInspect { .. });
+    let mut _store_lock = None;
     let mut pipeline = None;
     if let Some(root) = Directory::absolute(root, create)? {
         root.require_private()?;
-        store_lock = Some(root.lock(deadline, mutate)?);
+        _store_lock = Some(root.lock(deadline, mutate)?);
         if create {
             pipeline = Some(
                 root.ensure_private_child("models")?
-                    .ensure_private_child(PIPELINE_DIR)?,
+                    .ensure_private_child(bundle.pipeline)?,
             );
         } else if let Some(models) = root.private_child("models")? {
-            pipeline = models.private_child(PIPELINE_DIR)?;
+            pipeline = models.private_child(bundle.pipeline)?;
         }
     }
 
@@ -80,7 +74,7 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
             pipeline.discard(PENDING_IMPORT)?;
             pipeline.discard(PENDING_REMOVE)?;
         }
-        entry = pipeline.private_child(REVISION)?;
+        entry = pipeline.private_child(bundle.revision)?;
         if let Some(entry) = &entry
             && mutate
         {
@@ -90,24 +84,12 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
 
     let expected = catalog.manifest();
     let reply = match command {
-        Command::ModelList { .. } | Command::ModelInspect { .. } => {
-            let (summary, manifest) = if let Some(entry) = &entry {
-                let manifest = read_verified(entry, catalog, &expected, deadline, true)?;
-                (summary(&manifest, true), manifest)
-            } else {
-                (summary(&expected, false), expected)
-            };
-            if matches!(command, Command::ModelList { .. }) {
-                Reply::Models {
-                    models: vec![summary],
-                    next_cursor: None,
-                }
-            } else {
-                model_reply(summary, Some(manifest))
-            }
+        Command::ModelInspect { .. } => {
+            let (model, manifest) = inspect(entry.as_ref(), catalog, expected, deadline, true)?;
+            model_reply(model, Some(manifest))
         }
         Command::ModelImport { directory, .. } => {
-            let source = Source::open(Path::new(directory.as_str()))?;
+            let source = Source::open(Path::new(directory.as_str()), bundle)?;
             let manifest = if let Some(entry) = &entry {
                 for asset in &catalog.assets {
                     let mut input = source.read(asset)?;
@@ -147,18 +129,85 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
                 && entry.is_some()
             {
                 deadline.check()?;
-                pipeline.rename(REVISION, PENDING_REMOVE)?;
+                pipeline.rename(bundle.revision, PENDING_REMOVE)?;
                 pipeline.discard(PENDING_REMOVE)?;
             }
             model_reply(summary(&expected, false), None)
         }
         _ => unreachable!("command admission validates the model operation"),
     };
-    drop(store_lock);
-    Ok(IpcResponse {
+    Ok(response(reply))
+}
+
+fn response(reply: Reply) -> IpcResponse {
+    IpcResponse {
         ipc_revision: Revision1::V1,
         reply,
+    }
+}
+
+fn list(root: &Path, catalogs: &[Catalog], page: &Page, deadline: Deadline) -> Result<Reply> {
+    let invalid_page = || {
+        Failure::new(
+            ErrorCode::InvalidInput,
+            "model list requires a limit from 1 to 100 and a cursor issued by this store",
+        )
+    };
+    if page.limit.get() > 100 {
+        return Err(invalid_page());
+    }
+    let start = match &page.cursor {
+        None => 0,
+        Some(cursor) => catalogs
+            .iter()
+            .take(catalogs.len().saturating_sub(1))
+            .position(|catalog| catalog.bundle.pipeline == cursor.as_str())
+            .map(|index| index + 1)
+            .ok_or_else(invalid_page)?,
+    };
+    let end = (start + page.limit.get() as usize).min(catalogs.len());
+    let mut _store_lock = None;
+    let mut models_dir = None;
+    if let Some(root) = Directory::absolute(root, false)? {
+        root.require_private()?;
+        _store_lock = Some(root.lock(deadline, false)?);
+        models_dir = root.private_child("models")?;
+    }
+    let mut models = Vec::with_capacity(end - start);
+    for catalog in &catalogs[start..end] {
+        let entry = open_entry(models_dir.as_ref(), catalog.bundle)?;
+        let (model, _) = inspect(entry.as_ref(), catalog, catalog.manifest(), deadline, true)?;
+        models.push(model);
+    }
+    let next_cursor = (end < catalogs.len())
+        .then(|| Identifier::new(catalogs[end - 1].bundle.pipeline.into()).unwrap());
+    Ok(Reply::Models {
+        models,
+        next_cursor,
     })
+}
+
+fn open_entry(models: Option<&Directory>, bundle: &Bundle) -> Result<Option<Directory>> {
+    if let Some(models) = models
+        && let Some(pipeline) = models.private_child(bundle.pipeline)?
+    {
+        return pipeline.private_child(bundle.revision);
+    }
+    Ok(None)
+}
+
+fn inspect(
+    entry: Option<&Directory>,
+    catalog: &Catalog,
+    expected: ModelManifest,
+    deadline: Deadline,
+    verify_bytes: bool,
+) -> Result<(ModelSummary, ModelManifest)> {
+    let manifest = match entry {
+        Some(entry) => read_verified(entry, catalog, &expected, deadline, verify_bytes)?,
+        None => expected,
+    };
+    Ok((summary(&manifest, entry.is_some()), manifest))
 }
 
 fn model_reply(model: ModelSummary, manifest: Option<ModelManifest>) -> Reply {
@@ -209,15 +258,21 @@ fn import(
         inputs.push(input);
     }
 
-    publish(pipeline, PENDING_IMPORT, REVISION, deadline, |stage| {
-        let original = stage.ensure_private_child("original")?;
-        for (asset, mut input) in catalog.assets.iter().zip(inputs) {
-            let (parent, output) = original.create_asset(&asset.path)?;
-            safetensors::import(&mut input, &output, asset, catalog, deadline)?;
-            parent.seal(&output, &asset.path)?;
-        }
-        write_manifest(stage, expected)
-    })
+    publish(
+        pipeline,
+        PENDING_IMPORT,
+        catalog.bundle.revision,
+        deadline,
+        |stage| {
+            let original = stage.ensure_private_child("original")?;
+            for (asset, mut input) in catalog.assets.iter().zip(inputs) {
+                let (parent, output) = original.create_asset(&asset.path)?;
+                safetensors::import(&mut input, &output, asset, catalog, deadline)?;
+                parent.seal(&output, &asset.path)?;
+            }
+            write_manifest(stage, expected)
+        },
+    )
 }
 
 fn convert(
@@ -249,16 +304,16 @@ fn convert(
                 )?;
             }
         }
-        manifest.conversion = Some(conversion(files));
+        manifest.conversion = Some(conversion(catalog.bundle, files));
         write_manifest(stage, &manifest)
     })?;
     Ok(manifest)
 }
 
-fn conversion(files: Vec<resut_contracts::ModelFile>) -> Conversion {
+fn conversion(bundle: &Bundle, files: Vec<resut_contracts::ModelFile>) -> Conversion {
     Conversion {
         format: Identifier::new(FORMAT.into()).unwrap(),
-        revision: Positive::new(1).unwrap(),
+        revision: Positive::new(bundle.conversion_revision).unwrap(),
         files,
         quantization: Quantization::None {},
     }
@@ -356,7 +411,7 @@ fn read_verified(
         expected_files.push(expected_file);
     }
     let mut full_expected = expected.clone();
-    full_expected.conversion = Some(conversion(expected_files));
+    full_expected.conversion = Some(conversion(catalog.bundle, expected_files));
     if manifest != full_expected {
         return Err(Failure::integrity(
             "converted/manifest.json",
@@ -434,32 +489,21 @@ impl ReadLease {
         let root = Directory::absolute(root, true)?.expect("create opens model root");
         root.require_private()?;
         let lock = root.shared_lock()?;
-        let entry = if let Some(models) = root.private_child("models")?
-            && let Some(pipeline) = models.private_child(PIPELINE_DIR)?
-        {
-            pipeline.private_child(REVISION)?
-        } else {
-            None
-        };
+        let entry = open_entry(root.private_child("models")?.as_ref(), &FLUX)?;
         Ok(Self {
-            catalog: Catalog::pinned(),
+            catalog: Catalog::pinned(&FLUX),
             entry,
             _lock: lock,
         })
     }
 
     pub fn inspect(&self, verify_bytes: bool) -> Result<(ModelSummary, ModelManifest)> {
-        let expected = self.catalog.manifest();
-        let manifest = match &self.entry {
-            Some(entry) => read_verified(
-                entry,
-                &self.catalog,
-                &expected,
-                Deadline::start(),
-                verify_bytes,
-            )?,
-            None => expected,
-        };
-        Ok((summary(&manifest, self.entry.is_some()), manifest))
+        inspect(
+            self.entry.as_ref(),
+            &self.catalog,
+            self.catalog.manifest(),
+            Deadline::start(),
+            verify_bytes,
+        )
     }
 }

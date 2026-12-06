@@ -11,16 +11,20 @@ use resut_contracts::{
 use sha2::{Digest, Sha256 as Hasher};
 
 use super::*;
-use crate::catalog::{Asset, CACHE_REPOSITORY, TensorSpec};
+use crate::catalog::{Asset, BUNDLES, TensorSpec};
 
 const SHARD: &str = "transformer/test.safetensors";
 const HEADER: &str = r#"{"drop":{"dtype":"BF16","shape":[1],"data_offsets":[0,2]},"keep":{"dtype":"BF16","shape":[2],"data_offsets":[2,6]}}"#;
 const PAYLOAD: &[u8] = &[1, 2, 0x80, 0x3f, 0xa0, 0xbf];
 
 fn wire(header: &str) -> Vec<u8> {
+    wire_payload(header, PAYLOAD)
+}
+
+fn wire_payload(header: &str, payload: &[u8]) -> Vec<u8> {
     let mut buffer = (header.len() as u64).to_le_bytes().to_vec();
     buffer.extend_from_slice(header.as_bytes());
-    buffer.extend_from_slice(PAYLOAD);
+    buffer.extend_from_slice(payload);
     buffer
 }
 
@@ -42,29 +46,44 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_shard(
+            &FLUX,
+            wire(HEADER),
+            DType::Bf16,
+            &[("drop", 1, false), ("keep", 2, true)],
+        )
+    }
+
+    fn with_shard(
+        bundle: &'static Bundle,
+        bytes: Vec<u8>,
+        dtype: DType,
+        terms: &[(&str, u64, bool)],
+    ) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path().canonicalize().unwrap();
         let root = base.join("store namespace");
         let source = base.join("snapshot ; literal");
         fs::create_dir_all(source.join("transformer")).unwrap();
-        let bytes = wire(HEADER);
         fs::write(source.join(SHARD), &bytes).unwrap();
         let mut tensors = BTreeMap::new();
-        for (name, width, active) in [("drop", 1, false), ("keep", 2, true)] {
+        for &(name, width, active) in terms {
             tensors.insert(
                 name.into(),
                 TensorSpec {
                     tensor: Tensor {
                         name: Message::new(name.into()).unwrap(),
                         shape: vec![Count::new(width).unwrap()],
-                        dtype: DType::Bf16,
+                        dtype,
                     },
                     active,
+                    cast_to_bf16: active && dtype == DType::F32,
                 },
             );
         }
         let sha256 = hash(&bytes);
         let catalog = Catalog {
+            bundle,
             assets: vec![Asset {
                 path: SHARD.into(),
                 role: ComponentRole::Transformer,
@@ -86,10 +105,10 @@ impl Fixture {
     fn import(&self) -> Result<IpcResponse> {
         execute(
             &self.root,
-            &self.catalog,
+            std::slice::from_ref(&self.catalog),
             Command::ModelImport {
-                model: ModelId::new(MODEL.into()).unwrap(),
-                revision: GitHash::new(REVISION.into()).unwrap(),
+                model: ModelId::new(self.catalog.bundle.model.into()).unwrap(),
+                revision: GitHash::new(self.catalog.bundle.revision.into()).unwrap(),
                 directory: AbsolutePath::new(self.source.to_str().unwrap().into()).unwrap(),
             },
         )
@@ -98,22 +117,25 @@ impl Fixture {
     fn command(&self, make: impl FnOnce(ModelId, GitHash) -> Command) -> Result<IpcResponse> {
         execute(
             &self.root,
-            &self.catalog,
+            std::slice::from_ref(&self.catalog),
             make(
-                ModelId::new(MODEL.into()).unwrap(),
-                GitHash::new(REVISION.into()).unwrap(),
+                ModelId::new(self.catalog.bundle.model.into()).unwrap(),
+                GitHash::new(self.catalog.bundle.revision.into()).unwrap(),
             ),
         )
     }
 
     fn entry(&self) -> std::path::PathBuf {
-        self.root.join("models").join(PIPELINE_DIR).join(REVISION)
+        self.root
+            .join("models")
+            .join(self.catalog.bundle.pipeline)
+            .join(self.catalog.bundle.revision)
     }
 
     fn list(&self) -> Result<IpcResponse> {
         execute(
             &self.root,
-            &self.catalog,
+            std::slice::from_ref(&self.catalog),
             Command::ModelList {
                 page: resut_contracts::Page {
                     limit: Positive::new(25).unwrap(),
@@ -243,6 +265,75 @@ fn stale_staging_is_invisible_and_retry_preserves_originals() {
 }
 
 #[test]
+fn transformer_cast_records_source_precision_and_rounds_once() {
+    const FP32_HEADER: &str = r#"{"keep":{"dtype":"F32","shape":[8],"data_offsets":[0,32]}}"#;
+    let payload: Vec<u8> = [
+        0x3f80_8000u32, // Tie, even lower result.
+        0x3f81_8000,    // Tie, even upper result.
+        0xbf80_8001,    // Round away from zero.
+        0x0000_8001,    // Subnormal rounds up.
+        0x8000_0000,    // Negative zero.
+        0x7f7f_ffff,    // Finite overflow rounds to infinity.
+        0xff80_0000,    // Negative infinity.
+        0x7f80_0001,    // A NaN whose payload would otherwise disappear.
+    ]
+    .into_iter()
+    .flat_map(u32::to_le_bytes)
+    .collect();
+    let original = wire_payload(FP32_HEADER, &payload);
+    let fixture = Fixture::with_shard(
+        BUNDLES[1],
+        original.clone(),
+        DType::F32,
+        &[("keep", 8, true)],
+    );
+    fixture.import().unwrap();
+    let converted = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    let inspected = fixture
+        .command(|model, revision| Command::ModelInspect { model, revision })
+        .unwrap();
+    assert_eq!(converted, inspected);
+    let Reply::Model {
+        manifest: Some(manifest),
+        ..
+    } = inspected.reply
+    else {
+        panic!("expected model manifest")
+    };
+    assert_eq!(manifest.files[0].tensors[0].dtype, DType::F32);
+    let conversion = manifest.conversion.unwrap();
+    assert_eq!(conversion.revision.get(), 2);
+    assert_eq!(conversion.files[0].tensors[0].dtype, DType::Bf16);
+    assert_eq!(
+        fs::read(fixture.entry().join("original").join(SHARD)).unwrap(),
+        original
+    );
+
+    let file = fs::read(fixture.entry().join("converted").join(SHARD)).unwrap();
+    let json_len = u64::from_le_bytes(file[..8].try_into().unwrap()) as usize;
+    let json: serde_json::Value = serde_json::from_slice(&file[8..8 + json_len]).unwrap();
+    assert_eq!(json["__metadata__"]["keep"], "F32->BF16");
+    assert_eq!(json["keep"]["data_offsets"], serde_json::json!([0, 16]));
+    let expected = [
+        0x3f80u16, 0x3f82, 0xbf81, 0x0001, 0x8000, 0x7f80, 0xff80, 0x7fc0,
+    ];
+    assert_eq!(
+        file[8 + json_len..],
+        expected
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    fixture
+        .command(|model, revision| Command::ModelRemove { model, revision })
+        .unwrap();
+    assert!(!fixture.entry().exists());
+    assert_eq!(fs::read(fixture.source.join(SHARD)).unwrap(), original);
+}
+
+#[test]
 fn simultaneous_operations_share_the_same_committed_store() {
     let fixture = Fixture::new();
     let ready = Barrier::new(2);
@@ -340,8 +431,8 @@ fn persisted_manifest_rejects_positional_tensor_objects() {
 fn source_links_are_confined_to_pinned_cache_objects() {
     let mut fixture = Fixture::new();
     let hub = fixture.root.parent().unwrap().join("hub");
-    let repo = hub.join(CACHE_REPOSITORY);
-    let snapshot = repo.join("snapshots").join(REVISION);
+    let repo = hub.join(FLUX.cache_repository);
+    let snapshot = repo.join("snapshots").join(FLUX.revision);
     let xet = "ab".repeat(32);
     let xet_blob = hub.join("blobs").join("ab").join(&xet);
     fs::create_dir_all(xet_blob.parent().unwrap()).unwrap();
