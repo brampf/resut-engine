@@ -614,7 +614,7 @@ user. G6c and R2 run in parallel (user: "Both").
 
 ## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
 
-- **Status:** done (Claude sanitization review 2026-12-06: approved; merged to `main`); the user's G6 decision on the residual gap is pending · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Status:** review (round 2, Claude sanitization review pending) · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
 - **Outcome:** an explanation of the residual FP32 difference between the Engine and the
   G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
   control in cosine), or evidence that it is within reference nondeterminism; plus the
@@ -657,6 +657,20 @@ user. G6c and R2 run in parallel (user: "Both").
   1.3× (boat) and 2.3× (pitcher) the fused-versus-explicit attention control. Accepting
   that residual is the user's decision. Implementation follow-up if accepted: run the
   Engine's FP32 witness diagnostic with TF32 disabled and record the setting.
+- **Round 2 candidate:** `c0658dcd55c5496dccc18622bb9113f2e92bcf10`.
+  The user requested further investigation after the approved round-1 merge
+  (`c0d469d`). With TF32 disabled, first-output RMSE and maximum absolute error
+  fall within the measured native-MPS-centered reference radii for pear, boat
+  and pitcher. The pinned early MLP output projection matches PyTorch CPU
+  byte-for-byte, and fixed-input late blocks show amplification through the
+  free trajectory. Pitcher RMSE is `1.912e-5` against a reference radius of
+  `2.197e-5`. The bound covers evaluation zero on the pinned stack and the three
+  original G3a inputs. The user's G6 decision remains pending.
+  [Round 2 findings](docs/validation/R2-zimage-fp32-gap.md#round-2--tf32-disabled-fp32-residual).
+- **Round 2 checks:** reference Mac model tier for native CPU and MPS, alternative
+  FP32 reduction orders, TF32-disabled MLX and fixed-input block replays. Pure
+  checks verified the 1,482 comparison rows, output bounds, repeatability and
+  handoff hashes.
 
 ## After G6
 
