@@ -659,3 +659,55 @@ G3a handoff read-only, and reran both model suites with unsandboxed
 access for Metal. The research spec and research workspace were outside
 the change. Schema 5 has SHA-256
 `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`. [Decision and verification](../validation/RESULTS.md#g6b-schema-5-decision-and-acceptance).
+
+## 2026-12-06 — R2 Z-Image FP32 witness gap (RESEARCHER / SPECIFIER)
+
+- Session `r2-research-2026-12-06` started on
+  `r/r2-zimage-fp32-gap` from `69b4383bf1a3a9f4ab2a827f95c1d78591112811`
+  on the user's instruction. The researcher used a separate worktree
+  and context. G6c's checkout, branch and build products were read-only
+  throughout this session.
+- Inputs read were the repository instructions, README, requirements
+  charter, PLAN, verification strategy, G6b results and ADR 0014,
+  the Z-Image spec, the R1 report and fingerprint index, the G3a
+  oracle harness and the G3a manifest, environment receipts and
+  tensors. The session also read the relevant Engine denoiser and
+  tensor helpers, G6b diagnostic receipts and the G6b FP32 attention
+  harness. It ran the retained G6b diagnostic binary and used the
+  verified G6a original transformer shards read-only.
+- In the research corpus, the session read the pinned Z-Image
+  transformer source snapshot, prior G3a replay notes and R1 capture
+  tooling. It used the existing G3 oracle environment at PyTorch
+  2.10.0, revision `449b1768410104d3ed79d3bcfe4ba1d65c7f22c0`,
+  and Diffusers 0.37.1, with source pin
+  `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6`. The session inspected
+  the cached Diffusers attention API and the pinned MLX 0.32.2
+  Metal precision selection (revision
+  `1f8e74e3f12f31365464a6867c6579f0e9b29d85`). The reference
+  transformer came from the existing local snapshot
+  `Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6`.
+  There were no downloads.
+- GPU diagnostics ran on the reference Mac with CPU fallback disabled
+  for the oracle and the shared GPU lock held for every model run.
+  The local R2 directory retained 25 raw tensor files totaling
+  8,775,748,366 bytes (8.17 GiB), plus receipts, operator traces, logs,
+  research instrumentation and its detached Engine copy. This
+  includes reference BF16 and FP32 observations, the nine-time BF16
+  replay, Engine default FP32 block and substitution captures, and
+  selected TF32-disabled output tensors. A local SHA-256 inventory
+  covers the raw evidence. The scratch Cargo target was cleaned.
+- Source access was intentional and confined to the research role.
+  No accidental exposure or cross-role transfer was observed. The
+  committed handoff contains derived measurements, tensor
+  fingerprints and functional contracts. It contains no product
+  implementation changes. The schema 5 tolerance file retains
+  SHA-256 `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`.
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| G3a manifest | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| `docs/specs/z-image-turbo.md` | `2430f8aea7bff7dd99965cc3fa92a7b7c6d19543c3f86ec8097682002413ba06` |
+| `docs/validation/R2-zimage-fp32-gap.md` | `592907d99090fe1973a07346fc913afc412efbec306e6f11fef6fd248c891418` |
+| `tests/fixtures/r2/bf16-boundaries.json` | `c2649d5cc206bb1fd1428ff1ad97999fe5d75f668cf13ee7b793f4cc509c0179` |
+| `tests/fixtures/r2/fp32-blocks.tsv` | `a44e260ac3594022d481ef310a1c03344f052ec2ba16d7ae6659a8a4458ac253` |
+| `tests/fixtures/r2/fp32-first-evaluation.json` | `4777d8ff2901b31f3a7fee84b2889c6ef9ef3364b02bc8e8832786465a4fae72` |
