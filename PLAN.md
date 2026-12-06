@@ -103,8 +103,8 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   `56c889d0f318b6d00049b40c662bfaa58e501f69`. Pure, GPU and model tiers ran
   on the reference Mac. The two BF16 runs per model and the separate BF16
   and FP32 regeneration matched the recorded reference data byte-for-byte.
-  The proposal covers only the recorded text-to-image cases. Claude
-  sanitization review and the decision owner's tolerance freeze are pending.
+  The G3 sanitization review approved the candidate, which was merged.
+  The tolerance freeze is tracked under G3a.
 - **Claude review (2026-12-06), candidate `56c889d` (+ `5ac8f74`):** sanitization **approved**
   for implementation use. Specs are functional/mathematical (no code, no source excerpts);
   `tools/oracle/` is original hook-based observation of the public Diffusers API; source
@@ -129,7 +129,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3a — Tolerance amendments before freeze
 
-- **Status:** todo · **Role:** Codex research session (same G3 context) ·
+- **Status:** needs-user (tolerance freeze) · **Role:** Codex research session (same G3 context) ·
   **Branch:** `spike/g3a` (worktree `../worktrees/resut-engine-g3`)
 - **Decision (user, 2026-12-06):** freeze with amendments 1–3 from the G3 review.
 - **Do:**
@@ -147,6 +147,12 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   bump if needed), `docs/validation/G3-reference.md`, sessions entry with handoff hashes.
 - **Acceptance:** deterministic replay still byte-identical; status `needs-user` for the
   freeze; sanitization rules unchanged.
+- **Candidate:** `614ad227d061720e15d2e5d86550c9496c794c37`.
+  [G3a results](docs/validation/G3-reference.md#g3a-measurements) record the
+  MPS model tier and scheduler probe. Independent regeneration matched six
+  fixtures, the proposed TOML, 18 full tensor files and 18 PNGs. The
+  1024 × 1024 Z-Image FP32 witness exceeded the recommended MPS working
+  set and completed. Teacher-forced bars remain `pending-g5`.
 
 ## R1 — Block-level model specs for implementation
 

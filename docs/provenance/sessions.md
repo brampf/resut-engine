@@ -219,3 +219,22 @@ remain in the research and ignored evidence locations recorded above.
   binds the primary run. The original G3 evidence remains separately
   identified above. The boundary probe and stock-process diagnostic
   receipts remain in `research/g3a/`.
+
+### G3a outgoing candidate SHA-256
+
+Candidate `614ad227d061720e15d2e5d86550c9496c794c37`. The full independent replay matched the six
+tracked fixture files, the proposed tolerance file, and all 18 data
+and image pairs. Renewal of the applicable approvals is pending.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/validation/G3-reference.md` | `fae1e0ae7e35e4a4b3eaddc29ba635aa40b8fe8fdf21faf9224232672c3f2d62` |
+| `docs/validation/tolerances-proposed.toml` | `23c897477c7dd8b18f1210b63402da63214fc55f6d10f92e9f55e5cc8974f877` |
+| `tools/oracle/reference.py` | `3814695d40cea5bcdf6ebb0684cbc9e60a8a36dbf3b999abf403afba97541705` |
+| `tools/oracle/summarize.py` | `26eca44cad759d0f92a59aa67318738f5c432ae6929af8030aacde7e1ccde099` |
+| `tests/fixtures/reference/flux2-klein-4b-boat-noise.bin` | `ea0d57ffb95dd205c3610161bc662af0780ef4fe605333c723f94e739b4b44e1` |
+| `tests/fixtures/reference/flux2-klein-4b-pear-noise.bin` | `ef1ba1f71a12d91908eb4a468d34b22ee1ad022544bd36ab6e9c6adbfc61b0c3` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `0345fa0449b8b39cecb3e8c5149f3458617dc2a091f1218da483fd34d078a830` |
+| `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
+| `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
+| `tests/fixtures/reference/z-image-turbo.json` | `c7bc38e71e664dde516b8e7c255f0d1eb073b8f3f69788818e9359f535498fe6` |
