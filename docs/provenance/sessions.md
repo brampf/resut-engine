@@ -480,3 +480,12 @@ and verified the six FLUX tensor files and six FLUX PNGs used against the
 manifest. Tensor and visual checks ran unsandboxed on the same reference
 Mac. The implementation consumed only the staged outputs and tracked
 handoffs within this checkout. See [G5b results](../validation/RESULTS.md).
+
+For the independent build finding, the same implementation context
+read the local G1 CMake release checksum and native configure receipts
+and fetched the pinned CMake and native source archives explicitly into
+ignored `build/`. The tracked `tools/native/inputs.lock` binds those
+bytes. Fresh-target checks used the installed Rust and Xcode tools,
+the verified local native inputs and the existing Cargo cache on the
+reference Mac. The model comparison was compiled with the workspace
+tests. No further model comparison was run.

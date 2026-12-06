@@ -331,7 +331,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 - **Acceptance:** all exact stages identical; every gating end-to-end bar passes for all
   three cases; teacher-forced bars proposed with evidence (`needs-user`); results in
   `docs/validation/RESULTS.md` including borderline passes; no optimization.
-- **Candidate:** `3bffe561a7ffbac1171fd41401117784357e86f1`.
+- **Candidate:** `314e311214ec9ab15146446e6cb63f33fb39548a`.
   [G5b results](docs/validation/RESULTS.md) and
   [pipeline ADR](docs/adr/0010-flux-bf16-pipeline.md).
 - **Checks:** formatting, all-target Clippy and the pure workspace suite
@@ -344,6 +344,15 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   was 0.0049132967742 versus 0.0047049115863, 4.43% over. The two borderline
   passes were pear final RGB cosine distance (0.74% headroom) and boat
   text encoder cosine distance (3.40% headroom).
+- **Independent review follow-up:** the reviewer reproduced the frozen miss.
+  The candidate resolves the separate clean-checkout build finding with
+  checksum-pinned local CMake and native inputs and offline test commands.
+  Formatting, all-target Clippy and the pure workspace suite, including
+  domain purity, passed with a fresh `build/clean-target`. The opt-in
+  synthetic GPU check passed on the reference Mac. The reference
+  comparison built with the workspace tests. Its recorded run and the
+  frozen decision stay with the original comparison candidate
+  `3bffe561a7ffbac1171fd41401117784357e86f1`.
 - **Decision pending:** the implementation stopped on the frozen miss.
   The results include all numeric teacher-forced proposals for the user's
   freeze decision, using 1.25 times each cross-case stage and metric maximum.

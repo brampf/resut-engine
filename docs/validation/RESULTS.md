@@ -162,3 +162,28 @@ The three sampled Euler updates had zero measured deviation on the recorded inpu
 | `denoiser_03` | 0.302734375 | 0.0165354389 | 8.289277943e-05 | 0.02181547292 | 0.02158228897 |
 | `scheduler_03` | 0 | 0 | 0 | 0 | 0 |
 | `vae_decode` | 0.1782226562 | 0.004604981615 | 2.109354302e-05 | 0.008094990449 | 0.008072649402 |
+
+### Independent review build follow-up
+
+Native build candidate `314e311214ec9ab15146446e6cb63f33fb39548a`
+addresses the independent clean-checkout build finding. It adds explicit
+checksum-verified setup for CMake and the native sources, using the
+Cargo-locked MLX C package. Both Cargo and CMake FetchContent ran offline
+after the documented setup. The fresh `build/clean-target` CMake
+configuration pointed to all five extracted source directories under the
+native input lock's SHA-256-addressed path. The committed Metal wrapper
+produced a Metal library with the same SHA-256 recorded above. The proof
+ran on the same reference Mac and used only the
+[README setup and test commands](../../README.md#development-checks).
+
+| Tier | Fresh-target check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check` | Passed |
+| Pure | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed |
+| Pure | `cargo test --locked --workspace` | 26 passed and four ignored, including the opt-in model acceptance test. |
+| GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture` | Passed |
+
+The model acceptance executable was built. The independent review
+reproduced the pear miss on the original comparison candidate. The
+implementation follow-up reused that recorded result and left the
+pipeline, comparison and frozen file intact.
