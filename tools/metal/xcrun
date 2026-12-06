@@ -1,0 +1,15 @@
+#!/bin/sh
+# Use Xcode's installed Metal compiler when SDK-qualified discovery misses it.
+set -eu
+
+if [ "$#" -ge 3 ] && [ "$1" = -sdk ] && [ "$2" = macosx ] && [ "$3" = metal ]; then
+    shift 3
+    compiler=$(/usr/bin/xcrun --find metal)
+    sdk=$(/usr/bin/xcrun -sdk macosx --show-sdk-path)
+    root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+    cache="$root/build/metal-module-cache"
+    mkdir -p "$cache"
+    exec "$compiler" -isysroot "$sdk" -fmodules-cache-path="$cache" "$@"
+fi
+
+exec /usr/bin/xcrun "$@"
