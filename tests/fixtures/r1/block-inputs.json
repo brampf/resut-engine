@@ -1,5 +1,5 @@
 {
-  "artifact_root": "artifacts/r1",
+  "artifact_root": "artifacts/r1-bf16",
   "models": {
     "flux2-klein-4b": {
       "case": "pear",
@@ -953,8 +953,8 @@
             "caption-refiner-0": {
               "expected": {
                 "encoding": "native",
-                "logical_dtype": "float32",
-                "sha256": "96cf1679e7a08e4972f94b642f21ec494bf37dcd7dd292aa0108d14c93e820c5",
+                "logical_dtype": "bfloat16",
+                "sha256": "5ab199dbc02c5471ca369ab63e65d298ac84d56a3078ba3d8f0eaca523d59afe",
                 "shape": [
                   1,
                   32,
@@ -969,8 +969,8 @@
                 "tuple": [
                   {
                     "encoding": "native",
-                    "logical_dtype": "float32",
-                    "sha256": "1f71df0a765307a9ecd612b28a7772e26496f3bb2bfa7595a4e9e0dbfac8010c",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "8d0edb569e50b0e8479c2c727e8b4dfe9047ba867373b74539a64dd2a35c7d05",
                     "shape": [
                       1,
                       32,
@@ -1010,8 +1010,8 @@
             "image-refiner-0": {
               "expected": {
                 "encoding": "native",
-                "logical_dtype": "float32",
-                "sha256": "e199cedf32dff4fe3dd1c64c50d118b6afecc00f48fdbd36760c12732f204622",
+                "logical_dtype": "bfloat16",
+                "sha256": "fe1bba7a3b506077ce220cb5c93c9c853e6878c64b00433022c1017257e9c740",
                 "shape": [
                   1,
                   256,
@@ -1026,8 +1026,8 @@
                 "tuple": [
                   {
                     "encoding": "native",
-                    "logical_dtype": "float32",
-                    "sha256": "5a1350c605853128181b422d30b5f16add70ba2d4abf9d8f4e16ac39d84db009",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "b0665c556ec40de86b6c763a4d4112e53be07f2f16b682e7d5f7101a296521fd",
                     "shape": [
                       1,
                       256,
@@ -1058,8 +1058,8 @@
                   },
                   {
                     "encoding": "native",
-                    "logical_dtype": "float32",
-                    "sha256": "85e8fabae8b3c86890a10bb7eb1ee6976135cdd9bc2e6683a3c587cf4ac0ff8b",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "bc0ba90e94f5ae98779c6f7c44e7d1346f8aa6aa1cc048f62a748d96076823b2",
                     "shape": [
                       1,
                       256
@@ -1090,8 +1090,8 @@
             "joint-stream-0": {
               "expected": {
                 "encoding": "native",
-                "logical_dtype": "float32",
-                "sha256": "bbdc8aa98e821cf614c24169b50980b70fab0cd6c25d1ddcd25d2b95192c99eb",
+                "logical_dtype": "bfloat16",
+                "sha256": "1571e2afd238671cfaa6386bb5495b444a16c1e80cc44f50c6c34375f324900c",
                 "shape": [
                   1,
                   288,
@@ -1106,8 +1106,8 @@
                 "tuple": [
                   {
                     "encoding": "native",
-                    "logical_dtype": "float32",
-                    "sha256": "3c5660fe4d45e1b0f8ef333579ccfea897b53a6fc9a3ad4675c289a49fbe53d3",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "0ecdb8935817e59b9dab86a5dc358d61acad5ad5b98b54e2f52b8f2ce5383fad",
                     "shape": [
                       1,
                       288,
@@ -1138,8 +1138,8 @@
                   },
                   {
                     "encoding": "native",
-                    "logical_dtype": "float32",
-                    "sha256": "85e8fabae8b3c86890a10bb7eb1ee6976135cdd9bc2e6683a3c587cf4ac0ff8b",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "bc0ba90e94f5ae98779c6f7c44e7d1346f8aa6aa1cc048f62a748d96076823b2",
                     "shape": [
                       1,
                       256
@@ -1168,8 +1168,8 @@
               ]
             }
           },
-          "bytes": 17993544,
-          "sha256": "3ae6fad3fac05a7bc1ecbbbf6b9fab7485652621907db5f5a44751fa83edccb9"
+          "bytes": 9145152,
+          "sha256": "2bdc6ca1f5118d1be340be1d165580654215ddd4864b80db4050d3094a0e203f"
         },
         "vae": {
           "artifact": "z-image-turbo/vae.safetensors",
@@ -1301,7 +1301,7 @@
       "model": "Tongyi-MAI/Z-Image-Turbo",
       "parameter_dtypes": {
         "text_encoder": "bfloat16",
-        "transformer": "float32",
+        "transformer": "bfloat16",
         "vae": "bfloat16"
       },
       "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",

@@ -28,18 +28,16 @@ authorized Hugging Face cache.
 
 The probe starts with the G3a pear tensors. Each component loads on
 its own from the pinned cache and uses MPS with CPU fallback disabled.
-Qwen inputs come from the captured tokenizer boundary. The FLUX
-denoiser uses the first recorded BF16 denoiser call. For Z-Image, the
-probe loads the original FP32 transformer and promotes the saved BF16
-caption features to FP32 at its boundary. Each VAE takes the recorded
-BF16 latent at its decoder boundary. The Z-Image native-precision
-denoiser probe covers an isolated step.
+Qwen inputs come from the captured tokenizer boundary. Both denoisers
+use their first recorded G3a BF16 call. The Z-Image transformer loads
+the original FP32 tensors as BF16, following the G3a reference decision.
+Each VAE takes the recorded BF16 latent at its decoder boundary.
 
 The block index identifies each positional or named input, its logical
 shape, dtype and tensor digest, and the expected output. Real and
 imaginary lanes appear on the final stored axis for logical complex
 rotary tensors. The per-component indexed files contain the full
-inputs and outputs in ignored `artifacts/r1/`. The Git fixture contains
+inputs and outputs in ignored `artifacts/r1-bf16/`. The Git fixture contains
 only the index. [Block fixture index](../../tests/fixtures/r1/block-inputs.json).
 
 The pure tier checked all 2,130 checkpoint rows and every indexed artifact
@@ -51,14 +49,15 @@ matched the corresponding in-component observations byte-for-byte.
 | FLUX | Block 0 and taps 8, 17, 26 | First dual and first joint block | Middle attention, first 512-to-256 residual and stage-2 upsampling |
 | Z-Image | Block 0 and tap 34 | First image refiner, first caption refiner and first joint block | Middle attention, first 512-to-256 residual and stage-2 upsampling |
 
-Both Qwen conditioning outputs and both raw VAE decodes matched the G3a
-case. The FLUX denoiser output matched its first G3a call. The native
-Z-Image denoiser produced finite FP32 output. Its pear caption probe
-observed 23 Qwen positions and 32 aligned positions, all eligible in
+Both Qwen conditioning outputs, both denoiser outputs and both raw VAE
+decodes matched their G3a pear observations byte-for-byte. The Z-Image
+caption probe observed 23 Qwen positions and 32 aligned positions, all eligible in
 attention. The nine learned alignment placeholders retained sequential
-first-axis phases. The six full block artifacts total 211,603,832 bytes.
-An independent regeneration matched both local manifests and all six
-full block tensor files byte-for-byte.
+first-axis phases. The six full block artifacts total 202,755,440 bytes.
+An independent regeneration matched both local manifests, all six full
+block tensor files and the tracked index byte-for-byte. The revised handoff
+reuses the FLUX captures and records a fresh Z-Image run and replay with BF16
+transformer parameters.
 
 The following commands require the isolated oracle environment,
 the authorized research receipt directory, the pinned cache and
@@ -73,10 +72,10 @@ export PYTORCH_ENABLE_MPS_FALLBACK=0 TOKENIZERS_PARALLELISM=false
 export PYTHONPATH="$PWD/tools/oracle"
 research_dir=../research/r1
 for model in flux2-klein-4b z-image-turbo; do
-  build/oracle/bin/python "$research_dir/block_probe.py" "$model" || exit 1
+  build/oracle/bin/python "$research_dir/block_probe_bf16.py" "$model" || exit 1
 done
 build/oracle/bin/python "$research_dir/verify_maps.py" docs/specs
-build/oracle/bin/python "$research_dir/assemble_fixture.py"
+build/oracle/bin/python "$research_dir/assemble_bf16_fixture.py"
 ```
 
 ## Recommendation and limits

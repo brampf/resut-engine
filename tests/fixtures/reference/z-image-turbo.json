@@ -14898,7 +14898,12 @@
     "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
     "torch_revision": "449b1768410104d3ed79d3bcfe4ba1d65c7f22c0"
   },
-  "revision_format": 2,
+  "reference_profile": {
+    "text_encoder": "bfloat16",
+    "transformer": "bfloat16",
+    "vae": "bfloat16"
+  },
+  "revision_format": 3,
   "teacher_forced": {
     "denoiser_00": {
       "expected": "denoiser_00",
