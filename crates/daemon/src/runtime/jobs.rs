@@ -198,26 +198,38 @@ impl Jobs {
         })
     }
 
-    pub fn next(&mut self, queue_timeout_ms: u64) -> io::Result<Option<Record>> {
-        while let Some((id, admitted)) = self.queue.pop_front() {
-            let mut record = self
-                .store
-                .get(&id)?
-                .ok_or_else(|| io::Error::other("queued record missing"))?;
-            if admitted.elapsed().as_millis() >= u128::from(queue_timeout_ms) {
-                let outcome = failed(
-                    &record,
-                    JobFailureCode::DeadlineExceeded,
-                    "job expired in the queue",
-                );
-                self.finish(record, outcome)?;
-            } else {
-                self.transition(&mut record, JobState::Running)?;
-                self.active = Some(id);
-                return Ok(Some(record));
+    pub fn expire_queued(&mut self, queue_timeout_ms: u64) -> io::Result<()> {
+        while let Some((id, admitted)) = self.queue.front() {
+            if admitted.elapsed().as_millis() < u128::from(queue_timeout_ms) {
+                break;
             }
+            let record = self.queued_record(id)?;
+            let outcome = failed(
+                &record,
+                JobFailureCode::DeadlineExceeded,
+                "job expired in the queue",
+            );
+            self.finish(record, outcome)?;
+            self.queue.pop_front();
         }
-        Ok(None)
+        Ok(())
+    }
+
+    pub fn next(&mut self, queue_timeout_ms: u64) -> io::Result<Option<Record>> {
+        self.expire_queued(queue_timeout_ms)?;
+        let Some((id, _)) = self.queue.front() else {
+            return Ok(None);
+        };
+        let mut record = self.queued_record(id)?;
+        self.transition(&mut record, JobState::Running)?;
+        self.active = self.queue.pop_front().map(|(id, _)| id);
+        Ok(Some(record))
+    }
+
+    fn queued_record(&self, id: &Identifier) -> io::Result<Record> {
+        self.store
+            .get(id)?
+            .ok_or_else(|| io::Error::other("queued record missing"))
     }
 
     pub fn cancelling(&self, id: &Identifier) -> io::Result<bool> {

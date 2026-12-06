@@ -125,8 +125,14 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     });
     thread::scope(|scope| {
         let worker = scope.spawn(|| {
-            let result = worker(&shared, &lease, &model_root);
-            let mut state = shared.state.lock().unwrap();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                worker(&shared, &lease, &model_root)
+            }))
+            .unwrap_or_else(|_| Err(io::Error::other("model worker panicked")));
+            let mut state = shared
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.fatal = result.is_err();
             state.phase = DaemonState::Stopping;
             shared.changed.notify_all();
@@ -161,7 +167,17 @@ fn setting(name: &str, default: u64, max: u64) -> io::Result<u64> {
 }
 
 fn accept(listener: &std::os::unix::net::UnixListener, runtime: &Arc<Runtime>) -> io::Result<()> {
-    while runtime.state.lock().unwrap().phase != DaemonState::Stopping {
+    loop {
+        {
+            let mut state = runtime
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.phase == DaemonState::Stopping {
+                break;
+            }
+            state.jobs.expire_queued(QUEUE_TIMEOUT_MS)?;
+        }
         match listener.accept() {
             Ok((socket, _)) => {
                 let started = Instant::now();
