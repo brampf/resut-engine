@@ -56,3 +56,11 @@ conditioning from differences in the replay path. The opt-in FP32
 diagnostic invokes the same denoiser using original FP32 transformer
 shards and the witness inputs. Numerical gates continue to use the
 BF16 capture. [Review measurements](../validation/RESULTS.md#g6b-review-follow-up).
+
+The reviewed candidate matches every recorded BF16 decoder input and
+the R1 embedded-input and phase fingerprints. R1 first-refiner outputs
+still differ. Whole-stage FP32 replay and sampled host attention
+comparisons did not demonstrate another operation-order change.
+The revised run missed 40 frozen pear metrics and six boat metrics,
+so G6b is stopped for the user's decision with updated teacher-forced
+proposals.

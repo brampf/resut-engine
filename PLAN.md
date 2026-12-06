@@ -512,7 +512,7 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 
 ## G6b — Z-Image-Turbo BF16 pipeline matches the reference
 
-- **Status:** needs-user (six frozen boat trajectory misses) · **Role:** Codex implementation session · **Branch:** `m/g6b-zimage-pipeline`
+- **Status:** needs-user (46 frozen pear and boat trajectory misses after review) · **Role:** Codex implementation session · **Branch:** `m/g6b-zimage-pipeline`
 - **Outcome:** a Z-Image model crate runs the pinned BF16 pipeline from the verified
   G6a conversion and passes the frozen G3 Z-Image tolerances for pear, boat and pitcher.
 - **Do:** implement from `docs/specs/z-image-turbo.md` (R1 block-level specs),
@@ -538,25 +538,28 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
   it (G5b precedent: investigation first, any tolerance change is the user's decision).
   Teacher-forced bars are frozen only by the user. No optimization, no quantization
   (MOD-005), no daemon work.
-- **Candidate:** `0e8e312e5b82bf4ff442c4e6982b87ff18a768ab`.
+- **Candidate:** `cebf1225c3d97de8e8b97fdd9f9cad2723ae0849`.
+  Follows Claude's changes-required review of `0e8e312` and `37f7d7f`.
 - **Checks:** formatting, all-target Clippy and the pure workspace suite
-  passed (34 passed, seven opt-in tests ignored). The synthetic GPU check
-  passed on the unsandboxed reference M5 Pro, 64 GiB. The combined G3a
-  model run passed FLUX unchanged. Z-Image passed exact checks for every
-  case and 144 of 150 frozen trajectory metrics against the BF16 capture.
-  All six misses were in boat's first denoiser and scheduler update.
-- **Evidence:** [G6b results](docs/validation/RESULTS.md#g6b--z-image-turbo-bf16)
-  record the misses, borderline margins, fixed-input localization,
-  decoder shift-rounding difference and the proposed teacher-forced
-  bounds. The schema 4 file retains its frozen digest. Step 8 denoiser
-  measurements remain diagnostic.
-- **Limits:** the candidate replays realized noise for three guidance-zero
-  cases. The bounded investigation localized boat's drift to the first
-  denoiser with a contribution from Engine conditioning. A specific
-  denoiser operation or kernel remains unidentified.
-- **Next action (user):** decide how to follow up on the frozen boat
-  misses and whether to freeze the measured teacher-forced proposals.
-  G6b is stopped pending that decision.
+  passed (35 tests passed, nine opt-ins ignored). The synthetic GPU check
+  and both Z-Image diagnostics passed on the unsandboxed M5 Pro, 64 GiB.
+  The combined model run reproduced all 255 FLUX checks. Z-Image passed
+  all exact checks and 104 of 150 frozen trajectory metrics against
+  the BF16 capture. Pear missed 40 metrics and boat missed six. Pitcher
+  passed every gate.
+- **Evidence:** [G6b review results](docs/validation/RESULTS.md#g6b-review-follow-up)
+  give each excess, borderline margins, fixed-input and FP32 evidence,
+  and revised teacher-forced proposals. Decoder input, rotary phases
+  and the R1 timestep vector match the captured words after the
+  rounding fixes. Step 8 denoiser measurements remain diagnostic.
+- **Limits:** first-refiner output digests still differ with bit-exact
+  inputs. The bounded RMS and attention comparison found no other
+  demonstrated ordering departure. The FP32 witness replay reports
+  smaller residuals and does not isolate a particular operation.
+- **Next action (user):** decide how to follow up on the frozen trajectory
+  misses and whether to freeze the revised teacher-forced bounds. G6b
+  is stopped pending that decision.
+
 
 ## G6c — Serve Z-Image through the daemon and CLI, model switching and admission
 

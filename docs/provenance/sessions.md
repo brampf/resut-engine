@@ -611,3 +611,22 @@ schema 4 tolerance file retained its recorded SHA-256.
 
 See [G6b results](../validation/RESULTS.md#g6b--z-image-turbo-bf16)
 for the numerical stop and measurement evidence.
+
+### G6b independent review continuation (2026-12-06)
+
+The same unsandboxed IMPLEMENTATION session addressed Claude's B1 and
+B2 findings. It read the review, the existing branch and local result
+logs, the sanitized R1 contract and fixture index, and the approved
+G3a files. The FP32 diagnostic used only the original transformer
+shards in the verified G6a store, read-only. BF16 acceptance read the
+existing G6a and G5a conversions. The R1 full block artifacts were
+absent from this checkout. Only the tracked R1 fingerprints were
+used. No reference implementation source, research workspace,
+client repository or Hugging Face model cache was accessed. Scratch
+probes and logs stayed under `build/`.
+
+The original Z-Image spec hash is recorded above. The amended local
+precision wording has SHA-256
+`d879a5b7b9c0aa988c005da5970647dad25b7e6dd805e2390c6d6204d1e9dd6f`.
+The approved G3a manifest, R1 index and frozen tolerance file retain
+their recorded digests. See [review results](../validation/RESULTS.md#g6b-review-follow-up).
