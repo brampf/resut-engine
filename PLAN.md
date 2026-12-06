@@ -512,7 +512,7 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 
 ## G6b — Z-Image-Turbo BF16 pipeline matches the reference
 
-- **Status:** todo (after G6a) · **Role:** Codex implementation session · **Branch:** `m/g6b-zimage-pipeline`
+- **Status:** done (Claude review 2026-12-06: approved; tolerance amendment and teacher-forced freeze approved by the user 2026-12-06; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6b-zimage-pipeline`
 - **Outcome:** a Z-Image model crate runs the pinned BF16 pipeline from the verified
   G6a conversion and passes the frozen G3 Z-Image tolerances for pear, boat and pitcher.
 - **Do:** implement from `docs/specs/z-image-turbo.md` (R1 block-level specs),
@@ -538,10 +538,43 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
   it (G5b precedent: investigation first, any tolerance change is the user's decision).
   Teacher-forced bars are frozen only by the user. No optimization, no quantization
   (MOD-005), no daemon work.
+- **Candidate:** `5c94c6bcf610e07e052eba8a7b72488fa7dc5501`. On 2026-12-06 the user approved
+  “Widen both, freeze all,” amending only the two boat maximum
+  absolute trajectory bounds and freezing the round-3 teacher-forced
+  proposals in schema 5.
+- **Checks:** formatting, workspace Clippy (standard and all targets)
+  and the pure workspace suite passed (35 passed, nine opt-ins ignored).
+  The combined model run on the reference M5 Pro, 64 GiB, passed all
+  255 FLUX checks and all Z-Image exact checks, 150 frozen trajectory
+  gates and 150 teacher-forced gates. Z-Image step 8 is diagnostic on
+  the trajectory and gated on fixed inputs.
+- **Evidence:** [Schema 5 decision and acceptance](docs/validation/RESULTS.md#g6b-schema-5-decision-and-acceptance)
+  gives the digest, amended bounds and passing margins. The
+  [bisect](docs/validation/RESULTS.md#g6b-bisect-and-final-verification)
+  records the pear regression, R1 configuration and FP32 evidence.
+- **Research follow-up:** record the verified BF16 decoder-shift
+  rounding in the research-owned spec. Capture the G3a timestep,
+  modulation and phase boundaries with operation dtypes to establish
+  when the R1-observed rounding applies. Investigate the residual
+  FP32 boat and pitcher gaps against the measured attention control.
+- **Review (Claude, 2026-12-06):** approved on evidence commit `d093eaa`
+  (candidate `5c94c6b`). The schema 5 diff changes only the two approved boat
+  bounds (0.3418, 0.01554) and freezes the round-3 teacher-forced proposals as
+  recorded; product source is unchanged from the reviewed `3b75b0c`, and
+  `docs/specs/` is untouched. `tolerances.toml` SHA-256
+  `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`. Reviewer
+  re-run on the reference Mac: fmt, all-target Clippy, `cargo test --workspace`,
+  and `RESUT_GPU_TESTS=1` G3a acceptance for FLUX and Z-Image all pass (one
+  borderline pass: pitcher text_encoder p99 channel L2 at 96.5% of its bar;
+  Z-Image peak 29,564,596,236 bytes). Note: `denoiser_08` teacher-forced is now
+  gating (stricter than the original non-gating plan, within the approved
+  freeze). Retained evidence: `build/g6b-bisect/` and the round-4 model log back
+  RESULTS.md; `build/g6a-model-store` stays for G6c.
+
 
 ## G6c — Serve Z-Image through the daemon and CLI, model switching and admission
 
-- **Status:** todo (after G6b) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Status:** todo (unblocked; start only on the user's instruction) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
 - **Outcome:** `resut generate` produces Z-Image and FLUX PNGs through the same daemon,
   with explicit model switching and memory admission that accounts for both models.
 - **Do:** register the Z-Image profile in capabilities (sizes, steps, scheduler,

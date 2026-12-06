@@ -14,6 +14,8 @@ fn scan(path: &Path) {
             "z-image",
             "zimage",
             "resut_flux",
+            "resut_z_image",
+            "resut_model_mlx",
             "rotary",
             "bfloat16",
             "swiglu",
@@ -40,7 +42,14 @@ fn shared_crates_do_not_own_model_math_or_image_representation() {
         let crate_dir = crates.join(name);
         scan(&crate_dir.join("src"));
         let manifest = fs::read_to_string(crate_dir.join("Cargo.toml")).unwrap();
-        for forbidden in ["resut-flux", "mlx-rs", "mlx-sys", "tokenizers"] {
+        for forbidden in [
+            "resut-flux",
+            "resut-z-image",
+            "resut-model-mlx",
+            "mlx-rs",
+            "mlx-sys",
+            "tokenizers",
+        ] {
             assert!(
                 !manifest.contains(forbidden),
                 "{name} depends on {forbidden}"
@@ -66,5 +75,44 @@ fn daemon_transport_and_jobs_do_not_own_model_math() {
         "runtime/sqlite.rs",
     ] {
         scan(&daemon.join(name));
+    }
+}
+
+#[test]
+fn model_profiles_share_blocks_without_depending_on_each_other() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for (profile, other) in [("flux", "resut-z-image"), ("z-image", "resut-flux")] {
+        let manifest = fs::read_to_string(crates.join(profile).join("Cargo.toml")).unwrap();
+        assert!(
+            manifest.contains("resut-model-mlx"),
+            "{profile} must use shared MLX code"
+        );
+        assert!(!manifest.contains(other), "{profile} depends on {other}");
+    }
+
+    let daemon_manifest = fs::read_to_string(crates.join("daemon/Cargo.toml")).unwrap();
+    assert!(!daemon_manifest.contains("resut-model-mlx"));
+
+    let support = crates.join("model-mlx");
+    let manifest = fs::read_to_string(support.join("Cargo.toml")).unwrap();
+    for forbidden in [
+        "resut-flux",
+        "resut-z-image",
+        "resut-model-store",
+        "resut-contracts",
+    ] {
+        assert!(
+            !manifest.contains(forbidden),
+            "shared model code depends on {forbidden}"
+        );
+    }
+    let ops = fs::read_to_string(support.join("src/ops.rs"))
+        .unwrap()
+        .to_ascii_lowercase();
+    for forbidden in ["flux", "klein", "qwen", "z-image", "zimage", "rgb", "pixel"] {
+        assert!(
+            !ops.contains(forbidden),
+            "neutral MLX operations contain {forbidden}"
+        );
     }
 }

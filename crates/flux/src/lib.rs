@@ -2,16 +2,14 @@
 #![deny(unsafe_code)]
 
 mod inputs;
-mod ops;
+use resut_model_mlx::ops;
 pub mod service;
 
 pub use inputs::{ConditioningInput, Geometry, PromptTokenizer, Schedule, text_positions};
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub use resut_model_mlx::Result;
 
-fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error + Send + Sync> {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, message.into()).into()
-}
+use resut_model_mlx::invalid;
 
 mod denoiser;
 mod text;
@@ -20,6 +18,8 @@ mod vae;
 use mlx_rs::{Array, Dtype};
 use ops::Weights;
 use std::path::Path;
+
+const ROLES: &str = include_str!("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv");
 
 pub use denoiser::DenoiserInput;
 
@@ -68,12 +68,21 @@ impl Pipeline {
                     "text_encoder/model-00001-of-00002.safetensors",
                     "text_encoder/model-00002-of-00002.safetensors",
                 ],
+                ROLES,
+                Dtype::Bfloat16,
             )?,
             transformer: Weights::load(
                 &converted,
                 &["transformer/diffusion_pytorch_model.safetensors"],
+                ROLES,
+                Dtype::Bfloat16,
             )?,
-            vae: Weights::load(&converted, &["vae/diffusion_pytorch_model.safetensors"])?,
+            vae: Weights::load(
+                &converted,
+                &["vae/diffusion_pytorch_model.safetensors"],
+                ROLES,
+                Dtype::Bfloat16,
+            )?,
         })
     }
 

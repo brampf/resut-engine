@@ -1191,12 +1191,21 @@ dependencies = [
  "half",
  "mlx-rs",
  "resut-contracts",
+ "resut-model-mlx",
  "resut-model-store",
  "serde",
  "serde_json",
  "sha2",
  "tokenizers",
  "toml",
+]
+
+[[package]]
+name = "resut-model-mlx"
+version = "0.1.0"
+dependencies = [
+ "half",
+ "mlx-rs",
 ]
 
 [[package]]
@@ -1209,6 +1218,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "resut-z-image"
+version = "0.1.0"
+dependencies = [
+ "mlx-rs",
+ "resut-model-mlx",
+ "resut-model-store",
+ "serde_json",
+ "sha2",
+ "tokenizers",
+ "toml",
 ]
 
 [[package]]

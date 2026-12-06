@@ -1,0 +1,73 @@
+use mlx_rs::Array;
+
+use crate::{
+    Result, invalid,
+    ops::{Weights, attention, heads, phases, rotate_halves, swiglu, unheads},
+};
+
+/// Return the requested Qwen3 block outputs in execution order.
+pub fn encode(
+    w: &Weights,
+    token_ids: &[u32],
+    attention_mask: &[bool],
+    taps: &[usize],
+) -> Result<Vec<Array>> {
+    let count = token_ids.len();
+    let Some(&last_layer) = taps.last() else {
+        return Err(invalid("Qwen encoding requires at least one block tap"));
+    };
+    if count == 0
+        || count != attention_mask.len()
+        || last_layer >= 36
+        || !taps.windows(2).all(|pair| pair[0] < pair[1])
+    {
+        return Err(invalid("invalid Qwen input shape or block taps"));
+    }
+    let count = count as i32;
+    let ids = Array::from_slice(token_ids, &[1, count]);
+    let mask: Vec<bool> = (0..count as usize)
+        .flat_map(|query| {
+            attention_mask
+                .iter()
+                .enumerate()
+                .map(move |(key, valid)| key <= query && *valid)
+        })
+        .collect();
+    let mask = Array::from_slice(&mask, &[1, 1, count, count]);
+    let positions: Vec<_> = (0..count).map(|p| [p]).collect();
+    let (cos, sin) = phases(&positions, 128, 1_000_000.0)?;
+    let cos = cos.as_dtype(mlx_rs::Dtype::Bfloat16)?;
+    let sin = sin.as_dtype(mlx_rs::Dtype::Bfloat16)?;
+
+    let mut x = w.get("model.embed_tokens.weight")?.take_axis(&ids, 0)?;
+    let mut outputs = Vec::new();
+    for layer in 0..=last_layer {
+        let name = format!("model.layers.{layer}");
+        let a = w.rms(&x, &format!("{name}.input_layernorm"), 1e-6)?;
+        let q = heads(&w.linear(&a, &format!("{name}.self_attn.q_proj"))?, 32)?;
+        let k = heads(&w.linear(&a, &format!("{name}.self_attn.k_proj"))?, 8)?;
+        let v = heads(&w.linear(&a, &format!("{name}.self_attn.v_proj"))?, 8)?;
+        let q = rotate_halves(
+            &w.rms(&q, &format!("{name}.self_attn.q_norm"), 1e-6)?,
+            &cos,
+            &sin,
+        )?;
+        let k = rotate_halves(
+            &w.rms(&k, &format!("{name}.self_attn.k_norm"), 1e-6)?,
+            &cos,
+            &sin,
+        )?;
+        let a = unheads(&attention(&q, &k, &v, Some(&mask))?)?;
+        x = x.add(w.linear(&a, &format!("{name}.self_attn.o_proj"))?)?;
+        let f = w.rms(&x, &format!("{name}.post_attention_layernorm"), 1e-6)?;
+        let gate = w.linear(&f, &format!("{name}.mlp.gate_proj"))?;
+        let value = w.linear(&f, &format!("{name}.mlp.up_proj"))?;
+        let f = swiglu(&gate, &value)?;
+        x = x.add(w.linear(&f, &format!("{name}.mlp.down_proj"))?)?;
+        x.eval()?;
+        if taps.contains(&layer) {
+            outputs.push(x.clone());
+        }
+    }
+    Ok(outputs)
+}

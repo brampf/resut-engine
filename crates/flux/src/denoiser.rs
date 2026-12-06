@@ -93,8 +93,8 @@ impl DualStream<'_> {
             HEADS,
         )?;
         Ok([
-            w.rms(&q, &format!("{prefix}.{}", norms[0]))?,
-            w.rms(&k, &format!("{prefix}.{}", norms[1]))?,
+            w.rms(&q, &format!("{prefix}.{}", norms[0]), 1e-6)?,
+            w.rms(&k, &format!("{prefix}.{}", norms[1]), 1e-6)?,
             v,
         ])
     }
@@ -185,8 +185,16 @@ pub(crate) fn predict(w: &Weights, input: DenoiserInput<'_>) -> Result<Array> {
         let packed = w
             .linear(&joint.input(&x)?, &format!("{prefix}.to_qkv_mlp_proj"))?
             .split_at_indices(&[WIDTH, 2 * WIDTH, 3 * WIDTH, 6 * WIDTH], -1)?;
-        let q = w.rms(&heads(&packed[0], HEADS)?, &format!("{prefix}.norm_q"))?;
-        let k = w.rms(&heads(&packed[1], HEADS)?, &format!("{prefix}.norm_k"))?;
+        let q = w.rms(
+            &heads(&packed[0], HEADS)?,
+            &format!("{prefix}.norm_q"),
+            1e-6,
+        )?;
+        let k = w.rms(
+            &heads(&packed[1], HEADS)?,
+            &format!("{prefix}.norm_k"),
+            1e-6,
+        )?;
         let v = heads(&packed[2], HEADS)?;
         let q = rotate_pairs(&q, &cos, &sin)?;
         let k = rotate_pairs(&k, &cos, &sin)?;

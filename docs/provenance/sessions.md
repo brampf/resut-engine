@@ -578,3 +578,84 @@ schema 4 tolerance file retained its recorded SHA-256.
 | `docs/specs/z-image-turbo.md` | `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d` |
 | `docs/validation/G3-reference.md` | `1dee5f3df86b44de7a58552d1595ed107408a0941a5449df8ea609a2d02f3bd8` |
 | `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
+
+## 2026-12-06 — G6b Z-Image-Turbo BF16 pipeline (IMPLEMENTATION)
+
+- Codex implementation on `m/g6b-zimage-pipeline` from G6a merge
+  `fa12945`. The user authorized unsandboxed access on 2026-12-06 for
+  Metal on the reference Apple M5 Pro. Work stayed in the Engine
+  checkout, with ordinary Cargo cache access and generated evidence
+  under ignored `build/`.
+- Inputs were repository instructions, requirements, the plan, existing
+  Engine code, G5b and G6a verification and ADRs, the sanitized R1 model
+  contracts, tensor-role tables, fixture indexes, the frozen tolerance
+  file, and the G3a handoff. The session read converted weights and
+  tokenizer assets from the retained G6a store. FLUX verification used
+  the retained G5a store. The stores and handoff were opened read-only.
+- The session accessed no research workspace, reference or target
+  implementation source, client repository, or Hugging Face model cache.
+  There were no model downloads or accidental exposures.
+
+| Approved input | Verified SHA-256 |
+| --- | --- |
+| `docs/specs/z-image-turbo.md` | `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+| `tests/fixtures/r1/block-inputs.json` | `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| Retained G6a Z-Image `converted/manifest.json` | `a463f8a4aef18858cf390d828308a9affc9f6d4fc51a05c0d18cf5b99b3904d2` |
+| `docs/validation/tolerances.toml`, schema 4 | `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2` |
+| `tools/native/inputs.lock` | `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06` |
+
+See [G6b results](../validation/RESULTS.md#g6b--z-image-turbo-bf16)
+for the numerical stop and measurement evidence.
+
+### G6b independent review continuation (2026-12-06)
+
+The same unsandboxed IMPLEMENTATION session addressed Claude's B1 and
+B2 findings. It read the review, the existing branch and local result
+logs, the sanitized R1 contract and fixture index, and the approved
+G3a files. The FP32 diagnostic used only the original transformer
+shards in the verified G6a store, read-only. BF16 acceptance read the
+existing G6a and G5a conversions. The R1 full block artifacts were
+absent from this checkout. Only the tracked R1 fingerprints were
+used. No reference implementation source, research workspace,
+client repository or Hugging Face model cache was accessed. Scratch
+probes and logs stayed under `build/`.
+
+The original Z-Image spec hash is recorded above. The amended local
+precision wording has SHA-256
+`d879a5b7b9c0aa988c005da5970647dad25b7e6dd805e2390c6d6204d1e9dd6f`.
+The approved G3a manifest, R1 index and frozen tolerance file retain
+their recorded digests. See [review results](../validation/RESULTS.md#g6b-review-follow-up).
+
+### G6b bisect continuation (2026-12-06)
+
+The same IMPLEMENTATION session investigated Claude's changes-required
+review of `cebf122` and `0b40695`. Detached source copies under
+`build/g6b-bisect/` were populated from tracked Engine revisions.
+The runs used the pinned, offline native build and the same reference
+M5 Pro with unsandboxed access for Metal. The G6a store and G3a
+handoff remained read-only. The FP32 comparisons used original
+transformer shards from that verified store. The session read Engine
+source, the tracked R1 index and validation report, G3a capture
+metadata and tensors, and prior local evidence. It did not access
+the isolated research workspace, reference implementation source,
+client repositories or the Hugging Face model cache.
+
+The research-owned Z-Image spec was restored byte-for-byte to
+`0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d`.
+The original G3a manifest, R1 index and schema 4 tolerances retain
+their recorded digests. [Bisect and final verification](../validation/RESULTS.md#g6b-bisect-and-final-verification).
+
+### G6b schema 5 decision (2026-12-06)
+
+The same IMPLEMENTATION session applied the user’s “Widen both, freeze
+all” decision relayed by Claude. It checked the approved round-3 table
+and local MLX acceptance receipts, used the existing offline stores and
+G3a handoff read-only, and reran both model suites with unsandboxed
+access for Metal. The research spec and research workspace were outside
+the change. Schema 5 has SHA-256
+`34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`. [Decision and verification](../validation/RESULTS.md#g6b-schema-5-decision-and-acceptance).

@@ -1,5 +1,651 @@
 # Verification results
 
+## G6b schema 5 decision and acceptance
+
+Candidate `5c94c6bcf610e07e052eba8a7b72488fa7dc5501` is ready for independent review.
+On 2026-12-06 the user decided “Widen both, freeze all.” The approved
+[schema 5 tolerances](tolerances.toml) have SHA-256
+`34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`.
+
+| Boat maximum absolute error | Measured | Schema 4 bound | Schema 5 bound | Headroom |
+| --- | ---: | ---: | ---: | ---: |
+| `denoiser_00` | 0.2734375 | 0.269504189491272 | 0.3418 | 20.00% |
+| `scheduler_00` | 0.012428998947143555 | 0.012250244617462158 | 0.01554 | 20.02% |
+
+The bounds round up from 1.25 times the measured values. The user also
+froze the ten [round-3 teacher-forced stages](#revised-teacher-forced-proposals).
+All 150 fixed-input metrics gate, including `denoiser_08`. The four
+teacher-forced scheduler stages use exact zero. In the free trajectory,
+`denoiser_08` remains diagnostic because the Euler multiplier is zero.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace -- -D warnings`, `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed. |
+| Pure | `cargo test --locked --workspace` | 35 passed and nine opt-ins were ignored. |
+| Model GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture` | Passed on the reference M5 Pro with 64 GiB. FLUX passed 135 trajectory and 120 teacher-forced checks. Z-Image passed all exact checks, 150 trajectory gates and 150 teacher-forced gates, and reported 15 non-gating diagnostics. |
+
+All compared metric values reproduced at logged precision. The
+Z-Image pitcher text p99 channel-relative L₂ pass had 3.52% headroom.
+FLUX retained its 0.74% pear image and 3.40% boat text cosine margins.
+The FP32 witness residual for boat and pitcher remains an open
+research question. The schema 5 run is in `build/g6b-round4-model.log`.
+
+## G6b bisect and final verification
+
+
+Candidate `3b75b0c8b0b524eb5a143e970ea3210da9db54cc` follows the
+second changes-required review of `cebf122` and `0b40695`. The complete run passed 148 of 150 Z-Image trajectory metrics and
+every exact check. Both remaining misses involve the first boat
+denoiser prediction and its resulting scheduler update under schema 4.
+
+### Isolated G3a trajectories
+
+Every variant starts with the `0e8e312` arithmetic and uses the same
+verified G6a BF16 conversion and original G3a tensors. Each model run
+measured 150 gating trajectory metrics, 15 final-denoiser diagnostics
+and 150 teacher-forced metrics across pear, boat and pitcher.
+The other-changes control retains the sharding constant, observer
+boundaries, dtype checks, layout extraction and diagnostic replay.
+It uses the original arithmetic, including the unrounded decoder
+shift, and therefore omits the decoder-input equality assertion in
+that control only. Documentation and opt-in R1 diagnostics do not
+execute in the G3a model test.
+
+Case values are ordered pear / boat / pitcher. Minimum headroom is
+the smallest `100 × (1 − measured / frozen bound)` across each case's
+50 gating metrics. A negative margin indicates a miss.
+
+| Change from baseline | Misses, total (pear / boat / pitcher) | Minimum headroom per case | Fixed-input denoiser 00 cosine per case |
+| --- | ---: | --- | --- |
+| Baseline `0e8e312` | 6 (0 / 6 / 0) | +11.18% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
+| Decoder shift only | 6 (0 / 6 / 0) | +11.29% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
+| All single-row biased maps | 2 (0 / 2 / 0) | +13.43% / -33.35% / +3.52% | 0.00020971 / 7.2138e-05 / 0.0021166 |
+| Timestep MLP only | 29 (29 / 0 / 0) | -115.87% / +7.24% / +3.52% | 7.1791e-05 / 7.8166e-05 / 0.0019122 |
+| Modulation only | 2 (0 / 2 / 0) | +13.43% / -7.26% / +3.52% | 0.00013088 / 7.202e-05 / 0.0015201 |
+| FP32 rotary angle only | 10 (0 / 10 / 0) | +13.43% / -46.25% / +3.52% | 0.00019521 / 0.0001338 / 0.0018284 |
+| Batched affine only | 2 (2 / 0 / 0) | -9.89% / +9.17% / +3.52% | 0.00016759 / 6.4111e-05 / 0.00033008 |
+| Other changes control | 6 (0 / 6 / 0) | +11.18% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
+| Both affine groups, original rotary | 2 (0 / 2 / 0) | +13.43% / -1.46% / +3.52% | 6.02e-05 / 2.2716e-05 / 0.00022564 |
+| Prior combined review `cebf122` | 46 (40 / 6 / 0) | -220.99% / -47.84% / +3.52% | 0.00023689 / 2.4905e-05 / 0.00013601 |
+| Final candidate with exact decoder shift | 2 (0 / 2 / 0) | +13.43% / -1.46% / +3.52% | 6.02e-05 / 2.2716e-05 / 0.00022564 |
+
+The decoder shift changes only the 30 raw-decode and image metrics.
+It reproduces every G3a decoder input word on the recorded final
+scheduler samples. The other-changes control reproduced all 150
+gating and 150 teacher-forced measurements at logged precision and
+supports retaining the observer, helper extraction and replay checks.
+
+Rotary rounding alone increased boat misses from six to ten and
+worsened the minimum boat margin from −13.33% to −46.25%. The
+selected path forms the angles and evaluates sine and cosine in FP64,
+then stores the phases in FP32. That is the `0e8e312` rotary path.
+
+The timestep change alone explains much of the pear trajectory
+sensitivity. Its fixed-input stage-zero cosine improved from
+`1.18137e-4` to `7.17913e-5`, yet the free trajectory picked up 29
+pear misses. Modulation widening alone removed four boat misses
+without increasing the two surviving excesses. Batched affine alone
+cleared boat and introduced two pear misses. Combining the widened
+single-row and batched maps with the original angle path kept pear
+and pitcher inside every bar and reduced the surviving boat excesses
+to about 1.46%. This same combination lowered the fixed-input
+step-zero cosine for all three cases relative to `0e8e312`.
+
+The interaction run isolates the pear regression in `cebf122`.
+The two affine groups are the same in that run, up to the
+arithmetic-neutral refactor. Restoring the original angle path
+reduced pear's Engine-conditioned first-denoiser cosine from
+`7.36339e-4` to `1.66172e-4`, and the fixed-input cosine from
+`2.36894e-4` to `6.02005e-5`. Those changes occur upstream of
+the decoder shift. Early angle rounding was sufficient to increase
+boat drift by itself, and it amplified pear drift in the combined
+review candidate. The selected candidate retains the two affine
+groups together on the strength of the combined G3a result.
+
+### R1 capture provenance and role boundary
+
+The tracked R1 index and G3a BF16 environment both name the MPS device
+and record `bfloat16` parameters for the text encoder, transformer and
+VAE. Both pin the model revision
+`f332072aa78be7aecdf3ee76d5c247082da564a6` and Torch revision
+`449b1768410104d3ed79d3bcfe4ba1d65c7f22c0`. Both reports state that
+CPU fallback was disabled. The original FP32 transformer was cast
+to BF16 in both captures. The R1 input SHA-256
+`1dad30e165e318d41e9347e5113e4ee0467fc786e3920ea47c29c5e8c624db7e`
+is exactly the G3a BF16 pear Safetensors file.
+
+This matches the documented model and precision configuration. R1
+loaded components separately, captured in-component inputs and
+outputs, and replayed those blocks in isolation. Its report says the
+resulting pear conditioning, denoiser output and raw decoder output
+matched G3a byte-for-byte. The fingerprint index does not establish
+all kernel dispatch or intermediate rounding choices across the
+three-case trajectory. Matching an R1 fingerprint is supporting
+evidence. The comparison target for acceptance and change selection
+is the full G3a BF16 trajectory. [R1 report](R1-block-reference.md),
+[G3a capture report](G3-reference.md).
+
+The implementation session restored the research-owned spec to its
+original bytes. ADR 0014 records the decoder-input rule and the status
+of the R1 timestep-bias and phase findings. PLAN tracks the research
+follow-up.
+
+### FP32 attention kernel-order control
+
+The diagnostic used the same `cebf122` denoiser and the three original
+FP32 transformer shards, with the recorded FP32 frame, caption and
+time at step zero. It ran MLX fused scaled-dot-product attention and
+explicit FP32 query-key matmul, scaling, softmax and value matmul on
+the same Metal device. The explicit path tiled independent query rows
+to bound memory without partitioning the keys. All other operations
+and inputs were shared. Both outputs were FP32. The fused arm
+reproduced the previously reported witness comparisons.
+
+| Case | Metric | Explicit vs fused | Fused vs witness | Explicit vs witness | Fused witness gap / kernel-order difference |
+| --- | --- | ---: | ---: | ---: | ---: |
+| pear | `max_absolute` | 0.027000636 | 0.028026938 | 0.01737994 | 1.038× |
+| pear | `rmse` | 0.0036112317 | 0.004179861 | 0.0018269494 | 1.1575× |
+| pear | `cosine_distance` | 2.0255991e-06 | 2.5612112e-06 | 3.7922975e-07 | 1.2644× |
+| boat | `max_absolute` | 0.0071731806 | 0.022534832 | 0.029403687 | 3.1415× |
+| boat | `rmse` | 0.00085457351 | 0.0018678315 | 0.0020755696 | 2.1857× |
+| boat | `cosine_distance` | 1.2669271e-07 | 5.1135469e-07 | 6.9638098e-07 | 4.0362× |
+| pitcher | `max_absolute` | 0.041054249 | 0.11311591 | 0.13485646 | 2.7553× |
+| pitcher | `rmse` | 0.0023037032 | 0.0063662012 | 0.006953033 | 2.7635× |
+| pitcher | `cosine_distance` | 8.5336979e-07 | 6.4334977e-06 | 7.7158877e-06 | 7.5389× |
+
+Pear's fused witness gap is 1.26× the measured kernel-order cosine
+difference, and explicit attention decreases the residual. Boat and
+pitcher are 4.04× and 7.54× above this control in cosine, with RMSE
+ratios of 2.19× and 2.76×. Explicit attention leaves a residual in
+both. That is an unexplained structural indication for boat and
+pitcher. The control varies one operation family, so it leaves other
+kernel or precision differences open. This diagnostic has no frozen
+threshold and leaves both gating references and inference kernels
+unchanged.
+
+The same diagnostic on the selected candidate using the original rotary
+path gave the following values. The kernel comparison holds all
+non-attention arithmetic fixed within each run.
+
+| Case | Metric | Explicit vs fused | Fused vs witness | Explicit vs witness | Fused witness gap / kernel-order difference |
+| --- | --- | ---: | ---: | ---: | ---: |
+| pear | `max_absolute` | 0.018009543 | 0.014053106 | 0.02422142 | 0.78031× |
+| pear | `rmse` | 0.0025784359 | 0.0020360776 | 0.0041283737 | 0.78966× |
+| pear | `cosine_distance` | 1.0326541e-06 | 5.2851387e-07 | 2.5331588e-06 | 0.5118× |
+| boat | `max_absolute` | 0.00679636 | 0.029471159 | 0.031194448 | 4.3363× |
+| boat | `rmse` | 0.00071320502 | 0.0023504965 | 0.002413764 | 3.2957× |
+| boat | `cosine_distance` | 9.0527951e-08 | 8.9530924e-07 | 9.6243196e-07 | 9.8899× |
+| pitcher | `max_absolute` | 0.070553303 | 0.094874024 | 0.13703752 | 1.3447× |
+| pitcher | `rmse` | 0.0027226433 | 0.0055340007 | 0.0071589869 | 2.0326× |
+| pitcher | `cosine_distance` | 1.1923342e-06 | 4.8421994e-06 | 8.1889905e-06 | 4.0611× |
+
+On the selected candidate, boat's cosine residual is 9.89× the
+measured kernel-order difference and pitcher’s is 4.06×. The
+corresponding RMSE ratios are 3.30× and 2.03×. These gaps are larger
+than this attention-order control and remain unexplained. Pear's
+residual is within the scale of the control.
+
+### Reverification and remaining gates
+
+The runs used the reference M5 Pro, 64 GiB, arm64 macOS 27.2.1
+(26B131), Rust 1.99.1, Xcode 27.2 (27B52), Metal 32023.922, and
+MLX 0.32.2 via mlx-rs 0.34.0. All runs used the offline native
+environment with unsandboxed access for the GPU. The final process
+recorded a Z-Image peak of 29,564,596,236 bytes in the MLX allocator
+(`Z-Image peak MLX bytes` in `build/g6b-bisect/final.log`).
+
+| Tier | Command | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 35 tests passed and nine opt-ins were ignored. |
+| Synthetic GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture` | Passed. |
+| Diagnostic GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-z-image --lib -- --ignored --nocapture --test-threads=1` | The FP32 witness and R1 fingerprint diagnostic completed. The checksum comparison does not gate on R1 input or output digests. |
+| Model GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture` | FLUX matched all 255 previous measurements, including the 0.74% pear image and 3.40% boat text cosine margins. Z-Image passed all exact checks and had two frozen boat misses. |
+
+The replay matched the actual first frame and time bit-for-bit,
+and the Engine-caption replay matched its first raw prediction in
+each case. All 285 pre-decode trajectory and teacher-forced
+measurements reproduced the selected interaction run at logged
+precision. The captured final FP32 scheduler sample also produced
+the exact BF16 decoder input for each case. The final denoiser
+remained non-gating because its Euler multiplier is zero.
+
+| Case | Stage | Metric | Measured | Frozen bound | Above bound |
+| --- | --- | --- | ---: | ---: | ---: |
+| boat | `denoiser_00` | `max_absolute` | 0.2734375 | 0.2695041895 | 1.46% |
+| boat | `scheduler_00` | `max_absolute` | 0.01242899895 | 0.01225024462 | 1.46% |
+
+The frozen schema 4 file retains SHA-256
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+
+### Borderline passes
+
+| Case | Stage | Metric | Measured | Frozen bound | Headroom |
+| --- | --- | --- | ---: | ---: | ---: |
+| pitcher | `text_encoder` | `p99_channel_relative_l2` | 0.04470078276 | 0.04633310388 | 3.52% |
+
+### Non-gating final denoiser
+
+Each cell gives the measured quantity followed by its per-case
+diagnostic bound.
+
+| Case | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pear | 4.9765625 / 5.979847312 | 0.5465657152 / 0.6926920066 | 0.07574898161 / 0.09778953753 | 0.7341217645 / 0.9638770133 | 0.7228774599 / 0.947451798 |
+| boat | 4.28515625 / 5.406260192 | 0.3690725554 / 0.4991444554 | 0.04123576015 / 0.06030302243 | 0.523425053 / 0.7166883607 | 0.5160551912 / 0.705104091 |
+| pitcher | 7.03125 / 8.852755129 | 0.6110612652 / 0.7741645453 | 0.1110948034 / 0.142806325 | 0.7891225144 / 0.9914110733 | 0.7669152194 / 0.9631518383 |
+
+### Revised teacher-forced proposals
+
+The 150 measurements use captured BF16 inputs, including the
+final denoiser. The left number is the maximum across the
+three cases and the right number is 1.25 times that maximum. The
+user froze these proposals in schema 5.
+
+| Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `text_encoder` | 8 / 10 | 0.1604529439 / 0.2005661799 | 4.338677027e-06 / 5.423346284e-06 | 0.05831677487 / 0.07289596859 | 0.04470078276 / 0.05587597845 |
+| `denoiser_00` | 1.029296875 / 1.286621094 | 0.03736115528 / 0.0467014441 | 0.0002256364411 / 0.0002820455514 | 0.02612568631 / 0.03265710789 | 0.02600228371 / 0.03250285464 |
+| `scheduler_00` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_04` | 1.3671875 / 1.708984375 | 0.01690835669 / 0.02113544586 | 7.142403978e-05 / 8.928004972e-05 | 0.01963115291 / 0.02453894114 | 0.01920266363 / 0.02400332954 |
+| `scheduler_04` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_07` | 0.28515625 / 0.3564453125 | 0.01129414414 / 0.01411768018 | 3.371991958e-05 / 4.214989947e-05 | 0.01267634599 / 0.01584543248 | 0.01266316381 / 0.01582895476 |
+| `scheduler_07` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_08` | 0.5625 / 0.703125 | 0.01872673857 / 0.02340842322 | 0.0001057974303 / 0.0001322467879 | 0.02567371584 / 0.0320921448 | 0.02547620416 / 0.0318452552 |
+| `scheduler_08` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `vae_decode` | 0.166015625 / 0.2075195312 | 0.003540747757 / 0.004425934697 | 1.899139362e-05 / 2.373924203e-05 | 0.006708896686 / 0.008386120858 | 0.006694726506 / 0.008368408132 |
+
+Local experiment inputs are the `variants/` source overlays under
+`build/g6b-bisect/`. `run.sh` applies each overlay to a source archive
+of `0e8e312` and runs the same model acceptance harness. The FP32
+probe is `fp32-tree/crates/z-image/src/kernel_review.rs` with
+`prepare-fp32.rb` selecting the denoiser revision. The corresponding
+kernel logs are `fp32-kernels.log` and `fp32-kernels-final.log`.
+`final.log` contains all final trajectory and teacher-forced data.
+
+## G6b review follow-up
+
+Historical candidate `cebf1225c3d97de8e8b97fdd9f9cad2723ae0849`, before the [bisect](#g6b-bisect-and-final-verification), addressed Claude's B1 and B2 findings on
+`0e8e312` and `37f7d7f`. G6b is **needs-user**. The corrected pipeline passed all exact checks and 104 of
+150 frozen trajectory metrics. There were 40 misses for pear and six
+for boat. Pitcher and all 255 FLUX checks passed.
+The frozen schema 4 file retains SHA-256
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+
+### B1 — Decoder latent shift
+
+On captured `scheduler_08` samples, the old FP32 shift produced
+601, 670 and 9,997 different BF16 words for pear, boat and pitcher.
+With the input rounded to BF16, the divisor remains FP32 and the
+quotient rounds to BF16. Rounding the addend `0.1159` to BF16 before
+the addition yields zero differing words for all three cases. The
+model test now feeds each captured final sample through the production
+decoder-input transform and checks the raw words against `vae_input`.
+
+### B2a — First denoiser inputs and pitcher
+
+The acceptance observer receives the actual first frame and time.
+Both are bit-identical to the teacher-forced inputs for every case.
+Captured conditioning is bit-identical to its own recorded encoder
+output. Engine conditioning has the same dtype, shape and valid-token
+count (23, 24 and 28) with bit-identical tokenizer masks. The two
+encoders produce different feature values. Both prediction calls use
+identical position and alignment logic for the same frame and caption
+length. All caption spans align to 32 slots, each with a learned
+placeholder for each added token, and every slot is eligible for
+attention. The image grids contain 256, 320 and 4,096 patches.
+
+Replaying the exact recorded frame and time with the Engine caption
+reproduces the actual trajectory prediction bit-for-bit. This leaves
+the caption values as the only input perturbation in the first
+denoiser comparison. The effect can increase or decrease error
+relative to the captured output.
+
+The original candidate reproduced the pitcher inversion using the same
+recorded frame and time twice, changing only the caption. Let `e` be
+the teacher-forced prediction minus the BF16 target and `d` the
+prediction change from substituting the Engine caption. Then
+`‖e + d‖² = ‖e‖² + ‖d‖² + 2e·d`. The three terms were
+3,148.181, 1,321.291 and −2,719.609. The negative cross term more than
+offset the perturbation's own energy. RMSE dropped from 0.1095872 to
+0.0817019 and cosine distance from 0.00193695 to 0.00107679.
+For the corrected candidate the three squared-error terms were
+220.322, 4386.7 and 19.0187. The recorded trajectory,
+teacher-forced prediction and caption-only replay use the same
+boundary layouts. The caption comparison counted 50,782, 53,329 and
+62844
+different BF16 words for pear, boat and pitcher, respectively.
+The corrected fixed-input denoiser step-zero cosine distances were
+`2.36894e-4`, `2.49046e-5` and `1.36012e-4`, respectively,
+compared with `1.18137e-4`, `1.08081e-4` and `1.93695e-3`
+before the fixes. With Engine conditioning the corrected distances
+were `7.36339e-4`, `1.21897e-4` and `2.86085e-3`.
+
+### B2b — Denoiser precision audit
+
+| Boundary | Ordering and evidence |
+| --- | --- |
+| Frame and padding | Patch rows, columns and channels are packed in R1 order. Learned padding follows projection and stays eligible. The first image and caption refiner inputs matched their R1 BF16 digests on pear after the affine correction. |
+| Time and projection | The time features are FP32 cosine followed by sine, cast to BF16 before the MLP. A host calculation tested each combination of rounding the two products before or after their biases. Only adding both biases before BF16 rounding reproduced the captured time-vector digest. Stock BF16 single-row MLX has the extra rounding. The Engine explicitly widens the operands for single-row biased maps and rounds the result once. Batched maps use MLX addmm. The time vector matches the first image-refiner and joint-block digests. |
+| Modulation and gates | Each affine conditions the four scale and gate groups in specified order. `1+s` and multiplication round in BF16. Tanh evaluates in FP32, then the gate is cast back before multiplication. The final modulation projects `SiLU(e)`. No additional activation precedes the block conditioning map. |
+| RMS and Q/K norms | All Z-Image feature and Q/K RMS norms use ε = 10⁻⁵. The stock RMS reduction uses FP32 internally. The normalized value rounds to the input dtype before the learned gain multiplication. The caption input digest checks this order through the first projection. |
+| Rotary | FP64 frequency and coordinate products are rounded to FP32 angles before phase construction. Both refiners and the joint stream match their R1 phase and all-valid mask digests. Pair rotation computes in FP32 and restores the head dtype. |
+| Attention | Q, K and V are bias-free in 30 heads of width 128. The scale is `1/sqrt(128)`, with every key eligible for the single image. The stock MLX scaled-dot-product attention kernel uses FP32 softmax and returns in the head dtype. Captures expose neither post-softmax probabilities nor the reference kernel's internal accumulator. |
+| MLP and residuals | The bias-free SwiGLU internally widens SiLU to FP32, rounds it to BF16 before multiplication, then projects to model width. Both post-branch learned RMS gains precede BF16 gating and residual addition. The residual is rounded at each branch addition. |
+| Final output | Affine-free LayerNorm with ε = 10⁻⁶ is followed by the BF16 scale and a biased patch projection. Cropping drops aligned image placeholders. Unpacking inverts the 2 × 2 layout. The scheduler alone widens and negates the raw prediction. |
+
+Both first-refiner output digests still differ even with bit-exact
+inputs. The local R1 index has their output hashes and shapes. Full
+intermediate tensors are unavailable in this checkout. A bounded
+probe tested gain multiplication before or after rounding for feature
+and head RMS and compared stock attention with explicit FP32 attention
+and BF16 logits. None of the 24 refiner output digests matched.
+With the candidate's RMS ordering, the explicit FP32 and stock
+attention differed by at most 0.05865 RMSE in these
+two attention outputs. This checks the fused path against an explicit
+softmax computation with the same Q, K and V. Against an independent
+FP64 host calculation on 1,536 values per refiner, fused and explicit
+RMSE were 0.09029 and 0.09163 for image (output RMS 53.81), and 0.01523
+and 0.01533 for caption (output RMS 8.74). The reference difference
+within the first refiner block remains unresolved.
+
+### B2c — Original FP32 transformer
+
+The same Engine denoiser ran with the original FP32 transformer shards
+from the verified G6a store and G3a FP32 frame, caption and time.
+Weights, activations and output were FP32, with the specified FP64
+rotary angle construction. The prior ordering
+was measured on all four recorded denoiser checkpoints. The corrected
+ordering was replayed on step zero for all three cases.
+
+| Case | FP32 step-zero max absolute | RMSE | Cosine distance |
+| --- | ---: | ---: | ---: |
+| pear | 2.80269384384155e-2 | 4.17986099984800e-3 | 2.56121123776154e-6 |
+| boat | 2.25348323583603e-2 | 1.86783148394097e-3 | 5.11354687593446e-7 |
+| pitcher | 1.13115906715393e-1 | 6.36620120756526e-3 | 6.43349767948109e-6 |
+
+FP32 errors persist at smaller scale than BF16. The replay, exact R1
+boundaries and bounded block probe establish the checked layout and
+precision corrections. The residual FP32 difference does not identify
+a structural or arithmetic departure at a particular operation.
+
+### Reverification and frozen bars
+
+The reference host was the unsandboxed M5 Pro, 64 GiB, arm64 macOS
+27.2.1 (26B131), Rust 1.99.1, Xcode 27.2, Metal 32023.922, and
+MLX 0.32.2 via mlx-rs 0.34.0. All runs used the offline native
+environment.
+
+| Tier | Command | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 35 tests passed and nine opt-ins were ignored. Includes domain purity and the exact R1 angle regression. |
+| Synthetic GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture` | Passed. |
+| Diagnostic GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-z-image --lib TEST -- --ignored --nocapture` for `r1_denoiser_embedded_inputs` and `fp32_denoiser_witness` | Both passed. BF16 R1 embedded inputs matched exactly and the FP32 stage-zero witness ran for every case. |
+| Model GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture` | FLUX reproduced all 255 checks, including the 0.74% pear image and 3.40% boat text cosine margins. Z-Image failed frozen trajectory bars as shown below. |
+
+The combined run kept `denoiser_08` diagnostic with zero Euler
+multiplier. The FP32 witness noise matched the BF16 noise
+for all three cases. With recorded sample and velocity, all
+teacher-forced scheduler metrics again measured zero. Visual inspection
+showed the green pear on a pale plate, the red paper boat with its
+reflection, and the blue pitcher with three lemons. Peak MLX allocator
+usage for the Z-Image acceptance process was 29,564,596,236 bytes.
+
+### Frozen limits exceeded
+
+| Case | Stage | Metric | Measured | Frozen bound | Above bound |
+| --- | --- | --- | ---: | ---: | ---: |
+| pear | `denoiser_00` | `max_absolute` | 0.5029296875 | 0.4212591052 | 19.39% |
+| pear | `denoiser_00` | `rmse` | 0.06880831772 | 0.0461931318 | 48.96% |
+| pear | `denoiser_00` | `cosine_distance` | 0.0007363387072 | 0.0002643514849 | 178.55% |
+| pear | `denoiser_00` | `max_channel_relative_l2` | 0.05744442475 | 0.03422639131 | 67.84% |
+| pear | `denoiser_00` | `p99_channel_relative_l2` | 0.05668731725 | 0.03408565184 | 66.31% |
+| pear | `scheduler_00` | `max_absolute` | 0.02286045253 | 0.01914814115 | 19.39% |
+| pear | `scheduler_00` | `rmse` | 0.00312765203 | 0.002099688588 | 48.96% |
+| pear | `scheduler_00` | `cosine_distance` | 5.384299283e-06 | 1.933925903e-06 | 178.41% |
+| pear | `scheduler_00` | `max_channel_relative_l2` | 0.005915504682 | 0.003894649636 | 51.89% |
+| pear | `scheduler_00` | `p99_channel_relative_l2` | 0.005869566781 | 0.003845568605 | 52.63% |
+| pear | `denoiser_04` | `rmse` | 0.2757215646 | 0.2330442145 | 18.31% |
+| pear | `denoiser_04` | `cosine_distance` | 0.01720837669 | 0.009778537981 | 75.98% |
+| pear | `denoiser_04` | `max_channel_relative_l2` | 0.2674485808 | 0.2410873522 | 10.93% |
+| pear | `denoiser_04` | `p99_channel_relative_l2` | 0.2645801124 | 0.2404983218 | 10.01% |
+| pear | `scheduler_04` | `rmse` | 0.07314633616 | 0.05164617276 | 41.63% |
+| pear | `scheduler_04` | `cosine_distance` | 0.004086767486 | 0.001625110427 | 151.48% |
+| pear | `scheduler_04` | `max_channel_relative_l2` | 0.1150222909 | 0.07845065502 | 46.62% |
+| pear | `scheduler_04` | `p99_channel_relative_l2` | 0.1148955409 | 0.07781546261 | 47.65% |
+| pear | `denoiser_07` | `rmse` | 0.3533865761 | 0.3182321956 | 11.05% |
+| pear | `denoiser_07` | `cosine_distance` | 0.02908344323 | 0.01876300574 | 55.00% |
+| pear | `denoiser_07` | `max_channel_relative_l2` | 0.3882433117 | 0.3827797012 | 1.43% |
+| pear | `denoiser_07` | `p99_channel_relative_l2` | 0.3824727969 | 0.376816702 | 1.50% |
+| pear | `scheduler_07` | `max_absolute` | 2.293684602 | 2.242214978 | 2.30% |
+| pear | `scheduler_07` | `rmse` | 0.2520666576 | 0.2000088239 | 26.03% |
+| pear | `scheduler_07` | `cosine_distance` | 0.01985493124 | 0.009924647417 | 100.06% |
+| pear | `scheduler_07` | `max_channel_relative_l2` | 0.4275190657 | 0.3991900589 | 7.10% |
+| pear | `scheduler_07` | `p99_channel_relative_l2` | 0.4156621319 | 0.3840946659 | 8.22% |
+| pear | `scheduler_08` | `max_absolute` | 2.293684602 | 2.242214978 | 2.30% |
+| pear | `scheduler_08` | `rmse` | 0.2520666576 | 0.2000088239 | 26.03% |
+| pear | `scheduler_08` | `cosine_distance` | 0.01985493124 | 0.009924647417 | 100.06% |
+| pear | `scheduler_08` | `max_channel_relative_l2` | 0.4275190657 | 0.3991900589 | 7.10% |
+| pear | `scheduler_08` | `p99_channel_relative_l2` | 0.4156621319 | 0.3840946659 | 8.22% |
+| pear | `vae_decode` | `rmse` | 0.1120581835 | 0.07019167548 | 59.65% |
+| pear | `vae_decode` | `cosine_distance` | 0.01282603638 | 0.003995778537 | 220.99% |
+| pear | `vae_decode` | `max_channel_relative_l2` | 0.1819270203 | 0.1150816605 | 58.09% |
+| pear | `vae_decode` | `p99_channel_relative_l2` | 0.1812769487 | 0.1146662083 | 58.09% |
+| pear | `final_image` | `rmse` | 0.05603944788 | 0.03512570526 | 59.54% |
+| pear | `final_image` | `cosine_distance` | 0.00252713549 | 0.0007923087807 | 218.96% |
+| pear | `final_image` | `max_channel_relative_l2` | 0.08924138825 | 0.05608808758 | 59.11% |
+| pear | `final_image` | `p99_channel_relative_l2` | 0.08872862838 | 0.05576697159 | 59.11% |
+| boat | `denoiser_00` | `max_absolute` | 0.3984375 | 0.2695041895 | 47.84% |
+| boat | `denoiser_00` | `cosine_distance` | 0.0001218965348 | 9.805869124e-05 | 24.31% |
+| boat | `scheduler_00` | `max_absolute` | 0.01811087132 | 0.01225024462 | 47.84% |
+| boat | `scheduler_00` | `cosine_distance` | 7.872355928e-07 | 6.459994575e-07 | 21.86% |
+| boat | `scheduler_00` | `max_channel_relative_l2` | 0.002092987667 | 0.001757768535 | 19.07% |
+| boat | `scheduler_00` | `p99_channel_relative_l2` | 0.002052138203 | 0.001744928871 | 17.61% |
+
+### Borderline passes
+
+| Case | Stage | Metric | Measured | Frozen bound | Headroom |
+| --- | --- | --- | ---: | ---: | ---: |
+| boat | `denoiser_00` | `rmse` | 0.02621124337 | 0.02666678644 | 1.71% |
+| boat | `denoiser_00` | `max_channel_relative_l2` | 0.02014058887 | 0.02045966728 | 1.56% |
+| boat | `denoiser_00` | `p99_channel_relative_l2` | 0.01993784045 | 0.02023904041 | 1.49% |
+| boat | `scheduler_00` | `rmse` | 0.001191420714 | 0.001212127115 | 1.71% |
+| boat | `scheduler_04` | `max_absolute` | 0.2747298479 | 0.2827001363 | 2.82% |
+| boat | `denoiser_07` | `max_absolute` | 2.359375 | 2.409407794 | 2.08% |
+| pitcher | `text_encoder` | `p99_channel_relative_l2` | 0.04470078276 | 0.04633310388 | 3.52% |
+
+### Non-gating final denoiser
+
+Each cell gives the measured quantity followed by its per-case
+diagnostic bound.
+
+| Case | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pear | 4.765625 / 5.979847312 | 0.6582034276 / 0.6926920066 | 0.1110738199 / 0.09778953753 | 0.9066051401 / 0.9638770133 | 0.8897430928 / 0.947451798 |
+| boat | 5.28125 / 5.406260192 | 0.4280863987 / 0.4991444554 | 0.05544463113 / 0.06030302243 | 0.6013952961 / 0.7166883607 | 0.5967064207 / 0.705104091 |
+| pitcher | 7.203125 / 8.852755129 | 0.6202175577 / 0.7741645453 | 0.1147108777 / 0.142806325 | 0.7936589926 / 0.9914110733 | 0.7720615576 / 0.9631518383 |
+
+### Revised teacher-forced proposals
+
+The 150 measurements use captured BF16 inputs, including the
+non-gating final denoiser. The left number is the maximum across the
+three cases and the right number is 1.25 times that maximum. The
+proposal is pending user decision.
+
+| Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `text_encoder` | 8 / 10 | 0.1604529439 / 0.2005661799 | 4.338677027e-06 / 5.423346284e-06 | 0.05831677487 / 0.07289596859 | 0.04470078276 / 0.05587597845 |
+| `denoiser_00` | 0.798828125 / 0.9985351562 | 0.0390598129 / 0.04882476612 | 0.000236894028 / 0.000296117535 | 0.02798073696 / 0.0349759212 | 0.02767536956 / 0.03459421195 |
+| `scheduler_00` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_04` | 1.3203125 / 1.650390625 | 0.01703625319 / 0.02129531649 | 7.250908569e-05 / 9.063635712e-05 | 0.01751245572 / 0.02189056965 | 0.01737091772 / 0.02171364716 |
+| `scheduler_04` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_07` | 0.18359375 / 0.2294921875 | 0.01105757246 / 0.01382196557 | 3.232023119e-05 / 4.040028899e-05 | 0.01223039921 / 0.01528799901 | 0.01218156941 / 0.01522696177 |
+| `scheduler_07` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_08` | 0.671875 / 0.83984375 | 0.01929443894 / 0.02411804868 | 0.0001054904166 / 0.0001318630208 | 0.0260229753 / 0.03252871912 | 0.02571043262 / 0.03213804077 |
+| `scheduler_08` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `vae_decode` | 0.166015625 / 0.2075195312 | 0.003540747757 / 0.004425934697 | 1.899139362e-05 / 2.373924203e-05 | 0.006708896686 / 0.008386120858 | 0.006694726506 / 0.008368408132 |
+
+Per-stage comparisons and the peak MLX allocation are in
+`build/g6b-review-combined.log`. Additional receipts are
+`build/g6b-review-original-pitcher.log`,
+`build/g6b-review-host-aligned.log`, `build/g6b-review-r1-final.log`,
+`build/g6b-review-block-probe.log`, and the diagnostic FP32 logs
+`build/g6b-review-fp32.log` and `build/g6b-review-fp32-final.log`.
+These runs cover realized noise and three guidance-zero cases at
+nine evaluations.
+
+## G6b — Z-Image-Turbo BF16
+
+Initial candidate `0e8e312e5b82bf4ff442c4e6982b87ff18a768ab`,
+before the [review follow-up](#g6b-review-follow-up). Six of 150 gating Z-Image trajectory metrics exceeded
+their frozen limits, all in boat at `denoiser_00` and `scheduler_00`.
+Pear and pitcher passed every trajectory gate. All three cases passed
+the exact gates for token IDs, boolean masks, realized noise, timesteps
+and sigmas. The comparison target was the BF16-cast G3a capture.
+The FP32 witness was hash-verified and used to confirm shared noise.
+The [schema 4 tolerance file](tolerances.toml) retained SHA-256
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+
+### Build and tiers
+
+The run used the reference Mac17,16, an Apple M5 Pro with 64 GiB
+unified memory, arm64 macOS 27.2.1 (26B131), Rust 1.99.1, Xcode 27.2
+(27B52), Metal 32023.922, `mlx-rs 0.34.0` and native MLX 0.32.2.
+The session ran unsandboxed for Metal using `. ./tools/native/env.sh`
+with the existing offline inputs. The G6a and G5a stores and the G3a
+tensor handoff were read-only.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed. |
+| Pure | `cargo test --locked --workspace` | 34 passed, seven ignored. Includes domain purity and exact Z-Image schedule and noise tests. |
+| Synthetic GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture` | Passed the Metal BF16 tensor and Euler test. |
+| Model GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture` | Both suites ran. FLUX passed 135 trajectory and 120 teacher-forced metrics. Z-Image reported the six frozen-bar misses. |
+
+The two FLUX replays matched on all 255 logged measurements. FLUX
+reproduced its G5b borderline passes, with 0.74% headroom for
+pear final-image cosine distance (`7.2292849574e-4 / 7.2832944684e-4`)
+and 3.40% for boat text cosine distance
+(`7.6323717846e-5 / 7.9011725679e-5`). Z-Image pitcher text p99
+channel-relative L₂ was the only Z-Image borderline pass
+(`4.4700782761e-2 / 4.6333103880e-2`, 3.52% headroom).
+
+### Effective precision (MOD-004)
+
+| Component | Stage storage and arithmetic |
+| --- | --- |
+| Tokenizer and geometry | CPU integer IDs and coordinates, with a boolean per-token mask and a causal, key-validity Qwen mask. |
+| Text encoder | BF16 weights and block-34 features. FP32 RMS reduction, BF16 normalized values before gains. FP32 rotary phases with BF16 sine and cosine at rotation. |
+| Denoiser | FP32 checkpoint coefficients rounded to BF16 by G6a. BF16 input frame, caption features, time MLP and raw prediction. FP32 sinusoidal time features, SiLU and tanh with BF16 outputs. FP64 rotary angle tables with FP32 cosine, sine and pair products, then BF16 heads. Feature and head RMS use FP32 reductions and BF16 normalization outputs. |
+| Euler scheduler | FP32 noise, sample, timestep, sigma, signed velocity and update. The raw BF16 output is widened and negated after the frame axis is removed. |
+| VAE | BF16 weights, normalized latent and raw RGB. FP32 normalization and SiLU internals with BF16 outputs. At the latent boundary the candidate rounds the initial cast and each scalar operation to BF16, using FP32 scalar constants. |
+| Image | FP32 NHWC RGB, scaled and clamped to [0,1]. |
+
+Stock MLX kernels supply internal Metal accumulators. The test
+checked stage shapes and dtypes and observed finite, nonconstant
+normalized images at all three fixture sizes. Visual comparison with
+the BF16 references showed the green pear and pale plate, red paper boat
+with reflection, and blue pitcher with three lemons and window light.
+
+### Frozen trajectory misses and localization
+
+| Boat stage | Metric | Measured | Frozen bound | Above bound |
+| --- | --- | ---: | ---: | ---: |
+| `denoiser_00` | Maximum absolute error | 0.2890625 | 0.2695041895 | 7.26% |
+| `denoiser_00` | Cosine distance | 1.1113342000e-4 | 9.8058691242e-5 | 13.33% |
+| `scheduler_00` | Maximum absolute error | 0.0131392479 | 0.0122502446 | 7.26% |
+| `scheduler_00` | Cosine distance | 7.2841555010e-7 | 6.4599945754e-7 | 12.76% |
+| `scheduler_00` | Maximum channel-relative L₂ | 0.0018326971 | 0.0017577685 | 4.26% |
+| `scheduler_00` | P99 channel-relative L₂ | 0.0018131765 | 0.0017449289 | 3.91% |
+
+All five boat text metrics passed. Against recorded BF16 conditioning,
+frame and time, the boat denoiser still differed from its recorded output
+by 0.2734375 maximum absolute error, 0.0247872383 RMSE, and
+1.0808142972e-4 cosine distance. Using Engine conditioning increased
+those values to 0.2890625, 0.0252542545 and 1.1113342000e-4. With the
+recorded scheduler sample and signed velocity, the first update was
+exact. The recorded noise-to-frame BF16 cast, denoiser time, prediction
+negation, and final zero-delta update were verified at their captured
+boundaries. Feeding the teacher-forced prediction into the Euler
+step with the recorded sample still produced max absolute error
+`1.2428998947e-2`, cosine distance `7.0430180010e-7`, and max/p99
+channel-relative L₂ of `1.8480579742e-3` / `1.8146423960e-3`.
+Those four measurements exceed the corresponding trajectory bounds.
+
+The implementation follows the R1 order for 2 × 2 patches (row, column,
+channel), caption and image alignment, image-first joint attention, and
+BF16 projections with FP32 pair rotation. The first denoiser mismatch
+persists on the recorded inputs. The investigation did not isolate an
+individual Metal kernel or operation as its cause.
+
+A separate host-side BF16 rounding check on the captured final scheduler
+samples found a decoder input precision difference. Adding the FP32 shift
+used by the candidate differs in 601/16,384 pear, 670/20,480 boat and
+9,997/262,144 pitcher values. Rounding the shift constant to BF16 before
+addition reproduces every captured decoder input word with the same
+division and intermediate rounding. This boundary comes after the
+failing stages. All raw decode and final image bars passed. The
+investigation left pipeline math and frozen thresholds unchanged.
+
+### Trajectory headroom by stage
+
+Each cell gives the smallest remaining margin across that stage's five
+metrics. Negative margins exceeded the frozen bar.
+
+| Stage | Pear | Boat | Pitcher |
+| --- | ---: | ---: | ---: |
+| `text_encoder` | +13.43% | +10.07% | +3.52% |
+| `denoiser_00` | +25.82% | -13.33% | +43.84% |
+| `scheduler_00` | +25.82% | -12.76% | +43.84% |
+| `denoiser_04` | +24.21% | +37.50% | +55.04% |
+| `scheduler_04` | +18.92% | +36.51% | +65.16% |
+| `denoiser_07` | +19.82% | +21.86% | +56.22% |
+| `scheduler_07` | +19.87% | +28.63% | +54.84% |
+| `scheduler_08` | +19.87% | +28.63% | +54.84% |
+| `vae_decode` | +12.33% | +35.95% | +21.59% |
+| `final_image` | +11.18% | +35.95% | +21.59% |
+
+### Non-gating final denoiser
+
+All five metrics were measured per case. The stage has zero sigma
+delta in the following Euler update. Each row gives the measured
+quantity followed by its per-case recorded diagnostic bound.
+
+| Case | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pear | 5.4453125 / 5.979847312 | 0.5686499981 / 0.6926920066 | 0.08065105707 / 0.09778953753 | 0.7742972725 / 0.9638770133 | 0.7632206545 / 0.947451798 |
+| boat | 4.14453125 / 5.406260192 | 0.3950200321 / 0.4991444554 | 0.04708728572 / 0.06030302243 | 0.5947347252 / 0.7166883607 | 0.5801867711 / 0.705104091 |
+| pitcher | 3.640625 / 8.852755129 | 0.3512811609 / 0.7741645453 | 0.03703473369 / 0.142806325 | 0.5422454734 / 0.9914110733 | 0.5291091853 / 0.9631518383 |
+
+### Teacher-forced proposals
+
+All 150 metrics were measured using the inputs in the G3a fixture,
+including the non-gating `denoiser_08`. Every scheduler metric measured
+exactly zero across the three cases. Each cell below gives the largest
+distance across pear, boat and pitcher, then the proposed bound
+(1.25 × that distance). These proposals await the user's freeze.
+
+| Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `text_encoder` | 8 / 10 | 0.1604529439 / 0.2005661799 | 4.338677027e-06 / 5.423346284e-06 | 0.05831677487 / 0.07289596859 | 0.04470078276 / 0.05587597845 |
+| `denoiser_00` | 2.1796875 / 2.724609375 | 0.1095872057 / 0.1369840072 | 0.001936952373 / 0.002421190467 | 0.08007665999 / 0.100095825 | 0.08005321053 / 0.1000665132 |
+| `scheduler_00` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_04` | 1.4296875 / 1.787109375 | 0.01863423044 / 0.02329278805 | 8.673975495e-05 / 0.0001084246937 | 0.02123947885 / 0.02654934857 | 0.02069855242 / 0.02587319053 |
+| `scheduler_04` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_07` | 0.4765625 / 0.595703125 | 0.0125974479 / 0.01574680987 | 4.195246886e-05 / 5.244058607e-05 | 0.01377190931 / 0.01721488664 | 0.01375702066 / 0.01719627582 |
+| `scheduler_07` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_08` | 0.609375 / 0.76171875 | 0.0266339819 / 0.03329247737 | 0.0002080908539 / 0.0002601135674 | 0.03554308954 / 0.04442886193 | 0.03529129656 / 0.0441141207 |
+| `scheduler_08` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `vae_decode` | 0.166015625 / 0.2075195312 | 0.003540747757 / 0.004425934697 | 1.899139362e-05 / 2.373924203e-05 | 0.006708896686 / 0.008386120858 | 0.006694726506 / 0.008368408132 |
+
+The combined run reproduced all 315 logged Z-Image measurements from
+the standalone run and reached a 29,565,120,528-byte peak in the MLX
+allocator. The combined log with all per-case trajectory, diagnostic and
+teacher-forced metrics is `build/g6b-combined.log`. The host-side
+ordering check is recorded in `build/g6b-ordering.log`. This verification
+covers the three pinned guidance-zero cases using realized noise and nine
+evaluations. Serving, admission and seeded noise generation are outside
+the milestone.
+
 ## G5b — FLUX.2 Klein 4B BF16
 
 Candidate `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
