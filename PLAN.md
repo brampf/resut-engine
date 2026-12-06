@@ -450,6 +450,106 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   stress remain untested; (5) Z-Image teacher-forced bars stay `pending-g5` until G6.
   G5 is closed.
 
-## After G5
+## G6 — Z-Image-Turbo through the same framework
 
-G6 (Z-Image-Turbo through the same framework) is planned after the G5 review.
+Second initial model, pinned `Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6`
+([spec](docs/specs/z-image-turbo.md)). G6 extends the shared crates
+(`resut-contracts`, `resut-model-store`, `resut-daemon`, `resut`) and adds one model
+crate beside `resut-flux`; it does not build a second store, daemon or CLI. The
+domain-purity test (verification strategy §9) stays in force and must also cover the
+new model crate's boundary: model names, model math and image representation live
+only in model crates. Same rules as G5: Codex implements, Claude reviews each
+milestone, GPU sessions run unsandboxed only with the user's confirmation, no reading
+of the research workspace, frozen tolerances are never relaxed. Order: G6a → G6b → G6c.
+
+## G6a — Model store and conversion for Z-Image-Turbo
+
+- **Status:** todo (plan awaiting user approval) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
+- **Outcome:** `resut model list|inspect|import|convert|remove` handles the pinned
+  Z-Image-Turbo snapshot from the local Hugging Face cache, offline, next to the FLUX
+  bundle in the same central store.
+- **Do:** turn the single hard-coded FLUX catalog into a catalog of pinned bundles
+  (per-model manifest per MOD-002: revision, SHA-256, roles, shapes/dtypes, license);
+  Rust-native ingestion of the Z-Image files; conversion to the documented MLX
+  representation with the G3a precision decision (transformer stored FP32 in the
+  checkpoint, converted to BF16 for the reference profile; record source dtype and
+  cast per tensor, MOD-004); immutable originals, atomic publication, locking and
+  checksum verification reused from G5a (MOD-006/007); FLUX store layout and
+  conversion revision unchanged, so `build/g5a-model-store` stays valid.
+- **Acceptance:** real import + convert of the pinned snapshot on the reference Mac
+  into an isolated store root (disk: ~23 GiB cache now; record originals + conversion
+  size, 130 GiB free at planning time); AT-06 negative cases (corrupt, missing,
+  mismatched shard) for the Z-Image bundle; interrupted conversion never listed;
+  both models listed with correct states; existing FLUX store tests and G5c
+  acceptance still pass; machine output matches the G4 schemas.
+- **Stop:** if the snapshot in the cache does not match the pinned revision or a file
+  hash, report and stop (no download, no substitution). If the model license or a
+  file role is unclear, stop for the user.
+
+## G6b — Z-Image-Turbo BF16 pipeline matches the reference
+
+- **Status:** todo (after G6a) · **Role:** Codex implementation session · **Branch:** `m/g6b-zimage-pipeline`
+- **Outcome:** a Z-Image model crate runs the pinned BF16 pipeline from the verified
+  G6a conversion and passes the frozen G3 Z-Image tolerances for pear, boat and pitcher.
+- **Do:** implement from `docs/specs/z-image-turbo.md` (R1 block-level specs),
+  `tests/fixtures/` and `docs/validation/` only; reuse the shared MLX helpers that
+  G5b introduced where they are model-neutral (move them to a shared place rather than
+  copy them); compare against the **BF16-cast reference** selected in G3a
+  (`[reference_profiles.z-image-turbo]`: text encoder, transformer and VAE BF16; the
+  all-FP32 run stays a witness only); exact stages bit-exact (tokens, masks, noise
+  replay, schedule); per-stage end-to-end trajectory checks against the frozen bars;
+  `denoiser_08` evaluated and reported but **non-gating** (`gating = false`, zero sigma
+  delta in the final update); teacher-forced per-stage checks for the
+  `[teacher_forced.z-image-turbo.*]` entries now `pending-g5`, recording measured
+  deviations and **proposed** bars with the same method as FLUX
+  (1.25 × the largest measured value, per stage); effective precision per component
+  (MOD-004); results and borderline passes in `docs/validation/RESULTS.md`; extend
+  `g3a_reference_acceptance` (or a sibling test) so both models gate in one opt-in run.
+- **Acceptance:** all gating Z-Image trajectory checks pass on the reference Mac with
+  `RESUT_GPU_TESTS=1`; FLUX G3a acceptance still passes unchanged; domain-purity test
+  passes; teacher-forced bar proposal recorded with evidence; status `needs-user` for
+  the teacher-forced freeze, then `review` once the user has frozen the bars and the
+  acceptance gates on them.
+- **Stop:** a frozen bar fails → record evidence, set `needs-user`, do not tune around
+  it (G5b precedent: investigation first, any tolerance change is the user's decision).
+  Teacher-forced bars are frozen only by the user. No optimization, no quantization
+  (MOD-005), no daemon work.
+
+## G6c — Serve Z-Image through the daemon and CLI, model switching and admission
+
+- **Status:** todo (after G6b) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Outcome:** `resut generate` produces Z-Image and FLUX PNGs through the same daemon,
+  with explicit model switching and memory admission that accounts for both models.
+- **Do:** register the Z-Image profile in capabilities (sizes, steps, scheduler,
+  guidance from the spec); explicit model switching and safe unloading (RUN-003):
+  the daemon decides per job whether the other model stays resident or is unloaded
+  first, and records that decision; admission estimates peak for the requested model
+  and size plus whatever stays resident (both models' full resident weights counted
+  when both are kept), refusing before allocation (RUN-004/005); per-job measured
+  peak, current and estimated counters for both models (G5c fix carried forward);
+  carried G5 item: calibrate the conservative activation estimate from measured peaks
+  so that a 2048×2048 request is admitted when its measured peak fits the budget,
+  keeping a margin and the refusal-before-allocation guarantee (G5c: 1536² estimate
+  48 GB vs 35 GB measured; 2048² estimated 107 GB and always refused while
+  capabilities advertise 2048) — if 2048 still cannot fit on 64 GiB, either lower the
+  advertised maximum or keep the refusal, and record which; a 2048² measurement per
+  model if admitted; seed repeatability for Z-Image (same seed → identical PNG).
+- **Acceptance:** AT-01 completed for both models (valid PNG through the CLI, no
+  Python or cloud process); AT-02 both models (G6b + FLUX G3a); AT-03/AT-04/AT-05
+  re-run with jobs alternating FLUX and Z-Image from separate CLI processes (queue
+  order, one active job, switching, cancel during a switch, restart → `interrupted`);
+  a refusal when the switch or the combined residency would exceed the budget,
+  followed by a successful job; external measurement through the CLI only (by the
+  reviewer, outside the repo): cold, warm and switch times and memory for the pear
+  workload on both models; carried G2 item: after the Z-Image runs, memory pressure
+  and swap return to their pre-run level (record before/after; G2 saw Z-Image exceed
+  the benchmark's swap-recovery screen) — if they do not, record it as a finding for
+  the Benchmark's Z-Image timing baseline. Closing G6c closes G6.
+- **Stop:** physical memory-pressure and disk-full stress stay out of scope unless the
+  user asks; any change to frozen tolerances, confirmed requirements or the advertised
+  public limits beyond the 2048 decision above goes to the user.
+
+## After G6
+
+Next milestones (optimizations, quantization per MOD-005, MCP) are planned after the
+G6 review.
