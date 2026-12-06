@@ -319,7 +319,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
 
-- **Status:** blocked (missing approved G3a reference tensor handoff) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
+- **Status:** needs-user (pear raw VAE cosine distance exceeded the frozen bar) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
 - **Outcome:** a typed Rust/MLX pipeline (Qwen3 conditioning, denoiser, scheduler, VAE)
   that reproduces the G3 reference within the frozen tolerances.
 - **Do:** implement from `docs/specs/` (R1) only; exact stages bit-exact (tokens, masks,
@@ -331,23 +331,24 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 - **Acceptance:** all exact stages identical; every gating end-to-end bar passes for all
   three cases; teacher-forced bars proposed with evidence (`needs-user`); results in
   `docs/validation/RESULTS.md` including borderline passes; no optimization.
-- **Implementation commit:** `12c3269019f799e05b7e327b6e90b685c12674a7`.
+- **Candidate:** `3bffe561a7ffbac1171fd41401117784357e86f1`.
   [G5b results](docs/validation/RESULTS.md) and
   [pipeline ADR](docs/adr/0010-flux-bf16-pipeline.md).
 - **Checks:** formatting, all-target Clippy and the pure workspace suite
-  passed (26 tests). The opt-in GPU test and model smoke ran on an M5 Pro
-  with 64 GiB and macOS 27.2.1. Token IDs, masks, positions and schedules
-  matched all three cases. Pear and boat also matched the serialized noise
-  and produced valid RGB images from the real weights. Production MLX built
-  through the ADR 0005 wrapper.
-- **Next action:** stage the approved `artifacts/g3a/manifest.json` and the
-  FLUX BF16 and FP32 tensors for pear, boat and pitcher in this checkout.
-  Run the model acceptance test, check pitcher noise and review the paired
-  images. Frozen metric outcomes and borderline results are pending.
-  For teacher-forced bars, propose each measured per-stage metric maximum
-  across the three cases plus 25% for the user to review. Numeric proposals
-  await the original inputs and outputs. Reference noise is replayed from
-  serialized samples.
+  passed (26 tests, including domain purity). Synthetic GPU and model smoke
+  passed on the reference M5 Pro with 64 GiB and macOS 27.2.1. The production
+  build used the ADR 0005 wrapper. Exact checks and paired visual review
+  passed for pear, boat and pitcher. The approved G3a manifest and every
+  reference file used were verified.
+- **Frozen result:** 134 of 135 bars passed. Pear raw VAE cosine distance
+  was 0.0049132967742 versus 0.0047049115863, 4.43% over. The two borderline
+  passes were pear final RGB cosine distance (0.74% headroom) and boat
+  text encoder cosine distance (3.40% headroom).
+- **Decision pending:** the implementation stopped on the frozen miss.
+  The results include all numeric teacher-forced proposals for the user's
+  freeze decision, using 1.25 times each cross-case stage and metric maximum.
+  Reference noise replay uses serialized samples. Seed-to-noise parity is
+  outside the demonstrated coverage.
 
 ## G5c — Daemon and CLI: first image through the public interface
 

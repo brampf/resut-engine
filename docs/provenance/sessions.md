@@ -471,3 +471,12 @@ and exposure record above apply.
 | `docs/validation/tolerances.toml` | `aeff5b4b3bf4b7db3ad9051c8fb10ad5b00d278c49b07dc2c5d5f81e48697d25` |
 | `docs/validation/verification-strategy.md` | `ff407cc6be0398df7fa672cd0ccfe26285c890feabaae11c2f7a1573fb278ee0` |
 | `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+
+The coordinator staged the approved G3a output in this checkout under
+`artifacts/g3a/`. The implementation session rechecked the primary
+manifest SHA-256
+`7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`
+and verified the six FLUX tensor files and six FLUX PNGs used against the
+manifest. Tensor and visual checks ran unsandboxed on the same reference
+Mac. The implementation consumed only the staged outputs and tracked
+handoffs within this checkout. See [G5b results](../validation/RESULTS.md).
