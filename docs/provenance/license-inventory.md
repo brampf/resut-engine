@@ -380,3 +380,14 @@ MLX-linked native libraries and the compiled Metal shader library.
 | `unicode_categories` | `0.1.1` | `MIT OR Apache-2.0` | Build/runtime |
 | `winnow` | `0.7.15` | `MIT` | Test |
 | `winnow` | `1.0.5` | `MIT` | Build/runtime |
+
+The production Metal build used these native dependency inputs retained
+from G1. The source receipts establish their identity and the license files
+accompany the native sources under the local build tree.
+
+| Native input | Version or revision | License |
+| --- | --- | --- |
+| {fmt} | 12.1.0 | MIT with the optional object-form exception |
+| nlohmann/json | 3.11.3 | MIT |
+| gguf-tools (gguflib) | `8fa6eb65236618e28fd7710a0fba565f7faa1848` | MIT |
+| Apple Metal C++ headers | metal-cpp 26 | Apache-2.0 |

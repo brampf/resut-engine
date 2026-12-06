@@ -12,6 +12,10 @@ Rust types, state machines and labelled conformance fixtures. The `resut`
 CLI manages the pinned FLUX.2 Klein 4B bundle offline. Runtime milestones
 are tracked in [PLAN.md](PLAN.md).
 
+The internal `resut-flux` crate runs the pinned BF16 pipeline from a verified
+local conversion and an explicit packed initial sample. Pipeline
+verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
+
 ## Offline model store
 
 Build the CLI with `cargo build --locked --release -p resut`. Use the
@@ -52,23 +56,34 @@ and conversion for the specified revision from the Engine store. Add
 
 ## Development checks
 
-With Rust stable, rustfmt and Clippy installed through rustup, run from the
-repository root:
+With Rust stable, rustfmt, Clippy, CMake and the Xcode Metal component
+installed, run from the repository root.
 
 ```sh
+mkdir -p build/metal build/tmp
+export PATH="$PWD/tools/metal:$PATH"
+export MLX_RS_METAL_PATH="$PWD/build/metal" TMPDIR="$PWD/build/tmp"
 cargo test --locked -p resut-contracts
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-Cargo outputs go to `build/target`. This is the pure verification tier.
-It exercises contract documents, model-store integrity and the CLI without
-a daemon or GPU. The pinned real-bundle acceptance is a separate offline
-model check. [G5a verification](docs/validation/G5a-model-store.md).
-See the [G1 findings](docs/validation/G1-mlx-feasibility.md) for standalone
-MLX and GPU spike commands and the [Metal build decision](docs/adr/0005-metal-shader-build.md)
-for the repository-local compiler workaround.
+Cargo outputs go to `build/target`. The pure tier exercises contracts,
+store integrity, CLI model management and exact pipeline fixtures on the
+CPU. The native dependency build uses the repository-local Metal compiler
+wrapper. [Metal build decision](docs/adr/0005-metal-shader-build.md).
+
+Run the opt-in tiers on the reference M5 Pro Mac. The synthetic GPU check
+uses no weights. The model tests use `build/g5a-model-store` read-only.
+Full acceptance also requires the approved G3a FLUX handoff under
+`artifacts/g3a/`, including its manifest and original BF16 and FP32 tensors.
+
+```sh
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model verified_store_smoke -- --ignored --nocapture
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture
+```
 
 ## License
 
