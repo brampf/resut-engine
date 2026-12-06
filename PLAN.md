@@ -265,7 +265,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5a — Model store and conversion for FLUX.2 Klein 4B
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g5a-model-store`
+- **Status:** done (Claude review 2026-12-06: approve after one fix; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g5a-model-store`
 - **Outcome:** `resut model list|inspect|import|convert|remove` works for the pinned FLUX
   bundle from the local Hugging Face cache, offline, into a central Resut model store.
 - **Do:** manifest per MOD-002 (revision, SHA-256, roles, shapes/dtypes, license);
@@ -297,6 +297,25 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   asset bytes and occupies 28.1 GiB. Keep it for G5b. The default macOS layout
   was tested using an isolated home. Live MLX loading and Metal execution
   remain G5b checks. Independent re-review is pending.
+- **Review:** first candidate `7574f5a`: changes required. Strict decoding in
+  `crates/contracts/src/json.rs` accepted a nested struct given as a JSON array
+  (`{"discovery_revision":1,"ipc":[1,1]}` decoded as `ClientHello` although the
+  schema rejects it). Revised candidate `c31e7df` (+ status `e3afa96`): approved.
+  Reviewer re-ran `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+  and `cargo test --workspace` (all passed), re-probed nested positional and
+  duplicate-member input (rejected), ran `resut model list` and `inspect` with a
+  fresh release build against the retained real store (state `available`,
+  30,058,708,839 bytes; list rehashed the store in 9.7 s) and re-validated the
+  captured real CLI receipts (`real_bundle_outputs`). Reviewed atomic no-replace
+  publication, the store lock, `forbid(unsafe_code)`, pinned cache-link
+  confinement and AT-06/concurrency tests. Follow-ups (not blocking):
+  1. List and inspect rehash all ~30 GB on every call (~10 s under the store lock);
+     G5c's daemon should verify on import/convert/load and cache the result rather
+     than rehash per list request.
+  2. The retained store `build/g5a-model-store` (28.1 GiB) is the G5b input; remove
+     it only after G5b closes.
+  3. G4 follow-ups 2 (dimension limits at admission) and 3 (MLX build through the
+     Metal wrapper) remain open for G5b/G5c.
 
 ## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
 
