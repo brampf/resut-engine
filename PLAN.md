@@ -614,7 +614,7 @@ user. G6c and R2 run in parallel (user: "Both").
 
 ## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
 
-- **Status:** review (Claude sanitization review pending) · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Status:** done (Claude sanitization review 2026-12-06: approved; merged to `main`); the user's G6 decision on the residual gap is pending · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
 - **Outcome:** an explanation of the residual FP32 difference between the Engine and the
   G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
   control in cosine), or evidence that it is within reference nondeterminism; plus the
@@ -644,6 +644,19 @@ user. G6c and R2 run in parallel (user: "Both").
   Measurements cover the first FP32 denoiser evaluation and the BF16 affine
   boundaries across all nine times. Runtime policy and tolerance decisions
   remain with the coordinator and user.
+- **Claude review (2026-12-06), candidate `8d2add3` (handoff `c121495`):** sanitization
+  **approved**. The spec changes are prose and equations (decoder normalization with
+  explicit rounding, timestep/modulation operation dtypes, rotary phase construction);
+  the findings file and fixtures (120 KiB) are measurements, digests and samples; links
+  go only to the model card, configs and public Diffusers docs; no code, pseudocode,
+  copied comments or source pointers; no crate, tensor-role or tolerance changes
+  (the crates' `include_str!` inputs are untouched). Raw evidence (8.17 GiB) stays in
+  `research/r2` with a SHA-256 inventory. Conclusion for the G6 closure condition: the
+  FP32 witness gap is explained by MLX's default TF32 matrix kernels on FP32 tensors;
+  with `MLX_ENABLE_TF32=0` the first-output residual is at most 1.92e-5 RMSE, about
+  1.3× (boat) and 2.3× (pitcher) the fused-versus-explicit attention control. Accepting
+  that residual is the user's decision. Implementation follow-up if accepted: run the
+  Engine's FP32 witness diagnostic with TF32 disabled and record the setting.
 
 ## After G6
 
