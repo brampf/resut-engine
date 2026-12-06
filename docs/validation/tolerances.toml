@@ -7,7 +7,14 @@
 # teacher-forced proposals in RESULTS.md, including exact zero for scheduler bars.
 # The bounded investigation found no documented precision departure and
 # observed drift accumulating from text conditioning through denoising.
-schema_version = 4
+# G6b decision, 2026-12-06, decision owner: the user. "Widen both, freeze all."
+# Z-Image boat denoiser_00 max_absolute: 0.269504189491272 to 0.3418
+# (measured 0.2734375). Boat scheduler_00 max_absolute: 0.012250244617462158
+# to 0.01554 (measured 0.012428998947143555). Both bounds round up from
+# 1.25 × the measurement. The round-3 teacher-forced proposals in RESULTS.md
+# are frozen, including exact zero for scheduler bars. The boat and pitcher
+# FP32 witness residual remains an open research question.
+schema_version = 5
 status = "frozen"
 decision = "approved by the user 2026-12-06"
 witness_multiplier = 1.25
@@ -299,7 +306,7 @@ max_channel_relative_l2 = 0.06484588228281857
 p99_channel_relative_l2 = 0.046543403351917464
 
 [z-image-turbo.boat.denoiser_00]
-max_absolute = 0.269504189491272
+max_absolute = 0.3418
 rmse = 0.026666786441026883
 cosine_distance = 9.805869124218658e-05
 max_channel_relative_l2 = 0.02045966727847277
@@ -329,7 +336,7 @@ max_channel_relative_l2 = 0.7166883607463899
 p99_channel_relative_l2 = 0.7051040909651696
 
 [z-image-turbo.boat.scheduler_00]
-max_absolute = 0.012250244617462158
+max_absolute = 0.01554
 rmse = 0.0012121271153364306
 cosine_distance = 6.459994575380712e-07
 max_channel_relative_l2 = 0.0017577685346717928
@@ -522,32 +529,81 @@ max_channel_relative_l2 = 0.0
 p99_channel_relative_l2 = 0.0
 
 [teacher_forced.z-image-turbo.text_encoder]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 10.0
+rmse = 0.2005661799
+cosine_distance = 5.423346284e-06
+max_channel_relative_l2 = 0.07289596859
+p99_channel_relative_l2 = 0.05587597845
 
 [teacher_forced.z-image-turbo.vae_decode]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.2075195312
+rmse = 0.004425934697
+cosine_distance = 2.373924203e-05
+max_channel_relative_l2 = 0.008386120858
+p99_channel_relative_l2 = 0.008368408132
 
 [teacher_forced.z-image-turbo.denoiser_00]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 1.286621094
+rmse = 0.0467014441
+cosine_distance = 0.0002820455514
+max_channel_relative_l2 = 0.03265710789
+p99_channel_relative_l2 = 0.03250285464
 
 [teacher_forced.z-image-turbo.scheduler_00]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0
 
 [teacher_forced.z-image-turbo.denoiser_04]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 1.708984375
+rmse = 0.02113544586
+cosine_distance = 8.928004972e-05
+max_channel_relative_l2 = 0.02453894114
+p99_channel_relative_l2 = 0.02400332954
 
 [teacher_forced.z-image-turbo.scheduler_04]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0
 
 [teacher_forced.z-image-turbo.denoiser_07]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.3564453125
+rmse = 0.01411768018
+cosine_distance = 4.214989947e-05
+max_channel_relative_l2 = 0.01584543248
+p99_channel_relative_l2 = 0.01582895476
 
 [teacher_forced.z-image-turbo.scheduler_07]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0
 
 [teacher_forced.z-image-turbo.denoiser_08]
-status = "pending-g5"
-gating = false
+status = "frozen"
+max_absolute = 0.703125
+rmse = 0.02340842322
+cosine_distance = 0.0001322467879
+max_channel_relative_l2 = 0.0320921448
+p99_channel_relative_l2 = 0.0318452552
 
 [teacher_forced.z-image-turbo.scheduler_08]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0

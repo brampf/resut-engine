@@ -2,7 +2,7 @@ mod common;
 #[path = "../../../tests/support/reference.rs"]
 mod reference;
 
-use std::{collections::BTreeMap, fs};
+use std::fs;
 
 use mlx_rs::{Array, Device, Dtype, with_device};
 use resut_z_image::{
@@ -255,6 +255,7 @@ fn g3a_reference_acceptance() {
     let frozen: toml::Value =
         toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
     assert_eq!(frozen["status"].as_str(), Some("frozen"));
+    assert_eq!(frozen["schema_version"].as_integer(), Some(5));
     let profile = &frozen["reference_profiles"][MODEL];
     for key in ["text_encoder", "transformer", "vae"] {
         assert_eq!(profile[key].as_str(), Some("bfloat16"));
@@ -271,7 +272,6 @@ fn g3a_reference_acceptance() {
     with_device(Device::gpu(), || {
         let pipeline = Pipeline::from_verified_store(&store).unwrap();
         let mut failures = Vec::new();
-        let mut maxima = BTreeMap::<String, [f64; METRICS.len()]>::new();
 
         for name in ["pear", "boat", "pitcher"] {
             println!("G3a Z-Image case {name}");
@@ -345,28 +345,22 @@ fn g3a_reference_acceptance() {
                 floor,
                 |stage, measured| {
                     let bars = &teacher_bars[stage];
-                    let prior = maxima.entry(stage.into()).or_default();
-                    for (i, (metric, value)) in METRICS.into_iter().zip(measured).enumerate() {
-                        prior[i] = prior[i].max(value);
-                        let status = match bars["status"].as_str() {
-                            Some("pending-g5") => "proposal",
-                            Some("frozen") => {
-                                let bar = bars[metric].as_float().unwrap();
-                                if bars.get("gating").and_then(toml::Value::as_bool) == Some(false)
-                                {
-                                    "non-gating"
-                                } else if value > bar {
-                                    failures.push(format!(
-                                        "teacher-forced {name}/{stage}/{metric}: {value} > {bar}"
-                                    ));
-                                    "FAIL"
-                                } else {
-                                    "pass"
-                                }
-                            }
-                            other => panic!("unknown teacher-forced status {other:?}"),
+                    assert_eq!(bars["status"].as_str(), Some("frozen"));
+                    for (metric, value) in METRICS.into_iter().zip(measured) {
+                        let bar = bars[metric].as_float().unwrap();
+                        let status = if value > bar {
+                            failures.push(format!(
+                                "teacher-forced {name}/{stage}/{metric}: {value} > {bar}"
+                            ));
+                            "FAIL"
+                        } else if bar > 0.0 && value >= 0.95 * bar {
+                            "borderline"
+                        } else {
+                            "pass"
                         };
-                        println!("teacher-forced {name}/{stage}/{metric}: {value:.14e} {status}");
+                        println!(
+                            "teacher-forced {name}/{stage}/{metric}: {value:.14e} / {bar:.14e} {status}"
+                        );
                     }
                 },
             );
@@ -458,14 +452,6 @@ fn g3a_reference_acceptance() {
             assert_eq!(diagnostics, 1);
         }
 
-        for (stage, measured) in maxima {
-            for (metric, maximum) in METRICS.into_iter().zip(measured) {
-                println!(
-                    "proposal {stage}/{metric}: max={maximum:.14e} bar={:.14e}",
-                    maximum * 1.25
-                );
-            }
-        }
         println!(
             "Z-Image peak MLX bytes: {}",
             mlx_rs::memory::peak_memory().unwrap()

@@ -50,8 +50,10 @@ The matched-noise FP32 file is the witness. The Z-Image and FLUX tests
 share the same metrics and can run serially from one selection, using
 the FLUX comparison already established in G5b. Z-Image denoiser step 8
 is measured with its per-case diagnostic bars. It has a zero Euler
-multiplier. Teacher-forced proposals use 1.25 times the largest measured
-deviation per stage and metric across the three cases.
+multiplier. The frozen teacher-forced gates use the approved proposals
+from 1.25 times the largest measured deviation per stage and metric
+across the three cases. This includes the fixed-input denoiser step 8.
+The scheduler limits are exactly zero.
 
 ## Consequences
 
@@ -71,5 +73,11 @@ The selected candidate matches every recorded BF16 decoder input.
 The R1 fingerprints remain secondary diagnostics. The FP32
 fused-versus-explicit attention replay sets a measured scale for
 the kernel-order effects and leaves a larger witness residual on
-boat and pitcher. G6b retains its frozen acceptance criteria.
-[Final verification and residual evidence](../validation/RESULTS.md#g6b-bisect-and-final-verification).
+boat and pitcher as an open research question.
+
+On 2026-12-06 the user approved “Widen both, freeze all.” Schema 5
+raises boat’s first denoiser maximum absolute bound from
+`0.269504189491272` to `0.3418` and the first scheduler bound from
+`0.012250244617462158` to `0.01554`. The two bounds round up from
+1.25 times their measured values. The user also froze the round-3
+teacher-forced limits. [Decision and verification](../validation/RESULTS.md#g6b-schema-5-decision-and-acceptance).

@@ -161,7 +161,8 @@ The runs used the reference M5 Pro, 64 GiB, arm64 macOS 27.2.1
 (26B131), Rust 1.99.1, Xcode 27.2 (27B52), Metal 32023.922, and
 MLX 0.32.2 via mlx-rs 0.34.0. All runs used the offline native
 environment with unsandboxed access for the GPU. The final process
-recorded a Z-Image peak of #{peak} bytes in the MLX allocator.
+recorded a Z-Image peak of 29,564,596,236 bytes in the MLX allocator
+(`Z-Image peak MLX bytes` in `build/g6b-bisect/final.log`).
 
 | Tier | Command | Result |
 | --- | --- | --- |
@@ -206,9 +207,9 @@ diagnostic bound.
 ### Revised teacher-forced proposals
 
 The 150 measurements use captured BF16 inputs, including the
-non-gating final denoiser. The left number is the maximum across the
+final denoiser. The left number is the maximum across the
 three cases and the right number is 1.25 times that maximum. The
-proposals await the user's freeze decision.
+user froze these proposals in schema 5.
 
 | Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
 | --- | ---: | ---: | ---: | ---: | ---: |
