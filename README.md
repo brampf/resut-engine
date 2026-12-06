@@ -7,7 +7,7 @@ and Z-Image-Turbo, BF16 reference first.
 
 ## Status
 
-Pre-development. See [PLAN.md](PLAN.md) for feasibility gate status.
+Feasibility gates G0–G3 are done; development milestones G4–G5 are planned in [PLAN.md](PLAN.md).
 The [G1 Rust/MLX spike](docs/validation/G1-mlx-feasibility.md) passed standalone
 CPU and Metal tests on the M5 Pro reference Mac. There is no production build,
 supported model or release yet.

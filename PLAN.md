@@ -190,7 +190,88 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   cards, configs, the paper and public API docs. The target-source pointer was removed and
   the Z-Image spec aligned with the BF16 reference. 17 isolated block replays matched.
 
-## Next after the gates
+## Development milestones
 
-G4 (CLI/IPC/job/evidence contracts) and the first BF16 pipeline (G5) follow
-the G3a tolerance decision and applicable R1 handoff approval.
+Feasibility gates G0–G3 are done (tolerances frozen 2026-12-06). Development runs as
+four milestones in order, each by a Codex **implementation** session on its own branch,
+each closed by a Claude review before merge. Implementation sessions may read
+`docs/specs/`, `tests/fixtures/`, `tools/oracle/` and `docs/validation/`, never
+`../research/`. Technical choices inside a milestone are the implementer's, recorded as
+short ADRs in `docs/adr/`; only changes to confirmed requirements, frozen tolerances or
+scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
+
+## G4 — Public contracts and workspace foundation
+
+- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g4-contracts`
+- **Outcome:** the Engine's public, versioned contracts exist as schemas, Rust types and
+  conformance fixtures that an independent client can use without Engine code.
+- **Do:**
+  - Create the production Cargo workspace (`crates/contracts` first; other crates only
+    when a milestone needs them), `rust-toolchain.toml`, `CARGO_TARGET_DIR=build/target`,
+    and a committed, documented solution for the Metal shader build (G1 follow-up 1).
+  - Define and publish under `schemas/` (JSON Schema): generation request, result envelope,
+    JSONL events, structured errors, capabilities/version handshake, job and model state
+    machines, model manifest, and the external evidence bundle schema (MCP-005).
+  - Decide and document IPC framing over the per-user Unix domain socket, exit codes,
+    path/permission rules, request/event size limits, queue bounds and timeouts
+    (API-001..008, RUN-002/003, DAT-005, NFR-005; OD-06, OD-09).
+  - Write the compatibility policy (REL-002/003) and conformance fixtures under
+    `schemas/fixtures/` covering success, every error class, cancellation, interruption,
+    unsupported fields and incompatible versions.
+  - Reconcile `docs/provenance/license-inventory.md` with the dependencies actually used
+    (G0 follow-up).
+- **Acceptance:** every fixture validates (or is rejected) exactly as labelled by both the
+  JSON Schemas and the Rust types; state-machine tests cover every allowed and forbidden
+  transition; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`
+  pass; ADRs cover each decision above. No daemon or model code yet.
+
+## G5a — Model store and conversion for FLUX.2 Klein 4B
+
+- **Status:** todo (after G4) · **Role:** Codex implementation session · **Branch:** `m/g5a-model-store`
+- **Outcome:** `resut model list|inspect|import|convert|remove` works for the pinned FLUX
+  bundle from the local Hugging Face cache, offline, into a central Resut model store.
+- **Do:** manifest per MOD-002 (revision, SHA-256, roles, shapes/dtypes, license);
+  Rust-native Safetensors ingestion and documented MLX representation (MOD-003, no Python);
+  immutable originals, atomic completion, locking, checksum verification (MOD-006);
+  disk use and explicit acquisition only (MOD-007); store under the
+  `de.brampf.resut.engine` namespace with an injectable root for tests.
+- **Acceptance:** import + convert of the real bundle on the reference Mac; corrupted,
+  missing or mismatched shards rejected with precise errors (AT-06); interrupted
+  conversion never listed as valid; concurrent operations do not corrupt the store;
+  machine output matches the G4 schemas.
+
+## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
+
+- **Status:** todo (after G5a) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
+- **Outcome:** a typed Rust/MLX pipeline (Qwen3 conditioning, denoiser, scheduler, VAE)
+  that reproduces the G3 reference within the frozen tolerances.
+- **Do:** implement from `docs/specs/` (R1) only; exact stages bit-exact (tokens, masks,
+  noise, schedule); teacher-forced per-stage tests using the recorded inputs; end-to-end
+  comparison for pear, boat and pitcher against `docs/validation/tolerances.toml`;
+  record measured teacher-forced deviations and propose their bars for the user freeze;
+  domain-purity test (verification strategy §9); effective precision per component
+  reported (MOD-004).
+- **Acceptance:** all exact stages identical; every gating end-to-end bar passes for all
+  three cases; teacher-forced bars proposed with evidence (`needs-user`); results in
+  `docs/validation/RESULTS.md` including borderline passes; no optimization.
+
+## G5c — Daemon and CLI: first image through the public interface
+
+- **Status:** todo (after G5b) · **Role:** Codex implementation session · **Branch:** `m/g5c-daemon-cli`
+- **Outcome:** `resut start`, `resut generate --request … [--detach] [--events jsonl]`,
+  `resut job list|status|wait|cancel`, `resut stop` produce a FLUX PNG end to end, with the
+  model resident across requests.
+- **Do:** `resutd` owns MLX resources, residency, FIFO queue with bounded admission and one
+  active job (RUN-001/002); cancellation, shutdown, restart marks orphans `interrupted`
+  (RUN-003); admission memory estimate counting full resident weights and refusal before
+  large allocations (RUN-004/005, G1 follow-ups 2–3, strict oversize test); effective
+  settings and build identity in results (RUN-007, OBS-009 minimal); persisted job records
+  (DAT-001); stale-socket and duplicate-daemon handling (API-007).
+- **Acceptance:** AT-01 (FLUX part), AT-03, AT-04, AT-05 on the reference Mac; machine
+  stdout only schema-valid JSON/JSONL; an external measurement (outside this repo, through
+  the CLI only) records cold and warm end-to-end time and memory for the pear workload;
+  this closes G5.
+
+## After G5
+
+G6 (Z-Image-Turbo through the same framework) is planned after the G5 review.
