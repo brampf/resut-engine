@@ -22,3 +22,7 @@
 - Added the internal Z-Image-Turbo BF16 pipeline and its G3a numerical
   acceptance runner. Both model pipelines share MLX primitives, Qwen3
   blocks and VAE decoder blocks.
+- Served both pinned BF16 models through one local daemon. Generation
+  requests select the model revision, and the daemon budgets combined
+  residency or unloads the other model before allocation. Job results
+  include the residency plan and current and peak allocator counters.

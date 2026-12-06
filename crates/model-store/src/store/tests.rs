@@ -11,7 +11,7 @@ use resut_contracts::{
 use sha2::{Digest, Sha256 as Hasher};
 
 use super::*;
-use crate::catalog::{Asset, BUNDLES, TensorSpec};
+use crate::catalog::{Asset, BUNDLES, FLUX, TensorSpec};
 
 const SHARD: &str = "transformer/test.safetensors";
 const HEADER: &str = r#"{"drop":{"dtype":"BF16","shape":[1],"data_offsets":[0,2]},"keep":{"dtype":"BF16","shape":[2],"data_offsets":[2,6]}}"#;

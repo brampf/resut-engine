@@ -17,10 +17,10 @@ unsafe extern "C" {
     fn crc32(crc: c_ulong, bytes: *const u8, len: u32) -> c_ulong;
 }
 
-pub(super) fn encode(width: u32, height: u32, pixels: &[f32]) -> io::Result<Vec<u8>> {
+pub(crate) fn encode(width: u32, height: u32, pixels: &[f32]) -> io::Result<Vec<u8>> {
     let row = width as usize * 3;
     if pixels.len() != row * height as usize || pixels.iter().any(|pixel| !pixel.is_finite()) {
-        return Err(io::Error::other("FLUX returned invalid RGB pixels"));
+        return Err(io::Error::other("Model returned invalid RGB pixels"));
     }
     let mut scans = Vec::with_capacity((row + 1) * height as usize);
     for pixels in pixels.chunks_exact(row) {

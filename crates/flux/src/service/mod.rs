@@ -1,38 +1,65 @@
-//! Typed adapter from the shared job contracts to the pinned FLUX pipeline.
-mod admission;
-mod inference;
-// The system zlib ABI is isolated to the PNG encoder.
-#[allow(unsafe_code)]
-mod png;
+//! Typed service adapter for the pinned FLUX reference profile.
+use mlx_rs::{Device, Dtype, random, with_device};
+use resut_contracts::{EffectiveSettings, GenerationRequest, Progress};
+use resut_model_mlx::service::{self, ProgressUpdate, ReferenceProfile};
 
-pub use crate::Result;
-pub use admission::{MemoryPlan, effective, model};
-pub use inference::{Image, Inference, clear_cache, configure};
+use crate::{Boundary, Geometry, Pipeline, Result};
 
-use resut_contracts::*;
+pub const PROFILE: ReferenceProfile = ReferenceProfile {
+    model: resut_model_store::MODEL,
+    revision: resut_model_store::REVISION,
+    dimensions: (256, 2048, 16),
+    steps: (1, 50, 4),
+    guidance: 1.0,
+    scheduler: "flux2_euler",
+};
 
-fn id(value: &str) -> Identifier {
-    Identifier::new(value.into()).expect("valid FLUX identifier")
+pub fn activation_bytes(settings: &EffectiveSettings) -> u64 {
+    // Includes non-weight model load work and a margin over the reference Mac
+    // activation peaks. The allocator cache is budgeted separately.
+    (1 << 30) + 10_000 * settings.width.get() * settings.height.get()
 }
 
-fn count(value: u64) -> Count {
-    Count::new(value).expect("FLUX count fits the wire range")
+pub fn load(root: &std::path::Path, checkpoint: impl FnMut() -> Result<()>) -> Result<Pipeline> {
+    let pipeline = Pipeline::from_verified_store(root)?;
+    pipeline.materialize_weights(checkpoint)?;
+    Ok(pipeline)
 }
 
-fn positive(value: u64) -> Positive {
-    Positive::new(value).expect("positive FLUX limit")
-}
-
-fn message(value: &str) -> Message {
-    Message::new(value.into()).expect("valid FLUX message")
-}
-
-fn failure(code: ErrorCode, text: &str) -> StructuredError {
-    StructuredError {
-        error_revision: Revision1::V1,
-        code,
-        message: message(text),
-        retryable: false,
-        context: ErrorContext::default(),
-    }
+pub fn generate(
+    pipeline: &Pipeline,
+    request: &GenerationRequest,
+    settings: &EffectiveSettings,
+    mut checkpoint: impl FnMut(ProgressUpdate<'static>) -> Result<()>,
+) -> Result<Vec<u8>> {
+    let geometry = Geometry::new(request.width.get() as i32, request.height.get() as i32)?;
+    let seed = u64::from_str_radix(request.seed.as_str(), 16)?;
+    let noise = with_device(Device::cpu(), || {
+        let key = random::key(seed)?;
+        let shape = [1, geometry.tokens(), 128];
+        let noise =
+            random::normal::<f32>(shape.as_slice(), None, None, &key)?.as_dtype(Dtype::Bfloat16)?;
+        noise.eval()?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(noise)
+    })?;
+    with_device(Device::gpu(), || {
+        let pixels = pipeline.run(
+            request.prompt.as_str(),
+            geometry,
+            settings.steps.get() as u16,
+            &noise,
+            |boundary, value| {
+                value.eval()?;
+                checkpoint(match boundary {
+                    Boundary::TextEncoder => service::denoising_progress(0, settings.steps),
+                    Boundary::Scheduler(step) => {
+                        service::denoising_progress(step + 1, settings.steps)
+                    }
+                    Boundary::VaeDecode => Some(("png", Progress::Indeterminate {})),
+                    Boundary::Denoiser(_) => None,
+                })
+            },
+        )?;
+        service::encode_png(settings, pixels)
+    })
 }

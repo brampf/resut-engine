@@ -8,7 +8,7 @@ use std::{
 use resut_contracts::*;
 
 use super::{
-    backend::MemoryPlan,
+    admission::MemoryPlan,
     store::{Record, Store},
 };
 use crate::{count, failure, id, now};
@@ -237,6 +237,11 @@ impl Jobs {
             .store
             .get(id)?
             .is_some_and(|job| job.snapshot.state == JobState::Cancelling))
+    }
+
+    pub fn record_plan(&self, record: &mut Record, plan: MemoryPlan) -> io::Result<()> {
+        record.plan = plan;
+        self.store.record_plan(record)
     }
 
     fn transition(&mut self, record: &mut Record, state: JobState) -> io::Result<()> {

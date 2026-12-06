@@ -1,0 +1,263 @@
+//! Shared request validation, Metal allocator telemetry and PNG output for model adapters.
+use mlx_rs::{Array, memory};
+use resut_contracts::*;
+
+use crate::{Result, png};
+
+pub const CACHE_BYTES: u64 = 512 << 20;
+
+pub struct ReferenceProfile {
+    pub model: &'static str,
+    pub revision: &'static str,
+    pub dimensions: (u64, u64, u64),
+    pub steps: (u64, u64, u64),
+    pub guidance: f64,
+    pub scheduler: &'static str,
+}
+
+impl ReferenceProfile {
+    pub fn capability(&self, state: ModelState) -> ModelCapability {
+        let (min, max, multiple) = self.dimensions;
+        let size = DimensionLimit {
+            min: positive(min),
+            max: positive(max),
+            multiple_of: positive(multiple),
+        };
+        ModelCapability {
+            model: ModelId::new(self.model.into()).unwrap(),
+            revision: GitHash::new(self.revision.into()).unwrap(),
+            state,
+            tasks: vec![Task::TextToImage],
+            profiles: vec![Profile::Reference],
+            precision: vec![DType::Bf16],
+            schedulers: vec![id(self.scheduler)],
+            optimizations: vec![],
+            width: size,
+            height: size,
+            steps: PositiveRange {
+                min: positive(self.steps.0),
+                max: positive(self.steps.1),
+            },
+            guidance: Some(NumberRange {
+                min: number(self.guidance),
+                max: number(self.guidance),
+            }),
+        }
+    }
+
+    pub fn settings(
+        &self,
+        request: &GenerationRequest,
+    ) -> std::result::Result<EffectiveSettings, Box<StructuredError>> {
+        let invalid = |field, code, text: &str| {
+            Box::new(StructuredError {
+                error_revision: Revision1::V1,
+                code,
+                message: message(text),
+                retryable: false,
+                context: ErrorContext {
+                    field: Some(message(field)),
+                    ..Default::default()
+                },
+            })
+        };
+        for (field, supported) in [
+            (
+                "/model",
+                request.model.as_str() == self.model && request.revision.as_str() == self.revision,
+            ),
+            ("/profile", request.profile == Profile::Reference),
+            (
+                "/parameters/precision",
+                request
+                    .parameters
+                    .precision
+                    .is_none_or(|value| value == DType::Bf16),
+            ),
+            (
+                "/parameters/scheduler",
+                request
+                    .parameters
+                    .scheduler
+                    .as_ref()
+                    .is_none_or(|value| value.as_str() == self.scheduler),
+            ),
+            (
+                "/parameters/guidance",
+                request
+                    .parameters
+                    .guidance
+                    .is_none_or(|value| value.get() == self.guidance),
+            ),
+            (
+                "/parameters/optimizations",
+                request.parameters.optimizations.is_empty(),
+            ),
+            ("/output_directory", request.output_directory.is_none()),
+        ] {
+            if !supported {
+                return Err(invalid(
+                    field,
+                    ErrorCode::UnsupportedCapability,
+                    "requested setting is unavailable in this reference profile; see resut capabilities",
+                ));
+            }
+        }
+        let (min, max, multiple) = self.dimensions;
+        for (field, value) in [("/width", request.width), ("/height", request.height)] {
+            if !(min..=max).contains(&value.get()) || value.get() % multiple != 0 {
+                return Err(invalid(
+                    field,
+                    ErrorCode::InvalidInput,
+                    &format!("dimension must be {min} to {max} and divisible by {multiple}"),
+                ));
+            }
+        }
+        let (min, max, default) = self.steps;
+        let steps = request.parameters.steps.unwrap_or(positive(default));
+        if !(min..=max).contains(&steps.get()) {
+            return Err(invalid(
+                "/parameters/steps",
+                ErrorCode::InvalidInput,
+                &format!("step count must be {min} to {max}"),
+            ));
+        }
+        let precision = [
+            ("text_encoder", DType::Bf16),
+            ("denoiser", DType::Bf16),
+            ("scheduler", DType::F32),
+            ("vae", DType::Bf16),
+            ("pixels", DType::F32),
+        ]
+        .into_iter()
+        .map(|(component, arithmetic)| ComponentPrecision {
+            component: id(component),
+            weights: DType::Bf16,
+            arithmetic,
+            accumulator: DType::F32,
+        })
+        .collect();
+        Ok(EffectiveSettings {
+            model: request.model.clone(),
+            revision: request.revision.clone(),
+            width: request.width,
+            height: request.height,
+            seed: request.seed.clone(),
+            profile: request.profile,
+            steps,
+            guidance: number(self.guidance),
+            scheduler: id(self.scheduler),
+            hardware_path: id("apple_metal_mlx"),
+            precision,
+            optimizations: Default::default(),
+        })
+    }
+}
+
+pub type ProgressUpdate<'a> = Option<(&'a str, Progress)>;
+
+pub fn encode_png(settings: &EffectiveSettings, pixels: Array) -> Result<Vec<u8>> {
+    let pixels = pixels.contiguous()?;
+    pixels.eval()?;
+    Ok(png::encode(
+        settings.width.get() as u32,
+        settings.height.get() as u32,
+        pixels.try_as_slice::<f32>()?,
+    )?)
+}
+
+pub fn denoising_progress(completed: usize, total: Positive) -> ProgressUpdate<'static> {
+    Some((
+        "denoiser",
+        Progress::Steps {
+            completed: Count::new(completed as u64).unwrap(),
+            total,
+        },
+    ))
+}
+
+pub fn configure(budget: u64) -> Result<()> {
+    memory::set_memory_limit(budget as usize)?;
+    memory::set_cache_limit(CACHE_BYTES as usize)?;
+    Ok(())
+}
+
+pub fn clear_cache() -> Result<()> {
+    memory::clear_cache()?;
+    Ok(())
+}
+
+pub fn reset_peak() -> Result<()> {
+    memory::reset_peak_memory()?;
+    Ok(())
+}
+
+pub fn allocator_peak() -> Result<usize> {
+    // An already resident allocation may predate the job's peak reset.
+    Ok(memory::peak_memory()?.max(memory::active_memory()?))
+}
+
+pub fn allocator_measurements(
+    starting_peak: usize,
+    load_peak: Option<usize>,
+) -> Result<Vec<Measurement>> {
+    let peak = allocator_peak()?
+        .max(load_peak.unwrap_or_default())
+        .max(starting_peak);
+    let mut measurements = vec![
+        allocator_measurement("mlx_active_bytes", memory::active_memory()?, None, false),
+        allocator_measurement("mlx_cache_bytes", memory::cache_memory()?, None, false),
+        allocator_measurement("mlx_peak_bytes", peak, None, true),
+    ];
+    if let Some(value) = load_peak {
+        measurements.push(allocator_measurement(
+            "mlx_model_load_peak_bytes",
+            value,
+            Some("model_load"),
+            true,
+        ));
+    }
+    Ok(measurements)
+}
+
+fn allocator_measurement(
+    metric: &str,
+    value: usize,
+    stage: Option<&str>,
+    peak: bool,
+) -> Measurement {
+    Measurement {
+        metric: id(metric),
+        source: id("mlx_allocator"),
+        unit: Unit::Bytes,
+        stage: stage.map(id),
+        observation: Observation::Measured {
+            value: number(value as f64),
+            method: if peak {
+                MeasurementMethod::HighWater {
+                    clock: Clock::HostMonotonic,
+                }
+            } else {
+                MeasurementMethod::Instant {
+                    clock: Clock::HostMonotonic,
+                }
+            },
+        },
+    }
+}
+
+fn id(value: &str) -> Identifier {
+    Identifier::new(value.into()).unwrap()
+}
+
+fn positive(value: u64) -> Positive {
+    Positive::new(value).unwrap()
+}
+
+fn message(value: &str) -> Message {
+    Message::new(value.into()).unwrap()
+}
+
+fn number(value: f64) -> FiniteNumber {
+    FiniteNumber::new(value).unwrap()
+}

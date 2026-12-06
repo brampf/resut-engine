@@ -11,7 +11,7 @@ use resut_contracts::{
 
 use crate::{
     Failure, Result,
-    catalog::{Bundle, Catalog, FLUX, FORMAT},
+    catalog::{BUNDLES, Bundle, Catalog, FORMAT},
     files::{Deadline, Directory, Source, asset_error},
     safetensors,
 };
@@ -479,8 +479,7 @@ mod tests;
 /// Holds a shared lease against mutations for a daemon epoch. Inspection reads
 /// metadata; load verification and use of the immutable files share the lease.
 pub struct ReadLease {
-    catalog: Catalog,
-    entry: Option<Directory>,
+    entries: Vec<(Catalog, Option<Directory>)>,
     _lock: std::fs::File,
 }
 
@@ -489,19 +488,44 @@ impl ReadLease {
         let root = Directory::absolute(root, true)?.expect("create opens model root");
         root.require_private()?;
         let lock = root.shared_lock()?;
-        let entry = open_entry(root.private_child("models")?.as_ref(), &FLUX)?;
+        let models = root.private_child("models")?;
+        let entries = BUNDLES
+            .iter()
+            .map(|&bundle| {
+                Ok((
+                    Catalog::pinned(bundle),
+                    open_entry(models.as_ref(), bundle)?,
+                ))
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
-            catalog: Catalog::pinned(&FLUX),
-            entry,
+            entries,
             _lock: lock,
         })
     }
 
-    pub fn inspect(&self, verify_bytes: bool) -> Result<(ModelSummary, ModelManifest)> {
+    pub fn inspect(
+        &self,
+        model: &str,
+        revision: &str,
+        verify_bytes: bool,
+    ) -> Result<(ModelSummary, ModelManifest)> {
+        let (catalog, entry) = self
+            .entries
+            .iter()
+            .find(|(catalog, _)| {
+                catalog.bundle.model == model && catalog.bundle.revision == revision
+            })
+            .ok_or_else(|| {
+                Failure::new(
+                    ErrorCode::UnsupportedCapability,
+                    "model and revision are not a pinned bundle",
+                )
+            })?;
         inspect(
-            self.entry.as_ref(),
-            &self.catalog,
-            self.catalog.manifest(),
+            entry.as_ref(),
+            catalog,
+            catalog.manifest(),
             Deadline::start(),
             verify_bytes,
         )

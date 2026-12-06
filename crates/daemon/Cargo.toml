@@ -9,6 +9,8 @@ publish.workspace = true
 libc = "0.2"
 resut-contracts = { path = "../contracts" }
 resut-flux = { path = "../flux" }
+resut-model-mlx = { path = "../model-mlx" }
+resut-z-image = { path = "../z-image" }
 resut-model-store = { path = "../model-store" }
 rustix = { version = "1.1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }

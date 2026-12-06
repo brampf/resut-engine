@@ -1,3 +1,4 @@
+mod admission;
 mod backend;
 mod host;
 mod jobs;
@@ -25,7 +26,8 @@ use crate::{
     local::{self, Endpoint},
     positive, response, wire,
 };
-use backend::effective;
+use admission::{MemoryPlan, Residency};
+use backend::Model;
 use jobs::{Api, Jobs, Watch, failed};
 
 const POLL: Duration = Duration::from_millis(25);
@@ -33,15 +35,39 @@ const POLL: Duration = Duration::from_millis(25);
 struct Config {
     capabilities: Capabilities,
     hardware: Environment,
-    weights: Option<u64>,
     budget: u64,
-    model: (ModelSummary, ModelManifest),
+    models: [ModelEntry; 2],
+}
+
+struct ModelEntry {
+    summary: ModelSummary,
+    manifest: ModelManifest,
+    weights: Option<u64>,
+}
+
+impl ModelEntry {
+    fn open(lease: &ReadLease, model: Model) -> backend::Result<Self> {
+        let profile = model.profile();
+        let (summary, manifest) = lease.inspect(profile.model, profile.revision, false)?;
+        let weights = manifest.conversion.as_ref().map(|conversion| {
+            conversion
+                .files
+                .iter()
+                .map(|file| file.size_bytes.get())
+                .sum()
+        });
+        Ok(Self {
+            summary,
+            manifest,
+            weights,
+        })
+    }
 }
 
 struct State {
     jobs: Jobs,
     phase: DaemonState,
-    model: ModelState,
+    models: [ModelState; 2],
     stop: bool,
     fatal: bool,
 }
@@ -64,14 +90,9 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let model_root =
         std::env::var_os("RESUT_MODEL_STORE_ROOT").map_or(root, std::path::PathBuf::from);
     let lease = ReadLease::open(&model_root)?;
-    let model = lease.inspect(false)?;
-    let weights = model.1.conversion.as_ref().map(|conversion| {
-        conversion
-            .files
-            .iter()
-            .map(|file| file.size_bytes.get())
-            .sum()
-    });
+    let [first, second] = Model::ALL.map(|model| ModelEntry::open(&lease, model));
+    let models = [first?, second?];
+    let model_states = Model::ALL.map(|model| models[model as usize].summary.state);
     let hardware = host::environment()?;
     let default_budget = hardware.memory_bytes.get() / 4 * 3;
     let budget = setting(
@@ -101,23 +122,25 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             evidence_bundle: vec![InterfaceRevision::new(1).unwrap()],
             mcp_tools: vec![],
         },
-        models: vec![backend::model(model.0.state)],
+        models: Model::ALL
+            .into_iter()
+            .map(|model| model.capability(model_states[model as usize]))
+            .collect(),
         limits,
     };
     let shared = Arc::new(Runtime {
         state: Mutex::new(State {
             jobs: Jobs::new(store),
             phase: DaemonState::Ready,
-            model: model.0.state,
+            models: model_states,
             stop: false,
             fatal: false,
         }),
         config: Config {
             capabilities,
             hardware,
-            weights,
             budget,
-            model,
+            models,
         },
         changed: Condvar::new(),
         connections: AtomicUsize::new(0),
@@ -270,8 +293,52 @@ impl Drop for Slot<'_> {
 impl Runtime {
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.config.capabilities.clone();
-        capabilities.models[0].state = self.state.lock().unwrap().model;
+        let state = self.state.lock().unwrap();
+        for (capability, state) in capabilities.models.iter_mut().zip(state.models) {
+            capability.state = state;
+        }
         capabilities
+    }
+
+    fn model(&self, id: &ModelId, revision: &GitHash) -> Api<Model> {
+        Model::ALL
+            .into_iter()
+            .find(|&model| {
+                let summary = &self.config.models[model as usize].summary;
+                &summary.model == id && &summary.revision == revision
+            })
+            .ok_or_else(|| {
+                Box::new(failure(
+                    ErrorCode::UnsupportedCapability,
+                    "model and revision are not a pinned bundle; see resut capabilities",
+                ))
+            })
+    }
+
+    fn plan(&self, state: &State, model: Model, settings: &EffectiveSettings) -> Api<MemoryPlan> {
+        let requested = self.config.models[model as usize].weights.ok_or_else(|| {
+            Box::new(failure(
+                ErrorCode::Unavailable,
+                "import and convert the pinned model before generation",
+            ))
+        })?;
+        let other = model.other() as usize;
+        let other_weights = if matches!(
+            state.models[other],
+            ModelState::Resident | ModelState::Loading | ModelState::Unloading
+        ) {
+            self.config.models[other].weights.unwrap_or_default()
+        } else {
+            0
+        };
+        MemoryPlan::new(
+            requested,
+            other_weights,
+            state.models[model as usize] == ModelState::Resident,
+            model.activation_bytes(settings),
+            backend::CACHE_BYTES,
+            self.config.budget,
+        )
     }
 
     fn status(&self, state: &State) -> DaemonStatus {
@@ -362,8 +429,14 @@ impl Runtime {
                         "daemon is draining",
                     )));
                 }
-                let (settings, plan) =
-                    effective(&request, self.config.weights, self.config.budget)?;
+                let model =
+                    self.model(&request.model, &request.revision)
+                        .map_err(|mut error| {
+                            error.context.field = Some(crate::message("/model"));
+                            error
+                        })?;
+                let settings = model.profile().settings(&request)?;
+                let plan = self.plan(&state, model, &settings)?;
                 host::check_pressure()
                     .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?;
                 let limit = self.config.capabilities.limits.waiting_jobs.get();
@@ -397,31 +470,41 @@ impl Runtime {
                 return Ok(Action::Watch(state.jobs.watch(&job_id)?, events));
             }
             Command::ModelList { page } => {
-                if page.limit.get() > 100 || page.cursor.is_some() {
+                let start = match page.cursor.as_ref().map(Identifier::as_str) {
+                    None => Some(0),
+                    Some(cursor) if cursor == self.config.models[0].manifest.pipeline.as_str() => {
+                        Some(1)
+                    }
+                    _ => None,
+                };
+                let Some(start) = start.filter(|_| page.limit.get() <= 100) else {
                     return Err(Box::new(failure(
                         ErrorCode::InvalidInput,
-                        "model list requires a limit from 1 to 100 and no cursor",
+                        "model list requires a limit from 1 to 100 and a cursor issued by the daemon",
                     )));
-                }
-                let mut model = self.config.model.0.clone();
-                model.state = state.model;
+                };
+                let end = (start + page.limit.get() as usize).min(self.config.models.len());
+                let models = (start..end)
+                    .map(|index| {
+                        let mut summary = self.config.models[index].summary.clone();
+                        summary.state = state.models[index];
+                        summary
+                    })
+                    .collect();
                 Reply::Models {
-                    models: vec![model],
-                    next_cursor: None,
+                    models,
+                    next_cursor: (end < self.config.models.len())
+                        .then(|| self.config.models[end - 1].manifest.pipeline.clone()),
                 }
             }
             Command::ModelInspect { model, revision } => {
-                if model != self.config.model.0.model || revision != self.config.model.0.revision {
-                    return Err(Box::new(failure(
-                        ErrorCode::UnsupportedCapability,
-                        "only the pinned model is supported",
-                    )));
-                }
-                let (mut model, manifest) = self.config.model.clone();
-                model.state = state.model;
+                let index = self.model(&model, &revision)? as usize;
+                let entry = &self.config.models[index];
+                let mut summary = entry.summary.clone();
+                summary.state = state.models[index];
                 Reply::Model {
-                    model,
-                    manifest: Some(manifest),
+                    model: summary,
+                    manifest: Some(entry.manifest.clone()),
                 }
             }
             Command::ArtifactInspect { artifact_id } => Reply::Artifact {
@@ -527,10 +610,10 @@ fn connection(socket: &UnixStream, runtime: &Runtime, accepted: Instant) -> io::
 }
 
 fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result<()> {
-    let mut inference = backend::Inference::default();
+    let mut residents = Model::ALL.map(|_| backend::Resident::default());
     loop {
         let mut state = runtime.state.lock().unwrap();
-        let record = loop {
+        let mut record = loop {
             if let Some(record) = state.jobs.next(QUEUE_TIMEOUT_MS)? {
                 break record;
             }
@@ -539,6 +622,36 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
             }
             state = runtime.changed.wait(state).unwrap();
         };
+        let request = &record.snapshot.request;
+        let model = runtime
+            .model(&request.model, &request.revision)
+            .map_err(|error| io::Error::other(error.message.as_str().to_owned()))?;
+        let settings = record
+            .snapshot
+            .effective_settings
+            .as_deref()
+            .expect("active job settings");
+        let plan = match runtime.plan(&state, model, settings) {
+            Ok(plan) => plan,
+            Err(error) => {
+                let outcome = failed(
+                    &record,
+                    JobFailureCode::ResourceRefused,
+                    error.message.as_str(),
+                );
+                state.jobs.complete(&record.snapshot.job_id, outcome)?;
+                continue;
+            }
+        };
+        state.jobs.record_plan(&mut record, plan)?;
+        let settings = record
+            .snapshot
+            .effective_settings
+            .as_deref()
+            .expect("active job settings");
+        let index = model as usize;
+        let other = model.other() as usize;
+        let cold = state.models[index] != ModelState::Resident;
         drop(state);
         let deadline = wire::after(JOB_TIMEOUT_MS);
         let job_id = &record.snapshot.job_id;
@@ -558,37 +671,48 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         let mut error_code = JobFailureCode::ExecutionFailed;
         let result = (|| -> backend::Result<_> {
             checkpoint()?;
-            inference.begin_job()?;
-            if !inference.resident() {
-                let mut state = runtime.state.lock().unwrap();
-                state.model = ModelState::Loading;
-                state
-                    .jobs
-                    .progress(job_id, "model_load", Progress::Indeterminate {})?;
-                drop(state);
-                if let Err(error) = lease.inspect(true) {
+            backend::reset_peak()?;
+            let starting_peak = backend::allocator_peak()?;
+            if plan.residency == Residency::UnloadOther {
+                model_stage(
+                    runtime,
+                    job_id,
+                    other,
+                    ModelState::Unloading,
+                    "model_unload",
+                )?;
+                let unload = residents[other].unload();
+                runtime.state.lock().unwrap().models[other] = if unload.is_ok() {
+                    ModelState::Available
+                } else {
+                    ModelState::Error
+                };
+                unload?;
+                checkpoint()?;
+            }
+            let mut load_peak = None;
+            if cold {
+                model_stage(runtime, job_id, index, ModelState::Loading, "model_load")?;
+                let profile = model.profile();
+                if let Err(error) = lease.inspect(profile.model, profile.revision, true) {
                     error_code = JobFailureCode::IntegrityFailed;
                     return Err(Box::new(error));
                 }
                 checkpoint()?;
                 backend::configure(runtime.config.budget)?;
-                inference.ensure_resident(model_root, checkpoint)?;
-                runtime.state.lock().unwrap().model = ModelState::Resident;
+                backend::reset_peak()?;
+                residents[index].load(model, model_root, checkpoint)?;
+                runtime.state.lock().unwrap().models[index] = ModelState::Resident;
+                load_peak = Some(backend::allocator_peak()?);
+                backend::reset_peak()?;
             }
             runtime.state.lock().unwrap().jobs.progress(
                 job_id,
                 "text_encoder",
                 Progress::Indeterminate {},
             )?;
-            let mut result = inference.run(
-                &record.snapshot.request,
-                record
-                    .snapshot
-                    .effective_settings
-                    .as_deref()
-                    .expect("active job settings"),
-                record.plan,
-                |progress| {
+            let png =
+                residents[index].generate(&record.snapshot.request, settings, |progress| {
                     checkpoint()?;
                     if let Some((stage, progress)) = progress {
                         runtime
@@ -599,29 +723,42 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                             .progress(job_id, stage, progress)?;
                     }
                     Ok(())
+                })?;
+            let mut measurements = backend::allocator_measurements(starting_peak, load_peak)?;
+            measurements.extend(plan.measurements());
+            measurements.extend(host::measurements()?);
+            measurements.push(Measurement {
+                metric: id("model_loads"),
+                source: id("daemon"),
+                unit: Unit::Count,
+                stage: None,
+                observation: Observation::Measured {
+                    value: FiniteNumber::new(residents[index].loads as f64).unwrap(),
+                    method: MeasurementMethod::Instant {
+                        clock: Clock::HostMonotonic,
+                    },
                 },
-            )?;
-            result.measurements.extend(host::measurements()?);
+            });
             checkpoint()?;
-            Ok(result)
+            Ok((png, measurements))
         })();
 
         let mut state = runtime.state.lock().unwrap();
         let cancelling = state.jobs.cancelling(job_id)?;
-        if state.model == ModelState::Loading {
-            state.model = if cancelling {
+        if state.models[index] == ModelState::Loading {
+            state.models[index] = if cancelling {
                 ModelState::Available
             } else {
                 ModelState::Error
             };
         }
         let outcome = match result {
-            Ok(image) if !cancelling => match state.jobs.output(&record, &image.png) {
+            Ok((png, measurements)) if !cancelling => match state.jobs.output(&record, &png) {
                 Ok(artifact) => JobOutcome::Succeeded {
                     outputs: vec![artifact],
                     effective_settings: record.snapshot.effective_settings.clone().unwrap(),
                     warnings: vec![],
-                    measurements: image.measurements,
+                    measurements,
                 },
                 Err(error) => failed(&record, JobFailureCode::ResourceRefused, &error.to_string()),
             },
@@ -643,4 +780,26 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         state.jobs.complete(job_id, outcome)?;
         runtime.changed.notify_all();
     }
+}
+
+fn model_stage(
+    runtime: &Runtime,
+    job_id: &Identifier,
+    index: usize,
+    state: ModelState,
+    stage: &str,
+) -> io::Result<()> {
+    let mut runtime = runtime.state.lock().unwrap();
+    if state == ModelState::Loading && runtime.models[index] == ModelState::Error {
+        // A failed cold load leaves the conversion available for a verified retry.
+        runtime.models[index] = ModelState::Available;
+    }
+    if ModelTransition::new(runtime.models[index], state).is_none() {
+        return Err(io::Error::other("invalid model residency transition"));
+    }
+    runtime
+        .jobs
+        .progress(job_id, stage, Progress::Indeterminate {})?;
+    runtime.models[index] = state;
+    Ok(())
 }
