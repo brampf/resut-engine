@@ -1149,10 +1149,13 @@ name = "resut"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
+ "libc",
  "resut-contracts",
+ "resut-daemon",
  "resut-model-store",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 
@@ -1168,12 +1171,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "resut-daemon"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "resut-contracts",
+ "resut-flux",
+ "resut-model-store",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "resut-flux"
 version = "0.1.0"
 dependencies = [
  "half",
  "mlx-rs",
+ "resut-contracts",
  "resut-model-store",
+ "serde",
  "serde_json",
  "sha2",
  "tokenizers",

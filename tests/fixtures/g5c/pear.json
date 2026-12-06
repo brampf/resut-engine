@@ -1,0 +1,17 @@
+{
+  "request_revision": 1,
+  "task": "text_to_image",
+  "model": "black-forest-labs/FLUX.2-klein-4B",
+  "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+  "prompt": "A green pear on a white ceramic plate, side view, soft daylight.",
+  "width": 256,
+  "height": 256,
+  "seed": "000000000000002a",
+  "profile": "reference",
+  "parameters": {
+    "steps": 4,
+    "guidance": 1,
+    "scheduler": "flux2_euler",
+    "precision": "bf16"
+  }
+}

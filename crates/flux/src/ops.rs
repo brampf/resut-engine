@@ -38,6 +38,14 @@ impl Weights {
         Ok(Self(weights))
     }
 
+    pub(crate) fn materialize(&self, checkpoint: &mut impl FnMut() -> Result<()>) -> Result<()> {
+        for tensor in self.0.values() {
+            checkpoint()?;
+            tensor.eval()?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn get(&self, name: &str) -> Result<&Array> {
         self.0
             .get(name)

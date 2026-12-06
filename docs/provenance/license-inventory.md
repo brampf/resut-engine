@@ -403,3 +403,13 @@ digests for CMake and the native dependencies above are recorded in
 [tools/native/inputs.lock](../../tools/native/inputs.lock). MLX C remains
 part of the Cargo-locked `mlx-sys` registry package. The setup introduces
 no Engine runtime packages.
+
+### G5c local runtime
+
+G5c adds no registry packages to the lock graph. The MIT Engine-owned
+`resut-daemon` crate uses the already inventoried `libc 0.2.191`,
+`rustix 1.1.6` and `sha2 0.11.3`, and the existing `resut-flux` service
+built on `mlx-rs 0.34.0`. The daemon links Apple SDK libraries
+`libsqlite3` (SQLite upstream is public domain) and `libz` (upstream
+zlib license). The binaries use the operating system libraries
+dynamically. The Engine bundles no SQLite or zlib sources or libraries.

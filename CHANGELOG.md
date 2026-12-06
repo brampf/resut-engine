@@ -13,3 +13,6 @@
 - Added the internal Rust/MLX BF16 pipeline for the pinned FLUX.2 Klein 4B
   conversion and fixture runners for exact, teacher-forced and trajectory
   checks. See [verification results](docs/validation/RESULTS.md) for status.
+- Added the local `resutd` execution path for FLUX.2 Klein 4B, including
+  bounded FIFO admission, model residency, managed PNGs, durable jobs
+  and the public generation and job commands.

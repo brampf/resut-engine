@@ -1,0 +1,731 @@
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    mem,
+    net::Shutdown,
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{MetadataExt, PermissionsExt},
+            net::UnixStream,
+        },
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use resut_contracts::framing::{read_frame, write_frame};
+use serde_json::{Value, json};
+
+const MODEL: &str = resut_model_store::MODEL;
+const REVISION: &str = resut_model_store::REVISION;
+
+fn repo() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+}
+
+struct Fixture {
+    temp: tempfile::TempDir,
+    model: bool,
+}
+
+impl Fixture {
+    fn new(model: bool) -> Self {
+        let base = repo().join("build");
+        fs::create_dir_all(&base).unwrap();
+        let temp = tempfile::Builder::new()
+            .prefix("rt")
+            .tempdir_in(base)
+            .unwrap();
+        Self { temp, model }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.temp.path().join(name)
+    }
+    fn socket(&self) -> PathBuf {
+        self.path("r/s")
+    }
+
+    fn cli(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
+        command
+            .args(args)
+            .env("RESUT_RUNTIME_ROOT", self.path("r"))
+            .env("RESUT_DATA_ROOT", self.path("data"))
+            .env("RESUT_WAITING_JOBS", "2")
+            .env("RESUT_CONNECTIONS", "8")
+            .env_remove("RESUT_MEMORY_BUDGET_BYTES")
+            .env(
+                "RESUT_MODEL_STORE_ROOT",
+                if self.model {
+                    repo().join("build/g5a-model-store")
+                } else {
+                    self.path("models")
+                },
+            );
+        command
+    }
+
+    fn output(&self, args: &[&str], code: i32) -> Output {
+        let output = self.cli(args).output().unwrap();
+        expect_status(&output, code, args);
+        output
+    }
+
+    fn json(&self, args: &[&str], code: i32, schema: &str) -> Value {
+        let output = self.output(args, code);
+        assert!(output.stdout.ends_with(b"\n"));
+        assert_eq!(output.stdout.split(|b| *b == b'\n').count(), 2);
+        let document = serde_json::from_slice(&output.stdout).unwrap();
+        check(&document, schema);
+        document
+    }
+
+    fn start(&self) -> Value {
+        let status = self.json(&["start", "--json"], 0, "daemon-status");
+        assert_eq!(status["state"], "ready");
+        assert_eq!(
+            fs::symlink_metadata(self.socket()).unwrap().mode() & 0o777,
+            0o600
+        );
+        status
+    }
+
+    fn stop(&self) {
+        let status = self.json(&["stop", "--json"], 0, "daemon-status");
+        assert_eq!(status["state"], "stopped");
+        assert!(!self.socket().exists());
+    }
+
+    fn request(&self, name: &str, parameters: Value, width: u32, height: u32) -> PathBuf {
+        let path = self.path(name);
+        fs::write(&path, serde_json::to_vec(&json!({
+            "request_revision": 1, "task": "text_to_image", "model": MODEL, "revision": REVISION,
+            "prompt": "A green pear on a white ceramic plate, side view, soft daylight.",
+            "width": width, "height": height, "seed": "000000000000002a", "profile": "reference",
+            "parameters": parameters
+        })).unwrap()).unwrap();
+        path
+    }
+
+    fn detach(&self, path: &Path) -> String {
+        self.json(
+            &[
+                "generate",
+                "--request",
+                path.to_str().unwrap(),
+                "--detach",
+                "--json",
+            ],
+            0,
+            "job-submission",
+        )["job_id"]
+            .as_str()
+            .unwrap()
+            .into()
+    }
+
+    fn state(&self, job: &str) -> Value {
+        self.json(&["job", "status", job, "--json"], 0, "ipc-response")["reply"]["job"]["state"]
+            .clone()
+    }
+
+    fn active(&self, job: &str) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let state = self.state(job);
+            if state == "running" {
+                return;
+            }
+            assert_eq!(state, "queued");
+            assert!(Instant::now() < deadline, "job never started");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn stream(&self) -> UnixStream {
+        let stream = UnixStream::connect(self.socket()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(6)))
+            .unwrap();
+        stream
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if self.socket().exists() {
+            if self
+                .cli(&["stop", "--json"])
+                .output()
+                .is_ok_and(|output| output.status.success())
+            {
+                return;
+            }
+            if let Ok(stream) = UnixStream::connect(self.socket()) {
+                kill_peer(&stream);
+            }
+        }
+    }
+}
+
+fn expect_status(output: &Output, code: i32, args: &[&str]) {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "{args:?}\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn check(document: &Value, schema: &str) {
+    let path = repo().join(format!("schemas/v1/{schema}.schema.json"));
+    let schema = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    assert!(
+        validator.is_valid(document),
+        "{document}\n{}",
+        validator.validate(document).unwrap_err()
+    );
+}
+
+fn wire_read(stream: &mut UnixStream) -> Value {
+    serde_json::from_slice(&read_frame(stream, 1 << 20).unwrap().unwrap()).unwrap()
+}
+
+fn negotiate(stream: &mut UnixStream) -> Value {
+    let hello = br#"{"discovery_revision":1,"ipc":{"min":1,"max":1}}"#;
+    write_frame(stream, hello, 65536).unwrap();
+    let response = wire_read(stream);
+    check(&response, "server-hello");
+    assert_eq!(response["selected_ipc"], 1);
+    response
+}
+
+fn kill_peer(stream: &UnixStream) {
+    let mut pid: libc::pid_t = 0;
+    let mut len = mem::size_of_val(&pid) as libc::socklen_t;
+    // The test uses only the PID of the connected peer on its own temporary socket.
+    assert_eq!(
+        unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERPID,
+                (&mut pid as *mut libc::pid_t).cast(),
+                &mut len,
+            )
+        },
+        0
+    );
+    assert!(pid > 1);
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+}
+
+#[test]
+fn live_transport_and_endpoint_lifecycle() {
+    let fixture = Fixture::new(false);
+    assert_eq!(
+        fixture.json(&["status", "--json"], 0, "daemon-status")["state"],
+        "stopped"
+    );
+    let mut starts: Vec<Child> = (0..2)
+        .map(|_| {
+            fixture
+                .cli(&["start", "--json"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let one = starts.remove(0).wait_with_output().unwrap();
+    let two = starts.remove(0).wait_with_output().unwrap();
+    expect_status(&one, 0, &["start"]);
+    expect_status(&two, 0, &["start"]);
+    assert_eq!(one.stdout, two.stdout);
+    let lock = fixture.path("r/daemon.lock");
+    let inode = fs::metadata(&lock).unwrap().ino();
+    assert_eq!(
+        fixture.json(&["capabilities", "--json"], 0, "capabilities")["limits"]["waiting_jobs"],
+        2
+    );
+    let hello = negotiate(&mut fixture.stream());
+    let identity = fixture.json(&["--version", "--json"], 0, "build-identity");
+    let binary = fs::read(env!("CARGO_BIN_EXE_resut")).unwrap();
+    use sha2::{Digest, Sha256};
+    let sha = Sha256::digest(binary)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    assert_eq!(identity["binary_sha256"], sha);
+    assert_eq!(
+        identity["git_commit"],
+        hello["capabilities"]["engine"]["git_commit"]
+    );
+
+    for input in [
+        "[]",
+        r#"{"ipc_revision":1,"ipc_revision":1,"command":{"op":"status"}}"#,
+        r#"{"ipc_revision":1,"command":{"op":"job_list","page":[25,null]}}"#,
+        r#"{"ipc_revision":1,"command":{"op":"job_list","page":{"limit":25,"limit":8}}}"#,
+    ] {
+        let mut stream = fixture.stream();
+        negotiate(&mut stream);
+        write_frame(&mut stream, input.as_bytes(), 65536).unwrap();
+        stream.shutdown(Shutdown::Write).unwrap();
+        let response = wire_read(&mut stream);
+        check(&response, "ipc-response");
+        assert_eq!(
+            response["reply"]["error"]["code"], "invalid_input",
+            "{input}"
+        );
+    }
+    let mut stream = fixture.stream();
+    write_frame(
+        &mut stream,
+        br#"{"discovery_revision":1,"ipc":{"min":2,"max":2}}"#,
+        65536,
+    )
+    .unwrap();
+    let response = wire_read(&mut stream);
+    check(&response, "server-hello");
+    assert_eq!(response["error"]["code"], "incompatible_version");
+
+    let mut stream = fixture.stream();
+    negotiate(&mut stream);
+    stream.write_all(&65537u32.to_be_bytes()).unwrap();
+    assert_eq!(
+        wire_read(&mut stream)["reply"]["error"]["code"],
+        "size_limit_exceeded"
+    );
+
+    let mut peers = Vec::new();
+    for _ in 0..8 {
+        let mut peer = fixture.stream();
+        negotiate(&mut peer);
+        peers.push(peer);
+    }
+    let overloaded = fixture.json(&["status", "--json"], 7, "structured-error");
+    assert_eq!(overloaded["code"], "resource_refused");
+    drop(peers);
+
+    for (width, height) in [(2064, 256), (256, 2064), (257, 256), (256, 255)] {
+        let request = fixture.request("invalid.json", json!({}), width, height);
+        let result = fixture.json(
+            &[
+                "generate",
+                "--request",
+                request.to_str().unwrap(),
+                "--detach",
+                "--json",
+            ],
+            2,
+            "structured-error",
+        );
+        assert_eq!(result["code"], "invalid_input");
+    }
+    let invalid = fixture.path("invalid.json");
+    for input in ["[]", r#"{"request_revision":1,"request_revision":1}"#] {
+        fs::write(&invalid, input).unwrap();
+        fixture.json(
+            &[
+                "generate",
+                "--request",
+                invalid.to_str().unwrap(),
+                "--events",
+                "jsonl",
+            ],
+            2,
+            "structured-error",
+        );
+    }
+    fixture.stop();
+    let stale = std::os::unix::net::UnixListener::bind(fixture.socket()).unwrap();
+    fs::set_permissions(fixture.socket(), fs::Permissions::from_mode(0o600)).unwrap();
+    drop(stale);
+    fixture.start();
+    assert_eq!(fs::metadata(lock).unwrap().ino(), inode);
+    fixture.stop();
+
+    std::os::unix::fs::symlink(fixture.path("missing"), fixture.socket()).unwrap();
+    fixture.json(&["status", "--json"], 4, "structured-error");
+    assert!(
+        fs::symlink_metadata(fixture.socket())
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    fs::remove_file(fixture.socket()).unwrap();
+}
+
+#[test]
+fn symlinked_root_components_report_private_path_error() {
+    let fixture = Fixture::new(false);
+    let target = fixture.path("real");
+    fs::create_dir(&target).unwrap();
+    let link = fixture.path("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for (variable, operation) in [
+        ("RESUT_RUNTIME_ROOT", "status"),
+        ("RESUT_RUNTIME_ROOT", "start"),
+        ("RESUT_DATA_ROOT", "start"),
+    ] {
+        let args = [operation, "--json"];
+        let output = fixture
+            .cli(&args)
+            .env(variable, link.join("root"))
+            .output()
+            .unwrap();
+        expect_status(&output, 4, &args);
+        let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+        check(&document, "structured-error");
+        assert_eq!(document["code"], "permission_denied");
+        let message = document["message"].as_str().unwrap();
+        assert!(
+            message.contains("private, user-owned") && message.contains("without symlinks"),
+            "{document}"
+        );
+        assert!(!target.join("root").exists());
+    }
+    assert!(!fixture.socket().exists());
+}
+
+fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
+    let measurements = result["outcome"]["measurements"].as_array().unwrap();
+    let metric = |name| measurements.iter().find(|m| m["metric"] == name);
+    let active = metric("mlx_active_bytes").unwrap();
+    let peak = metric("mlx_peak_bytes").unwrap();
+    let estimate = metric("estimated_peak_bytes").unwrap();
+    assert_eq!(peak["source"], "mlx_allocator");
+    assert_eq!(peak["unit"], "bytes");
+    assert_eq!(peak["observation"]["availability"], "measured");
+    assert_eq!(peak["observation"]["method"]["aggregation"], "high_water");
+    assert_eq!(active["observation"]["method"]["aggregation"], "instant");
+    assert_eq!(estimate["observation"]["availability"], "estimated");
+    let value = |m: &Value| m["observation"]["value"].as_f64().unwrap();
+    let measured_bytes = value(peak);
+    let estimated_bytes = value(estimate);
+    assert!(measured_bytes >= value(active) && value(active) > 0.0);
+    assert!(
+        measured_bytes <= estimated_bytes,
+        "{size}×{size} measured {measured_bytes:.0} bytes exceeds estimate {estimated_bytes:.0}"
+    );
+
+    let model_load = metric("mlx_model_load_peak_bytes");
+    assert_eq!(model_load.is_some(), cold);
+    let load_bytes = model_load.map(|load| {
+        assert_eq!(load["stage"], "model_load");
+        assert_eq!(load["observation"]["availability"], "measured");
+        assert_eq!(load["observation"]["method"]["aggregation"], "high_water");
+        let bytes = value(load);
+        assert!(bytes > 0.0 && bytes <= measured_bytes);
+        bytes
+    });
+    println!(
+        "{size}×{size} cold={cold} mlx_peak_bytes={measured_bytes:.0} estimated_peak_bytes={estimated_bytes:.0} model_load_peak_bytes={load_bytes:?}"
+    );
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
+fn public_flux_daemon_acceptance() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let fixture = Fixture::new(true);
+    let epoch = fixture.start();
+    let pear = repo().join("tests/fixtures/g5c/pear.json");
+    let pear_document = fs::read(&pear).unwrap();
+    check(
+        &serde_json::from_slice(&pear_document).unwrap(),
+        "generation-request",
+    );
+    let slow = fixture.request("long.json", json!({"steps":50}), 256, 256);
+
+    let too_large = fixture.request("large.json", json!({}), 2048, 2048);
+    let refusal = fixture.json(
+        &[
+            "generate",
+            "--request",
+            too_large.to_str().unwrap(),
+            "--detach",
+            "--json",
+        ],
+        7,
+        "structured-error",
+    );
+    assert_eq!(refusal["code"], "resource_refused");
+    assert_eq!(refusal["context"]["limit"], 48u64 << 30);
+    assert!(
+        refusal["message"]
+            .as_str()
+            .unwrap()
+            .contains("estimated peak 106697198022 bytes (resident weights 14078577094,")
+    );
+    let unsupported = fixture.request("unsupported.json", json!({"precision":"f16"}), 256, 256);
+    let result = fixture.json(
+        &[
+            "generate",
+            "--request",
+            unsupported.to_str().unwrap(),
+            "--json",
+        ],
+        3,
+        "structured-error",
+    );
+    assert_eq!(result["code"], "unsupported_capability");
+    let params = fixture.request("steps.json", json!({"steps":51}), 256, 256);
+    fixture.json(
+        &["generate", "--request", params.to_str().unwrap(), "--json"],
+        2,
+        "structured-error",
+    );
+    assert_eq!(
+        fixture.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
+        json!([])
+    );
+    let state = fixture.json(&["model", "list", "--json"], 0, "ipc-response");
+    assert_eq!(state["reply"]["models"][0]["state"], "available");
+
+    let mut first_client = fixture
+        .cli(&[
+            "generate",
+            "--request",
+            pear.to_str().unwrap(),
+            "--events",
+            "jsonl",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    let mut first_stdout = BufReader::new(first_client.stdout.take().unwrap());
+    first_stdout.read_line(&mut line).unwrap();
+    let queued: Value = serde_json::from_str(&line).unwrap();
+    check(&queued, "job-event");
+    assert_eq!(queued["event"]["type"], "queued");
+    let first = queued["job_id"].as_str().unwrap().to_owned();
+    first_client.kill().unwrap();
+    first_client.wait().unwrap();
+    drop(first_stdout);
+    fixture.active(&first);
+    let second = fixture.detach(&pear);
+    let third = fixture.detach(&pear);
+    let full = fixture.json(
+        &[
+            "generate",
+            "--request",
+            pear.to_str().unwrap(),
+            "--detach",
+            "--json",
+        ],
+        7,
+        "structured-error",
+    );
+    assert_eq!(full["code"], "queue_full");
+    let jobs = fixture.json(
+        &["job", "list", "--limit", "2", "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(jobs["reply"]["jobs"][0]["job_id"], first);
+    assert_eq!(jobs["reply"]["jobs"][0]["state"], "running");
+    assert_eq!(jobs["reply"]["jobs"][1]["job_id"], second);
+    assert_eq!(jobs["reply"]["jobs"][1]["state"], "queued");
+    let next = jobs["reply"]["next_cursor"].as_str().unwrap();
+    let jobs = fixture.json(
+        &["job", "list", "--cursor", next, "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(jobs["reply"]["jobs"][0]["job_id"], third);
+
+    let cancelled = fixture.json(&["job", "cancel", &third, "--json"], 0, "ipc-response");
+    assert_eq!(cancelled["reply"]["job"]["state"], "cancelled");
+    assert_eq!(
+        fixture.json(&["job", "wait", &third, "--json"], 6, "generation-result")["outcome"]["state"],
+        "cancelled"
+    );
+
+    let original = fixture.json(&["job", "wait", &first, "--json"], 0, "generation-result");
+    let repeated = fixture.json(&["job", "wait", &second, "--json"], 0, "generation-result");
+    check_allocator_peak(&original, 256, true);
+    check_allocator_peak(&repeated, 256, false);
+    let artifact = &original["outcome"]["outputs"][0];
+    assert_eq!(
+        original["outcome"]["effective_settings"]["hardware_path"],
+        "apple_metal_mlx"
+    );
+    assert_eq!(original["engine"], epoch["engine"]);
+    assert_eq!(artifact, &repeated["outcome"]["outputs"][0]);
+    for result in [&original, &repeated] {
+        let measurements = result["outcome"]["measurements"].as_array().unwrap();
+        let loads = measurements
+            .iter()
+            .find(|m| m["metric"] == "model_loads")
+            .unwrap();
+        assert_eq!(loads["observation"]["value"], 1.0);
+    }
+    let artifact_id = artifact["id"].as_str().unwrap();
+    let path = fixture.path(&format!("data/objects/{artifact_id}.png"));
+    let mut bytes = fs::File::open(&path).unwrap();
+    let mut header = [0; 24];
+    bytes.read_exact(&mut header).unwrap();
+    assert_eq!(&header[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(header[16..20].try_into().unwrap()), 256);
+    assert_eq!(u32::from_be_bytes(header[20..24].try_into().unwrap()), 256);
+    let png = Command::new("/usr/bin/sips")
+        .args(["-g", "format", "-g", "pixelWidth", "-g", "pixelHeight"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(png.status.success());
+    assert!(String::from_utf8_lossy(&png.stdout).contains("format: png"));
+    let model = fixture.json(
+        &["model", "inspect", MODEL, "--revision", REVISION, "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(model["reply"]["model"]["state"], "resident");
+
+    let running = fixture.detach(&slow);
+    fixture.active(&running);
+    let cancelled = fixture.json(&["job", "cancel", &running, "--json"], 0, "ipc-response");
+    assert_eq!(cancelled["reply"]["job"]["state"], "cancelling");
+    fixture.json(&["job", "wait", &running, "--json"], 6, "generation-result");
+    let output = fixture.output(
+        &[
+            "generate",
+            "--request",
+            pear.to_str().unwrap(),
+            "--events",
+            "jsonl",
+        ],
+        0,
+    );
+    let events: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let event = serde_json::from_str(line).unwrap();
+            check(&event, "job-event");
+            event
+        })
+        .collect();
+    assert_eq!(events[0]["event"]["type"], "queued");
+    assert_eq!(events[0]["sequence"], 0);
+    assert!(
+        events
+            .windows(2)
+            .all(|pair| pair[0]["sequence"].as_u64() < pair[1]["sequence"].as_u64())
+    );
+    assert_eq!(events.last().unwrap()["event"]["type"], "result");
+    assert_eq!(
+        events.last().unwrap()["event"]["result"]["outcome"]["outputs"][0],
+        *artifact
+    );
+    let before = fs::read(&path).unwrap();
+    let mut different_seed: Value = serde_json::from_slice(&pear_document).unwrap();
+    different_seed["seed"] = json!("000000000000002b");
+    let different_seed_path = fixture.path("different-seed.json");
+    fs::write(
+        &different_seed_path,
+        serde_json::to_vec(&different_seed).unwrap(),
+    )
+    .unwrap();
+    let different = fixture.json(
+        &[
+            "generate",
+            "--request",
+            different_seed_path.to_str().unwrap(),
+            "--json",
+        ],
+        0,
+        "generation-result",
+    );
+    assert_ne!(
+        different["outcome"]["outputs"][0]["sha256"],
+        artifact["sha256"]
+    );
+
+    for size in [1024, 1536] {
+        let request = fixture.request("peak.json", json!({"steps":4}), size, size);
+        let result = fixture.json(
+            &["generate", "--request", request.to_str().unwrap(), "--json"],
+            0,
+            "generation-result",
+        );
+        check_allocator_peak(&result, size, false);
+    }
+
+    let draining = fixture.detach(&pear);
+    fixture.stop();
+    fixture.start();
+    assert_eq!(fixture.state(&draining), "succeeded");
+    let drained_result = fixture.json(
+        &["job", "wait", &draining, "--json"],
+        0,
+        "generation-result",
+    );
+    check_allocator_peak(&drained_result, 256, false);
+    let restored = fixture.json(&["job", "status", &first, "--json"], 0, "ipc-response");
+    let original_request: resut_contracts::GenerationRequest =
+        serde_json::from_slice(&pear_document).unwrap();
+    let restored_request: resut_contracts::GenerationRequest =
+        serde_json::from_value(restored["reply"]["job"]["request"].clone()).unwrap();
+    assert_eq!(restored_request, original_request);
+    assert_eq!(
+        restored["reply"]["job"]["effective_settings"],
+        original["outcome"]["effective_settings"]
+    );
+    assert_eq!(restored["reply"]["job"]["engine"], original["engine"]);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let response = fixture.json(
+        &["artifact", "inspect", artifact_id, "--json"],
+        0,
+        "ipc-response",
+    );
+    assert_eq!(response["reply"]["artifact"], *artifact);
+
+    let orphan = fixture.detach(&slow);
+    fixture.active(&orphan);
+    let pending = fixture.detach(&pear);
+    kill_peer(&fixture.stream());
+    // Wait until the old process has actually released its endpoint before restarting.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if fixture
+            .cli(&["status", "--json"])
+            .output()
+            .is_ok_and(|output| {
+                serde_json::from_slice::<Value>(&output.stdout)
+                    .is_ok_and(|value| value["state"] == "stopped")
+            })
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "crashed daemon did not release its endpoint"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    fixture.start();
+    for job in [&orphan, &pending] {
+        assert_eq!(fixture.state(job), "interrupted");
+        let result = fixture.json(&["job", "wait", job, "--json"], 6, "generation-result");
+        assert_eq!(result["outcome"]["error"]["code"], "interrupted");
+    }
+    fixture.stop();
+    assert_eq!(fs::read(path).unwrap(), before);
+    println!(
+        "FLUX pear PNG SHA-256 {artifact_id}; original and repeated jobs used the same single resident load"
+    );
+}

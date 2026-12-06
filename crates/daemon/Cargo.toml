@@ -1,0 +1,19 @@
+[package]
+name = "resut-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
+resut-contracts = { path = "../contracts" }
+resut-flux = { path = "../flux" }
+resut-model-store = { path = "../model-store" }
+rustix = { version = "1.1", features = ["fs", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[build-dependencies]
+sha2 = "0.11"
