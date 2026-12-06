@@ -536,3 +536,14 @@ All trajectory and teacher-forced checks passed for the three FLUX cases.
 | Retained G5a `converted/manifest.json` | `7f91bd0b12d4c1736a12b7bded97f258ae05de2014d23227ebb13ef4b2fed420` |
 | `docs/validation/tolerances.toml`, schema 4 | `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2` |
 | `tools/native/inputs.lock` | `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06` |
+
+### G5c review continuation (2026-12-06)
+
+The same implementation session addressed Claude's B1 and N1 findings.
+Inputs for the continuation were the supplied review, the G5c branch
+and its ADRs, the public MLX Rust allocator API signatures, the pear
+fixture and the retained read-only G5a model store. Verification
+continued unsandboxed for Metal on the reference Mac with isolated
+runtime and data roots in this checkout. The research corpus and
+reference implementation source remained outside the session. The
+schema 4 tolerance file retained its recorded SHA-256.

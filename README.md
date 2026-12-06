@@ -41,6 +41,9 @@ entry provides the PNG's SHA-256, byte length, dimensions and artifact ID.
 The file is at `$RESUT_DATA_ROOT/objects/<artifact-id>.png`.
 `resut artifact inspect ID --json` verifies the referenced file while the
 daemon is running. Managed output and job records survive a clean stop.
+The result reports the measured MLX allocator high-water mark as
+`mlx_peak_bytes`, including model load on a cold job. The result also
+reports end-of-job active and cached bytes and the admission estimate.
 An external cold/warm harness can issue the same request twice between a
 single start and stop to exercise the resident model.
 
@@ -55,7 +58,8 @@ identity respectively.
 
 Remove the runtime and data overrides to use the per-user endpoint and
 `~/Library/Application Support/de.brampf.resut.engine/`. Use absolute
-override paths with private, user-owned roots. The runtime socket path must
+override paths with private, user-owned roots and physical directory
+components. The runtime socket path must
 fit macOS `sockaddr_un`. The start command inherits daemon settings.
 `RESUT_MEMORY_BUDGET_BYTES` sets the admission budget (default 75% of physical
 memory). `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the

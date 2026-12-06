@@ -308,3 +308,43 @@ Full verification runs at model load, and offline model inspection retains
 its integrity checks. External cold/warm timing and memory measurement
 belongs to the reviewer using the [public pear workload](../../README.md#generate-the-pear-workload-through-the-cli).
 Local command logs are under `build/g5c-*.log`.
+
+### G5c review fixes
+
+Candidate `39057e7a205ec36f7b5ebfde5394de72cffc57bb` addresses B1 (RUN-005)
+and N1 from Claude's review of `0f4d770` and `c1a301c`. On the same
+M5 Pro with 64 GiB, the release CLI ran the four-step pear request at
+three sizes using the default 48 GiB admission budget.
+
+| Request | Model residency | Measured MLX job peak (bytes) | Estimated admission peak (bytes) | Measured MLX model-load peak (bytes) |
+| --- | --- | ---: | ---: | ---: |
+| 256 × 256 | Cold | 14,988,231,778 | 16,194,603,462 | 14,078,506,566 |
+| 1024 × 1024 | Resident | 23,371,775,840 | 24,153,295,302 | — |
+| 1536 × 1536 | Resident | 34,953,641,824 | 47,976,942,022 | — |
+| 256 × 256 after 1536 × 1536 | Resident | 14,988,231,778 | 16,194,603,462 | — |
+
+The public model test asserts a measured `high_water` observation from
+`mlx_allocator` and checks that the peak falls within the estimate at
+each admitted size. The cold job includes the load phase in its job
+peak and reports the load peak separately. The resident 256 × 256 job
+after the larger request reproduced the smaller peak. The MLX counters
+cover allocator-tracked active bytes. macOS process footprint uses a
+different scope. The 2048 × 2048 request returned `resource_refused`
+before a job was created. Its conservative estimate was 106,697,198,022
+bytes (about 107 GB), beyond physical memory on this host.
+
+The new pure CLI test reproduces the former runtime-root failure and
+checks the private-path diagnostic for both runtime and data root
+overrides with a symlinked component. Neither override creates a
+directory through the symlink.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed. |
+| Pure | `cargo test --locked --workspace` | 29 passed, five opt-in tests ignored. |
+| Model, public | `RESUT_GPU_TESTS=1 cargo test --locked --release -p resut --test daemon public_flux_daemon_acceptance -- --ignored --nocapture` | Passed, including the measured peaks, admission refusal and existing daemon lifecycle checks. |
+
+The G3a comparison stands on the verified `0f4d770` result. The pipeline
+math, fixtures and frozen tolerances are unchanged. The external
+cold/warm timing and process-memory measurement remains with the
+reviewer. Local command logs are under `build/g5c-review-*.log`.
