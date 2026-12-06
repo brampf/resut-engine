@@ -21,7 +21,16 @@ throughout. [Precision decision](../validation/G3-reference.md#decision-z-image-
 | Transformer boundary | The denoiser consumes one `[16,1,h,w]` tensor per image, cast to the transformer execution dtype (BF16 in the reference). The singleton axis denotes a frame. Spatial patches cover 2 × 2 cells, so the unpadded image token count is `(h/2)*(w/2)`. Each patch holds 64 features in within-patch row, column, then channel order. The denoiser returns the unpatchified tensor in the same `[16,1,h,w]` layout. |
 | Backbone | Separate image and text refiners each have two blocks. Image features precede caption features in the joint stream of 30 blocks, with width 3840 and 30 attention heads of width 128. Three rotary axes have widths 32, 48 and 48 with base 256. Valid caption tokens carry positions `(l+1,0,0)` and valid image tokens carry positions `(L_p+1,r,c)`, where `L_p` is the caption length rounded up to a multiple of 32. The backbone separately pads image and text sequences to multiples of 32 using learned padding features. |
 | Velocity and guidance | With scale 0, one positive-conditioned prediction is used. Squeeze the frame axis, convert the result to FP32 and negate it at the Euler boundary. If the optional positive guidance path is enabled the pre-negation combination is `positive + scale * (positive - negative)`; the G3 fixture exercises scale 0. |
-| Decode | Cast the final sample to the decoder dtype and apply `z / 0.3611 + 0.1159`. The decoder yields NCHW RGB. Postprocessing exposes NHWC floats mapped by `clamp((rgb + 1)/2, 0, 1)`. |
+| Decode | Apply the decoder input normalization below. The decoder yields NCHW RGB. Postprocessing exposes NHWC floats mapped by `clamp((rgb + 1)/2, 0, 1)`. |
+
+Let `R_B` denote round-to-nearest-even BF16 and `R_F` denote
+round-to-nearest-even FP32. For the BF16 decoder, normalize the final
+FP32 Euler sample `z` as
+`R_B(R_B(R_F(R_B(z) / R_F(0.3611))) + R_B(0.1159))`.
+The divisor is FP32, and the quotient, shift operand and sum are BF16
+at their observable boundaries. This reproduces the captured decoder
+input exactly for pear, boat and pitcher. The FP32 witness normalizes
+with FP32 operands and results.
 
 For `N=9` evaluations, base sigmas are equally spaced including 1 and 0.
 The configuration sets a static shift of 3, giving
@@ -78,7 +87,12 @@ The timestep MLP uses the angles `1000u · 10000^(−j/128)` with
 `j=0 … 127` and `u=(1000−t)/1000`. Input features are cosine then
 sine, built in FP32. The two biased maps have shapes `[1024,256]`
 and `[256,1024]`, with SiLU between them. The 256-vector is shared
-conditioning across the image refiner and the joint stream.
+conditioning across the image refiner and the joint stream. The
+scaled time, frequency grid, angles, and sine and cosine features are
+FP32 on the reference device. Before the first map, cast the features to
+the parameter dtype. The affine inputs, weights, biases and results,
+the SiLU input and result, and the shared conditioning vector are BF16
+in the BF16 reference and FP32 in the FP32 witness.
 
 ### Attention, modulation and residuals
 
@@ -87,9 +101,14 @@ projections and the output map each have 3840 input and output
 features. Before rotary embedding, Q and K use distinct learned
 RMS gains over each head and ε = 10⁻⁵. Consecutive rotary axes have
 widths 32, 48, 48, base 256 and coordinate limits 1536, 512, 512.
-Within each axis, rotate adjacent pairs of Q and K. The reference
-constructs frequencies from FP64 tables, records phases as
-complex FP32 and rotates FP32 pairs before restoring head dtype.
+Within each axis, rotate adjacent pairs of Q and K. Let
+`a = p · 256^(−2j/d)` for coordinate `p`, axis width `d` and pair
+index `j`. The reference computes the frequency and angle on the CPU
+in FP64, rounds the angle to FP32, and constructs the phase
+`cos(a) + i sin(a)` from that FP32 angle. Phase lanes are FP32.
+The same phase table is used for both execution dtypes. On the device,
+the Q and K pairs are converted to FP32 for complex multiplication,
+then restored to the head dtype.
 The MLP is the bias-free 10240-wide SwiGLU
 `W₂[SiLU(W₁ x) ⊙ W₃ x]`.
 
@@ -99,6 +118,15 @@ attention or MLP branch. For the image refiner and joint stream,
 each block's biased conditioning map produces four 3840-wide
 groups in the order attention scale, attention gate, MLP scale,
 MLP gate. Let `A` denote self-attention and `F` the SwiGLU MLP.
+The modulation maps take one row of 256 features. Their weights, bias,
+outputs, scale offsets and gate activations use the activation dtype
+at the recorded operation boundaries. In BF16, the timestep and
+modulation affine results are consistent with adding the bias before
+rounding the result, with small kernel-order differences against a
+widened FP32 control. The BF16 product rounded before bias produces
+substantially more differing values. The observed rounding applies
+to the single-row maps of the recorded schedule, including the final
+modulation. See the [R2 measurements](../validation/R2-zimage-fp32-gap.md).
 The residual equations are
 
 ```math

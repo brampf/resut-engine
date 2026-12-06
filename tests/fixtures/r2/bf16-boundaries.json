@@ -1,0 +1,1989 @@
+{
+  "schema": 1,
+  "affine_count_order": [
+    "widened_then_rounded",
+    "product_rounded_before_bias",
+    "total_values"
+  ],
+  "time_and_modulation_by_evaluation": {
+    "0": {
+      "normalized_time": 0.0,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          247,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          60,
+          256
+        ],
+        "image.0.modulation": [
+          0,
+          4278,
+          15360
+        ],
+        "image.1.modulation": [
+          1,
+          3963,
+          15360
+        ],
+        "joint.0.modulation": [
+          1,
+          4227,
+          15360
+        ],
+        "joint.1.modulation": [
+          1,
+          4305,
+          15360
+        ],
+        "joint.2.modulation": [
+          1,
+          4238,
+          15360
+        ],
+        "joint.3.modulation": [
+          2,
+          4297,
+          15360
+        ],
+        "joint.4.modulation": [
+          1,
+          4174,
+          15360
+        ],
+        "joint.5.modulation": [
+          0,
+          4031,
+          15360
+        ],
+        "joint.6.modulation": [
+          2,
+          4299,
+          15360
+        ],
+        "joint.7.modulation": [
+          0,
+          4310,
+          15360
+        ],
+        "joint.8.modulation": [
+          1,
+          4272,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3904,
+          15360
+        ],
+        "joint.10.modulation": [
+          0,
+          4132,
+          15360
+        ],
+        "joint.11.modulation": [
+          1,
+          4061,
+          15360
+        ],
+        "joint.12.modulation": [
+          1,
+          4292,
+          15360
+        ],
+        "joint.13.modulation": [
+          0,
+          4198,
+          15360
+        ],
+        "joint.14.modulation": [
+          2,
+          4150,
+          15360
+        ],
+        "joint.15.modulation": [
+          0,
+          4312,
+          15360
+        ],
+        "joint.16.modulation": [
+          0,
+          4116,
+          15360
+        ],
+        "joint.17.modulation": [
+          0,
+          4306,
+          15360
+        ],
+        "joint.18.modulation": [
+          1,
+          4120,
+          15360
+        ],
+        "joint.19.modulation": [
+          1,
+          4159,
+          15360
+        ],
+        "joint.20.modulation": [
+          2,
+          3865,
+          15360
+        ],
+        "joint.21.modulation": [
+          0,
+          3440,
+          15360
+        ],
+        "joint.22.modulation": [
+          0,
+          3388,
+          15360
+        ],
+        "joint.23.modulation": [
+          0,
+          3224,
+          15360
+        ],
+        "joint.24.modulation": [
+          0,
+          3132,
+          15360
+        ],
+        "joint.25.modulation": [
+          0,
+          3120,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          3478,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          4038,
+          15360
+        ],
+        "joint.28.modulation": [
+          0,
+          4221,
+          15360
+        ],
+        "joint.29.modulation": [
+          1,
+          4165,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          471,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "3f80",
+        "3f80",
+        "3f80",
+        "3f80",
+        "3f80",
+        "0000",
+        "0000"
+      ],
+      "conditioning_bf16_words_hex": [
+        "3d81",
+        "3e5d",
+        "3deb",
+        "3dd9",
+        "bdcd",
+        "3d37",
+        "bded"
+      ]
+    },
+    "1": {
+      "normalized_time": 0.045454591512680054,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          296,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          68,
+          256
+        ],
+        "image.0.modulation": [
+          2,
+          4332,
+          15360
+        ],
+        "image.1.modulation": [
+          2,
+          3828,
+          15360
+        ],
+        "joint.0.modulation": [
+          0,
+          4159,
+          15360
+        ],
+        "joint.1.modulation": [
+          1,
+          4280,
+          15360
+        ],
+        "joint.2.modulation": [
+          0,
+          4182,
+          15360
+        ],
+        "joint.3.modulation": [
+          1,
+          4286,
+          15360
+        ],
+        "joint.4.modulation": [
+          1,
+          4269,
+          15360
+        ],
+        "joint.5.modulation": [
+          1,
+          3908,
+          15360
+        ],
+        "joint.6.modulation": [
+          2,
+          4284,
+          15360
+        ],
+        "joint.7.modulation": [
+          1,
+          4321,
+          15360
+        ],
+        "joint.8.modulation": [
+          0,
+          4014,
+          15360
+        ],
+        "joint.9.modulation": [
+          2,
+          3921,
+          15360
+        ],
+        "joint.10.modulation": [
+          0,
+          4057,
+          15360
+        ],
+        "joint.11.modulation": [
+          0,
+          4108,
+          15360
+        ],
+        "joint.12.modulation": [
+          3,
+          4104,
+          15360
+        ],
+        "joint.13.modulation": [
+          1,
+          4275,
+          15360
+        ],
+        "joint.14.modulation": [
+          0,
+          4283,
+          15360
+        ],
+        "joint.15.modulation": [
+          0,
+          4268,
+          15360
+        ],
+        "joint.16.modulation": [
+          1,
+          4083,
+          15360
+        ],
+        "joint.17.modulation": [
+          1,
+          4418,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          4252,
+          15360
+        ],
+        "joint.19.modulation": [
+          1,
+          4250,
+          15360
+        ],
+        "joint.20.modulation": [
+          0,
+          3805,
+          15360
+        ],
+        "joint.21.modulation": [
+          1,
+          3411,
+          15360
+        ],
+        "joint.22.modulation": [
+          0,
+          3444,
+          15360
+        ],
+        "joint.23.modulation": [
+          0,
+          3288,
+          15360
+        ],
+        "joint.24.modulation": [
+          0,
+          3251,
+          15360
+        ],
+        "joint.25.modulation": [
+          1,
+          2994,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          3164,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3342,
+          15360
+        ],
+        "joint.28.modulation": [
+          1,
+          3894,
+          15360
+        ],
+        "joint.29.modulation": [
+          0,
+          3698,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          481,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "3dc9",
+        "bde6",
+        "3f62",
+        "3f66",
+        "3f80",
+        "3f7f",
+        "3ba0"
+      ],
+      "conditioning_bf16_words_hex": [
+        "3d82",
+        "3e12",
+        "3c9c",
+        "3db9",
+        "bc83",
+        "3d50",
+        "bd34"
+      ]
+    },
+    "2": {
+      "normalized_time": 0.10000000149011612,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          259,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          79,
+          256
+        ],
+        "image.0.modulation": [
+          1,
+          4278,
+          15360
+        ],
+        "image.1.modulation": [
+          1,
+          3865,
+          15360
+        ],
+        "joint.0.modulation": [
+          0,
+          4085,
+          15360
+        ],
+        "joint.1.modulation": [
+          2,
+          4298,
+          15360
+        ],
+        "joint.2.modulation": [
+          0,
+          4247,
+          15360
+        ],
+        "joint.3.modulation": [
+          2,
+          4263,
+          15360
+        ],
+        "joint.4.modulation": [
+          0,
+          4096,
+          15360
+        ],
+        "joint.5.modulation": [
+          1,
+          3854,
+          15360
+        ],
+        "joint.6.modulation": [
+          0,
+          4105,
+          15360
+        ],
+        "joint.7.modulation": [
+          1,
+          4221,
+          15360
+        ],
+        "joint.8.modulation": [
+          0,
+          3895,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3809,
+          15360
+        ],
+        "joint.10.modulation": [
+          0,
+          3840,
+          15360
+        ],
+        "joint.11.modulation": [
+          0,
+          3952,
+          15360
+        ],
+        "joint.12.modulation": [
+          0,
+          3922,
+          15360
+        ],
+        "joint.13.modulation": [
+          1,
+          4157,
+          15360
+        ],
+        "joint.14.modulation": [
+          0,
+          4120,
+          15360
+        ],
+        "joint.15.modulation": [
+          0,
+          4208,
+          15360
+        ],
+        "joint.16.modulation": [
+          1,
+          4068,
+          15360
+        ],
+        "joint.17.modulation": [
+          1,
+          4345,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          4163,
+          15360
+        ],
+        "joint.19.modulation": [
+          0,
+          4136,
+          15360
+        ],
+        "joint.20.modulation": [
+          1,
+          3674,
+          15360
+        ],
+        "joint.21.modulation": [
+          0,
+          3396,
+          15360
+        ],
+        "joint.22.modulation": [
+          1,
+          3445,
+          15360
+        ],
+        "joint.23.modulation": [
+          1,
+          3432,
+          15360
+        ],
+        "joint.24.modulation": [
+          0,
+          3206,
+          15360
+        ],
+        "joint.25.modulation": [
+          1,
+          2960,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          2957,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3311,
+          15360
+        ],
+        "joint.28.modulation": [
+          2,
+          3654,
+          15360
+        ],
+        "joint.29.modulation": [
+          1,
+          3432,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          384,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "3f5d",
+        "3ebe",
+        "3ef4",
+        "3f0a",
+        "3f80",
+        "bf02",
+        "3c30"
+      ],
+      "conditioning_bf16_words_hex": [
+        "3ac8",
+        "3d64",
+        "bd77",
+        "3d49",
+        "3b81",
+        "3bb7",
+        "bc91"
+      ]
+    },
+    "3": {
+      "normalized_time": 0.1666666865348816,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          276,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          87,
+          256
+        ],
+        "image.0.modulation": [
+          3,
+          4206,
+          15360
+        ],
+        "image.1.modulation": [
+          0,
+          3846,
+          15360
+        ],
+        "joint.0.modulation": [
+          0,
+          4003,
+          15360
+        ],
+        "joint.1.modulation": [
+          1,
+          4314,
+          15360
+        ],
+        "joint.2.modulation": [
+          0,
+          4167,
+          15360
+        ],
+        "joint.3.modulation": [
+          2,
+          4264,
+          15360
+        ],
+        "joint.4.modulation": [
+          0,
+          4060,
+          15360
+        ],
+        "joint.5.modulation": [
+          1,
+          3768,
+          15360
+        ],
+        "joint.6.modulation": [
+          0,
+          4008,
+          15360
+        ],
+        "joint.7.modulation": [
+          1,
+          3967,
+          15360
+        ],
+        "joint.8.modulation": [
+          1,
+          3777,
+          15360
+        ],
+        "joint.9.modulation": [
+          1,
+          3611,
+          15360
+        ],
+        "joint.10.modulation": [
+          0,
+          3572,
+          15360
+        ],
+        "joint.11.modulation": [
+          0,
+          3782,
+          15360
+        ],
+        "joint.12.modulation": [
+          0,
+          3849,
+          15360
+        ],
+        "joint.13.modulation": [
+          0,
+          4062,
+          15360
+        ],
+        "joint.14.modulation": [
+          2,
+          4034,
+          15360
+        ],
+        "joint.15.modulation": [
+          1,
+          4004,
+          15360
+        ],
+        "joint.16.modulation": [
+          1,
+          3998,
+          15360
+        ],
+        "joint.17.modulation": [
+          2,
+          4243,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          4084,
+          15360
+        ],
+        "joint.19.modulation": [
+          1,
+          4038,
+          15360
+        ],
+        "joint.20.modulation": [
+          0,
+          3773,
+          15360
+        ],
+        "joint.21.modulation": [
+          0,
+          3320,
+          15360
+        ],
+        "joint.22.modulation": [
+          0,
+          3539,
+          15360
+        ],
+        "joint.23.modulation": [
+          0,
+          3257,
+          15360
+        ],
+        "joint.24.modulation": [
+          1,
+          3227,
+          15360
+        ],
+        "joint.25.modulation": [
+          0,
+          3028,
+          15360
+        ],
+        "joint.26.modulation": [
+          1,
+          3168,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3272,
+          15360
+        ],
+        "joint.28.modulation": [
+          1,
+          3564,
+          15360
+        ],
+        "joint.29.modulation": [
+          0,
+          3369,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          375,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "bf7d",
+        "bece",
+        "be60",
+        "bdc4",
+        "3f80",
+        "be25",
+        "3c93"
+      ],
+      "conditioning_bf16_words_hex": [
+        "bce0",
+        "3ad4",
+        "bd84",
+        "3cd2",
+        "bbba",
+        "bc3b",
+        "bc90"
+      ]
+    },
+    "4": {
+      "normalized_time": 0.25,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          291,
+          1024
+        ],
+        "time.affine2": [
+          1,
+          97,
+          256
+        ],
+        "image.0.modulation": [
+          2,
+          4161,
+          15360
+        ],
+        "image.1.modulation": [
+          2,
+          3808,
+          15360
+        ],
+        "joint.0.modulation": [
+          0,
+          3984,
+          15360
+        ],
+        "joint.1.modulation": [
+          1,
+          4209,
+          15360
+        ],
+        "joint.2.modulation": [
+          0,
+          4147,
+          15360
+        ],
+        "joint.3.modulation": [
+          0,
+          4283,
+          15360
+        ],
+        "joint.4.modulation": [
+          3,
+          3973,
+          15360
+        ],
+        "joint.5.modulation": [
+          0,
+          3771,
+          15360
+        ],
+        "joint.6.modulation": [
+          0,
+          3978,
+          15360
+        ],
+        "joint.7.modulation": [
+          1,
+          3794,
+          15360
+        ],
+        "joint.8.modulation": [
+          0,
+          3529,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3494,
+          15360
+        ],
+        "joint.10.modulation": [
+          1,
+          3440,
+          15360
+        ],
+        "joint.11.modulation": [
+          0,
+          3571,
+          15360
+        ],
+        "joint.12.modulation": [
+          0,
+          3693,
+          15360
+        ],
+        "joint.13.modulation": [
+          1,
+          3942,
+          15360
+        ],
+        "joint.14.modulation": [
+          0,
+          3786,
+          15360
+        ],
+        "joint.15.modulation": [
+          0,
+          3813,
+          15360
+        ],
+        "joint.16.modulation": [
+          0,
+          4041,
+          15360
+        ],
+        "joint.17.modulation": [
+          1,
+          4061,
+          15360
+        ],
+        "joint.18.modulation": [
+          1,
+          3933,
+          15360
+        ],
+        "joint.19.modulation": [
+          0,
+          3779,
+          15360
+        ],
+        "joint.20.modulation": [
+          0,
+          3539,
+          15360
+        ],
+        "joint.21.modulation": [
+          0,
+          3291,
+          15360
+        ],
+        "joint.22.modulation": [
+          0,
+          3349,
+          15360
+        ],
+        "joint.23.modulation": [
+          1,
+          3241,
+          15360
+        ],
+        "joint.24.modulation": [
+          0,
+          3025,
+          15360
+        ],
+        "joint.25.modulation": [
+          1,
+          3050,
+          15360
+        ],
+        "joint.26.modulation": [
+          1,
+          3145,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3301,
+          15360
+        ],
+        "joint.28.modulation": [
+          1,
+          3640,
+          15360
+        ],
+        "joint.29.modulation": [
+          0,
+          3270,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          337,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "3e77",
+        "3f7d",
+        "bf66",
+        "bf4d",
+        "3f80",
+        "bf78",
+        "3cdc"
+      ],
+      "conditioning_bf16_words_hex": [
+        "bd09",
+        "bc59",
+        "bd63",
+        "3c79",
+        "bb5e",
+        "bc55",
+        "bc19"
+      ]
+    },
+    "5": {
+      "normalized_time": 0.3571428954601288,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          272,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          88,
+          256
+        ],
+        "image.0.modulation": [
+          2,
+          4215,
+          15360
+        ],
+        "image.1.modulation": [
+          2,
+          3878,
+          15360
+        ],
+        "joint.0.modulation": [
+          1,
+          4138,
+          15360
+        ],
+        "joint.1.modulation": [
+          1,
+          4252,
+          15360
+        ],
+        "joint.2.modulation": [
+          0,
+          4150,
+          15360
+        ],
+        "joint.3.modulation": [
+          4,
+          4135,
+          15360
+        ],
+        "joint.4.modulation": [
+          1,
+          3875,
+          15360
+        ],
+        "joint.5.modulation": [
+          1,
+          3786,
+          15360
+        ],
+        "joint.6.modulation": [
+          0,
+          3898,
+          15360
+        ],
+        "joint.7.modulation": [
+          0,
+          3753,
+          15360
+        ],
+        "joint.8.modulation": [
+          0,
+          3556,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3301,
+          15360
+        ],
+        "joint.10.modulation": [
+          2,
+          3306,
+          15360
+        ],
+        "joint.11.modulation": [
+          0,
+          3582,
+          15360
+        ],
+        "joint.12.modulation": [
+          0,
+          3587,
+          15360
+        ],
+        "joint.13.modulation": [
+          0,
+          3837,
+          15360
+        ],
+        "joint.14.modulation": [
+          0,
+          3806,
+          15360
+        ],
+        "joint.15.modulation": [
+          1,
+          3652,
+          15360
+        ],
+        "joint.16.modulation": [
+          0,
+          3968,
+          15360
+        ],
+        "joint.17.modulation": [
+          0,
+          3948,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          3698,
+          15360
+        ],
+        "joint.19.modulation": [
+          0,
+          3663,
+          15360
+        ],
+        "joint.20.modulation": [
+          0,
+          3482,
+          15360
+        ],
+        "joint.21.modulation": [
+          0,
+          3227,
+          15360
+        ],
+        "joint.22.modulation": [
+          1,
+          3233,
+          15360
+        ],
+        "joint.23.modulation": [
+          0,
+          3185,
+          15360
+        ],
+        "joint.24.modulation": [
+          0,
+          3145,
+          15360
+        ],
+        "joint.25.modulation": [
+          0,
+          3120,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          3178,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3502,
+          15360
+        ],
+        "joint.28.modulation": [
+          1,
+          3576,
+          15360
+        ],
+        "joint.29.modulation": [
+          0,
+          3318,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          287,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "3f0b",
+        "3f4a",
+        "bf44",
+        "bf69",
+        "3f80",
+        "bf57",
+        "3d1d"
+      ],
+      "conditioning_bf16_words_hex": [
+        "bd18",
+        "bc99",
+        "bd2e",
+        "3c4a",
+        "bbdf",
+        "bc26",
+        "bbec"
+      ]
+    },
+    "6": {
+      "normalized_time": 0.5,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          282,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          95,
+          256
+        ],
+        "image.0.modulation": [
+          1,
+          4434,
+          15360
+        ],
+        "image.1.modulation": [
+          1,
+          4006,
+          15360
+        ],
+        "joint.0.modulation": [
+          0,
+          4079,
+          15360
+        ],
+        "joint.1.modulation": [
+          0,
+          4313,
+          15360
+        ],
+        "joint.2.modulation": [
+          3,
+          4271,
+          15360
+        ],
+        "joint.3.modulation": [
+          1,
+          4151,
+          15360
+        ],
+        "joint.4.modulation": [
+          1,
+          3865,
+          15360
+        ],
+        "joint.5.modulation": [
+          0,
+          3858,
+          15360
+        ],
+        "joint.6.modulation": [
+          1,
+          3892,
+          15360
+        ],
+        "joint.7.modulation": [
+          0,
+          3731,
+          15360
+        ],
+        "joint.8.modulation": [
+          0,
+          3517,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3254,
+          15360
+        ],
+        "joint.10.modulation": [
+          1,
+          3310,
+          15360
+        ],
+        "joint.11.modulation": [
+          1,
+          3472,
+          15360
+        ],
+        "joint.12.modulation": [
+          1,
+          3563,
+          15360
+        ],
+        "joint.13.modulation": [
+          0,
+          3748,
+          15360
+        ],
+        "joint.14.modulation": [
+          1,
+          3605,
+          15360
+        ],
+        "joint.15.modulation": [
+          0,
+          3493,
+          15360
+        ],
+        "joint.16.modulation": [
+          0,
+          3979,
+          15360
+        ],
+        "joint.17.modulation": [
+          0,
+          3661,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          3386,
+          15360
+        ],
+        "joint.19.modulation": [
+          2,
+          3298,
+          15360
+        ],
+        "joint.20.modulation": [
+          0,
+          3258,
+          15360
+        ],
+        "joint.21.modulation": [
+          0,
+          3187,
+          15360
+        ],
+        "joint.22.modulation": [
+          0,
+          3131,
+          15360
+        ],
+        "joint.23.modulation": [
+          0,
+          3169,
+          15360
+        ],
+        "joint.24.modulation": [
+          1,
+          3063,
+          15360
+        ],
+        "joint.25.modulation": [
+          0,
+          3061,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          3200,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3610,
+          15360
+        ],
+        "joint.28.modulation": [
+          0,
+          3728,
+          15360
+        ],
+        "joint.29.modulation": [
+          1,
+          3433,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          246,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "bf62",
+        "3f72",
+        "3f1d",
+        "3e91",
+        "3f80",
+        "beef",
+        "3d5c"
+      ],
+      "conditioning_bf16_words_hex": [
+        "bd0c",
+        "bcd9",
+        "bcf9",
+        "3b75",
+        "39e4",
+        "bc2a",
+        "3c15"
+      ]
+    },
+    "7": {
+      "normalized_time": 0.699999988079071,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          300,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          114,
+          256
+        ],
+        "image.0.modulation": [
+          2,
+          4562,
+          15360
+        ],
+        "image.1.modulation": [
+          2,
+          4248,
+          15360
+        ],
+        "joint.0.modulation": [
+          1,
+          4162,
+          15360
+        ],
+        "joint.1.modulation": [
+          1,
+          4389,
+          15360
+        ],
+        "joint.2.modulation": [
+          1,
+          4285,
+          15360
+        ],
+        "joint.3.modulation": [
+          0,
+          4412,
+          15360
+        ],
+        "joint.4.modulation": [
+          0,
+          4054,
+          15360
+        ],
+        "joint.5.modulation": [
+          1,
+          4004,
+          15360
+        ],
+        "joint.6.modulation": [
+          1,
+          4250,
+          15360
+        ],
+        "joint.7.modulation": [
+          0,
+          3827,
+          15360
+        ],
+        "joint.8.modulation": [
+          0,
+          3549,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3354,
+          15360
+        ],
+        "joint.10.modulation": [
+          0,
+          3519,
+          15360
+        ],
+        "joint.11.modulation": [
+          0,
+          3561,
+          15360
+        ],
+        "joint.12.modulation": [
+          1,
+          3591,
+          15360
+        ],
+        "joint.13.modulation": [
+          0,
+          3708,
+          15360
+        ],
+        "joint.14.modulation": [
+          0,
+          3590,
+          15360
+        ],
+        "joint.15.modulation": [
+          0,
+          3387,
+          15360
+        ],
+        "joint.16.modulation": [
+          1,
+          4006,
+          15360
+        ],
+        "joint.17.modulation": [
+          0,
+          3523,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          3354,
+          15360
+        ],
+        "joint.19.modulation": [
+          0,
+          3040,
+          15360
+        ],
+        "joint.20.modulation": [
+          2,
+          2992,
+          15360
+        ],
+        "joint.21.modulation": [
+          1,
+          3131,
+          15360
+        ],
+        "joint.22.modulation": [
+          0,
+          2969,
+          15360
+        ],
+        "joint.23.modulation": [
+          1,
+          2889,
+          15360
+        ],
+        "joint.24.modulation": [
+          0,
+          3072,
+          15360
+        ],
+        "joint.25.modulation": [
+          0,
+          3012,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          3191,
+          15360
+        ],
+        "joint.27.modulation": [
+          0,
+          3507,
+          15360
+        ],
+        "joint.28.modulation": [
+          2,
+          3788,
+          15360
+        ],
+        "joint.29.modulation": [
+          1,
+          3642,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          191,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "bf57",
+        "beec",
+        "3ea7",
+        "3f41",
+        "3f7f",
+        "3f0b",
+        "3d9a"
+      ],
+      "conditioning_bf16_words_hex": [
+        "bcac",
+        "bca3",
+        "bcb7",
+        "baad",
+        "3c41",
+        "bc7a",
+        "3c1d"
+      ]
+    },
+    "8": {
+      "normalized_time": 1.0,
+      "affine_mismatches": {
+        "time.affine1": [
+          0,
+          282,
+          1024
+        ],
+        "time.affine2": [
+          0,
+          87,
+          256
+        ],
+        "image.0.modulation": [
+          1,
+          4418,
+          15360
+        ],
+        "image.1.modulation": [
+          2,
+          4249,
+          15360
+        ],
+        "joint.0.modulation": [
+          1,
+          4385,
+          15360
+        ],
+        "joint.1.modulation": [
+          0,
+          4486,
+          15360
+        ],
+        "joint.2.modulation": [
+          2,
+          4650,
+          15360
+        ],
+        "joint.3.modulation": [
+          0,
+          4402,
+          15360
+        ],
+        "joint.4.modulation": [
+          0,
+          4293,
+          15360
+        ],
+        "joint.5.modulation": [
+          1,
+          4249,
+          15360
+        ],
+        "joint.6.modulation": [
+          1,
+          4375,
+          15360
+        ],
+        "joint.7.modulation": [
+          1,
+          4381,
+          15360
+        ],
+        "joint.8.modulation": [
+          1,
+          4017,
+          15360
+        ],
+        "joint.9.modulation": [
+          0,
+          3817,
+          15360
+        ],
+        "joint.10.modulation": [
+          1,
+          3845,
+          15360
+        ],
+        "joint.11.modulation": [
+          1,
+          3827,
+          15360
+        ],
+        "joint.12.modulation": [
+          0,
+          4022,
+          15360
+        ],
+        "joint.13.modulation": [
+          0,
+          4142,
+          15360
+        ],
+        "joint.14.modulation": [
+          0,
+          3973,
+          15360
+        ],
+        "joint.15.modulation": [
+          2,
+          3884,
+          15360
+        ],
+        "joint.16.modulation": [
+          1,
+          4169,
+          15360
+        ],
+        "joint.17.modulation": [
+          0,
+          3776,
+          15360
+        ],
+        "joint.18.modulation": [
+          0,
+          3442,
+          15360
+        ],
+        "joint.19.modulation": [
+          1,
+          3156,
+          15360
+        ],
+        "joint.20.modulation": [
+          1,
+          3115,
+          15360
+        ],
+        "joint.21.modulation": [
+          1,
+          3366,
+          15360
+        ],
+        "joint.22.modulation": [
+          1,
+          3150,
+          15360
+        ],
+        "joint.23.modulation": [
+          1,
+          2974,
+          15360
+        ],
+        "joint.24.modulation": [
+          1,
+          3099,
+          15360
+        ],
+        "joint.25.modulation": [
+          0,
+          3037,
+          15360
+        ],
+        "joint.26.modulation": [
+          0,
+          3244,
+          15360
+        ],
+        "joint.27.modulation": [
+          1,
+          3696,
+          15360
+        ],
+        "joint.28.modulation": [
+          0,
+          3859,
+          15360
+        ],
+        "joint.29.modulation": [
+          0,
+          4231,
+          15360
+        ],
+        "final.modulation": [
+          0,
+          196,
+          3840
+        ]
+      },
+      "sample_flat_indices": [
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        255
+      ],
+      "feature_bf16_words_hex": [
+        "3f10",
+        "3f4a",
+        "be7d",
+        "bf57",
+        "3f7f",
+        "3f54",
+        "3ddc"
+      ],
+      "conditioning_bf16_words_hex": [
+        "3b55",
+        "bc6e",
+        "bc0c",
+        "3c18",
+        "bc8d",
+        "bc09",
+        "3d1c"
+      ]
+    }
+  },
+  "decoder": {
+    "pear": {
+      "input_file_sha256": "1dad30e165e318d41e9347e5113e4ee0467fc786e3920ea47c29c5e8c624db7e",
+      "shape": [
+        1,
+        16,
+        32,
+        32
+      ],
+      "words": 16384,
+      "rounded_mismatches": 0,
+      "unrounded_mismatches": 601,
+      "samples": [
+        {
+          "flat_index": 42,
+          "scheduler_fp32_word_hex": "bdf40104",
+          "decoder_bf16_word_hex": "be5c",
+          "unrounded_shift_bf16_word_hex": "be5b"
+        },
+        {
+          "flat_index": 43,
+          "scheduler_fp32_word_hex": "bdd37f5a",
+          "decoder_bf16_word_hex": "be2e",
+          "unrounded_shift_bf16_word_hex": "be2d"
+        },
+        {
+          "flat_index": 56,
+          "scheduler_fp32_word_hex": "bd78c7d8",
+          "decoder_bf16_word_hex": "bd56",
+          "unrounded_shift_bf16_word_hex": "bd55"
+        },
+        {
+          "flat_index": 79,
+          "scheduler_fp32_word_hex": "be015fa5",
+          "decoder_bf16_word_hex": "be70",
+          "unrounded_shift_bf16_word_hex": "be6f"
+        }
+      ]
+    },
+    "boat": {
+      "input_file_sha256": "8ba7a0881d1db5d85a729fcd0b4ed21348c6599045bb8bb2db9a777fce560129",
+      "shape": [
+        1,
+        16,
+        32,
+        40
+      ],
+      "words": 20480,
+      "rounded_mismatches": 0,
+      "unrounded_mismatches": 670,
+      "samples": [
+        {
+          "flat_index": 25,
+          "scheduler_fp32_word_hex": "bce5d640",
+          "decoder_bf16_word_hex": "3d1c",
+          "unrounded_shift_bf16_word_hex": "3d1d"
+        },
+        {
+          "flat_index": 48,
+          "scheduler_fp32_word_hex": "bdfd5ff6",
+          "decoder_bf16_word_hex": "be68",
+          "unrounded_shift_bf16_word_hex": "be67"
+        },
+        {
+          "flat_index": 50,
+          "scheduler_fp32_word_hex": "bd7c620c",
+          "decoder_bf16_word_hex": "bd5e",
+          "unrounded_shift_bf16_word_hex": "bd5d"
+        },
+        {
+          "flat_index": 102,
+          "scheduler_fp32_word_hex": "bd554100",
+          "decoder_bf16_word_hex": "bce4",
+          "unrounded_shift_bf16_word_hex": "bce3"
+        }
+      ]
+    },
+    "pitcher": {
+      "input_file_sha256": "08993bff993fd3842455ceb9754f3fe4220040d9096d989e55d33f4cff28caec",
+      "shape": [
+        1,
+        16,
+        128,
+        128
+      ],
+      "words": 262144,
+      "rounded_mismatches": 0,
+      "unrounded_mismatches": 9997,
+      "samples": [
+        {
+          "flat_index": 3,
+          "scheduler_fp32_word_hex": "bd5eae08",
+          "decoder_bf16_word_hex": "bd0e",
+          "unrounded_shift_bf16_word_hex": "bd0d"
+        },
+        {
+          "flat_index": 22,
+          "scheduler_fp32_word_hex": "bd739f26",
+          "decoder_bf16_word_hex": "bd4a",
+          "unrounded_shift_bf16_word_hex": "bd49"
+        },
+        {
+          "flat_index": 58,
+          "scheduler_fp32_word_hex": "bdcd3ad8",
+          "decoder_bf16_word_hex": "be26",
+          "unrounded_shift_bf16_word_hex": "be25"
+        },
+        {
+          "flat_index": 62,
+          "scheduler_fp32_word_hex": "bdf6ef78",
+          "decoder_bf16_word_hex": "be60",
+          "unrounded_shift_bf16_word_hex": "be5f"
+        }
+      ]
+    }
+  }
+}
