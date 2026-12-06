@@ -230,13 +230,13 @@ fn measure(x: &Array, target: &Array, axis: usize, norm_floor: f64) -> [f64; 5] 
     ]
 }
 
-fn teacher_forced<'a>(
+fn teacher_forced(
     pipeline: &Pipeline,
     tensors: &Tensors,
     case: &Value,
-    spec: &'a Value,
+    spec: &Value,
     floor: f64,
-    maxima: &mut std::collections::BTreeMap<&'a str, [f64; METRICS.len()]>,
+    mut compare: impl FnMut(&str, [f64; METRICS.len()]),
 ) {
     for (stage, entry) in spec.as_object().unwrap() {
         let input = |key: &str| {
@@ -295,11 +295,7 @@ fn teacher_forced<'a>(
             meta["channel_axis"].as_u64().unwrap() as usize,
             floor,
         );
-        let maxima = maxima.entry(stage).or_default();
-        for ((metric, value), maximum) in METRICS.into_iter().zip(metrics).zip(maxima) {
-            println!("teacher-forced {stage}/{metric}: {value:.10e}");
-            *maximum = maximum.max(value);
-        }
+        compare(stage, metrics);
     }
 }
 
@@ -325,12 +321,14 @@ fn g3a_reference_acceptance() {
     let frozen: toml::Value =
         toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
     assert_eq!(frozen["status"].as_str(), Some("frozen"));
-    assert_eq!(frozen["schema_version"].as_integer(), Some(3));
+    assert_eq!(frozen["schema_version"].as_integer(), Some(4));
     let floor = frozen["channel_norm_floor"].as_float().unwrap();
+    let teacher_bars = frozen["teacher_forced"][MODEL].as_table().unwrap();
+    let teacher_spec = &fixture["teacher_forced"];
+    assert_eq!(teacher_bars.len(), teacher_spec.as_object().unwrap().len());
     with_device(Device::gpu(), || {
         let pipeline = Pipeline::from_verified_store(&root().join(STORE)).unwrap();
         let mut failures = Vec::new();
-        let mut teacher_maxima = std::collections::BTreeMap::new();
         for name in ["pear", "boat", "pitcher"] {
             println!("G3a case {name}");
             let case = &fixture["cases"][name];
@@ -347,9 +345,28 @@ fn g3a_reference_acceptance() {
                 &pipeline,
                 &tensors,
                 case,
-                &fixture["teacher_forced"],
+                teacher_spec,
                 floor,
-                &mut teacher_maxima,
+                |stage, measured| {
+                    let bars = &teacher_bars[stage];
+                    assert_eq!(bars["status"].as_str(), Some("frozen"));
+                    for (metric, value) in METRICS.into_iter().zip(measured) {
+                        let bar = bars[metric].as_float().unwrap();
+                        let status = if value > bar {
+                            failures.push(format!(
+                                "teacher-forced {name}/{stage}/{metric}: {value} > {bar}"
+                            ));
+                            "FAIL"
+                        } else if bar > 0.0 && value >= 0.95 * bar {
+                            "borderline"
+                        } else {
+                            "pass"
+                        };
+                        println!(
+                            "teacher-forced {name}/{stage}/{metric}: {value:.10e} / {bar:.10e} {status}"
+                        );
+                    }
+                },
             );
 
             let mut observed_stages = 0;
@@ -426,14 +443,6 @@ fn g3a_reference_acceptance() {
                 observed_stages,
                 frozen[MODEL][name].as_table().unwrap().len()
             );
-        }
-        for (stage, maxima) in teacher_maxima {
-            for (metric, maximum) in METRICS.into_iter().zip(maxima) {
-                let proposal = maximum * 1.25;
-                println!(
-                    "proposed teacher-forced {stage}/{metric}: {proposal:.10e} (max measured {maximum:.10e})"
-                );
-            }
         }
         assert!(
             failures.is_empty(),
