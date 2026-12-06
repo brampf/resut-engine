@@ -1,5 +1,158 @@
 # Verification results
 
+## G6b — Z-Image-Turbo BF16
+
+Candidate `0e8e312e5b82bf4ff442c4e6982b87ff18a768ab`. G6b is
+**needs-user**. Six of 150 gating Z-Image trajectory metrics exceeded
+their frozen limits, all in boat at `denoiser_00` and `scheduler_00`.
+Pear and pitcher passed every trajectory gate. All three cases passed
+the exact gates for token IDs, boolean masks, realized noise, timesteps
+and sigmas. The comparison target was the BF16-cast G3a capture.
+The FP32 witness was hash-verified and used to confirm shared noise.
+The [schema 4 tolerance file](tolerances.toml) retained SHA-256
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+
+### Build and tiers
+
+The run used the reference Mac17,16, an Apple M5 Pro with 64 GiB
+unified memory, arm64 macOS 27.2.1 (26B131), Rust 1.99.1, Xcode 27.2
+(27B52), Metal 32023.922, `mlx-rs 0.34.0` and native MLX 0.32.2.
+The session ran unsandboxed for Metal using `. ./tools/native/env.sh`
+with the existing offline inputs. The G6a and G5a stores and the G3a
+tensor handoff were read-only.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed. |
+| Pure | `cargo test --locked --workspace` | 34 passed, seven ignored. Includes domain purity and exact Z-Image schedule and noise tests. |
+| Synthetic GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture` | Passed the Metal BF16 tensor and Euler test. |
+| Model GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture` | Both suites ran. FLUX passed 135 trajectory and 120 teacher-forced metrics. Z-Image reported the six frozen-bar misses. |
+
+The two FLUX replays matched on all 255 logged measurements. FLUX
+reproduced its G5b borderline passes, with 0.74% headroom for
+pear final-image cosine distance (`7.2292849574e-4 / 7.2832944684e-4`)
+and 3.40% for boat text cosine distance
+(`7.6323717846e-5 / 7.9011725679e-5`). Z-Image pitcher text p99
+channel-relative L₂ was the only Z-Image borderline pass
+(`4.4700782761e-2 / 4.6333103880e-2`, 3.52% headroom).
+
+### Effective precision (MOD-004)
+
+| Component | Stage storage and arithmetic |
+| --- | --- |
+| Tokenizer and geometry | CPU integer IDs and coordinates, with a boolean per-token mask and a causal, key-validity Qwen mask. |
+| Text encoder | BF16 weights and block-34 features. FP32 RMS reduction, BF16 normalized values before gains. FP32 rotary phases with BF16 sine and cosine at rotation. |
+| Denoiser | FP32 checkpoint coefficients rounded to BF16 by G6a. BF16 input frame, caption features, time MLP and raw prediction. FP32 sinusoidal time features, SiLU and tanh with BF16 outputs. FP64 rotary angle tables with FP32 cosine, sine and pair products, then BF16 heads. Feature and head RMS use FP32 reductions and BF16 normalization outputs. |
+| Euler scheduler | FP32 noise, sample, timestep, sigma, signed velocity and update. The raw BF16 output is widened and negated after the frame axis is removed. |
+| VAE | BF16 weights, normalized latent and raw RGB. FP32 normalization and SiLU internals with BF16 outputs. At the latent boundary the candidate rounds the initial cast and each scalar operation to BF16, using FP32 scalar constants. |
+| Image | FP32 NHWC RGB, scaled and clamped to [0,1]. |
+
+Stock MLX kernels supply internal Metal accumulators. The test
+checked stage shapes and dtypes and observed finite, nonconstant
+normalized images at all three fixture sizes. Visual comparison with
+the BF16 references showed the green pear and pale plate, red paper boat
+with reflection, and blue pitcher with three lemons and window light.
+
+### Frozen trajectory misses and localization
+
+| Boat stage | Metric | Measured | Frozen bound | Above bound |
+| --- | --- | ---: | ---: | ---: |
+| `denoiser_00` | Maximum absolute error | 0.2890625 | 0.2695041895 | 7.26% |
+| `denoiser_00` | Cosine distance | 1.1113342000e-4 | 9.8058691242e-5 | 13.33% |
+| `scheduler_00` | Maximum absolute error | 0.0131392479 | 0.0122502446 | 7.26% |
+| `scheduler_00` | Cosine distance | 7.2841555010e-7 | 6.4599945754e-7 | 12.76% |
+| `scheduler_00` | Maximum channel-relative L₂ | 0.0018326971 | 0.0017577685 | 4.26% |
+| `scheduler_00` | P99 channel-relative L₂ | 0.0018131765 | 0.0017449289 | 3.91% |
+
+All five boat text metrics passed. Against recorded BF16 conditioning,
+frame and time, the boat denoiser still differed from its recorded output
+by 0.2734375 maximum absolute error, 0.0247872383 RMSE, and
+1.0808142972e-4 cosine distance. Using Engine conditioning increased
+those values to 0.2890625, 0.0252542545 and 1.1113342000e-4. With the
+recorded scheduler sample and signed velocity, the first update was
+exact. The recorded noise-to-frame BF16 cast, denoiser time, prediction
+negation, and final zero-delta update were verified at their captured
+boundaries. Feeding the teacher-forced prediction into the Euler
+step with the recorded sample still produced max absolute error
+`1.2428998947e-2`, cosine distance `7.0430180010e-7`, and max/p99
+channel-relative L₂ of `1.8480579742e-3` / `1.8146423960e-3`.
+Those four measurements exceed the corresponding trajectory bounds.
+
+The implementation follows the R1 order for 2 × 2 patches (row, column,
+channel), caption and image alignment, image-first joint attention, and
+BF16 projections with FP32 pair rotation. The first denoiser mismatch
+persists on the recorded inputs. The investigation did not isolate an
+individual Metal kernel or operation as its cause.
+
+A separate host-side BF16 rounding check on the captured final scheduler
+samples found a decoder input precision difference. Adding the FP32 shift
+used by the candidate differs in 601/16,384 pear, 670/20,480 boat and
+9,997/262,144 pitcher values. Rounding the shift constant to BF16 before
+addition reproduces every captured decoder input word with the same
+division and intermediate rounding. This boundary comes after the
+failing stages. All raw decode and final image bars passed. The
+investigation left pipeline math and frozen thresholds unchanged.
+
+### Trajectory headroom by stage
+
+Each cell gives the smallest remaining margin across that stage's five
+metrics. Negative margins exceeded the frozen bar.
+
+| Stage | Pear | Boat | Pitcher |
+| --- | ---: | ---: | ---: |
+| `text_encoder` | +13.43% | +10.07% | +3.52% |
+| `denoiser_00` | +25.82% | -13.33% | +43.84% |
+| `scheduler_00` | +25.82% | -12.76% | +43.84% |
+| `denoiser_04` | +24.21% | +37.50% | +55.04% |
+| `scheduler_04` | +18.92% | +36.51% | +65.16% |
+| `denoiser_07` | +19.82% | +21.86% | +56.22% |
+| `scheduler_07` | +19.87% | +28.63% | +54.84% |
+| `scheduler_08` | +19.87% | +28.63% | +54.84% |
+| `vae_decode` | +12.33% | +35.95% | +21.59% |
+| `final_image` | +11.18% | +35.95% | +21.59% |
+
+### Non-gating final denoiser
+
+All five metrics were measured per case. The stage has zero sigma
+delta in the following Euler update. Each row gives the measured
+quantity followed by its per-case recorded diagnostic bound.
+
+| Case | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pear | 5.4453125 / 5.979847312 | 0.5686499981 / 0.6926920066 | 0.08065105707 / 0.09778953753 | 0.7742972725 / 0.9638770133 | 0.7632206545 / 0.947451798 |
+| boat | 4.14453125 / 5.406260192 | 0.3950200321 / 0.4991444554 | 0.04708728572 / 0.06030302243 | 0.5947347252 / 0.7166883607 | 0.5801867711 / 0.705104091 |
+| pitcher | 3.640625 / 8.852755129 | 0.3512811609 / 0.7741645453 | 0.03703473369 / 0.142806325 | 0.5422454734 / 0.9914110733 | 0.5291091853 / 0.9631518383 |
+
+### Teacher-forced proposals
+
+All 150 metrics were measured using the inputs in the G3a fixture,
+including the non-gating `denoiser_08`. Every scheduler metric measured
+exactly zero across the three cases. Each cell below gives the largest
+distance across pear, boat and pitcher, then the proposed bound
+(1.25 × that distance). These proposals await the user's freeze.
+
+| Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `text_encoder` | 8 / 10 | 0.1604529439 / 0.2005661799 | 4.338677027e-06 / 5.423346284e-06 | 0.05831677487 / 0.07289596859 | 0.04470078276 / 0.05587597845 |
+| `denoiser_00` | 2.1796875 / 2.724609375 | 0.1095872057 / 0.1369840072 | 0.001936952373 / 0.002421190467 | 0.08007665999 / 0.100095825 | 0.08005321053 / 0.1000665132 |
+| `scheduler_00` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_04` | 1.4296875 / 1.787109375 | 0.01863423044 / 0.02329278805 | 8.673975495e-05 / 0.0001084246937 | 0.02123947885 / 0.02654934857 | 0.02069855242 / 0.02587319053 |
+| `scheduler_04` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_07` | 0.4765625 / 0.595703125 | 0.0125974479 / 0.01574680987 | 4.195246886e-05 / 5.244058607e-05 | 0.01377190931 / 0.01721488664 | 0.01375702066 / 0.01719627582 |
+| `scheduler_07` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `denoiser_08` | 0.609375 / 0.76171875 | 0.0266339819 / 0.03329247737 | 0.0002080908539 / 0.0002601135674 | 0.03554308954 / 0.04442886193 | 0.03529129656 / 0.0441141207 |
+| `scheduler_08` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| `vae_decode` | 0.166015625 / 0.2075195312 | 0.003540747757 / 0.004425934697 | 1.899139362e-05 / 2.373924203e-05 | 0.006708896686 / 0.008386120858 | 0.006694726506 / 0.008368408132 |
+
+The combined run reproduced all 315 logged Z-Image measurements from
+the standalone run and reached a 29,565,120,528-byte peak in the MLX
+allocator. The combined log with all per-case trajectory, diagnostic and
+teacher-forced metrics is `build/g6b-combined.log`. The host-side
+ordering check is recorded in `build/g6b-ordering.log`. This verification
+covers the three pinned guidance-zero cases using realized noise and nine
+evaluations. Serving, admission and seeded noise generation are outside
+the milestone.
+
 ## G5b — FLUX.2 Klein 4B BF16
 
 Candidate `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
