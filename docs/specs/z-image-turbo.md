@@ -40,3 +40,80 @@ comparison scope. [Transformer config][transformer], [VAE config][vae],
 [vae]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/vae/config.json
 [schedule]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/scheduler/scheduler_config.json
 [pipeline]: https://huggingface.co/docs/diffusers/v0.37.1/en/api/pipelines/z_image
+
+## Z-Image denoiser blocks
+
+See the [shared contracts](qwen3-and-vae.md) for normalization, Qwen3 and
+VAE math and the [tensor-role table](z-image-turbo-tensor-roles.tsv) for
+exact stored names and shapes. The original-weight denoiser is FP32.
+The encoder and VAE checkpoint parameters are BF16. At an FP32
+denoiser boundary, promote the encoder's BF16 caption features to
+FP32 without changing their realized values. The G3a BF16 transformer
+observations are a cast precision experiment.
+
+### Modality alignment and time
+
+The image patch's 64 features project to width 3840. Caption features
+first pass through a learned 2560-wide RMS normalization, then project
+to 3840. Both projection biases are learned. Round each modality
+length up to a multiple of 32. Replace each added feature after the
+projection with its own modality's learned padding vector.
+
+For right-padded Qwen input, remove masked encoder positions before
+this alignment. Caption positions in the aligned sequence, including
+the learned placeholders, start at `(1,0,0)` and increase the first
+axis by one. An actual image patch at row `r`, column `c` uses
+`(L_p+1,r,c)`, where `L_p` is aligned caption length; an image
+alignment placeholder has zero coordinates. The included positions
+participate in attention, including modality alignment placeholders.
+Outer padding solely to equalize batch item lengths has a separate
+key-validity mask. The single-item fixture's aligned spans are fully
+eligible. The learned placeholders do not contribute image patches
+to the output.
+
+The timestep MLP uses the angles `1000u · 10000^(−j/128)` with
+`j=0 … 127` and `u=(1000−t)/1000`. Input features are cosine then
+sine, built in FP32. The two biased maps have shapes `[1024,256]`
+and `[256,1024]`, with SiLU between them. The 256-vector is shared
+conditioning across the image refiner and the joint stream.
+
+### Attention, modulation and residuals
+
+Each token has 30 heads of width 128. The bias-free Q, K and V
+projections and the output map each have 3840 input and output
+features. Before rotary embedding, Q and K use distinct learned
+RMS gains over each head and ε = 10⁻⁵. Consecutive rotary axes have
+widths 32, 48, 48, base 256 and coordinate limits 1536, 512, 512.
+Within each axis, rotate adjacent pairs of Q and K. The reference
+constructs frequencies from FP64 tables, records phases as
+complex FP32 and rotates FP32 pairs before restoring head dtype.
+The MLP is the bias-free 10240-wide SwiGLU
+`W₂[SiLU(W₁ x) ⊙ W₃ x]`.
+
+A block has four learned feature RMS gains across 3840 channels
+with ε = 10⁻⁵, one on the input and one on the output of each
+attention or MLP branch. For the image refiner and joint stream,
+each block's biased conditioning map produces four 3840-wide
+groups in the order attention scale, attention gate, MLP scale,
+MLP gate. Let `A` denote self-attention and `F` the SwiGLU MLP.
+The residual equations are
+
+```math
+y=x+\tanh(g_A)\odot N_{A,o}\bigl(A((1+s_A)\odot N_{A,i}(x))\bigr),
+\qquad
+x'=y+\tanh(g_F)\odot N_{F,o}\bigl(F((1+s_F)\odot N_{F,i}(y))\bigr).
+```
+
+The two caption refiner blocks have the same residual structure
+with both scale multipliers and both branch gates set to one.
+They have no time projection. The image refiner has two conditioned
+blocks. The 30 conditioned joint blocks concatenate the aligned image
+span before the caption span and apply bidirectional self-attention
+with the same positional phases and eligibility mask.
+
+Final output applies affine-free feature LayerNorm with ε = 10⁻⁶,
+multiplies by one plus a biased projection of `SiLU(e)), and
+uses a biased map from width 3840 to 64 patch features. Keep the
+actual image patch span and invert the 2 × 2 packing to produce the
+raw velocity prediction. The sign conversion remains outside the
+denoiser. [Diffusers transformer definition][z-blocks].

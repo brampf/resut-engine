@@ -1,0 +1,1312 @@
+{
+  "artifact_root": "artifacts/r1",
+  "models": {
+    "flux2-klein-4b": {
+      "case": "pear",
+      "components": {
+        "text_encoder": {
+          "artifact": "flux2-klein-4b/text_encoder.safetensors",
+          "blocks": {
+            "qwen-layer-0": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "6e367b66c4e085d77899fa252a3e52794e28c026b9391ce0278b9da864b4947f",
+                "shape": [
+                  1,
+                  512,
+                  2560
+                ],
+                "tensor": "qwen-layer-0.out"
+              },
+              "keywords": {
+                "fields": {
+                  "attention_mask": {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "0e52d412e23ba7ed5e8e5fbc116f99909b1295ca704ad70b47338c0f7d61a4b9",
+                    "shape": [
+                      1,
+                      1,
+                      512,
+                      512
+                    ],
+                    "tensor": "qwen-layer-0.kw.attention_mask"
+                  },
+                  "cache_position": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      512
+                    ],
+                    "tensor": "qwen-layer-0.kw.cache_position"
+                  },
+                  "output_hidden_states": {
+                    "literal": true
+                  },
+                  "past_key_values": {
+                    "literal": null
+                  },
+                  "position_embeddings": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-0.kw.position_embeddings.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-0.kw.position_embeddings.1"
+                      }
+                    ]
+                  },
+                  "position_ids": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      1,
+                      512
+                    ],
+                    "tensor": "qwen-layer-0.kw.position_ids"
+                  },
+                  "use_cache": {
+                    "literal": false
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "7bd1996bb0c36464cfb885de78dce16e1115bb545c37a0ab1389509d3b53a9bc",
+                    "shape": [
+                      1,
+                      512,
+                      2560
+                    ],
+                    "tensor": "qwen-layer-0.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            },
+            "qwen-layer-17": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "48a54310f944301deb9d9dadc113221fee3a28c0fd0e950a76b608d4f2158416",
+                "shape": [
+                  1,
+                  512,
+                  2560
+                ],
+                "tensor": "qwen-layer-17.out"
+              },
+              "keywords": {
+                "fields": {
+                  "attention_mask": {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "0e52d412e23ba7ed5e8e5fbc116f99909b1295ca704ad70b47338c0f7d61a4b9",
+                    "shape": [
+                      1,
+                      1,
+                      512,
+                      512
+                    ],
+                    "tensor": "qwen-layer-17.kw.attention_mask"
+                  },
+                  "cache_position": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      512
+                    ],
+                    "tensor": "qwen-layer-17.kw.cache_position"
+                  },
+                  "output_hidden_states": {
+                    "literal": true
+                  },
+                  "past_key_values": {
+                    "literal": null
+                  },
+                  "position_embeddings": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-17.kw.position_embeddings.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-17.kw.position_embeddings.1"
+                      }
+                    ]
+                  },
+                  "position_ids": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      1,
+                      512
+                    ],
+                    "tensor": "qwen-layer-17.kw.position_ids"
+                  },
+                  "use_cache": {
+                    "literal": false
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "6bc88d71cda720cc148e8957789151d416dde0abb4c68a9e16e6cc1779c44234",
+                    "shape": [
+                      1,
+                      512,
+                      2560
+                    ],
+                    "tensor": "qwen-layer-17.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            },
+            "qwen-layer-26": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "223b102d4949cf03b8d709e11374ec318a19fd38606aede83fa97a29ae202c9c",
+                "shape": [
+                  1,
+                  512,
+                  2560
+                ],
+                "tensor": "qwen-layer-26.out"
+              },
+              "keywords": {
+                "fields": {
+                  "attention_mask": {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "0e52d412e23ba7ed5e8e5fbc116f99909b1295ca704ad70b47338c0f7d61a4b9",
+                    "shape": [
+                      1,
+                      1,
+                      512,
+                      512
+                    ],
+                    "tensor": "qwen-layer-26.kw.attention_mask"
+                  },
+                  "cache_position": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      512
+                    ],
+                    "tensor": "qwen-layer-26.kw.cache_position"
+                  },
+                  "output_hidden_states": {
+                    "literal": true
+                  },
+                  "past_key_values": {
+                    "literal": null
+                  },
+                  "position_embeddings": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-26.kw.position_embeddings.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-26.kw.position_embeddings.1"
+                      }
+                    ]
+                  },
+                  "position_ids": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      1,
+                      512
+                    ],
+                    "tensor": "qwen-layer-26.kw.position_ids"
+                  },
+                  "use_cache": {
+                    "literal": false
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "a1c9b6b701d61618dad53eaaec18e2564762863f1be367eee29179e6c559a8f1",
+                    "shape": [
+                      1,
+                      512,
+                      2560
+                    ],
+                    "tensor": "qwen-layer-26.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            },
+            "qwen-layer-8": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "46b6143ebd20e3fb9c7f50392c8504448ef93b786ddfe1ccdd7de30202c8fe4a",
+                "shape": [
+                  1,
+                  512,
+                  2560
+                ],
+                "tensor": "qwen-layer-8.out"
+              },
+              "keywords": {
+                "fields": {
+                  "attention_mask": {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "0e52d412e23ba7ed5e8e5fbc116f99909b1295ca704ad70b47338c0f7d61a4b9",
+                    "shape": [
+                      1,
+                      1,
+                      512,
+                      512
+                    ],
+                    "tensor": "qwen-layer-8.kw.attention_mask"
+                  },
+                  "cache_position": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      512
+                    ],
+                    "tensor": "qwen-layer-8.kw.cache_position"
+                  },
+                  "output_hidden_states": {
+                    "literal": true
+                  },
+                  "past_key_values": {
+                    "literal": null
+                  },
+                  "position_embeddings": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-8.kw.position_embeddings.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-8.kw.position_embeddings.1"
+                      }
+                    ]
+                  },
+                  "position_ids": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      1,
+                      512
+                    ],
+                    "tensor": "qwen-layer-8.kw.position_ids"
+                  },
+                  "use_cache": {
+                    "literal": false
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "5d1b013a936941f73e8230f66e6fa3191eb76b645c416e250e24799ecca8a969",
+                    "shape": [
+                      1,
+                      512,
+                      2560
+                    ],
+                    "tensor": "qwen-layer-8.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            }
+          },
+          "bytes": 23104240,
+          "sha256": "66c5a88a268350bef940cbc259c6cf0b8efec7700d3b629ac04034508fd74df2"
+        },
+        "transformer": {
+          "artifact": "flux2-klein-4b/transformer.safetensors",
+          "blocks": {
+            "dual-stream-0": {
+              "expected": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "29f924b482daec43786cb2064c7ad7bc9539340384d763699c7ece3522fce430",
+                    "shape": [
+                      1,
+                      512,
+                      3072
+                    ],
+                    "tensor": "dual-stream-0.out.0"
+                  },
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "6188cc71d853c15c9335e882488114281e67dbfe8ba460e895255f9e8f5a81c6",
+                    "shape": [
+                      1,
+                      256,
+                      3072
+                    ],
+                    "tensor": "dual-stream-0.out.1"
+                  }
+                ]
+              },
+              "keywords": {
+                "fields": {
+                  "encoder_hidden_states": {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "c4cecc5f72020de4d07927d7c60db9ffe352979397456ae9946c11ba334d279c",
+                    "shape": [
+                      1,
+                      512,
+                      3072
+                    ],
+                    "tensor": "dual-stream-0.kw.encoder_hidden_states"
+                  },
+                  "hidden_states": {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "eb72da1bec7119fe341913fd02795aa391015010568f9548024e0ebf59275257",
+                    "shape": [
+                      1,
+                      256,
+                      3072
+                    ],
+                    "tensor": "dual-stream-0.kw.hidden_states"
+                  },
+                  "image_rotary_emb": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "float32",
+                        "sha256": "aeefca8eb44315df57c786344febe562dd3789e1f52643f5b8a7d11a4922d6cc",
+                        "shape": [
+                          768,
+                          128
+                        ],
+                        "tensor": "dual-stream-0.kw.image_rotary_emb.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "float32",
+                        "sha256": "2ff2e205ea215d1b84138503e0ef3d7f75b494445a191c1816b777ef504624c6",
+                        "shape": [
+                          768,
+                          128
+                        ],
+                        "tensor": "dual-stream-0.kw.image_rotary_emb.1"
+                      }
+                    ]
+                  },
+                  "joint_attention_kwargs": {
+                    "literal": null
+                  },
+                  "temb_mod_img": {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "6af1cd6e2aeef4758e93a711551c6629b94841aa00fdf7b4b836dc863729ac19",
+                    "shape": [
+                      1,
+                      18432
+                    ],
+                    "tensor": "dual-stream-0.kw.temb_mod_img"
+                  },
+                  "temb_mod_txt": {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "97c96bff762d408d95ea3dab5ae6ed1ed958ec20403b1b9ba4e8d76751d48495",
+                    "shape": [
+                      1,
+                      18432
+                    ],
+                    "tensor": "dual-stream-0.kw.temb_mod_txt"
+                  }
+                }
+              },
+              "positional": {
+                "tuple": []
+              },
+              "positional_argument_names": []
+            },
+            "joint-stream-0": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "5ae0513d295a7d748cdfd313fdf61a1fd747b0d6fcecc6d81471255d68113fc2",
+                "shape": [
+                  1,
+                  768,
+                  3072
+                ],
+                "tensor": "joint-stream-0.out"
+              },
+              "keywords": {
+                "fields": {
+                  "encoder_hidden_states": {
+                    "literal": null
+                  },
+                  "hidden_states": {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "33cb6a4b9acb4f0e5947fd2d47eb4d881e317c003edc2091542489c6dff2dd75",
+                    "shape": [
+                      1,
+                      768,
+                      3072
+                    ],
+                    "tensor": "joint-stream-0.kw.hidden_states"
+                  },
+                  "image_rotary_emb": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "float32",
+                        "sha256": "aeefca8eb44315df57c786344febe562dd3789e1f52643f5b8a7d11a4922d6cc",
+                        "shape": [
+                          768,
+                          128
+                        ],
+                        "tensor": "joint-stream-0.kw.image_rotary_emb.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "float32",
+                        "sha256": "2ff2e205ea215d1b84138503e0ef3d7f75b494445a191c1816b777ef504624c6",
+                        "shape": [
+                          768,
+                          128
+                        ],
+                        "tensor": "joint-stream-0.kw.image_rotary_emb.1"
+                      }
+                    ]
+                  },
+                  "joint_attention_kwargs": {
+                    "literal": null
+                  },
+                  "temb_mod": {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "7634228fba8d88109f2a3f7ff2622c21355a811281c9fe0dc5f2561e40290c47",
+                    "shape": [
+                      1,
+                      9216
+                    ],
+                    "tensor": "joint-stream-0.kw.temb_mod"
+                  }
+                }
+              },
+              "positional": {
+                "tuple": []
+              },
+              "positional_argument_names": []
+            }
+          },
+          "bytes": 20540720,
+          "sha256": "cff14690814cddb3ad1e16195e4a6f7ee1b0734e56e868ea69c96185d684f1c8"
+        },
+        "vae": {
+          "artifact": "flux2-klein-4b/vae.safetensors",
+          "blocks": {
+            "channel-transition": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "417ce98a693a3cd024d8ddc5541241c283536d204ea943cfd71b0f76bf54b573",
+                "shape": [
+                  1,
+                  256,
+                  128,
+                  128
+                ],
+                "tensor": "channel-transition.out"
+              },
+              "keywords": {
+                "fields": {
+                  "temb": {
+                    "literal": null
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "49bca4e0dedc36ca1befd38be85877aff381f8442e862624716d5a5c1c3f92d0",
+                    "shape": [
+                      1,
+                      512,
+                      128,
+                      128
+                    ],
+                    "tensor": "channel-transition.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "input_tensor"
+              ]
+            },
+            "middle-attention": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "e96af76436d6464562a5984dc89b4b6cbd3e0fe97958012d4d57aab2f314ed6b",
+                "shape": [
+                  1,
+                  512,
+                  32,
+                  32
+                ],
+                "tensor": "middle-attention.out"
+              },
+              "keywords": {
+                "fields": {
+                  "temb": {
+                    "literal": null
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "eaaf7d42b589302908657130c6e530aef43b0ffab9aa5d96709c61cf3b644f84",
+                    "shape": [
+                      1,
+                      512,
+                      32,
+                      32
+                    ],
+                    "tensor": "middle-attention.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            },
+            "upsample-2": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "66bb90c4494a36c222c4ffa8d4140b10f7816f52495b50de09104a9a4f91aff5",
+                "shape": [
+                  1,
+                  256,
+                  256,
+                  256
+                ],
+                "tensor": "upsample-2.out"
+              },
+              "keywords": {
+                "fields": {}
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "a33076566bfa33938e41564c3c3d5f9d21f4baf95e8525ea03c921fe08a00943",
+                    "shape": [
+                      1,
+                      256,
+                      128,
+                      128
+                    ],
+                    "tensor": "upsample-2.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            }
+          },
+          "bytes": 69206608,
+          "sha256": "932a978a89e1934069dd82226a55eaf6a0cba63f2f52a9ba9591d0e913d20822"
+        }
+      },
+      "device": "mps",
+      "input_file": "artifacts/g3a/flux2-klein-4b/bf16/pear/tensors.safetensors",
+      "input_sha256": "950a93b4451c553152a2e01f7a698ba3899352b9eb3532c15a0a64687771d0a9",
+      "model": "black-forest-labs/FLUX.2-klein-4B",
+      "parameter_dtypes": {
+        "text_encoder": "bfloat16",
+        "transformer": "bfloat16",
+        "vae": "bfloat16"
+      },
+      "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+      "torch_revision": "449b1768410104d3ed79d3bcfe4ba1d65c7f22c0"
+    },
+    "z-image-turbo": {
+      "case": "pear",
+      "components": {
+        "text_encoder": {
+          "artifact": "z-image-turbo/text_encoder.safetensors",
+          "blocks": {
+            "qwen-layer-0": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "ece365a434d4b6643047a7a80ac73476da23d162f82f066a9ad11aeb1141bd5c",
+                "shape": [
+                  1,
+                  512,
+                  2560
+                ],
+                "tensor": "qwen-layer-0.out"
+              },
+              "keywords": {
+                "fields": {
+                  "attention_mask": {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "b8e4dca940985079d193ec3e59f348c3798523736e2ae8d6886ef78cb5c667fc",
+                    "shape": [
+                      1,
+                      1,
+                      512,
+                      512
+                    ],
+                    "tensor": "qwen-layer-0.kw.attention_mask"
+                  },
+                  "cache_position": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      512
+                    ],
+                    "tensor": "qwen-layer-0.kw.cache_position"
+                  },
+                  "output_hidden_states": {
+                    "literal": true
+                  },
+                  "past_key_values": {
+                    "literal": null
+                  },
+                  "position_embeddings": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-0.kw.position_embeddings.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-0.kw.position_embeddings.1"
+                      }
+                    ]
+                  },
+                  "position_ids": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      1,
+                      512
+                    ],
+                    "tensor": "qwen-layer-0.kw.position_ids"
+                  },
+                  "use_cache": {
+                    "literal": false
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "91c1d47b06110e22aef4bc6ae200311e4a4358ba9dda1d073302271439eaabd6",
+                    "shape": [
+                      1,
+                      512,
+                      2560
+                    ],
+                    "tensor": "qwen-layer-0.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            },
+            "qwen-layer-34": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "cea49404fdb614babc565a60381604684d32ef019abac809108a05e7b41ebcad",
+                "shape": [
+                  1,
+                  512,
+                  2560
+                ],
+                "tensor": "qwen-layer-34.out"
+              },
+              "keywords": {
+                "fields": {
+                  "attention_mask": {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "b8e4dca940985079d193ec3e59f348c3798523736e2ae8d6886ef78cb5c667fc",
+                    "shape": [
+                      1,
+                      1,
+                      512,
+                      512
+                    ],
+                    "tensor": "qwen-layer-34.kw.attention_mask"
+                  },
+                  "cache_position": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      512
+                    ],
+                    "tensor": "qwen-layer-34.kw.cache_position"
+                  },
+                  "output_hidden_states": {
+                    "literal": true
+                  },
+                  "past_key_values": {
+                    "literal": null
+                  },
+                  "position_embeddings": {
+                    "tuple": [
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-34.kw.position_embeddings.0"
+                      },
+                      {
+                        "encoding": "native",
+                        "logical_dtype": "bfloat16",
+                        "sha256": "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2",
+                        "shape": [
+                          1,
+                          512,
+                          128
+                        ],
+                        "tensor": "qwen-layer-34.kw.position_embeddings.1"
+                      }
+                    ]
+                  },
+                  "position_ids": {
+                    "encoding": "native",
+                    "logical_dtype": "int64",
+                    "sha256": "5738153ec97595b1c1e4dc027f7b7fb4534f19ed2ce9f9ee712e6d34a384cde7",
+                    "shape": [
+                      1,
+                      512
+                    ],
+                    "tensor": "qwen-layer-34.kw.position_ids"
+                  },
+                  "use_cache": {
+                    "literal": false
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "70cd7466233b8148f13539fb29bf288b9a727a6f3e997be7f8274cbbac9f4367",
+                    "shape": [
+                      1,
+                      512,
+                      2560
+                    ],
+                    "tensor": "qwen-layer-34.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            }
+          },
+          "bytes": 11552112,
+          "sha256": "de0c51b9b11f1dc52ccfbaec24321335ae659b5d55e5dfb10c6db41da031870e"
+        },
+        "transformer": {
+          "artifact": "z-image-turbo/transformer.safetensors",
+          "blocks": {
+            "caption-refiner-0": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "float32",
+                "sha256": "96cf1679e7a08e4972f94b642f21ec494bf37dcd7dd292aa0108d14c93e820c5",
+                "shape": [
+                  1,
+                  32,
+                  3840
+                ],
+                "tensor": "caption-refiner-0.out"
+              },
+              "keywords": {
+                "fields": {}
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "float32",
+                    "sha256": "1f71df0a765307a9ecd612b28a7772e26496f3bb2bfa7595a4e9e0dbfac8010c",
+                    "shape": [
+                      1,
+                      32,
+                      3840
+                    ],
+                    "tensor": "caption-refiner-0.in.0"
+                  },
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793",
+                    "shape": [
+                      1,
+                      32
+                    ],
+                    "tensor": "caption-refiner-0.in.1"
+                  },
+                  {
+                    "encoding": "real-imaginary-pair",
+                    "logical_dtype": "complex64",
+                    "sha256": "b7322526ac682c7f810cb76fbde8b1ba40af8c45385655f0f551afebbcf216d7",
+                    "shape": [
+                      1,
+                      32,
+                      64
+                    ],
+                    "tensor": "caption-refiner-0.in.2"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "x",
+                "attn_mask",
+                "freqs_cis"
+              ]
+            },
+            "image-refiner-0": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "float32",
+                "sha256": "e199cedf32dff4fe3dd1c64c50d118b6afecc00f48fdbd36760c12732f204622",
+                "shape": [
+                  1,
+                  256,
+                  3840
+                ],
+                "tensor": "image-refiner-0.out"
+              },
+              "keywords": {
+                "fields": {}
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "float32",
+                    "sha256": "5a1350c605853128181b422d30b5f16add70ba2d4abf9d8f4e16ac39d84db009",
+                    "shape": [
+                      1,
+                      256,
+                      3840
+                    ],
+                    "tensor": "image-refiner-0.in.0"
+                  },
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "2661920f2409dd6c8adeb0c44972959f232b6429afa913845d0fd95e7e768234",
+                    "shape": [
+                      1,
+                      256
+                    ],
+                    "tensor": "image-refiner-0.in.1"
+                  },
+                  {
+                    "encoding": "real-imaginary-pair",
+                    "logical_dtype": "complex64",
+                    "sha256": "4ff351b7cc67ff717e43c9bacd0a24656821454b1487934ece4a890c5a687759",
+                    "shape": [
+                      1,
+                      256,
+                      64
+                    ],
+                    "tensor": "image-refiner-0.in.2"
+                  },
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "float32",
+                    "sha256": "85e8fabae8b3c86890a10bb7eb1ee6976135cdd9bc2e6683a3c587cf4ac0ff8b",
+                    "shape": [
+                      1,
+                      256
+                    ],
+                    "tensor": "image-refiner-0.in.3"
+                  },
+                  {
+                    "literal": null
+                  },
+                  {
+                    "literal": null
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "x",
+                "attn_mask",
+                "freqs_cis",
+                "adaln_input",
+                "noise_mask",
+                "adaln_noisy",
+                "adaln_clean"
+              ]
+            },
+            "joint-stream-0": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "float32",
+                "sha256": "bbdc8aa98e821cf614c24169b50980b70fab0cd6c25d1ddcd25d2b95192c99eb",
+                "shape": [
+                  1,
+                  288,
+                  3840
+                ],
+                "tensor": "joint-stream-0.out"
+              },
+              "keywords": {
+                "fields": {}
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "float32",
+                    "sha256": "3c5660fe4d45e1b0f8ef333579ccfea897b53a6fc9a3ad4675c289a49fbe53d3",
+                    "shape": [
+                      1,
+                      288,
+                      3840
+                    ],
+                    "tensor": "joint-stream-0.in.0"
+                  },
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bool",
+                    "sha256": "c3be2af8b2e98345a8cea9cf6862d443bd323fe273f4103d667529c6842a1cb8",
+                    "shape": [
+                      1,
+                      288
+                    ],
+                    "tensor": "joint-stream-0.in.1"
+                  },
+                  {
+                    "encoding": "real-imaginary-pair",
+                    "logical_dtype": "complex64",
+                    "sha256": "39718074b4e8f828364c7d271b66175cc7b5853122f41e7d164ef60d32435fad",
+                    "shape": [
+                      1,
+                      288,
+                      64
+                    ],
+                    "tensor": "joint-stream-0.in.2"
+                  },
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "float32",
+                    "sha256": "85e8fabae8b3c86890a10bb7eb1ee6976135cdd9bc2e6683a3c587cf4ac0ff8b",
+                    "shape": [
+                      1,
+                      256
+                    ],
+                    "tensor": "joint-stream-0.in.3"
+                  },
+                  {
+                    "literal": null
+                  },
+                  {
+                    "literal": null
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "x",
+                "attn_mask",
+                "freqs_cis",
+                "adaln_input",
+                "noise_mask",
+                "adaln_noisy",
+                "adaln_clean"
+              ]
+            }
+          },
+          "bytes": 17993544,
+          "sha256": "3ae6fad3fac05a7bc1ecbbbf6b9fab7485652621907db5f5a44751fa83edccb9"
+        },
+        "vae": {
+          "artifact": "z-image-turbo/vae.safetensors",
+          "blocks": {
+            "channel-transition": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "fe3b1f5f0a6fd0b90698001587529df8cfc17d8c252c0f6237ddd6e51b141008",
+                "shape": [
+                  1,
+                  256,
+                  128,
+                  128
+                ],
+                "tensor": "channel-transition.out"
+              },
+              "keywords": {
+                "fields": {
+                  "temb": {
+                    "literal": null
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "636c567ef7a640b282ca7ae08449997c1650c45b16eb467ce5962f99ef8baf44",
+                    "shape": [
+                      1,
+                      512,
+                      128,
+                      128
+                    ],
+                    "tensor": "channel-transition.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "input_tensor"
+              ]
+            },
+            "middle-attention": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "094e520c86c3ee2e6ac29de3f6822f5165ac2eb37a5708a33de8b2f56d2e7b62",
+                "shape": [
+                  1,
+                  512,
+                  32,
+                  32
+                ],
+                "tensor": "middle-attention.out"
+              },
+              "keywords": {
+                "fields": {
+                  "temb": {
+                    "literal": null
+                  }
+                }
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "302a44285a07e87b9077f4837a1189e9f694d7b462b74dbcf72e478d68be7173",
+                    "shape": [
+                      1,
+                      512,
+                      32,
+                      32
+                    ],
+                    "tensor": "middle-attention.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            },
+            "upsample-2": {
+              "expected": {
+                "encoding": "native",
+                "logical_dtype": "bfloat16",
+                "sha256": "d654644317980fd2829998aa8a1d289bd1cc897e81644acd07f84cd6d3775027",
+                "shape": [
+                  1,
+                  256,
+                  256,
+                  256
+                ],
+                "tensor": "upsample-2.out"
+              },
+              "keywords": {
+                "fields": {}
+              },
+              "positional": {
+                "tuple": [
+                  {
+                    "encoding": "native",
+                    "logical_dtype": "bfloat16",
+                    "sha256": "f59a83183d18d3fe3bebd4efafde81cfc2afa8e9b44f6020e8bfd947a4d23698",
+                    "shape": [
+                      1,
+                      256,
+                      128,
+                      128
+                    ],
+                    "tensor": "upsample-2.in.0"
+                  }
+                ]
+              },
+              "positional_argument_names": [
+                "hidden_states"
+              ]
+            }
+          },
+          "bytes": 69206608,
+          "sha256": "c6e2bdefffe906591801c6c89990b2eea29cdb9788739ddf473af16ccdfcdad3"
+        }
+      },
+      "device": "mps",
+      "input_file": "artifacts/g3a/z-image-turbo/bf16/pear/tensors.safetensors",
+      "input_sha256": "1dad30e165e318d41e9347e5113e4ee0467fc786e3920ea47c29c5e8c624db7e",
+      "model": "Tongyi-MAI/Z-Image-Turbo",
+      "parameter_dtypes": {
+        "text_encoder": "bfloat16",
+        "transformer": "float32",
+        "vae": "bfloat16"
+      },
+      "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
+      "torch_revision": "449b1768410104d3ed79d3bcfe4ba1d65c7f22c0"
+    }
+  },
+  "schema_version": 1
+}

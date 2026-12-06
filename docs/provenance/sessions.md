@@ -238,3 +238,36 @@ and image pairs. Renewal of the applicable approvals is pending.
 | `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
 | `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
 | `tests/fixtures/reference/z-image-turbo.json` | `c7bc38e71e664dde516b8e7c255f0d1eb073b8f3f69788818e9359f535498fe6` |
+
+## 2026-12-06 — R1 block contracts
+
+- **Session ID.** `r1-research-2026-12-06`, continuing the G3a research context.
+- **Role and scope.** Researcher/specifier on `spike/r1` from the completed
+  G3a status commit `30485c9dcb0a0ce6585ab9aa5ab5fa84f4a9ff41`.
+  The work describes both checkpoints' text-to-image block contracts,
+  audits checkpoint headers and captures fixed-input block evidence.
+- **Inputs.** User direction, AGENTS.md, PLAN, approved clean-room process,
+  G3/G3a sanitized specs, verification strategy and G3a pear observations.
+  External inputs were the two pinned Hub metadata and configuration sets,
+  their Safetensors headers, the pinned Z-Image paper landing page and
+  bounded reference-source reads in the research context. The source
+  reads covered Diffusers transformer blocks, rotary/time and normalization
+  operators, VAE decoder residual/attention/upsampling, FLUX single-file
+  conversion, and pipeline stage calls at `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6`
+  and Qwen3 block/tap definitions at Transformers `4.57.6`.
+  The source receipt is `research/r1/source-inputs.sha256`, digest
+  `5c936e8d576f0b6d421847111e319f594a5771fc92a2d186f8b6e10d4e0986ec`.
+- **Effective access and exposure.** Unsandboxed by the user's decision for
+  the MPS runs. Writes stayed in the worktree and its Git metadata,
+  `research` and the authorized cache scope. All weights used by the
+  probes were read offline from the existing pinned snapshots. The
+  separate publisher FLUX header was retrieved in bounded ranges with
+  no weight payload downloaded. System settings and global configuration
+  were untouched. No new incidental exposure was observed. Source
+  materials and the research observer stay in the research context.
+- **Local evidence.** `artifacts/r1/flux2-klein-4b/manifest.json` digest
+  `6e721de3317f379dd12db0c277b85a36e4b69784251aae91a83f3ea5a65a9cfa` and
+  `artifacts/r1/z-image-turbo/manifest.json` digest
+  `5a77192e9b02fedb70094f552f148109bcd5489021c07f3af5a2a621631994e9`
+  bind the six ignored block tensor files. The serialized header and
+  source receipts and probe logs are under `research/r1/`.
