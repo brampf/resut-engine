@@ -319,7 +319,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
+- **Status:** done (Claude review 2026-12-06: approve; tolerance amendment and teacher-forced freeze approved by the user 2026-12-06; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
 - **Outcome:** a typed Rust/MLX pipeline (Qwen3 conditioning, denoiser, scheduler, VAE)
   that reproduces the G3 reference within the frozen tolerances.
 - **Do:** implement from `docs/specs/` (R1) only; exact stages bit-exact (tokens, masks,
@@ -367,6 +367,31 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   witness.
 - **Review limit:** reference noise replay uses serialized samples.
   Seed-to-noise parity is outside the demonstrated coverage.
+- **Review (Claude, 2026-12-06):** final candidate `8b84d4b` (+ results `cecfda4`).
+  Review history: (1) the first comparison run missed the frozen pear raw VAE cosine
+  bar by 4.43%; the reviewer reproduced it exactly on the M5 Pro. (2) Blocking: the
+  native MLX build depended on an uncommitted CMake download and pre-fetched sources
+  in `build/`, so a clean checkout could not build; fixed in `314e311` (pinned,
+  hash-checked `tools/native/setup`, offline build afterwards) and verified by the
+  reviewer from a fresh target directory. This closes G4 follow-up 3. (3) The user
+  chose a bounded investigation; it found no spec departure (`bf0a135`). (4) The user
+  approved, directly to the reviewer, widening only that bar to 0.0061 and freezing the
+  FLUX teacher-forced bars (`tolerances.toml` schema 4, SHA-256
+  `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`). The reviewer
+  confirmed by diff that no other frozen value changed and that the acceptance test now
+  gates on the teacher-forced bars, then re-ran with the documented setup: `cargo fmt
+  --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test
+  --workspace`, the GPU test and `g3a_reference_acceptance` — all 255 checks passed
+  (135 trajectory, 120 teacher-forced). Visual check: engine and BF16 reference pear
+  images are indistinguishable. Follow-ups (not blocking):
+  1. Two borderline passes remain (pear final RGB cosine, 0.74% headroom; boat text
+     encoder cosine, 3.40%). Any later change to kernels, MLX version or op order must
+     re-run the G3a acceptance; expect these to fail first.
+  2. Z-Image teacher-forced bars stay `pending-g5` until G6.
+  3. Retained local inputs: `build/g5a-model-store` (28.1 GiB) and `artifacts/g3a`
+     (APFS clone of the G3 worktree handoff) are needed by G5c/G6 acceptance runs.
+  4. Seed-to-noise parity is not demonstrated (reference noise is replayed from
+     serialized samples); G5c generation from a seed must address it.
 
 ## G5c — Daemon and CLI: first image through the public interface
 
