@@ -614,7 +614,7 @@ user. G6c and R2 run in parallel (user: "Both").
 
 ## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
 
-- **Status:** in-progress (started 2026-12-06 on the user's instruction) · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Status:** review (Claude sanitization review pending) · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
 - **Outcome:** an explanation of the residual FP32 difference between the Engine and the
   G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
   control in cosine), or evidence that it is within reference nondeterminism; plus the
@@ -631,6 +631,19 @@ user. G6c and R2 run in parallel (user: "Both").
   `docs/provenance/sessions.md`; no product code changes; does not touch G6c work.
 - **Stop:** tolerance changes are the user's decision; a finding that requires product
   changes goes back to the coordinator as a follow-up, not into this session.
+- **Candidate:** `c12149597d37e6f5ae3a0ee9e38faa46596a47a8`.
+- **Result:** the default MLX Metal FP32 path permits TF32 matrix kernels. The
+  first substantial divergence appears in the input projections. Disabling
+  TF32 cuts first-output RMSE about 700× for boat and 289× for pitcher.
+  The G3a reference replays are byte-identical to their witnesses.
+  [Findings and fixture index](docs/validation/R2-zimage-fp32-gap.md).
+- **Checks:** reference Mac model tier for G3a fixed-input BF16 and FP32 replays,
+  MLX block captures with TF32 enabled and disabled, and the independent G6b
+  attention comparison with TF32 disabled. Pure checks verified all 171 block
+  rows, schedule summaries, decoder normalization and provenance digests.
+  Measurements cover the first FP32 denoiser evaluation and the BF16 affine
+  boundaries across all nine times. Runtime policy and tolerance decisions
+  remain with the coordinator and user.
 
 ## After G6
 
