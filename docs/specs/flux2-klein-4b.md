@@ -49,3 +49,82 @@ comparison scope. [Transformer config][transformer], [VAE config][vae],
 [vae]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/config.json
 [schedule]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/scheduler/scheduler_config.json
 [euler]: https://huggingface.co/docs/diffusers/v0.37.1/en/api/schedulers/flow_match_euler_discrete
+
+## FLUX denoiser blocks
+
+This section covers the 4B distilled text-to-image checkpoint. The
+[shared contracts](qwen3-and-vae.md) define normalization, attention,
+rotation, Qwen3 and the VAE. The [tensor-role table](flux2-klein-4b-tensor-roles.tsv)
+records exact stored names and shapes.
+
+### Token, head and time representations
+
+Image and caption projections map 128 and 7680 features, respectively,
+to width 3072. A head is a contiguous 128-feature group, with 24 heads
+per token. Q and K are RMS-normalized per head with separate learned
+gains and ε = 10⁻⁶ before rotation. V is projected directly.
+For a head, the four coordinate axes each occupy 32 contiguous features.
+Within an axis the pairs are adjacent elements. The base is 2000.
+Use text coordinates followed by image coordinates where attention
+operates on joint sequences. The image and caption share all attention
+keys within this fixture. The Qwen key-validity mask stays in Qwen3.
+
+The conditional time vector `e` is a bias-free MLP over
+256 trigonometric features. With `u` the model-facing time,
+the angles are `1000u · 10000^(−j/128)`, `j=0 … 127`.
+The first half of the input is cosines and the second half sines.
+The two weight shapes are `[3072,256]` and `[3072,3072]`, with
+SiLU between them. In the BF16 path the multiplication by 1000 uses
+the latent dtype, followed by the FP32 sinusoidal calculation and
+rounding at the time MLP input. The reference forms MPS rotary phases
+and rotated features in FP32 before rounding to head dtype. Guidance embedding weights are absent in this variant.
+
+### Dual and joint stream operators
+
+Define `M(x;s,a) = (1+a) ⊙ LN(x) + s`, with affine-free feature
+LayerNorm and ε = 10⁻⁶. Denote the two residual gates as `g_A` and
+`g_F`. A separate linear map of `SiLU(e)` for each stream yields
+two consecutive triples, in attention and MLP order. Each triple is
+shift, scale, gate in that order and each vector has 3072 features.
+These six vectors are shared across the five dual-stream blocks
+within a denoiser evaluation. The gates are linear and signed.
+
+For each dual stream, joint attention feeds its separately modulated
+input through its own Q, K and V projections. Caption and image heads
+enter the same attention softmax. The image and caption slices of the
+attended sequence have separate output matrices. For each stream let
+`A` be its corresponding projected attention result and
+`F(z) = W_out[SiLU(a) ⊙ b]` for the consecutive 9216-wide halves
+`a,b` of `W_in z`. The residual relation is
+
+```math
+y = x + g_A \odot A, \qquad
+x' = y + g_F \odot F(M(y; s_F,a_F)).
+```
+
+The joint stream spans 20 blocks over caption then image tokens. Its
+shared projection of `SiLU(e)` produces one shift/scale/gate triple.
+A single 27648-row matrix acts on the modulated input. Contiguous
+groups of rows are Q, K, V of width 3072 each, followed by the two
+width-9216 SwiGLU halves, with the first half carrying SiLU. Attention
+and the 9216-dimensional SwiGLU result operate in parallel on the
+same normalized input. The final matrix takes concatenated
+3072-feature attention output and 9216-feature SwiGLU output, in that
+order. Its 3072-feature result is gated and added as the sole
+residual. These operations have no affine biases.
+
+The output keeps the image tokens. The final modulation projects
+`SiLU(e)` to scale then shift, in two 3072-wide halves.
+Apply the same LayerNorm modulation relation and project to 128
+velocity features. No final activation follows the projection.
+
+
+### Separate publisher transformer export
+
+The single-file checkpoint `flux-2-klein-4b.safetensors` is the
+alternate packaging. Its dual-stream attention Q/K/V rows are fused
+in query, key, value order. The single-stream `linear1` and
+`linear2` fields correspond to the same joined input/output matrix
+roles described above. The publisher-format final modulation has shift rows followed by
+scale rows. The Diffusers form reverses these two 3072-row groups. The component-shard
+layout is the R1 implementation handoff baseline.

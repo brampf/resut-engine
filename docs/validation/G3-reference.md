@@ -1,4 +1,4 @@
-# G3 reference artifacts and proposed thresholds
+# G3 reference artifacts and G3a tolerance proposal
 
 The reference concerns MOD-004, NFR-002, §14.1 and AT-02. The work uses the
 pinned [FLUX.2 Klein 4B distilled](../specs/flux2-klein-4b.md)
@@ -86,15 +86,15 @@ build/oracle/bin/python tools/oracle/summarize.py
 ```
 
 To compare a fresh regeneration with a checked-in candidate, use a
-separate output path with `reference.py --out artifacts/reference/replay`.
+separate output path with `reference.py --out artifacts/g3a/replay`.
 The following command summarizes the replay in ignored paths.
 
 ```sh
 build/oracle/bin/python tools/oracle/summarize.py \
-  --artifacts artifacts/reference/replay --fixtures build/replay-fixtures \
-  --tolerances build/replay-tolerances.toml
-diff -r tests/fixtures/reference build/replay-fixtures
-diff -u docs/validation/tolerances-proposed.toml build/replay-tolerances.toml
+  --artifacts artifacts/g3a/replay --fixtures build/g3a-replay-fixtures \
+  --tolerances build/g3a-replay-tolerances.toml
+diff -r tests/fixtures/reference build/g3a-replay-fixtures
+diff -u docs/validation/tolerances-proposed.toml build/g3a-replay-tolerances.toml
 ```
 
 ## Verification contract
@@ -104,8 +104,8 @@ diff -u docs/validation/tolerances-proposed.toml build/replay-tolerances.toml
   exposed, plus scheduler timestep and sigma arrays. Verify dtype, shape
   and data bytes on BF16 replay. BF16 model-boundary time can differ from
   FP32 where the reference casts it before time normalization.
-- Model fixtures cover a square 256 × 256 case and a 320 × 256 landscape
-  case. Each model records text conditioning, a set of transformer and
+- Model fixtures cover 256 × 256, 320 × 256 and 1024 × 1024.
+  Each model records text conditioning, a set of transformer and
   scheduler checkpoints, the VAE input and raw output, and a normalized
   final RGB image. Inputs, stage axes, dtypes, shapes, samples, channel
   norms and byte digests are recorded in the fixture JSON. Raw noise is
@@ -119,11 +119,13 @@ diff -u docs/validation/tolerances-proposed.toml build/replay-tolerances.toml
   for Z, and RGB for pixel tensors. BF16 repeat metrics use the first
   BF16 output as the target and are recorded independently of witness
   distances.
-- The freeze candidate uses a separate maximum per model, stage and
-  metric across the two reference cases. Each selected denoiser and
-  scheduler step has its own bounds. Each proposed bar is 1.25 times its
-  observed BF16-to-FP32
-  maximum. All metrics must pass for the applicable stage. Higher-precision
+- The freeze candidate keys each bar by model, case and stage, including
+  the sampled denoiser and scheduler step indices. Each metric's proposed
+  bar is 1.25 times that case's observed BF16-to-FP32 distance at the
+  corresponding stage. All metrics must pass for a gating stage. Z-Image denoiser
+  step 8 is informational because its Euler multiplier is zero. Its
+  per-case values remain available for diagnosis. The historical two-case
+  values remain in `diagnostics.z-image-turbo.denoiser_08.g3_two_case`. Higher-precision
   outputs are end-to-end witness trajectories, so later-stage differences
   include error propagated from earlier stages. A future tensor comparison
   uses the corresponding FP32 tensor as target and enforces the observed
@@ -131,15 +133,15 @@ diff -u docs/validation/tolerances-proposed.toml build/replay-tolerances.toml
 - Image validity requires finite normalized RGB at the requested dimensions,
   with values in [0,1] and a nonconstant image. Visual review uses the
   prompt and reference image together. The pear case requires a recognizable
-  green pear and pale plate, and the boat case requires a recognizable red
-  paper boat on the water. Check for gross geometry corruption, repeated
-  tiling artifacts, and clipped or missing channels. Numeric metrics and
-  visual checks both apply to the two BF16 reference cases.
+  green pear and pale plate. The boat case requires a recognizable red paper
+  boat on the water. The pitcher case checks the blue vessel, lemons and
+  window lighting. Check geometry, repeated tiling and clipped channels.
 
 | Fixture | Prompt | Seed | Output |
 | --- | --- | ---: | --- |
 | Pear | A green pear on a white ceramic plate, side view, soft daylight. | 42 | 256 × 256 |
 | Boat | A red paper boat on still water, with a reflection and a gray sky. | 8675309 | 320 × 256 |
+| Pitcher | A blue ceramic pitcher beside three lemons on a wooden table, with a sunlit window behind. | 20261206 | 1024 × 1024 |
 
 FLUX uses four evaluations, with observations at zero-based steps 0, 2 and
 3. Z-Image uses nine, with observations at 0, 4, 7 and 8. The Z-Image
@@ -150,14 +152,18 @@ stated contract, including an unchanged latent at step 8.
 | Model | Checkpoint storage | BF16 reference boundaries |
 | --- | --- | --- |
 | FLUX | BF16 text encoder, transformer and VAE floating tensors | BF16 conditioning, noise, denoiser output, returned scheduler update and raw decode. Timesteps, sigmas and final normalized RGB are FP32. |
-| Z-Image | BF16 text encoder and VAE, FP32 transformer | BF16 conditioning, denoiser output and raw decode. Noise, scheduler velocity and update, timesteps, sigmas and final normalized RGB are FP32. |
+| Z-Image | BF16 text encoder and VAE, FP32 transformer | BF16 transformer parameters cast from the original weights. Conditioning, denoiser output and raw decode are BF16. Noise, scheduler velocity and update, timesteps, sigmas and final normalized RGB are FP32. |
 
 Both FP32 runs use FP32 parameters, including promoted values for tensors
 shipped in BF16. They share the BF16 run's realized initial values. Model
 execution and all probed compute boundaries run on MPS. Tokenization and
 noise generation use the host, and final normalized arrays are copied to it.
 
-Full tensors and PNGs stay in ignored `artifacts/reference/`. The primary
+The G3a fixture index uses revision 3, records the reference parameter dtypes
+and points into ignored `artifacts/g3a/`.
+The 1024 × 1024 initial noise stays in those full tensors with its shape,
+dtype and digest in Git. The four smaller noise files remain in Git.
+The historical G3 tensors and PNGs stay in ignored `artifacts/reference/`. Its
 manifest identifies 44 files totaling 98,362,520 bytes, with byte counts
 and SHA-256 values for tensors, images, per-run environment and invocation
 records, and measurements. The two asset audit files sit alongside that
@@ -167,7 +173,77 @@ research receipts stay under the separate `research/g3/` directory.
 The clean-room process governs reviewer access and the approved handoff.
 [Session record](../provenance/sessions.md).
 
-## Measured results
+## Teacher-forced stage checks
+
+The fixture JSON's `teacher_forced` entries map semantic input names and
+the expected output to members of each case's `reference_tensor_file`.
+Resolve that path from `artifacts/g3a/`, verify the file SHA-256, then
+validate tensor shape, dtype and finiteness. Run each stage with the fixed
+recorded boundary tensors in isolation. Use the recorded BF16 reference
+output as the comparison target. The end-to-end FP32 witness retains its
+separate role in deriving the trajectory bounds.
+
+| Stage | Feed | Compare |
+| --- | --- | --- |
+| Text-encoder conditioning | Recorded token IDs and tokenizer mask, with implicit monotonically increasing positions and an empty cache. | FLUX's concatenated layers 9, 18 and 27 over all positions. Z-Image's penultimate hidden state selected by its mask. |
+| Denoiser at step `i` | Actual pre-call latent and text conditioning, model-facing time and, for FLUX, text and image position IDs. Z-Image stores the single image and caption tensors without their length-one list containers. Use the recorded case's positive-only guidance contract. | Raw prediction at the same step, before Z-Image's cast, negation and frame squeeze. |
+| Scheduler at step `i` | Actual solver sample and velocity, recorded time (a length-one tensor encoding the scalar), full timesteps and sigmas, and explicit step index `i`. Seed the step index directly so prior updates are unnecessary. | The corresponding post-update sample. At Z-Image step 8 it equals the input sample. |
+| VAE decode | Actual decoder latent after the model-specific layout and normalization transforms. | Raw NCHW decoder output before pixel normalization and layout conversion. |
+
+Teacher-forced numeric limits are `pending-g5` in the tolerance proposal.
+G5 derives them from the Engine's measured BF16 deviation at each fixed
+boundary. Z-Image denoiser step 8 remains informational.
+
+## FLUX shift boundary
+
+The 1024 × 1024 image yields a 64 × 64 packed grid and 4096 image tokens,
+204 below the inclusive 4300-token boundary. The four-step schedule
+matched the independent scheduler probe byte-for-byte at 4096.
+The probe also tested both sides without running denoising at the
+boundary. Its receipt is `research/g3a/shift-probe.log`.
+
+| Packed tokens | Example or probe | Shift |
+| ---: | --- | ---: |
+| 4096 | 1024 × 1024 | 2.2911798941 |
+| 4288 | 1072 × 1024 geometry, schedule only | 2.3074605308 |
+| 4300 | Synthetic length, schedule only | 2.3084780705 |
+| 4301 | Synthetic length, schedule only | 1.1846969300 |
+| 4352 | 1088 × 1024 geometry, schedule only | 1.1933297000 |
+
+## G3a measurements
+
+The primary MPS sweep completed all 18 cases across BF16, BF16 repeat
+and FP32 witness. All six BF16 repeat tensor files and PNGs matched the
+first BF16 run byte-for-byte. The four large-case images inspected in
+BF16 and FP32 show the blue pitcher, three lemons and window lighting.
+The [proposed TOML](tolerances-proposed.toml) applies a 25% margin to each
+case's own stage distances. For example, the FLUX final RGB
+maximum channel-relative L₂ bars are about 0.054 for pear and 0.133 for pitcher.
+An independent full replay matched all six tracked fixture files, the
+proposed TOML, all 18 full tensor files and all 18 PNGs byte-for-byte.
+
+| 1024 × 1024 case | BF16 seconds | BF16 repeat seconds | FP32 witness seconds | Sampled peak MPS driver GB, BF16 / FP32 |
+| --- | ---: | ---: | ---: | ---: |
+| FLUX | 23.91 | 21.71 | 136.79 | 32.46 / 50.91 |
+| Z-Image | 95.79 | 98.16 | 842.08 | 40.23 / 65.42 |
+
+The Z-Image FP32 witness exceeded the 55.66 GB MPS recommended
+working-set size at a sampled boundary. It completed on the reference
+Mac with CPU fallback disabled. Its independent replay took 151.49 s,
+which illustrates the timing variability. These measurements describe the
+research oracle. They provide no production admission estimate or
+throughput guarantee. The large-case normalized RGB RMSE was 0.0553
+for FLUX and 0.1098 for Z-Image. Z-Image's informational terminal
+denoiser maximum channel-relative L₂ value with the margin was
+0.991411 for pitcher. The historical two-case maximum with the margin
+was 0.963877. The captured final scheduler output matched its input
+exactly in each run.
+
+`artifacts/g3a/manifest.json` indexes 62 files totaling 689,127,147
+bytes. The two tracked case manifests record each teacher-forced
+tensor role and bind it to a checksummed full tensor file.
+
+## Historical G3 measurements
 
 Pure, GPU and model tiers ran. All four BF16 image and tensor-file pairs
 matched byte-for-byte across the two reference processes. The exact
@@ -219,19 +295,44 @@ of 55.66 GB. Each reported row stayed below that value at sampled driver
 allocation boundaries. Driver allocations and process RSS have different
 counting rules and can overlap.
 
+## Decision: Z-Image reference precision
+
+Use the BF16-cast transformer as the MOD-004 reference. Load the original
+pinned FP32 checkpoint tensors and round them once to BF16. Use BF16
+parameters for the text encoder and VAE as shipped. The G3a runs verified
+the loaded parameter dtypes. Keep the recorded FP32 noise, solver sample,
+velocity and schedule, and FP32 rotary phase and rotation arithmetic.
+The all-FP32 run remains the matched-noise witness.
+
+At 1024 × 1024 the tested BF16 pipeline peaked at 40.23 GB of sampled MPS
+driver allocation. The all-FP32 witness peaked at 65.42 GB against a
+55.66 GB recommended working set. The witness also promotes the encoder
+and VAE, so these peaks describe the complete profiles. The normalized RGB
+RMSE was 0.1098 and the largest channel-relative RGB distance was 0.2226.
+Both images contained the blue pitcher, three lemons and window lighting,
+with differences in arrangement. The BF16 trajectory and image reproduced
+exactly on the reference Mac. Together these results favor BF16 as the baseline
+for the default resolution. RUN-004 still requires Engine-side admission
+estimates and verification against the configured budget.
+
+The FP32-to-BF16 cast is a measured precision change under OPT-002. It defines
+the reference profile for this pinned checkpoint. MOD-005 keeps 8-bit and
+4-bit conversion behind validation of that reference and requires its own
+quality, numerical and resource evidence.
+
 ## Recommendation
 
-Use the case-specific references in the numerical comparison of the matching
-BF16 pipelines after Claude's sanitization review and the decision owner's
-tolerance freeze. The proposed eligibility is limited to the recorded
-prompts, resolutions, step counts, schedules and original-weight execution
-paths. A qualifying comparison must pass the exact and numeric stage checks
-and visual review together. The tolerance file remains proposed in
-[PLAN](../../PLAN.md).
+Freeze the G3a trajectory proposal for the recorded prompts, resolutions,
+step counts and precision profiles after the handoff review and the
+decision owner's approval. A qualifying comparison must pass exact checks,
+gating numeric checks and visual review together. The teacher-forced limits
+remain pending G5 measurements. The Z-Image gates apply to the selected
+BF16 reference profile.
+[Milestone status](../../PLAN.md).
 
 ## Limits
 
-These are small, single-image, text-to-image cases. The evidence applies to
+These are three fixed, single-image, text-to-image cases. The evidence applies to
 this host, operating-system build, dependency set and pinned model pair.
 Captured dtypes describe observable execution boundaries. Kernel-internal
 accumulators beyond the tested solver arithmetic are unverified. The

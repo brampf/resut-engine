@@ -34,6 +34,8 @@ CASES = {
                  width=256, height=256, seed=42),
     "boat": dict(prompt="A red paper boat on still water, with a reflection and a gray sky.",
                  width=320, height=256, seed=8675309),
+    "pitcher": dict(prompt="A blue ceramic pitcher beside three lemons on a wooden table, with a sunlit window behind.",
+                    width=1024, height=1024, seed=20261206),
 }
 
 STACK = ("diffusers", "transformers", "torch", "accelerate", "huggingface-hub",
@@ -111,18 +113,32 @@ def run_case(pipe, case, directory, steps, guidance, chosen, witness_noise):
         if isinstance(result, tuple):
             record("image_positions", result[1])
 
-    def denoise(_module, args, kwargs, result):
+    def denoiser_input(_module, args, kwargs):
+        if step not in chosen:
+            return
+        suffix = f"{step:02d}"
+        if "hidden_states" in kwargs:
+            for name in ("hidden_states", "encoder_hidden_states", "txt_ids", "img_ids"):
+                record(f"denoiser_input_{name}_{suffix}", kwargs[name])
+            record(f"model_time_{suffix}", kwargs["timestep"])
+        else:
+            latents, timestep, conditioning = args[:3]
+            assert len(latents) == len(conditioning) == 1
+            record(f"denoiser_input_hidden_states_{suffix}", latents[0])
+            record(f"denoiser_input_encoder_hidden_states_{suffix}", conditioning[0])
+            record(f"model_time_{suffix}", timestep)
+
+    def denoise(_module, _args, _kwargs, result):
         output = result[0]
         if step in chosen:
             record(f"denoiser_{step:02d}", output if isinstance(output, torch.Tensor) else output[0])
-            model_time = kwargs["timestep"] if "timestep" in kwargs else args[1]
-            record(f"model_time_{step:02d}", model_time)
             memory_samples[f"denoiser_{step:02d}"] = memory()
 
     def update(args, _kwargs, result):
         nonlocal step
         if step in chosen:
             record(f"velocity_{step:02d}", args[0])
+            record(f"scheduler_time_{step:02d}", args[1].reshape(1))
             record(f"scheduler_input_{step:02d}", args[2])
             record(f"scheduler_{step:02d}", result[0])
         step += 1
@@ -134,6 +150,7 @@ def run_case(pipe, case, directory, steps, guidance, chosen, witness_noise):
 
     with ExitStack() as stack:
         stack.callback(pipe.text_encoder.register_forward_hook(text_encoder, with_kwargs=True).remove)
+        stack.callback(pipe.transformer.register_forward_pre_hook(denoiser_input, with_kwargs=True).remove)
         stack.callback(pipe.transformer.register_forward_hook(denoise, with_kwargs=True).remove)
         observe_call(stack, pipe, "encode_prompt", conditioning)
         observe_call(stack, pipe, "prepare_latents", latent_preparation)
@@ -174,7 +191,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", choices=MODELS)
     parser.add_argument("run", choices=("bf16", "repeat", "fp32"))
-    parser.add_argument("--out", type=Path, default=Path("artifacts/reference"))
+    parser.add_argument("--out", type=Path, default=Path("artifacts/g3a"))
+    parser.add_argument("--case", choices=CASES, action="append", help="Run selected cases in suite order.")
     args = parser.parse_args()
     if not torch.backends.mps.is_available():
         raise RuntimeError("The reference run requires a functioning MPS device.")
@@ -204,6 +222,8 @@ def main():
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
     })
     for name, case in CASES.items():
+        if args.case and name not in args.case:
+            continue
         noise = None
         if args.run == "fp32":
             baseline = args.out / args.model / "bf16" / name / "tensors.safetensors"

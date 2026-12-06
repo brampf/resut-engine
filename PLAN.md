@@ -103,8 +103,8 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   `56c889d0f318b6d00049b40c662bfaa58e501f69`. Pure, GPU and model tiers ran
   on the reference Mac. The two BF16 runs per model and the separate BF16
   and FP32 regeneration matched the recorded reference data byte-for-byte.
-  The proposal covers only the recorded text-to-image cases. Claude
-  sanitization review and the decision owner's tolerance freeze are pending.
+  The G3 sanitization review approved the candidate, which was merged.
+  The tolerance freeze is tracked under G3a.
 - **Claude review (2026-12-06), candidate `56c889d` (+ `5ac8f74`):** sanitization **approved**
   for implementation use. Specs are functional/mathematical (no code, no source excerpts);
   `tools/oracle/` is original hook-based observation of the public Diffusers API; source
@@ -129,7 +129,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## G3a — Tolerance amendments before freeze
 
-- **Status:** todo · **Role:** Codex research session (same G3 context) ·
+- **Status:** needs-user (tolerance freeze) · **Role:** Codex research session (same G3 context) ·
   **Branch:** `spike/g3a` (worktree `../worktrees/resut-engine-g3`)
 - **Decision (user, 2026-12-06):** freeze with amendments 1–3 from the G3 review.
 - **Do:**
@@ -147,10 +147,24 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   bump if needed), `docs/validation/G3-reference.md`, sessions entry with handoff hashes.
 - **Acceptance:** deterministic replay still byte-identical; status `needs-user` for the
   freeze; sanitization rules unchanged.
+- **Candidate:** `d606bde860b9ae2db9fc76e59a9ee61ee2e57594`.
+  The review revision selects the Z-Image BF16-cast reference and derives
+  each proposed trajectory bar from its own model, case and stage.
+  Pure regeneration over the two independent MPS sweeps matched the two
+  indexes, four noise fixtures and the TOML byte-for-byte. The archived
+  sweeps match all 18 tensor and PNG pairs. All 57 gating stage tables,
+  three informational stage tables and 18 `pending-g5` entries were checked.
+  The tolerance freeze awaits the decision owner.
+
+- **Claude review (2026-12-06), candidate `ce9c36e`:** amendments 1–3 done; re-review of the
+  fix pass confirmed per-case bars (e.g. FLUX final image: pear 0.054, boat 0.029, pitcher
+  0.133; previously pooled 0.133 for all) and the documented Z-Image precision decision
+  (BF16-cast transformer as the MOD-004 reference, all-FP32 run as witness; rationale in
+  `G3-reference.md`). Replay byte-identical. Approve; freeze is the user's decision.
 
 ## R1 — Block-level model specs for implementation
 
-- **Status:** todo (after G3a) · **Role:** Codex research session · **Branch:** `spike/r1`
+- **Status:** review · **Role:** Codex research session · **Branch:** `spike/r1`
 - **Outcome:** sanitized functional/mathematical specs sufficient for an implementer who
   never sees reference source: per block attention (head layout, QK norm, RoPE
   application), modulation/conditioning, normalizations, MLP/activation, residual
@@ -161,8 +175,22 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Acceptance:** Claude sanitization review (math and contracts only; no code,
   pseudocode transliteration or copied comments); every checkpoint tensor in both bundles is
   mapped to a role or explicitly marked unused.
+- **Candidate:** `801c161467baa823f9ed887b19a83f79a982b6f8`.
+  The revised R1 spec removes the target-source pointer and describes the
+  G3a BF16-cast reference. The pure audit covered 2,130 checkpoint tensor
+  entries. The MPS model tier checked 17 fixed-input blocks across the
+  recorded runs, including the revised Z-Image probe at the first pear
+  denoiser call. Independent regeneration matched the six block files and
+  the revised index byte-for-byte. Claude's renewed sanitization review
+  is pending. [R1 findings](docs/validation/R1-block-reference.md).
+
+- **Claude review (2026-12-06), candidate `ce50c9a`:** sanitization **approved** for
+  implementation use. Specs are prose and equations; tensor-role tables come from Safetensors
+  headers (2,130 entries, every one assigned a role or marked unused); links go only to model
+  cards, configs, the paper and public API docs. The target-source pointer was removed and
+  the Z-Image spec aligned with the BF16 reference. 17 isolated block replays matched.
 
 ## Next after the gates
 
-G4 (CLI/IPC/job/evidence contracts) and the first BF16 pipeline (G5) are planned after the
-user reviews G0–G3 results.
+G4 (CLI/IPC/job/evidence contracts) and the first BF16 pipeline (G5) follow
+the G3a tolerance decision and applicable R1 handoff approval.

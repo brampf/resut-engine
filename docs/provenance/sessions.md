@@ -190,3 +190,187 @@ remain in the research and ignored evidence locations recorded above.
 | `tools/oracle/reference.py` | `5b74ad15076179f10cea75ce1276621d3df3f53c522019111cf86009f29efc7c` |
 | `tools/oracle/requirements.txt` | `16871e25c2d9a74ca04895fbfa74e0648dcdcaef469063670cc14996a11df580` |
 | `tools/oracle/summarize.py` | `eac5d93b23523391a99285e516e092c7e07e6d1a870a062cdb0effad36727f0e` |
+
+## 2026-12-06 — G3a research amendment
+
+- **Session ID.** `g3a-research-2026-12-06`, continuing the G3 research context.
+- **Role and scope.** Researcher/specifier on `spike/g3a` from
+  `e4d40d43c6334fd7f59b31fb68f306d88e4b33fe`. The user authorized
+  G3 review amendments 1–3 and unsandboxed MPS execution. The output
+  covers three-case reference evidence, explicit stage inputs and a
+  revised tolerance proposal for the decision owner.
+- **Inputs.** User direction, AGENTS.md, PLAN and recorded G3 review,
+  the approved clean-room process, the G3 oracle/model specs and
+  verification strategy, and the local research skill. Reused the
+  G3 cached checkpoints at their recorded revisions, Diffusers
+  `0.37.1` at `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6`,
+  Transformers `4.57.6`, and the audited PyTorch `2.10.0` arm64 build.
+  The scheduler probe compared the pinned public scheduler with the
+  existing sanitized shift equations. Earlier target-source access
+  is recorded in G3. R1 preparatory source and header reads belong
+  to the R1 record.
+- **Effective access and exposure.** The host was unsandboxed throughout
+  G3a. Writes stayed within this worktree and its Git metadata, the
+  `research` workspace and the authorized cache scope. All reference runs
+  used the existing local snapshots offline. System settings and global
+  configuration were untouched. No new incidental exposure was observed.
+- **Local evidence.** `artifacts/g3a/manifest.json` SHA-256
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`
+  binds the primary run. The original G3 evidence remains separately
+  identified above. The boundary probe and stock-process diagnostic
+  receipts remain in `research/g3a/`.
+
+### G3a outgoing candidate SHA-256
+
+Candidate `614ad227d061720e15d2e5d86550c9496c794c37`. The full independent replay matched the six
+tracked fixture files, the proposed tolerance file, and all 18 data
+and image pairs. Renewal of the applicable approvals is pending.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/validation/G3-reference.md` | `fae1e0ae7e35e4a4b3eaddc29ba635aa40b8fe8fdf21faf9224232672c3f2d62` |
+| `docs/validation/tolerances-proposed.toml` | `23c897477c7dd8b18f1210b63402da63214fc55f6d10f92e9f55e5cc8974f877` |
+| `tools/oracle/reference.py` | `3814695d40cea5bcdf6ebb0684cbc9e60a8a36dbf3b999abf403afba97541705` |
+| `tools/oracle/summarize.py` | `26eca44cad759d0f92a59aa67318738f5c432ae6929af8030aacde7e1ccde099` |
+| `tests/fixtures/reference/flux2-klein-4b-boat-noise.bin` | `ea0d57ffb95dd205c3610161bc662af0780ef4fe605333c723f94e739b4b44e1` |
+| `tests/fixtures/reference/flux2-klein-4b-pear-noise.bin` | `ef1ba1f71a12d91908eb4a468d34b22ee1ad022544bd36ab6e9c6adbfc61b0c3` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `0345fa0449b8b39cecb3e8c5149f3458617dc2a091f1218da483fd34d078a830` |
+| `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
+| `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
+| `tests/fixtures/reference/z-image-turbo.json` | `c7bc38e71e664dde516b8e7c255f0d1eb073b8f3f69788818e9359f535498fe6` |
+
+## 2026-12-06 — R1 block contracts
+
+- **Session ID.** `r1-research-2026-12-06`, continuing the G3a research context.
+- **Role and scope.** Researcher/specifier on `spike/r1` from the completed
+  G3a status commit `30485c9dcb0a0ce6585ab9aa5ab5fa84f4a9ff41`.
+  The work describes both checkpoints' text-to-image block contracts,
+  audits checkpoint headers and captures fixed-input block evidence.
+- **Inputs.** User direction, AGENTS.md, PLAN, approved clean-room process,
+  G3/G3a sanitized specs, verification strategy and G3a pear observations.
+  External inputs were the two pinned Hub metadata and configuration sets,
+  their Safetensors headers, the pinned Z-Image paper landing page and
+  bounded reference-source reads in the research context. The source
+  reads covered Diffusers transformer blocks, rotary/time and normalization
+  operators, VAE decoder residual/attention/upsampling, FLUX single-file
+  conversion, and pipeline stage calls at `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6`
+  and Qwen3 block/tap definitions at Transformers `4.57.6`.
+  The source receipt is `research/r1/source-inputs.sha256`, digest
+  `5c936e8d576f0b6d421847111e319f594a5771fc92a2d186f8b6e10d4e0986ec`.
+- **Effective access and exposure.** Unsandboxed by the user's decision for
+  the MPS runs. Writes stayed in the worktree and its Git metadata,
+  `research` and the authorized cache scope. All weights used by the
+  probes were read offline from the existing pinned snapshots. The
+  separate publisher FLUX header was retrieved in bounded ranges with
+  no weight payload downloaded. System settings and global configuration
+  were untouched. No new incidental exposure was observed. Source
+  materials and the research observer stay in the research context.
+- **Local evidence.** `artifacts/r1/flux2-klein-4b/manifest.json` digest
+  `6e721de3317f379dd12db0c277b85a36e4b69784251aae91a83f3ea5a65a9cfa` and
+  `artifacts/r1/z-image-turbo/manifest.json` digest
+  `5a77192e9b02fedb70094f552f148109bcd5489021c07f3af5a2a621631994e9`
+  bind the six ignored block tensor files. The serialized header and
+  source receipts and probe logs are under `research/r1/`.
+
+### R1 outgoing candidate SHA-256
+
+Candidate `98dd4fa6b5766ae42d5b220994902d0567157446`. Header coverage and
+fixed-input MPS checks passed. Independent regeneration matched both
+block manifests and all six full block tensor files. Claude's independent
+sanitization review and implementation receipt are pending.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/specs/z-image-turbo.md` | `3f2393fca28d37742d2dec92a14aaef669db891c8b7cf09ba37aeecc8910ef4a` |
+| `docs/validation/R1-block-reference.md` | `ee3a9fe10d93fecac1762fadba6a5f0c0ce5e61a0790de32d8275998f709a94c` |
+| `tests/fixtures/r1/block-inputs.json` | `46b1d5b33b54bb3b8b9357d894277018c9171229a638820cd56e5891669652cd` |
+
+## 2026-12-06 — G3a review revision
+
+- **Session and role.** `g3a-r1-review-revision-2026-12-06`, continuing
+  the research/specifier context on `spike/g3a` from
+  `30485c9dcb0a0ce6585ab9aa5ab5fa84f4a9ff41`.
+- **Inputs.** User and reviewer directions, AGENTS.md, PLAN, approved
+  clean-room process, MOD-004/005, OPT-002, RUN-004, verification strategy,
+  and the pinned G3a oracle's existing captures and image review. No new
+  upstream source or model assets were acquired for G3a.
+- **Effective access and exposure.** The run was unsandboxed by user
+  decision. Writes stayed within the worktree and its Git metadata and
+  the authorized research directory. No system settings changed. No
+  additional target-source access or accidental exposure was observed.
+- **Replay.** Pure regeneration over the primary and independently
+  regenerated MPS observations reproduced the per-case TOML and all six
+  tracked fixture files byte-for-byte. Both 62-file manifests were checked
+  and all 18 tensor and PNG pairs matched. Primary manifest SHA-256
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
+  replay manifest SHA-256
+  `2f35b67b566b322ca77f7de223eabfa32f5a5b91fe4adbae117e205bc2481264`.
+  The per-case verification receipt is in `research/g3a/`.
+
+### G3a revised outgoing candidate SHA-256
+
+Candidate `d606bde860b9ae2db9fc76e59a9ee61ee2e57594`. The user delegated the reference precision
+decision. The tolerance proposal remains pending the user's freeze.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/specs/z-image-turbo.md` | `19854cc273f0e5098a9fc99c349637a5da37092477520410a63a67e717dea1fd` |
+| `docs/validation/G3-reference.md` | `a290c93c9231eb23c5c71019e830ab17ae5bd9b4f1151cfdb508044b7a5f0ccb` |
+| `docs/validation/tolerances-proposed.toml` | `b8a9ee7c909e91c4969c82a89971fa5cadd05768ae5d6b4aeb3b660972431143` |
+| `docs/validation/verification-strategy.md` | `ff407cc6be0398df7fa672cd0ccfe26285c890feabaae11c2f7a1573fb278ee0` |
+| `tools/oracle/reference.py` | `3814695d40cea5bcdf6ebb0684cbc9e60a8a36dbf3b999abf403afba97541705` |
+| `tools/oracle/summarize.py` | `bb098f713c7dc5c01ede089e785cdd721823a1145f59d33dd5c0dc87fd0ea9c6` |
+| `tests/fixtures/reference/flux2-klein-4b-boat-noise.bin` | `ea0d57ffb95dd205c3610161bc662af0780ef4fe605333c723f94e739b4b44e1` |
+| `tests/fixtures/reference/flux2-klein-4b-pear-noise.bin` | `ef1ba1f71a12d91908eb4a468d34b22ee1ad022544bd36ab6e9c6adbfc61b0c3` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+| `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
+| `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
+| `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |
+
+## 2026-12-06 — R1 review revision
+
+- **Session and role.** `g3a-r1-review-revision-2026-12-06`, continuing
+  the research/specifier context on `spike/r1`. The candidate merges
+  revised G3a head `ce9c36e` into the prior R1 head `3ef93c6`.
+- **Inputs.** User and reviewer directions, AGENTS.md, PLAN, approved
+  clean-room process, the revised G3a report and pear observations,
+  prior R1 research probes and checkpoint header receipts, and the same
+  pinned local model snapshots and oracle environment. No new upstream
+  source inspection or download was needed.
+- **Effective access and exposure.** The MPS probe ran unsandboxed by
+  user decision, with CPU fallback disabled and the cache read offline.
+  Writes stayed in the worktree and its Git metadata and the research
+  directory. No system settings changed. The target-source pointer
+  flagged in the prior Z-Image handoff was removed. No additional
+  accidental exposure was observed.
+- **Local evidence and replay.** Under `artifacts/r1-bf16/`, the retained
+  FLUX manifest SHA-256 is
+  `6e721de3317f379dd12db0c277b85a36e4b69784251aae91a83f3ea5a65a9cfa`
+  and the revised Z-Image manifest SHA-256 is
+  `06d89b77d40b68da57a998b073d8a53d4d7b2722d9a66979b88fea7fa8820e25`.
+  These manifests bind the six block tensor files. The independent runs
+  matched both manifests and all six files. Auditing the replay files
+  reproduced the tracked index byte-for-byte. The updated probes and
+  Z-Image replay logs are in `research/r1/`.
+
+### R1 revised outgoing candidate SHA-256
+
+Candidate `801c161467baa823f9ed887b19a83f79a982b6f8`. The revised R1 spec hash below supersedes the
+G3a Z-Image stage spec hash for this branch. Other inherited G3a handoff
+hashes apply unchanged. Renewed sanitization review is pending.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/specs/z-image-turbo.md` | `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d` |
+| `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
+| `tests/fixtures/r1/block-inputs.json` | `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68` |
