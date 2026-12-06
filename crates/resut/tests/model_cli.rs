@@ -10,6 +10,9 @@ use resut_contracts::{
 use resut_model_store::{MODEL, REVISION};
 use serde_json::Value;
 
+const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
+const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+
 fn cli() -> Command {
     Command::new(env!("CARGO_BIN_EXE_resut"))
 }
@@ -224,6 +227,147 @@ fn missing_shard_is_a_machine_integrity_error_with_logical_asset_path() {
             .contains(base.to_str().unwrap())
     );
     assert!(!root.join("models/flux2-klein-4b").join(REVISION).exists());
+}
+
+#[test]
+fn offline_catalog_pages_both_pinned_bundles() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join("store");
+    let run = |args: &[&str]| {
+        cli()
+            .args(args)
+            .arg("--store-root")
+            .arg(&root)
+            .arg("--json")
+            .output()
+            .unwrap()
+    };
+    let all = reply(run(&["model", "list"]));
+    let models = all["models"].as_array().unwrap();
+    assert_eq!(models.len(), 2);
+    for (model, (id, revision)) in models
+        .iter()
+        .zip([(MODEL, REVISION), (Z_MODEL, Z_REVISION)])
+    {
+        assert_eq!(model["model"], id);
+        assert_eq!(model["revision"], revision);
+        assert_eq!(model["state"], "absent");
+        assert_eq!(model["store_bytes"], 0);
+    }
+
+    let first = reply(run(&["model", "list", "--limit", "1"]));
+    let cursor = first["next_cursor"].as_str().unwrap();
+    assert_eq!(first["models"], serde_json::json!([models[0]]));
+    let second = reply(run(&["model", "list", "--limit", "1", "--cursor", cursor]));
+    assert_eq!(second["models"], serde_json::json!([models[1]]));
+    assert!(second["next_cursor"].is_null());
+
+    let inspected = reply(run(&[
+        "model",
+        "inspect",
+        Z_MODEL,
+        "--revision",
+        Z_REVISION,
+    ]));
+    validate_value("model-manifest", &inspected["manifest"]);
+    assert_eq!(inspected["manifest"]["license"], "Apache-2.0");
+    assert_eq!(inspected["manifest"]["files"].as_array().unwrap().len(), 19);
+    assert_eq!(inspected["model"], models[1]);
+    assert!(!root.exists());
+}
+
+#[test]
+#[ignore = "requires captured G6a CLI JSON from the pinned cache acceptance run"]
+fn z_image_bundle_outputs() {
+    let evidence = std::env::var_os("RESUT_G6A_EVIDENCE").expect("path to the acceptance receipts");
+    let read = |name| fs::read(Path::new(&evidence).join(format!("{name}.json"))).unwrap();
+    let read_reply = |name| {
+        let bytes = read(name);
+        let value = validate("ipc-response", &bytes);
+        let _: IpcResponse = decode_object(&bytes).unwrap();
+        let reply = value["reply"].clone();
+        if let Some(manifest) = reply.get("manifest").filter(|manifest| !manifest.is_null()) {
+            validate_value("model-manifest", manifest);
+        }
+        reply
+    };
+
+    let empty = read_reply("before-list");
+    assert_eq!(empty["models"][0]["model"], MODEL);
+    assert_eq!(empty["models"][1]["model"], Z_MODEL);
+    for model in empty["models"].as_array().unwrap() {
+        assert_eq!(model["state"], "absent");
+        assert_eq!(model["store_bytes"], 0);
+    }
+    let expected = read_reply("expected");
+    let imported = read_reply("imported");
+    assert_eq!(expected["manifest"], imported["manifest"]);
+    assert_eq!(imported["model"]["state"], "absent");
+    assert_eq!(imported["model"]["store_bytes"], 32_848_305_533u64);
+    let interrupted = read_reply("interrupted-list");
+    assert_eq!(interrupted["models"][0], empty["models"][0]);
+    assert_eq!(interrupted["models"][1], imported["model"]);
+
+    let converted = read_reply("converted");
+    assert_eq!(converted, read_reply("inspected"));
+    let manifest: ModelManifest = serde_json::from_value(converted["manifest"].clone()).unwrap();
+    let conversion = manifest.conversion.unwrap();
+    assert_eq!(conversion.format.as_str(), "mlx-safetensors");
+    assert_eq!(conversion.revision.get(), 2);
+    assert_eq!(conversion.files.len(), 6);
+    assert_eq!(
+        conversion
+            .files
+            .iter()
+            .map(|file| file.tensors.len())
+            .sum::<usize>(),
+        1045
+    );
+    let converted_bytes: u64 = conversion
+        .files
+        .iter()
+        .map(|file| file.size_bytes.get())
+        .sum();
+    assert_eq!(
+        converted["model"]["store_bytes"],
+        32_848_305_533 + converted_bytes
+    );
+    assert_eq!(converted["model"]["state"], "available");
+    let z_only = read_reply("z-only-list");
+    assert_eq!(z_only["models"][0], empty["models"][0]);
+    assert_eq!(z_only["models"][1], converted["model"]);
+
+    let both = read_reply("final-list");
+    assert_eq!(both["models"][0]["state"], "available");
+    assert_eq!(both["models"][0]["store_bytes"], 30_058_708_839u64);
+    assert_eq!(both["models"][1], converted["model"]);
+    let flux = read_reply("flux-compat");
+    assert_eq!(flux["model"], both["models"][0]);
+    assert_eq!(flux["manifest"]["conversion"]["revision"], 1);
+    assert_eq!(
+        read_reply("paged-flux")["models"],
+        serde_json::json!([both["models"][0]])
+    );
+    assert_eq!(
+        read_reply("paged-z")["models"],
+        serde_json::json!([both["models"][1]])
+    );
+
+    for (name, reason) in [
+        ("missing", "required file is missing"),
+        ("mismatched", "shape does not match the pinned checkpoint"),
+        ("corrupt", "SHA-256 mismatch"),
+    ] {
+        let bytes = read(name);
+        let value = validate("structured-error", &bytes);
+        let failure: StructuredError = decode_object(&bytes).unwrap();
+        assert_eq!(failure.code, ErrorCode::IntegrityFailed);
+        assert_eq!(
+            value["context"]["field"],
+            "text_encoder/model-00001-of-00003.safetensors"
+        );
+        assert!(failure.message.as_str().contains(reason));
+    }
 }
 
 #[test]

@@ -29,7 +29,7 @@ comparisons below support attribution, with limits recorded separately.
 | FLUX | Pipeline and scheduler configuration, `model_index.json` and `scheduler/`. | Apache-2.0 per [bundle grant][flux-license]. The [index][flux-index] identifies the external pipeline classes. |
 | Z | Transformer, `transformer/`, three shards. | Apache-2.0 per [publisher card][z-card] and [component index][z-index]. |
 | Z | Qwen3 text encoder, `text_encoder/`, three shards. | Apache-2.0 per [publisher card][z-card] and [Qwen license][qwen-license]. Key dimensions match Qwen3-4B and two published shard digests match. The third differs. See [configuration][z-te]. |
-| Z | Tokenizer, `tokenizer/`, including tokenizer configuration. | Apache-2.0 per [publisher card][z-card]. All four listed tokenizer files share published Git blob IDs with the pinned Qwen release. Preserve [Qwen attribution][qwen-license]. |
+| Z | Tokenizer, `tokenizer/`, including tokenizer configuration. | Apache-2.0 per [publisher card][z-card]. All four listed files share published Git blob IDs with the pinned Qwen release. The Git identity for `tokenizer.json` identifies its LFS pointer. The store verifies that file's payload against the LFS SHA-256. Preserve [Qwen attribution][qwen-license]. |
 | Z | VAE, `vae/`. | Apache-2.0 per [publisher card][z-card], with corroboration from [FLUX.1-schnell metadata][flux1-api]. The Z VAE weight file and the BFL VAE weight file share the published LFS SHA-256 `f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3`. The shipped config is [Z-specific][z-vae] and differs from the BFL config blob. |
 | Z | Pipeline and scheduler configuration, `model_index.json` and `scheduler/`. | Apache-2.0 per [publisher card][z-card]. The [index][z-index] identifies the external pipeline classes. |
 
@@ -41,6 +41,11 @@ distribution conditions in §4 and the trademark boundary in §6.
 These findings apply to these revisions. FLUX.2 9B and dev variants have
 separate terms. The FLUX.2 publisher's autoencoder statement does not extend
 Apache-2.0 to those transformers. [Apache-2.0 text][apache], [BFL documentation][bfl-docs].
+
+G6a registers the 19-file Z-Image-Turbo bundle under its recorded Apache-2.0
+license. The store uses the pinned [asset receipt](../../crates/model-store/src/z-image-assets.json)
+and copies the assets only from an explicitly supplied local directory.
+The store and conversion use the existing Rust dependencies.
 
 ## Candidate software
 

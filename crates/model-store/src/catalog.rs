@@ -6,11 +6,52 @@ use resut_contracts::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
-pub const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
-pub const CACHE_REPOSITORY: &str = "models--black-forest-labs--FLUX.2-klein-4B";
 pub const FORMAT: &str = "mlx-safetensors";
-pub const INDEX: &str = "text_encoder/model.safetensors.index.json";
+const TEXT_INDEX: &str = "text_encoder/model.safetensors.index.json";
+
+pub(crate) struct Bundle {
+    pub model: &'static str,
+    pub revision: &'static str,
+    pub pipeline: &'static str,
+    pub cache_repository: &'static str,
+    pub conversion_revision: u64,
+    license: &'static str,
+    receipt: &'static [u8],
+    roles: &'static str,
+    indexes: &'static [&'static str],
+    cast_component: Option<ComponentRole>,
+}
+
+pub(crate) static FLUX: Bundle = Bundle {
+    model: "black-forest-labs/FLUX.2-klein-4B",
+    revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+    pipeline: "flux2-klein-4b",
+    cache_repository: "models--black-forest-labs--FLUX.2-klein-4B",
+    conversion_revision: 1,
+    license: "Apache-2.0",
+    receipt: include_bytes!("flux-assets.json"),
+    roles: include_str!("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
+    indexes: &[TEXT_INDEX],
+    cast_component: None,
+};
+
+static Z_IMAGE: Bundle = Bundle {
+    model: "Tongyi-MAI/Z-Image-Turbo",
+    revision: "f332072aa78be7aecdf3ee76d5c247082da564a6",
+    pipeline: "z-image-turbo",
+    cache_repository: "models--Tongyi-MAI--Z-Image-Turbo",
+    conversion_revision: 2,
+    license: "Apache-2.0",
+    receipt: include_bytes!("z-image-assets.json"),
+    roles: include_str!("../../../docs/specs/z-image-turbo-tensor-roles.tsv"),
+    indexes: &[
+        TEXT_INDEX,
+        "transformer/diffusion_pytorch_model.safetensors.index.json",
+    ],
+    cast_component: Some(ComponentRole::Transformer),
+};
+
+pub(crate) const BUNDLES: &[&Bundle] = &[&FLUX, &Z_IMAGE];
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -28,23 +69,33 @@ pub(crate) struct Asset {
 pub(crate) struct TensorSpec {
     pub tensor: Tensor,
     pub active: bool,
+    pub cast_to_bf16: bool,
+}
+
+impl TensorSpec {
+    pub fn converted_dtype(&self) -> DType {
+        if self.cast_to_bf16 {
+            DType::Bf16
+        } else {
+            self.tensor.dtype
+        }
+    }
 }
 
 pub(crate) struct Catalog {
+    pub bundle: &'static Bundle,
     pub assets: Vec<Asset>,
 }
 
 impl Catalog {
-    pub fn pinned() -> Self {
+    pub fn pinned(bundle: &'static Bundle) -> Self {
         #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         struct Receipt {
             assets: Vec<Asset>,
         }
-        let Receipt { mut assets } =
-            decode_object(include_bytes!("flux-assets.json")).expect("pinned asset receipt");
-        let roles = include_str!("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv");
-        for line in roles.lines().skip(1) {
+        let Receipt { mut assets } = decode_object(bundle.receipt).expect("pinned asset receipt");
+        for line in bundle.roles.lines().skip(1) {
             let [path, name, dtype, shape, usage, _] = line
                 .split('\t')
                 .collect::<Vec<_>>()
@@ -76,31 +127,44 @@ impl Catalog {
                 "unused" => false,
                 _ => panic!("unknown tensor usage"),
             };
+            let cast_to_bf16 =
+                active && bundle.cast_component == Some(asset.role) && dtype == DType::F32;
             assert!(
                 asset
                     .tensors
-                    .insert(name.into(), TensorSpec { tensor, active })
+                    .insert(
+                        name.into(),
+                        TensorSpec {
+                            tensor,
+                            active,
+                            cast_to_bf16
+                        }
+                    )
                     .is_none()
             );
         }
-        Self { assets }
+        Self { bundle, assets }
     }
 
     pub fn manifest(&self) -> ModelManifest {
         ModelManifest {
             manifest_revision: Revision1::V1,
-            model: ModelId::new(MODEL.into()).unwrap(),
-            upstream_repository: ModelId::new(MODEL.into()).unwrap(),
-            revision: GitHash::new(REVISION.into()).unwrap(),
-            license: Message::new("Apache-2.0".into()).unwrap(),
-            pipeline: Identifier::new("flux2-klein-4b".into()).unwrap(),
+            model: ModelId::new(self.bundle.model.into()).unwrap(),
+            upstream_repository: ModelId::new(self.bundle.model.into()).unwrap(),
+            revision: GitHash::new(self.bundle.revision.into()).unwrap(),
+            license: Message::new(self.bundle.license.into()).unwrap(),
+            pipeline: Identifier::new(self.bundle.pipeline.into()).unwrap(),
             pipeline_revision: Positive::new(1).unwrap(),
             files: self.assets.iter().map(Asset::original_file).collect(),
             conversion: None,
         }
     }
 
-    pub fn index_matches(&self, bytes: &[u8]) -> crate::Result<()> {
+    pub fn is_index(&self, path: &str) -> bool {
+        self.bundle.indexes.contains(&path)
+    }
+
+    pub fn index_matches(&self, path: &str, bytes: &[u8]) -> crate::Result<()> {
         #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         struct Index {
@@ -111,42 +175,51 @@ impl Catalog {
         #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         struct Metadata {
-            total_parameters: u64,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            total_parameters: Option<u64>,
             total_size: u64,
         }
 
         let index: Index =
-            decode_object(bytes).map_err(|error| crate::Failure::integrity(INDEX, error))?;
+            decode_object(bytes).map_err(|error| crate::Failure::integrity(path, error))?;
+        let (directory, _) = path.rsplit_once('/').expect("component index path");
         let mut names = BTreeSet::new();
         let mut total_parameters = 0;
-        for asset in self
-            .assets
-            .iter()
-            .filter(|asset| asset.role == ComponentRole::TextEncoder)
-        {
+        let mut total_size = 0;
+        for asset in &self.assets {
+            let (parent, shard) = asset.path.rsplit_once('/').unwrap_or(("", &asset.path));
+            if parent != directory {
+                continue;
+            }
             for (name, spec) in &asset.tensors {
-                let shard = asset
-                    .path
-                    .strip_prefix("text_encoder/")
-                    .expect("text encoder path");
                 if !names.insert(name)
                     || index.weight_map.get(name).map(String::as_str) != Some(shard)
                 {
                     return Err(crate::Failure::integrity(
-                        INDEX,
+                        path,
                         format!("expected tensor {name} in {shard}"),
                     ));
                 }
-                debug_assert_eq!(spec.tensor.dtype, DType::Bf16);
-                total_parameters += spec.tensor.shape.iter().map(|n| n.get()).product::<u64>();
+                let parameters = spec.tensor.shape.iter().map(|n| n.get()).product::<u64>();
+                let width = match spec.tensor.dtype {
+                    DType::Bf16 => 2,
+                    DType::F32 => 4,
+                    DType::I64 => 8,
+                    _ => unreachable!("pinned index dtype"),
+                };
+                total_parameters += parameters;
+                total_size += parameters * width;
             }
         }
         if names.len() != index.weight_map.len()
-            || index.metadata.total_parameters != total_parameters
-            || index.metadata.total_size != total_parameters * 2
+            || index
+                .metadata
+                .total_parameters
+                .is_some_and(|count| count != total_parameters)
+            || index.metadata.total_size != total_size
         {
             return Err(crate::Failure::integrity(
-                INDEX,
+                path,
                 "mismatched tensor index totals",
             ));
         }
@@ -173,7 +246,13 @@ impl Asset {
                 .tensors
                 .values()
                 .filter(|spec| !active_only || spec.active)
-                .map(|spec| spec.tensor.clone())
+                .map(|spec| {
+                    let mut tensor = spec.tensor.clone();
+                    if active_only {
+                        tensor.dtype = spec.converted_dtype();
+                    }
+                    tensor
+                })
                 .collect(),
         }
     }
@@ -190,44 +269,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_matches_approved_checkpoint_receipt() {
+    fn catalogs_match_approved_checkpoint_receipts() {
         let handoff: Value =
             decode_object(include_bytes!("../../../docs/specs/checkpoint-assets.json")).unwrap();
-        let flux = &handoff["flux2-klein-4b"];
-        let catalog = Catalog::pinned();
-        assert_eq!(flux["repository"], MODEL);
-        assert_eq!(flux["revision"], REVISION);
-        assert_eq!(catalog.assets.len(), 18);
-        assert_eq!(
-            catalog.assets.iter().map(|asset| asset.bytes).sum::<u64>(),
-            15_980_131_745
-        );
-        for asset in catalog
-            .assets
-            .iter()
-            .filter(|asset| !asset.tensors.is_empty())
-        {
-            let receipt = &flux["assets"][&asset.path];
-            assert_eq!(receipt["bytes"], asset.bytes);
-            assert_eq!(receipt["sha256"], asset.sha256.as_str());
-            assert_eq!(receipt["tensors"], asset.tensors.len());
+        for (bundle, file_count, bytes, shards, casts) in [
+            (&FLUX, 18, 15_980_131_745, 4, 0),
+            (&Z_IMAGE, 19, 32_848_305_533, 6, 521),
+        ] {
+            let receipt = &handoff[bundle.pipeline];
+            let catalog = Catalog::pinned(bundle);
+            assert_eq!(receipt["repository"], bundle.model);
+            assert_eq!(receipt["revision"], bundle.revision);
+            assert_eq!(catalog.assets.len(), file_count);
+            assert_eq!(
+                catalog.assets.iter().map(|asset| asset.bytes).sum::<u64>(),
+                bytes
+            );
+            for asset in catalog
+                .assets
+                .iter()
+                .filter(|asset| !asset.tensors.is_empty())
+            {
+                let expected = &receipt["assets"][&asset.path];
+                assert_eq!(expected["bytes"], asset.bytes);
+                assert_eq!(expected["sha256"], asset.sha256.as_str());
+                assert_eq!(expected["tensors"], asset.tensors.len());
+            }
+            assert_eq!(
+                catalog
+                    .assets
+                    .iter()
+                    .filter(|asset| asset.has_active_tensors())
+                    .count(),
+                shards
+            );
+            let specs = || {
+                catalog
+                    .assets
+                    .iter()
+                    .flat_map(|asset| asset.tensors.values())
+            };
+            assert_eq!(
+                receipt["counts"]["active"],
+                specs().filter(|spec| spec.active).count()
+            );
+            assert_eq!(
+                receipt["counts"]["unused"],
+                specs().filter(|spec| !spec.active).count()
+            );
+            assert_eq!(specs().filter(|spec| spec.cast_to_bf16).count(), casts);
+            assert!(
+                specs()
+                    .filter(|spec| spec.active)
+                    .all(|spec| spec.converted_dtype() == DType::Bf16)
+            );
         }
-        assert_eq!(
-            catalog
-                .assets
-                .iter()
-                .filter(|asset| asset.has_active_tensors())
-                .count(),
-            4
-        );
-        assert_eq!(
-            catalog
-                .assets
-                .iter()
-                .flat_map(|asset| asset.tensors.values())
-                .filter(|spec| spec.active)
-                .count(),
-            609
-        );
     }
 }

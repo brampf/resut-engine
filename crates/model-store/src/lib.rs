@@ -1,4 +1,4 @@
-//! Offline store and converter for the pinned FLUX.2 Klein 4B bundle.
+//! Offline store and converter for pinned model bundles.
 #![forbid(unsafe_code)]
 
 mod catalog;
@@ -12,7 +12,8 @@ use resut_contracts::{
     Command, ErrorCode, ErrorContext, IpcResponse, Message, Revision1, StructuredError,
 };
 
-pub use catalog::{MODEL, REVISION};
+pub const MODEL: &str = catalog::FLUX.model;
+pub const REVISION: &str = catalog::FLUX.revision;
 pub use store::ReadLease;
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -101,14 +102,19 @@ pub fn default_root(home: &Path) -> PathBuf {
     home.join("Library/Application Support/de.brampf.resut.engine")
 }
 
-/// Locate the pinned entry. Callers must verify the store before loading assets.
+/// Locate the original runtime profile's pinned entry. Verify it before loading assets.
 pub fn pinned_entry_path(root: &Path) -> PathBuf {
-    root.join("models").join(store::PIPELINE_DIR).join(REVISION)
+    root.join("models")
+        .join(catalog::FLUX.pipeline)
+        .join(REVISION)
 }
 
-/// Run one G5a model command under the store lock. Network and GPU access are
+/// Run one offline model command under the store lock. Network and GPU access are
 /// outside this crate. The caller supplies the per-user data root.
 pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
-    let catalog = catalog::Catalog::pinned();
-    store::execute(root, &catalog, command)
+    let catalogs: Vec<_> = catalog::BUNDLES
+        .iter()
+        .map(|bundle| catalog::Catalog::pinned(bundle))
+        .collect();
+    store::execute(root, &catalogs, command)
 }

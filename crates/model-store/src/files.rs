@@ -16,7 +16,7 @@ use rustix::{
 
 use crate::{
     Failure, Result,
-    catalog::{Asset, CACHE_REPOSITORY, REVISION},
+    catalog::{Asset, Bundle},
 };
 
 const DIRECTORY_FLAGS: OFlags = OFlags::RDONLY
@@ -339,14 +339,25 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path, bundle: &Bundle) -> Result<Self> {
+        let cache = path.parent().and_then(Path::parent).filter(|repo| {
+            path.parent().and_then(Path::file_name) == Some(OsStr::new("snapshots"))
+                && repo
+                    .file_name()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(|name| name.starts_with("models--"))
+        });
+        if let Some(repo) = cache
+            && (path.file_name() != Some(OsStr::new(bundle.revision))
+                || repo.file_name() != Some(OsStr::new(bundle.cache_repository)))
+        {
+            return Err(Failure::integrity(
+                "directory",
+                "cache repository or snapshot revision does not match the pinned bundle",
+            ));
+        }
         let directory = Directory::absolute(path, false)?
             .ok_or_else(|| Failure::new(ErrorCode::NotFound, "import directory is missing; supply the pinned local snapshot or a complete flat copy"))?;
-        let cache = path.parent().and_then(Path::parent).filter(|repo| {
-            path.file_name() == Some(OsStr::new(REVISION))
-                && path.parent().and_then(Path::file_name) == Some(OsStr::new("snapshots"))
-                && repo.file_name() == Some(OsStr::new(CACHE_REPOSITORY))
-        });
         let blobs = if let Some(repo) = cache {
             Directory::absolute(&repo.join("blobs"), false)?
         } else {

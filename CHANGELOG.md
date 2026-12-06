@@ -16,3 +16,6 @@
 - Added the local `resutd` execution path for FLUX.2 Klein 4B, including
   bounded FIFO admission, model residency, managed PNGs, durable jobs
   and the public generation and job commands.
+- Added offline Z-Image-Turbo import and conversion in the shared model
+  store. The reference conversion records tensor dtypes and rounds the
+  original FP32 transformer to BF16.

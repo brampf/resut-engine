@@ -1,5 +1,4 @@
-//! Bounded Safetensors ingestion for the two pinned checkpoint dtypes.
-//! Payloads stay in their original little-endian representation.
+//! Bounded Safetensors ingestion and little-endian conversion.
 
 use std::{
     collections::BTreeMap,
@@ -24,6 +23,8 @@ const BUFFER_BYTES: usize = 1024 * 1024;
 enum StoredDType {
     #[serde(rename = "BF16")]
     Bf16,
+    #[serde(rename = "F32")]
+    F32,
     #[serde(rename = "I64")]
     I64,
 }
@@ -32,6 +33,7 @@ impl StoredDType {
     fn bytes(self) -> u64 {
         match self {
             Self::Bf16 => 2,
+            Self::F32 => 4,
             Self::I64 => 8,
         }
     }
@@ -39,6 +41,7 @@ impl StoredDType {
     fn contract(self) -> DType {
         match self {
             Self::Bf16 => DType::Bf16,
+            Self::F32 => DType::F32,
             Self::I64 => DType::I64,
         }
     }
@@ -56,6 +59,7 @@ struct TensorRange {
     name: String,
     header: TensorHeader,
     active: bool,
+    cast_to_bf16: bool,
 }
 
 impl TensorRange {
@@ -118,8 +122,17 @@ impl Header {
             let header: TensorHeader = serde_json::from_value(value).map_err(|error| {
                 Failure::integrity(&asset.path, format!("tensor {name}: {error}"))
             })?;
-            if header.dtype.contract() != spec.tensor.dtype {
-                return Err(mismatch("dtype does not match the pinned checkpoint"));
+            let dtype = if active_only {
+                spec.converted_dtype()
+            } else {
+                spec.tensor.dtype
+            };
+            if header.dtype.contract() != dtype {
+                return Err(mismatch(if active_only {
+                    "dtype does not match the pinned conversion"
+                } else {
+                    "dtype does not match the pinned checkpoint"
+                }));
             }
             if !header
                 .shape
@@ -141,6 +154,7 @@ impl Header {
                 name,
                 header,
                 active: spec.active,
+                cast_to_bf16: spec.cast_to_bf16,
             });
         }
         for (name, spec) in &asset.tensors {
@@ -173,19 +187,36 @@ impl Header {
     }
 
     fn converted_json(&self) -> Vec<u8> {
+        #[derive(Serialize)]
+        #[serde(untagged)]
+        enum Entry<'a> {
+            Tensor(TensorHeader),
+            Metadata(BTreeMap<&'a str, &'static str>),
+        }
+
         let mut offset = 0;
         let mut entries = BTreeMap::new();
+        let mut casts = BTreeMap::new();
         for tensor in self.tensors.iter().filter(|tensor| tensor.active) {
-            let end = offset + tensor.bytes();
+            let dtype = if tensor.cast_to_bf16 {
+                casts.insert(tensor.name.as_str(), "F32->BF16");
+                StoredDType::Bf16
+            } else {
+                tensor.header.dtype
+            };
+            let end = offset + tensor.bytes() / tensor.header.dtype.bytes() * dtype.bytes();
             entries.insert(
-                &tensor.name,
-                TensorHeader {
-                    dtype: tensor.header.dtype,
+                tensor.name.as_str(),
+                Entry::Tensor(TensorHeader {
+                    dtype,
                     shape: tensor.header.shape.clone(),
                     data_offsets: [offset, end],
-                },
+                }),
             );
             offset = end;
+        }
+        if !casts.is_empty() {
+            entries.insert("__metadata__", Entry::Metadata(casts));
         }
         let mut json = serde_json::to_vec(&entries).expect("tensor header is serializable");
         let aligned = (8 + json.len()).next_multiple_of(64);
@@ -225,13 +256,13 @@ pub(crate) fn import(
         write(&mut output, &header.length_prefix, &asset.path)?;
         write(&mut output, &header.json, &asset.path)?;
         remaining -= 8 + header.json.len() as u64;
-    } else if asset.path == crate::catalog::INDEX {
+    } else if catalog.is_index(&asset.path) {
         // The size comes from the pinned catalog and was checked on open.
         let mut index = vec![0; asset.bytes as usize];
         input
             .read_exact(&mut index)
             .map_err(|error| asset_error(&asset.path, error))?;
-        catalog.index_matches(&index)?;
+        catalog.index_matches(&asset.path, &index)?;
         write(&mut output, &index, &asset.path)?;
         remaining = 0;
     }
@@ -242,6 +273,7 @@ pub(crate) fn import(
         &asset.path,
         deadline,
         &mut vec![0; BUFFER_BYTES],
+        false,
     )?;
     input.verify(&asset.path, &asset.sha256)
 }
@@ -279,6 +311,7 @@ pub(crate) fn convert(
             &asset.path,
             deadline,
             &mut buffer,
+            tensor.cast_to_bf16,
         )?;
     }
     input.verify(&asset.path, &asset.sha256)?;
@@ -314,6 +347,7 @@ pub(crate) fn verify(
         path,
         deadline,
         &mut vec![0; BUFFER_BYTES],
+        false,
     )?;
     input.verify(path, hash)
 }
@@ -325,6 +359,7 @@ fn transfer(
     path: &str,
     deadline: Deadline,
     buffer: &mut [u8],
+    cast_to_bf16: bool,
 ) -> Result<()> {
     while bytes > 0 {
         deadline.check()?;
@@ -337,10 +372,32 @@ fn transfer(
                 asset_error(path, error)
             }
         })?;
-        write(output, chunk, path)?;
+        let output_bytes = if cast_to_bf16 {
+            cast_f32_to_bf16(chunk)
+        } else {
+            chunk
+        };
+        write(output, output_bytes, path)?;
         bytes -= length as u64;
     }
     Ok(())
+}
+
+fn cast_f32_to_bf16(bytes: &mut [u8]) -> &[u8] {
+    debug_assert_eq!(bytes.len() % 4, 0);
+    for read in (0..bytes.len()).step_by(4) {
+        let bits = u32::from_le_bytes(bytes[read..read + 4].try_into().unwrap());
+        let rounded = if f32::from_bits(bits).is_nan() {
+            // Preserve sign and high payload bits, and quiet the NaN.
+            (bits >> 16) | 0x0040
+        } else {
+            // Add half a BF16 ULP minus one, plus the retained low bit for ties to even.
+            bits.wrapping_add(0x7fff + ((bits >> 16) & 1)) >> 16
+        };
+        let write = read / 2;
+        bytes[write..write + 2].copy_from_slice(&(rounded as u16).to_le_bytes());
+    }
+    &bytes[..bytes.len() / 2]
 }
 
 fn write(output: &mut (impl Write + ?Sized), bytes: &[u8], path: &str) -> Result<()> {
