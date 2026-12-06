@@ -63,7 +63,7 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
     let mut pipeline = None;
     if let Some(root) = Directory::absolute(root, create)? {
         root.require_private()?;
-        store_lock = Some(root.lock(deadline)?);
+        store_lock = Some(root.lock(deadline, mutate)?);
         if create {
             pipeline = Some(
                 root.ensure_private_child("models")?
@@ -92,7 +92,7 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
     let reply = match command {
         Command::ModelList { .. } | Command::ModelInspect { .. } => {
             let (summary, manifest) = if let Some(entry) = &entry {
-                let manifest = read_verified(entry, catalog, &expected, deadline)?;
+                let manifest = read_verified(entry, catalog, &expected, deadline, true)?;
                 (summary(&manifest, true), manifest)
             } else {
                 (summary(&expected, false), expected)
@@ -120,7 +120,7 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
                         deadline,
                     )?;
                 }
-                read_verified(entry, catalog, &expected, deadline)?
+                read_verified(entry, catalog, &expected, deadline, true)?
             } else {
                 import(
                     pipeline.as_ref().expect("import initializes the store"),
@@ -136,7 +136,7 @@ pub(crate) fn execute(root: &Path, catalog: &Catalog, command: Command) -> Resul
         Command::ModelConvert { .. } => {
             let entry = entry.ok_or_else(|| Failure::new(ErrorCode::NotFound, "original bundle is missing; use resut model import with the pinned local snapshot"))?;
             let manifest = if entry.private_child("converted")?.is_some() {
-                read_verified(&entry, catalog, &expected, deadline)?
+                read_verified(&entry, catalog, &expected, deadline, true)?
             } else {
                 convert(&entry, catalog, expected, deadline)?
             };
@@ -289,10 +289,11 @@ fn read_verified(
     catalog: &Catalog,
     expected: &ModelManifest,
     deadline: Deadline,
+    verify_bytes: bool,
 ) -> Result<ModelManifest> {
     validate_original_manifest(entry, expected)?;
     let original = original_dir(entry)?;
-    for asset in &catalog.assets {
+    for asset in catalog.assets.iter().filter(|_| verify_bytes) {
         let mut input = original.read(&asset.path)?;
         safetensors::verify(
             &mut input,
@@ -340,14 +341,18 @@ fn read_verified(
             ));
         }
         let mut input = entry.read(expected_file.path.as_str())?;
-        safetensors::verify(
-            &mut input,
-            expected_file.path.as_str(),
-            size,
-            &file.sha256,
-            Some(asset),
-            deadline,
-        )?;
+        if verify_bytes {
+            safetensors::verify(
+                &mut input,
+                expected_file.path.as_str(),
+                size,
+                &file.sha256,
+                Some(asset),
+                deadline,
+            )?;
+        } else {
+            safetensors::require_size(&input, expected_file.path.as_str(), size)?;
+        }
         expected_files.push(expected_file);
     }
     let mut full_expected = expected.clone();
@@ -415,3 +420,46 @@ fn write_manifest(stage: &Directory, manifest: &ModelManifest) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+/// Holds a shared lease against mutations for a daemon epoch. Inspection reads
+/// metadata; load verification and use of the immutable files share the lease.
+pub struct ReadLease {
+    catalog: Catalog,
+    entry: Option<Directory>,
+    _lock: std::fs::File,
+}
+
+impl ReadLease {
+    pub fn open(root: &Path) -> Result<Self> {
+        let root = Directory::absolute(root, true)?.expect("create opens model root");
+        root.require_private()?;
+        let lock = root.shared_lock()?;
+        let entry = if let Some(models) = root.private_child("models")?
+            && let Some(pipeline) = models.private_child(PIPELINE_DIR)?
+        {
+            pipeline.private_child(REVISION)?
+        } else {
+            None
+        };
+        Ok(Self {
+            catalog: Catalog::pinned(),
+            entry,
+            _lock: lock,
+        })
+    }
+
+    pub fn inspect(&self, verify_bytes: bool) -> Result<(ModelSummary, ModelManifest)> {
+        let expected = self.catalog.manifest();
+        let manifest = match &self.entry {
+            Some(entry) => read_verified(
+                entry,
+                &self.catalog,
+                &expected,
+                Deadline::start(),
+                verify_bytes,
+            )?,
+            None => expected,
+        };
+        Ok((summary(&manifest, self.entry.is_some()), manifest))
+    }
+}

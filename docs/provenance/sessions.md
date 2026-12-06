@@ -508,3 +508,31 @@ It used the verified G5a model store and approved G3a handoff from the
 same checkout. The pipeline and distance calculations were held fixed.
 All trajectory and teacher-forced checks passed for the three FLUX cases.
 [Results](../validation/RESULTS.md).
+
+## 2026-12-06 — G5c local daemon and CLI (IMPLEMENTATION)
+
+- Session `g5c-daemon-cli-2026-12-06`, branch `m/g5c-daemon-cli` from
+  `eb78cd2`. Implemented the public FLUX generation path and ran its own
+  tests. Independent milestone review remains with Claude.
+- The user authorized unsandboxed operation on the reference Apple M5 Pro
+  Mac for Metal access. Project writes used this checkout and temporary
+  test roots under `build/`. The retained G5a model store and G3a handoff
+  were inputs. The session used the pinned native setup and offline Cargo
+  builds. No model downloads occurred.
+- Inputs read or exercised were AGENTS.md, README, PLAN, the requirements,
+  ADRs 0001–0010, public schemas and conformance fixtures, verification
+  and provenance records, existing Engine source and tests, native
+  setup and public binding API signatures, the G1 oversized allocation
+  test, the sanitized FLUX specification and G3a/R1 fixtures, and the
+  G5a converted model and manifests. No research workspace, reference
+  implementation source, or client repository was read.
+
+| Handoff | SHA-256 |
+| --- | --- |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+| `tests/fixtures/r1/block-inputs.json` | `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| Retained G5a `converted/manifest.json` | `7f91bd0b12d4c1736a12b7bded97f258ae05de2014d23227ebb13ef4b2fed420` |
+| `docs/validation/tolerances.toml`, schema 4 | `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2` |
+| `tools/native/inputs.lock` | `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06` |

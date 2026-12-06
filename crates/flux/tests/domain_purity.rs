@@ -1,33 +1,32 @@
 use std::{fs, path::Path};
 
-fn scan(dir: &Path) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            scan(&path);
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-            let source = fs::read_to_string(&path).unwrap().to_ascii_lowercase();
-            for forbidden in [
-                "flux",
-                "klein",
-                "qwen",
-                "z-image",
-                "zimage",
-                "resut_flux",
-                "rotary",
-                "bfloat16",
-                "swiglu",
-                "denoiser",
-                "packed_latent",
-                "rgb",
-                "pixel",
-            ] {
-                assert!(
-                    !source.contains(forbidden),
-                    "{} contains {forbidden}",
-                    path.display()
-                );
-            }
+fn scan(path: &Path) {
+    if path.is_dir() {
+        for entry in fs::read_dir(path).unwrap() {
+            scan(&entry.unwrap().path());
+        }
+    } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+        let source = fs::read_to_string(path).unwrap().to_ascii_lowercase();
+        for forbidden in [
+            "flux",
+            "klein",
+            "qwen",
+            "z-image",
+            "zimage",
+            "resut_flux",
+            "rotary",
+            "bfloat16",
+            "swiglu",
+            "denoiser",
+            "packed_latent",
+            "rgb",
+            "pixel",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} contains {forbidden}",
+                path.display()
+            );
         }
     }
 }
@@ -47,5 +46,25 @@ fn shared_crates_do_not_own_model_math_or_image_representation() {
                 "{name} depends on {forbidden}"
             );
         }
+    }
+}
+
+#[test]
+fn daemon_transport_and_jobs_do_not_own_model_math() {
+    // The backend assembly module maps the chosen typed service into the
+    // worker. The rest of the daemon uses shared requests, progress and jobs.
+    let daemon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../daemon/src");
+    for name in [
+        "client.rs",
+        "local.rs",
+        "wire.rs",
+        "lib.rs",
+        "runtime/mod.rs",
+        "runtime/jobs.rs",
+        "runtime/store.rs",
+        "runtime/host.rs",
+        "runtime/sqlite.rs",
+    ] {
+        scan(&daemon.join(name));
     }
 }

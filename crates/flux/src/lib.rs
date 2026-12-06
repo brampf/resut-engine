@@ -1,8 +1,9 @@
 //! Single-image BF16 inference for the pinned FLUX.2 Klein 4B bundle.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod inputs;
 mod ops;
+pub mod service;
 
 pub use inputs::{ConditioningInput, Geometry, PromptTokenizer, Schedule, text_positions};
 
@@ -74,6 +75,17 @@ impl Pipeline {
             )?,
             vae: Weights::load(&converted, &["vae/diffusion_pytorch_model.safetensors"])?,
         })
+    }
+
+    /// Complete lazy CPU-stream reads before reporting full model residency.
+    pub(crate) fn materialize_weights(
+        &self,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        for weights in [&self.text, &self.transformer, &self.vae] {
+            weights.materialize(&mut checkpoint)?;
+        }
+        Ok(())
     }
 
     pub fn encode(&self, input: &ConditioningInput) -> Result<Array> {

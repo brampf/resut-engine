@@ -242,7 +242,23 @@ impl Directory {
         self.sync()
     }
 
-    pub fn lock(&self, deadline: Deadline) -> Result<File> {
+    pub fn shared_lock(&self) -> Result<File> {
+        let file = match self.regular("store.lock", true) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.open_lock()?,
+            Err(error) => return Err(Failure::io("open shared store lock", error)),
+        };
+        file.try_lock_shared().map_err(|error| match error {
+            TryLockError::WouldBlock => Failure::new(
+                ErrorCode::Unavailable,
+                "a model mutation is in progress; retry daemon startup",
+            ),
+            TryLockError::Error(error) => Failure::io("acquire shared store lock", error),
+        })?;
+        Ok(file)
+    }
+
+    fn open_lock(&self) -> Result<File> {
         let flags =
             OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
         let file: File = fs::openat(
@@ -254,11 +270,29 @@ impl Directory {
         .map_err(|error| Failure::io("open store lock", error))?
         .into();
         check_file(&file, true).map_err(|error| Failure::io("check store lock", error))?;
+        Ok(file)
+    }
+
+    pub fn lock(&self, deadline: Deadline, mutate: bool) -> Result<File> {
+        let file = self.open_lock()?;
         loop {
             deadline.check()?;
-            match file.try_lock() {
+            let result = if mutate {
+                file.try_lock()
+            } else {
+                file.try_lock_shared()
+            };
+            match result {
                 Ok(()) => return Ok(file),
-                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+                Err(TryLockError::WouldBlock) => {
+                    if mutate && file.try_lock_shared().is_ok() {
+                        return Err(Failure::new(
+                            ErrorCode::Unavailable,
+                            "model store is leased for reading; stop the daemon or retry after inspection",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
                 Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(TryLockError::Error(error)) => {
                     return Err(Failure::io("lock model store", error));

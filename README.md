@@ -16,10 +16,58 @@ The internal `resut-flux` crate runs the pinned BF16 pipeline from a verified
 local conversion and an explicit packed initial sample. Pipeline
 verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
 
+## Generate the pear workload through the CLI
+
+From the checkout root, prepare the documented [native environment](#development-checks)
+and build the two sibling executables. Use the already imported and converted
+FLUX store. On the reference checkout the retained G5a store is at
+`build/g5a-model-store`; omit its override to use the default store.
+
+```sh
+. ./tools/native/env.sh
+cargo build --locked --release -p resut
+export RESUT_MODEL_STORE_ROOT="$PWD/build/g5a-model-store"
+export RESUT_DATA_ROOT="$PWD/build/g5c-pear-data"
+export RESUT_RUNTIME_ROOT="$PWD/build/g5c-pear-run"
+resut_cli="$PWD/build/target/release/resut"
+
+"$resut_cli" start --json
+"$resut_cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json
+"$resut_cli" stop --json
+```
+
+The blocking generation command returns a terminal result. Its output
+entry provides the PNG's SHA-256, byte length, dimensions and artifact ID.
+The file is at `$RESUT_DATA_ROOT/objects/<artifact-id>.png`.
+`resut artifact inspect ID --json` verifies the referenced file while the
+daemon is running. Managed output and job records survive a clean stop.
+An external cold/warm harness can issue the same request twice between a
+single start and stop to exercise the resident model.
+
+`generate --detach --json` returns the job ID immediately.
+`job list --json`, `job status ID --json`, `job wait ID --json` and
+`job cancel ID --json` work across CLI processes. Use `--events jsonl` on
+generation or wait to stream events. Stopping drains admitted jobs.
+Restart marks orphaned jobs interrupted and leaves their status queryable.
+Only `start` launches the daemon. `status --json`, `capabilities --json`
+and `--version --json` expose daemon state, negotiated limits and build
+identity respectively.
+
+Remove the runtime and data overrides to use the per-user endpoint and
+`~/Library/Application Support/de.brampf.resut.engine/`. Use absolute
+override paths with private, user-owned roots. The runtime socket path must
+fit macOS `sockaddr_un`. The start command inherits daemon settings.
+`RESUT_MEMORY_BUDGET_BYTES` sets the admission budget (default 75% of physical
+memory). `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
+default limits of 16 waiting jobs and 32 connections.
+[Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).
+[Memory and seed decision](docs/adr/0012-flux-memory-and-seed.md).
+
 ## Offline model store
 
-Build the CLI with `cargo build --locked --release -p resut`. Use the
-pinned snapshot already in your local Hugging Face cache.
+Build the CLI with `cargo build --locked --release -p resut` after loading
+the native environment. Use the pinned snapshot already in your local
+Hugging Face cache.
 
 ```sh
 resut_cli="$PWD/build/target/release/resut"
@@ -40,9 +88,10 @@ conversion together. Add `--store-root "$PWD/build/local-model-store"`
 to every invocation to use an isolated store. The default data root is
 `~/Library/Application Support/de.brampf.resut.engine`.
 
-The model becomes `available` after conversion. List and inspect verify
-committed files by SHA-256, so checks on an installed model can take several
-seconds. `resut model remove MODEL --revision SHA` removes the originals
+The model becomes `available` after conversion. Offline list and inspect
+verify committed files by SHA-256. A running daemon returns its cached
+manifest and live residency for list and inspect. Full verification runs
+before model load. Stop the daemon before mutating its leased store. `resut model remove MODEL --revision SHA` removes the originals
 and conversion for the specified revision from the Engine store. Add
 `--json` to any model operation for the public machine contract.
 [Store and conversion format](docs/adr/0009-offline-flux-model-store.md).
@@ -92,6 +141,7 @@ Full acceptance also requires the approved G3a FLUX handoff under
 RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture
 RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model verified_store_smoke -- --ignored --nocapture
 RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture
+RESUT_GPU_TESTS=1 cargo test --locked --release -p resut --test daemon public_flux_daemon_acceptance -- --ignored --nocapture
 ```
 
 ## License

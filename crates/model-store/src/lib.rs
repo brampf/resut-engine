@@ -13,6 +13,7 @@ use resut_contracts::{
 };
 
 pub use catalog::{MODEL, REVISION};
+pub use store::ReadLease;
 
 type Result<T> = std::result::Result<T, Failure>;
 

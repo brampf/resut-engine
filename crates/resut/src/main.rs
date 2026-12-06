@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod live_cli;
+
 use std::{
     env,
     io::{self, Write},
@@ -22,15 +24,40 @@ Usage:
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args == ["--help"] || args == ["model", "--help"] {
-        print!("{USAGE}");
+        print!("{USAGE}{}", live_cli::help());
         return ExitCode::SUCCESS;
     }
     let machine = args.iter().any(|arg| arg == "--json");
+    if args.first().is_none_or(|arg| arg != "model") {
+        let mut streaming = false;
+        match live_cli::run(&args, &mut streaming) {
+            Ok(exit) => return ExitCode::from(exit),
+            Err(error) => {
+                if streaming {
+                    eprintln!("{}", error.message.as_str());
+                } else if let Err(write_error) = write_json(&error) {
+                    eprintln!("write structured error: {write_error}");
+                }
+                return ExitCode::from(error.code.exit_code());
+            }
+        }
+    }
     let result = parse(&args)
         .map_err(|message| Box::new(error(ErrorCode::InvalidInput, message)))
         .and_then(|(command, root)| {
-            resut_model_store::execute(&root, command)
-                .map_err(|failure| Box::new(failure.structured()))
+            if !args.iter().any(|arg| arg == "--store-root")
+                && matches!(
+                    command,
+                    Command::ModelList { .. } | Command::ModelInspect { .. }
+                )
+                && resut_daemon::client::status()
+                    .is_ok_and(|status| status.state != resut_contracts::DaemonState::Stopped)
+            {
+                resut_daemon::client::operation(command)
+            } else {
+                resut_model_store::execute(&root, command)
+                    .map_err(|failure| Box::new(failure.structured()))
+            }
         });
 
     match result {
@@ -147,6 +174,12 @@ fn parse(args: &[std::ffi::OsString]) -> Result<(Command, PathBuf), &'static str
     };
     let root = match store_root {
         Some(path) => PathBuf::from(path),
+        None if env::var_os("RESUT_MODEL_STORE_ROOT").is_some() => {
+            PathBuf::from(env::var_os("RESUT_MODEL_STORE_ROOT").unwrap())
+        }
+        None if env::var_os("RESUT_DATA_ROOT").is_some() => {
+            PathBuf::from(env::var_os("RESUT_DATA_ROOT").unwrap())
+        }
         None => {
             let home = env::var_os("HOME")
                 .filter(|home| Path::new(home).is_absolute())
@@ -174,7 +207,10 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
             resut_contracts::ModelState::Absent if model.store_bytes.get() > 0 => "imported",
             resut_contracts::ModelState::Absent => "absent",
             resut_contracts::ModelState::Available => "available",
-            _ => unreachable!("offline model state"),
+            resut_contracts::ModelState::Loading => "loading",
+            resut_contracts::ModelState::Resident => "resident",
+            resut_contracts::ModelState::Unloading => "unloading",
+            resut_contracts::ModelState::Error => "error",
         };
         writeln!(
             stdout,
