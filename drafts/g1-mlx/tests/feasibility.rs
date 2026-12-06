@@ -400,7 +400,6 @@ fn metal_buffer_limit() -> usize {
 #[cfg(feature = "metal")]
 #[ignore = "opt-in on the M5 Pro reference Mac with RESUT_GPU_TESTS=1"]
 fn reference_gpu_oversize() {
-    use std::os::unix::process::ExitStatusExt;
     use std::process::Command;
 
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
@@ -429,13 +428,13 @@ fn reference_gpu_oversize() {
             "Attempting to allocate {requested} bytes which is greater than the maximum allowed buffer size of {limit} bytes"
         );
         assert!(stdout.contains(&diagnostic) || stderr.contains(&diagnostic));
-        const SIGABRT: i32 = 6;
-        if !output.status.success() {
-            assert_eq!(output.status.signal(), Some(SIGABRT));
-            let stream = Stream::new_with_device(&Device::gpu());
-            with_stream(&stream, || completed_matmul(&stream));
-            println!("fresh-process Metal matmul passed after child abort");
-        }
+        assert!(
+            output.status.success(),
+            "oversize child did not exit successfully: {}",
+            output.status
+        );
+        assert!(stdout.contains("synchronous error:"));
+        assert!(stdout.contains("same-process Metal matmul passed after rejection"));
         return;
     }
 

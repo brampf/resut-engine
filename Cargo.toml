@@ -1,6 +1,7 @@
 [workspace]
 members = ["crates/contracts", "crates/flux", "crates/model-store", "crates/resut"]
 resolver = "3"
+exclude = ["drafts/g1-mlx"]
 
 [workspace.package]
 version = "0.1.0"
