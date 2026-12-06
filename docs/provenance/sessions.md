@@ -383,3 +383,24 @@ hashes apply unchanged. Renewed sanitization review is pending.
   `decision` lines differ). Earlier hash rows above refer to the pre-freeze filename.
 - `tools/oracle/summarize.py` now writes regenerated candidates to
   `build/tolerances-candidate.toml` by default so a replay cannot overwrite the frozen file.
+
+## 2026-12-06 — G4 public contracts (IMPLEMENTATION)
+
+- Session: Codex G4 implementation and verification on `m/g4-contracts`,
+  based on `12f60028e18f26fec9b51c8c65ac7f94bbefe926`. The candidate is
+  identified in the G4 entry in [PLAN.md](../../PLAN.md).
+- Inputs read: repository instructions, README, PLAN, CHANGELOG, requirements
+  and verification strategy, G1 findings and standalone Cargo manifest,
+  provenance process, session register and license inventory. Consulted the
+  G1 local tool wrappers and public Schemars and JSON Schema validator API
+  documentation. Used Cargo registry declarations and Cargo lock/metadata for
+  versions and license expressions. Used installed Xcode/Rust tool outputs.
+- Research handoffs and handoff hashes: none consumed. G4's schemas and
+  fixtures are original implementation artifacts with synthetic fixture data
+  and hashes. The candidate commit pins artifact bytes.
+- Exposure: none observed. No Resut client, research workspace, reference
+  implementation source, model assets, or source-derived research notes were
+  accessed. The host grants broad filesystem read capability. Isolation was
+  maintained by input selection.
+- Scope: public contracts, native pure-tier conformance and state-machine
+  checks, local Metal compiler build probe and license reconciliation.

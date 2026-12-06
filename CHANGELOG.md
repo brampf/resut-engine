@@ -2,5 +2,7 @@
 
 ## Unreleased
 
-- Added the standalone G1 Rust/MLX spike and recorded native arm64 CPU and
-  Metal results, including Safetensors storage and oversized-buffer recovery.
+- Added revision 1 public CLI and IPC contracts, capability negotiation,
+  job and model lifecycle contracts, and the portable external evidence
+  bundle format. The schemas and labelled conformance fixtures can be used
+  independently of the Engine.
