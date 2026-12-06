@@ -1,5 +1,5 @@
-# G3 freeze candidate. See G3-reference.md for scope, gates and metric definitions.
-schema_version = 1
+# G3a freeze candidate. See G3-reference.md for scope, gates and metric definitions.
+schema_version = 2
 status = "proposed"
 decision = "needs-user"
 witness_multiplier = 1.25
@@ -7,96 +7,105 @@ channel_norm_floor = 1e-12
 
 [flux2-klein-4b.text_encoder]
 max_absolute = 169.6826171875
-rmse = 0.2642227837745691
-cosine_distance = 8.878214917323879e-05
-max_channel_relative_l2 = 0.2975064388453478
-p99_channel_relative_l2 = 0.24370395339862733
+rmse = 0.28167717622146515
+cosine_distance = 0.00010470936282092058
+max_channel_relative_l2 = 0.3712723136436902
+p99_channel_relative_l2 = 0.25946021070225483
 
 [flux2-klein-4b.denoiser_00]
-max_absolute = 0.7705923914909363
-rmse = 0.07217144805816453
-cosine_distance = 0.0008818616699786397
-max_channel_relative_l2 = 0.07134254295890151
-p99_channel_relative_l2 = 0.06805869199014909
+max_absolute = 1.9840140640735626
+rmse = 0.15081156465038953
+cosine_distance = 0.007570117200861454
+max_channel_relative_l2 = 0.2021916788889495
+p99_channel_relative_l2 = 0.19504228159876055
 
 [flux2-klein-4b.denoiser_02]
-max_absolute = 4.39668595790863
-rmse = 0.18989664306141188
-cosine_distance = 0.010133326637407347
-max_channel_relative_l2 = 0.27971396776088986
-p99_channel_relative_l2 = 0.24722331960022895
+max_absolute = 6.40779085457325
+rmse = 0.4092493760058135
+cosine_distance = 0.05324403715112336
+max_channel_relative_l2 = 0.46056579584012497
+p99_channel_relative_l2 = 0.44988055698651414
 
 [flux2-klein-4b.denoiser_03]
-max_absolute = 3.862079158425331
-rmse = 0.2007416124263051
-cosine_distance = 0.01132628297708313
-max_channel_relative_l2 = 0.2674762536753473
-p99_channel_relative_l2 = 0.23437551375475407
+max_absolute = 6.338485777378082
+rmse = 0.46903602601705174
+cosine_distance = 0.0665434679541857
+max_channel_relative_l2 = 0.49323539658445004
+p99_channel_relative_l2 = 0.48912489864384345
 
 [flux2-klein-4b.scheduler_00]
-max_absolute = 0.035699512809515
-rmse = 0.003779591933414613
-cosine_distance = 6.296250590343e-06
-max_channel_relative_l2 = 0.00559500283875697
-p99_channel_relative_l2 = 0.005370513680643461
+max_absolute = 0.0650734081864357
+rmse = 0.005317938663541327
+cosine_distance = 1.1969362679747908e-05
+max_channel_relative_l2 = 0.008700922711638682
+p99_channel_relative_l2 = 0.008340865821764711
 
 [flux2-klein-4b.scheduler_02]
-max_absolute = 0.7966729067265987
-rmse = 0.039579411162082086
-cosine_distance = 0.0010008029289630682
-max_channel_relative_l2 = 0.08194143540180056
-p99_channel_relative_l2 = 0.07634562544972265
+max_absolute = 1.162019968032837
+rmse = 0.06917134899022034
+cosine_distance = 0.0026151801846445444
+max_channel_relative_l2 = 0.11105210382088936
+p99_channel_relative_l2 = 0.1073595037247588
 
 [flux2-klein-4b.scheduler_03]
-max_absolute = 3.5227511823177338
-rmse = 0.1721403350143498
-cosine_distance = 0.01401241099090178
-max_channel_relative_l2 = 0.28080237193030344
-p99_channel_relative_l2 = 0.280471766996426
+max_absolute = 5.508841276168823
+rmse = 0.41446967953624525
+cosine_distance = 0.07139931462300242
+max_channel_relative_l2 = 0.5680532509933928
+p99_channel_relative_l2 = 0.5587388457270015
 
 [flux2-klein-4b.vae_decode]
-max_absolute = 1.1517610773444176
-rmse = 0.06608472856376278
-cosine_distance = 0.004704911586340815
-max_channel_relative_l2 = 0.1233068996545264
-p99_channel_relative_l2 = 0.12294176430855419
+max_absolute = 2.1150562167167664
+rmse = 0.13820294247581083
+cosine_distance = 0.018171599285439072
+max_channel_relative_l2 = 0.2416920540260486
+p99_channel_relative_l2 = 0.24104772185563336
 
 [flux2-klein-4b.final_image]
-max_absolute = 0.5758805572986603
-rmse = 0.03306826189590689
-cosine_distance = 0.0007283294468427015
-max_channel_relative_l2 = 0.05384060585336059
-p99_channel_relative_l2 = 0.05357024169351952
+max_absolute = 1.0575281083583832
+rmse = 0.0691069480889481
+cosine_distance = 0.004594385888028324
+max_channel_relative_l2 = 0.1330622032299406
+p99_channel_relative_l2 = 0.13244191461827107
 
 [z-image-turbo.text_encoder]
 max_absolute = 311.8310546875
 rmse = 1.2976621776644583
-cosine_distance = 2.2741137320619886e-05
+cosine_distance = 2.4122838016699122e-05
 max_channel_relative_l2 = 0.06484588228281857
 p99_channel_relative_l2 = 0.046543403351917464
 
 [z-image-turbo.denoiser_00]
-max_absolute = 0.4212591052055359
-rmse = 0.04619313179599417
-cosine_distance = 0.0002643514849365314
-max_channel_relative_l2 = 0.03422639130962365
-p99_channel_relative_l2 = 0.034085651838155234
+max_absolute = 3.38058203458786
+rmse = 0.1980080761363084
+cosine_distance = 0.005059593927536354
+max_channel_relative_l2 = 0.1416850292886425
+p99_channel_relative_l2 = 0.1415319975613527
 
 [z-image-turbo.denoiser_04]
-max_absolute = 2.598864007741213
-rmse = 0.23304421446570397
-cosine_distance = 0.009778537980762864
-max_channel_relative_l2 = 0.24108735222409355
-p99_channel_relative_l2 = 0.24049832175666608
+max_absolute = 7.857399359345436
+rmse = 0.5858582287121847
+cosine_distance = 0.07106337206032959
+max_channel_relative_l2 = 0.5156059123273682
+p99_channel_relative_l2 = 0.5140179014655588
 
 [z-image-turbo.denoiser_07]
-max_absolute = 3.5497233271598816
-rmse = 0.3182321955517865
-cosine_distance = 0.018763005737638533
-max_channel_relative_l2 = 0.3827797012405098
-p99_channel_relative_l2 = 0.37681670197364453
+max_absolute = 9.144694805145264
+rmse = 0.6260516425379945
+cosine_distance = 0.08318420681337313
+max_channel_relative_l2 = 0.564202970611922
+p99_channel_relative_l2 = 0.5622650597710761
 
 [z-image-turbo.denoiser_08]
+gating = false
+reason = "The final Euler update has zero sigma delta."
+max_absolute = 8.85275512933731
+rmse = 0.7741645452620914
+cosine_distance = 0.14280632504097363
+max_channel_relative_l2 = 0.9914110733032233
+p99_channel_relative_l2 = 0.963151838284114
+
+[z-image-turbo.denoiser_08.g3_two_case_diagnostics]
 max_absolute = 5.979847311973572
 rmse = 0.6926920065814767
 cosine_distance = 0.09778953752774086
@@ -104,43 +113,98 @@ max_channel_relative_l2 = 0.9638770132768659
 p99_channel_relative_l2 = 0.9474517980046684
 
 [z-image-turbo.scheduler_00]
-max_absolute = 0.019148141145706177
-rmse = 0.002099688588264476
-cosine_distance = 1.933925903307987e-06
-max_channel_relative_l2 = 0.0038946496359493423
-p99_channel_relative_l2 = 0.0038455686051750435
+max_absolute = 0.15366286039352417
+rmse = 0.009000370285965224
+cosine_distance = 3.59908096636552e-05
+max_channel_relative_l2 = 0.014356804374217009
+p99_channel_relative_l2 = 0.014354998418406907
 
 [z-image-turbo.scheduler_04]
-max_absolute = 0.6386008113622665
-rmse = 0.051646172758151684
-cosine_distance = 0.0016251104268098782
-max_channel_relative_l2 = 0.07845065502448373
-p99_channel_relative_l2 = 0.07781546261303324
+max_absolute = 2.651263028383255
+rmse = 0.18137133374599979
+cosine_distance = 0.020148475822735212
+max_channel_relative_l2 = 0.3063776039409807
+p99_channel_relative_l2 = 0.3060479182278191
 
 [z-image-turbo.scheduler_07]
-max_absolute = 2.2422149777412415
-rmse = 0.20000882391403818
-cosine_distance = 0.009924647417356713
-max_channel_relative_l2 = 0.3991900588512852
-p99_channel_relative_l2 = 0.3840946659190322
+max_absolute = 7.349165380001068
+rmse = 0.5441153193720106
+cosine_distance = 0.0817366055947917
+max_channel_relative_l2 = 0.5923721023252226
+p99_channel_relative_l2 = 0.5896684152795771
 
 [z-image-turbo.scheduler_08]
-max_absolute = 2.2422149777412415
-rmse = 0.20000882391403818
-cosine_distance = 0.009924647417356713
-max_channel_relative_l2 = 0.3991900588512852
-p99_channel_relative_l2 = 0.3840946659190322
+max_absolute = 7.349165380001068
+rmse = 0.5441153193720106
+cosine_distance = 0.0817366055947917
+max_channel_relative_l2 = 0.5923721023252226
+p99_channel_relative_l2 = 0.5896684152795771
 
 [z-image-turbo.vae_decode]
-max_absolute = 2.1518129855394363
-rmse = 0.07019167548497471
-cosine_distance = 0.003995778537112665
-max_channel_relative_l2 = 0.11508166054428241
-p99_channel_relative_l2 = 0.11466620831277523
+max_absolute = 2.256707474589348
+rmse = 0.2745704872086853
+cosine_distance = 0.09290857311050352
+max_channel_relative_l2 = 0.6237514000374551
+p99_channel_relative_l2 = 0.6201642204629553
 
 [z-image-turbo.final_image]
-max_absolute = 1.0759064927697182
-rmse = 0.035125705264556106
-cosine_distance = 0.0007923087806815943
-max_channel_relative_l2 = 0.05608808757519645
-p99_channel_relative_l2 = 0.055766971588302745
+max_absolute = 1.128353774547577
+rmse = 0.13728803407976609
+cosine_distance = 0.01714099673462796
+max_channel_relative_l2 = 0.2781987204671248
+p99_channel_relative_l2 = 0.276393196991052
+
+[teacher_forced.flux2-klein-4b.text_encoder]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.vae_decode]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.denoiser_00]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.scheduler_00]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.denoiser_02]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.scheduler_02]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.denoiser_03]
+status = "pending-g5"
+
+[teacher_forced.flux2-klein-4b.scheduler_03]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.text_encoder]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.vae_decode]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.denoiser_00]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.scheduler_00]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.denoiser_04]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.scheduler_04]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.denoiser_07]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.scheduler_07]
+status = "pending-g5"
+
+[teacher_forced.z-image-turbo.denoiser_08]
+status = "pending-g5"
+gating = false
+
+[teacher_forced.z-image-turbo.scheduler_08]
+status = "pending-g5"

@@ -16,6 +16,33 @@ METRICS = ("max_absolute", "rmse", "cosine_distance", "max_channel_relative_l2",
            "p99_channel_relative_l2")
 MARGIN = 1.25
 NORM_FLOOR = 1e-12
+INLINE_NOISE_LIMIT = 128 * 1024
+
+
+def teacher_forced(model):
+    """Roles at each independent public-stage boundary."""
+    flux = model == "flux2-klein-4b"
+    checks = {
+        "text_encoder": {"inputs": {"input_ids": "token_ids", "attention_mask": "attention_mask"},
+                         "expected": "text_encoder"},
+        "vae_decode": {"inputs": {"latent": "vae_input"}, "expected": "vae_decode"},
+    }
+    for step in OBSERVED_STEPS[model]:
+        suffix = f"{step:02d}"
+        names = ("hidden_states", "encoder_hidden_states", "txt_ids", "img_ids") if flux else (
+            "hidden_states", "encoder_hidden_states"
+        )
+        inputs = {name: f"denoiser_input_{name}_{suffix}" for name in names}
+        inputs["model_time"] = f"model_time_{suffix}"
+        checks[f"denoiser_{suffix}"] = {"inputs": inputs, "expected": f"denoiser_{suffix}"}
+        checks[f"scheduler_{suffix}"] = {
+            "inputs": {"sample": f"scheduler_input_{suffix}", "velocity": f"velocity_{suffix}",
+                       "time": f"scheduler_time_{suffix}", "sigmas": "sigmas",
+                       "timesteps": "timesteps"},
+            "step_index": step,
+            "expected": f"scheduler_{suffix}",
+        }
+    return checks
 
 
 def group_of(name):
@@ -97,6 +124,11 @@ def check_layout_and_image(model, name, case, stages, steps):
         for prefix in ("denoiser", "scheduler", "scheduler_input", "velocity", "model_time"):
             if f"{prefix}_{step:02d}" not in stages:
                 raise ValueError(f"{model}/{name}: missing {prefix} for step {step}")
+    if model == "z-image-turbo":
+        if stages["sigmas"][-2:].count_nonzero():
+            raise ValueError(f"{model}/{name}: terminal Euler step must have zero sigma delta")
+        verify_exact(f"{model}/{name}/terminal scheduler identity",
+                     stages["scheduler_input_08"], stages["scheduler_08"])
     image = stages["final_image"]
     if image.min() < 0 or image.max() > 1 or image.min() == image.max():
         raise ValueError(f"{model}/{name}: invalid normalized RGB")
@@ -151,12 +183,13 @@ def summarize_model(model, artifacts, output):
                      "sha256": sha256(raw).hexdigest(),
                      "witness_dtype": dtype_name(fp32[name])}
             group = group_of(name)
-            if name in EXACT or group == "model_time":
+            if name in EXACT or group in ("model_time", "scheduler_time"):
                 verify_exact(f"{model}/{case_name}/{name}", tensor, repeat[name])
                 if name == "initial_noise":
                     verify_exact(f"{case_name}/shared noise", tensor.float(), fp32[name].float())
-                    entry["file"] = f"{model}-{case_name}-noise.bin"
-                    (output / entry["file"]).write_bytes(raw)
+                    if len(raw) <= INLINE_NOISE_LIMIT:
+                        entry["file"] = f"{model}-{case_name}-noise.bin"
+                        (output / entry["file"]).write_bytes(raw)
                 else:
                     if name in EXACT:
                         verify_exact(f"{case_name}/matched witness inputs/{name}", tensor, fp32[name])
@@ -175,22 +208,30 @@ def summarize_model(model, artifacts, output):
         for group in GROUPS:
             if not any(group_of(name) == group for name in comparison):
                 raise ValueError(f"Missing required stage {group} in {model}/{case_name}")
+        checks = teacher_forced(model)
+        for check in checks.values():
+            for name in (*check["inputs"].values(), check["expected"]):
+                if name not in stages:
+                    raise ValueError(f"{model}/{case_name}: missing teacher-forced tensor {name}")
         fixtures[case_name] = {
             "inputs": case, "steps": run["steps"], "guidance_scale": run["guidance_scale"],
             "guidance_active": run["guidance_active"], "stages": stages,
+            "reference_tensor_file": f"{model}/bf16/{case_name}/tensors.safetensors",
+            "reference_tensor_file_sha256": run["tensor_file_sha256"],
         }
         observations[case_name] = {"metrics": comparison,
                                    "runs": dict(zip(("bf16", "repeat", "fp32"), runs))}
     write_json(output / f"{model}.json", {"environment": environments["bf16"],
-                                         "cases": fixtures, "revision_format": 1})
+                                         "cases": fixtures, "revision_format": 2,
+                                         "teacher_forced": teacher_forced(model)})
     write_json(root / "measurements.json", {"cases": observations, "environments": environments})
     return bounds
 
 
-def write_tolerances(path, models):
+def write_tolerances(path, models, g3_terminal):
     lines = [
-        '# G3 freeze candidate. See G3-reference.md for scope, gates and metric definitions.',
-        'schema_version = 1',
+        '# G3a freeze candidate. See G3-reference.md for scope, gates and metric definitions.',
+        'schema_version = 2',
         'status = "proposed"',
         'decision = "needs-user"',
         f'witness_multiplier = {MARGIN}',
@@ -199,8 +240,20 @@ def write_tolerances(path, models):
     for model, groups in models.items():
         for group, metrics_ in groups.items():
             lines.extend(("", f'[{model}.{group}]'))
+            if (model, group) == ("z-image-turbo", "denoiser_08"):
+                lines.extend(('gating = false',
+                              'reason = "The final Euler update has zero sigma delta."'))
             for metric, value in metrics_.items():
                 lines.append(f'{metric} = {value * MARGIN!r}')
+            if (model, group) == ("z-image-turbo", "denoiser_08"):
+                lines.extend(("", f'[{model}.{group}.g3_two_case_diagnostics]'))
+                for metric, value in g3_terminal.items():
+                    lines.append(f'{metric} = {value * MARGIN!r}')
+    for model in models:
+        for stage in teacher_forced(model):
+            lines.extend(("", f'[teacher_forced.{model}.{stage}]', 'status = "pending-g5"'))
+            if (model, stage) == ("z-image-turbo", "denoiser_08"):
+                lines.append('gating = false')
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -223,7 +276,7 @@ def write_artifact_manifest(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--artifacts", type=Path, default=Path("artifacts/reference"))
+    parser.add_argument("--artifacts", type=Path, default=Path("artifacts/g3a"))
     parser.add_argument("--fixtures", type=Path, default=Path("tests/fixtures/reference"))
     parser.add_argument("--tolerances", type=Path,
                         default=Path("docs/validation/tolerances-proposed.toml"))
@@ -231,7 +284,13 @@ def main():
     torch.set_num_threads(1)
     args.fixtures.mkdir(parents=True, exist_ok=True)
     bounds = {model: summarize_model(model, args.artifacts, args.fixtures) for model in MODELS}
-    write_tolerances(args.tolerances, bounds)
+    z_cases = read_json(args.artifacts / "z-image-turbo" / "measurements.json")["cases"]
+    g3_terminal = {
+        metric: max(z_cases[case]["metrics"]["denoiser_08"]["witness"][metric]
+                    for case in ("pear", "boat"))
+        for metric in METRICS
+    }
+    write_tolerances(args.tolerances, bounds, g3_terminal)
     write_artifact_manifest(args.artifacts)
     print("Both models: exact observations verified, metrics and fixture files written.")
 

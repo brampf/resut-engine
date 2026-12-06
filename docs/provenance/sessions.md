@@ -190,3 +190,32 @@ remain in the research and ignored evidence locations recorded above.
 | `tools/oracle/reference.py` | `5b74ad15076179f10cea75ce1276621d3df3f53c522019111cf86009f29efc7c` |
 | `tools/oracle/requirements.txt` | `16871e25c2d9a74ca04895fbfa74e0648dcdcaef469063670cc14996a11df580` |
 | `tools/oracle/summarize.py` | `eac5d93b23523391a99285e516e092c7e07e6d1a870a062cdb0effad36727f0e` |
+
+## 2026-12-06 — G3a research amendment
+
+- **Session ID.** `g3a-research-2026-12-06`, continuing the G3 research context.
+- **Role and scope.** Researcher/specifier on `spike/g3a` from
+  `e4d40d43c6334fd7f59b31fb68f306d88e4b33fe`. The user authorized
+  G3 review amendments 1–3 and unsandboxed MPS execution. The output
+  covers three-case reference evidence, explicit stage inputs and a
+  revised tolerance proposal for the decision owner.
+- **Inputs.** User direction, AGENTS.md, PLAN and recorded G3 review,
+  the approved clean-room process, the G3 oracle/model specs and
+  verification strategy, and the local research skill. Reused the
+  G3 cached checkpoints at their recorded revisions, Diffusers
+  `0.37.1` at `ad3a3afc3a4d3068bbb12f58129c855087ffc6d6`,
+  Transformers `4.57.6`, and the audited PyTorch `2.10.0` arm64 build.
+  The scheduler probe compared the pinned public scheduler with the
+  existing sanitized shift equations. Earlier target-source access
+  is recorded in G3. R1 preparatory source and header reads belong
+  to the R1 record.
+- **Effective access and exposure.** The host was unsandboxed throughout
+  G3a. Writes stayed within this worktree and its Git metadata, the
+  `research` workspace and the authorized cache scope. All reference runs
+  used the existing local snapshots offline. System settings and global
+  configuration were untouched. No new incidental exposure was observed.
+- **Local evidence.** `artifacts/g3a/manifest.json` SHA-256
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`
+  binds the primary run. The original G3 evidence remains separately
+  identified above. The boundary probe and stock-process diagnostic
+  receipts remain in `research/g3a/`.
