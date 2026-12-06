@@ -466,7 +466,7 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 
 ## G6a — Model store and conversion for Z-Image-Turbo
 
-- **Status:** in progress (started 2026-12-06) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
+- **Status:** blocked (workspace and G5c acceptance require Metal access) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
 - **Outcome:** `resut model list|inspect|import|convert|remove` handles the pinned
   Z-Image-Turbo snapshot from the local Hugging Face cache, offline, next to the FLUX
   bundle in the same central store.
@@ -487,6 +487,14 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 - **Stop:** if the snapshot in the cache does not match the pinned revision or a file
   hash, report and stop (no download, no substitution). If the model license or a
   file role is unclear, stop for the user.
+- **Candidate:** `3ad79970848331aa6850e045a822d8b3d8cd05ba`.
+  [G6a verification](docs/validation/G6a-model-store.md) records the offline
+  model tier, AT-06 faults and SIGKILL recovery, machine schema checks, and
+  G5a compatibility. Formatting, all-target Clippy and the focused store
+  suite passed. The full workspace run reached two existing FLUX exact
+  tests that could not initialize MLX in the sandbox. The reviewer must
+  run `cargo test --workspace` and the G5c public daemon GPU acceptance on
+  the reference Mac with Metal access before closing the gate.
 
 ## G6b — Z-Image-Turbo BF16 pipeline matches the reference
 
