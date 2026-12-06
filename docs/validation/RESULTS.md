@@ -187,3 +187,54 @@ The model acceptance executable was built. The independent review
 reproduced the pear miss on the original comparison candidate. The
 implementation follow-up reused that recorded result and left the
 pipeline, comparison and frozen file intact.
+
+### Bounded pear precision investigation
+
+Inspected the unchanged pipeline on candidate
+`314e311214ec9ab15146446e6cb63f33fb39548a`. The investigation found
+no arithmetic or precision departure specified by the handoff.
+
+| Boundary | Spec audit |
+| --- | --- |
+| Qwen conditioning | Causal and key-validity masking, grouped query heads, RMS ε = 10⁻⁶, normalization rounded before gain, half-head RoPE pairing, FP32 phase construction and BF16 sine and cosine match the shared Qwen specification at lines 34–64. The captured teacher-forced conditioning still has a nonzero deviation. [Shared Qwen spec](../specs/qwen3-and-vae.md#qwen3-conditioning). |
+| FLUX denoiser | Adjacent pairs on four 32-feature rotary axes, FP32 phase and rotation arithmetic, BF16 multiplication of model time by 1000, and FP32 sinusoidal features rounded at the time MLP input match lines 62–80. The signed gates, modulation and residual order match lines 84–119. RMS and affine-free LayerNorm use ε = 10⁻⁶. Exact schedules and recorded model times passed in the acceptance run. [FLUX denoiser spec](../specs/flux2-klein-4b.md#flux-denoiser-blocks). |
+| Euler scheduler | The FP32 sigma difference multiplies the widened BF16 velocity. The product rounds to BF16, the addition to the widened sample is FP32, and the update rounds to BF16. This follows FLUX lines 35–39. Every recorded teacher-forced scheduler update had zero measured deviation. [FLUX stage spec](../specs/flux2-klein-4b.md#flux2-klein-4b-distilled-text-to-image-reference). |
+| Packed VAE latent | The implementation adds 0.0001 to the running variance, takes the square root, multiplies by the packed latent, adds the running mean and unpacks the spatial groups (FLUX lines 14–17). Passing each recorded BF16 final scheduler output through this implementation reproduced the recorded VAE input bit-for-bit for pear (32,768 values), boat (40,960) and pitcher (524,288). [FLUX stage spec](../specs/flux2-klein-4b.md#flux2-klein-4b-distilled-text-to-image-reference). |
+| VAE and RGB | The decoder uses population group normalization over space and 32 channel groups with ε = 10⁻⁶, applying gain and bias before the BF16 output. Convolutions, residuals, attention and upsampling follow the shared spec at lines 75–106. The handoff specifies raw BF16 and final FP32 RGB boundaries and leaves internal bias, activation and kernel rounding unspecified. On recorded pear raw RGB, the specified scale and clamp produced a maximum difference of 0.001953125 from the recorded final RGB. That difference occurs downstream of the raw VAE gate. [Shared VAE spec](../specs/qwen3-and-vae.md#vae-decoder), [G3 boundary precision](G3-reference.md#verification-contract), [G3 accumulator limits](G3-reference.md#limits). |
+
+The targeted diagnostic ran on the reference M5 Pro using the same Metal
+build and read-only G5a store. It verified the approved manifest and each
+tensor file it used. It traced the unchanged pear trajectory through the
+last scheduler update and compared the unpacked latent with the recordings.
+The values below use the original BF16 reference as target. Teacher-forced
+RMSE uses the exact recorded input for that stage, per G3 lines 178–191.
+[Teacher-forced input definitions](G3-reference.md#teacher-forced-stage-checks).
+
+| Boundary | Engine trajectory RMSE | Engine trajectory cosine distance | Teacher-forced RMSE |
+| --- | ---: | ---: | ---: |
+| Text conditioning | 0.1392016763 | 0.000044162851 | 0.1392016763 |
+| Denoiser 00 | 0.0540238618 | 0.0006177302 | 0.0120551540 |
+| Scheduler 00 | 0.0030509446 | 0.0000051258 | 0 |
+| Denoiser 02 | 0.0701689519 | 0.0017260834 | 0.0104344968 |
+| Scheduler 02 | 0.0160174901 | 0.0002048343 | 0 |
+| Denoiser 03 | 0.0766002061 | 0.0020548330 | 0.0117115981 |
+| Scheduler 03 | 0.0634092216 | 0.0023657796 | 0 |
+| VAE input | 0.1123984467 | 0.0023539661 | 0 |
+
+The first denoiser difference grows with Engine conditioning on the same
+initial noise, and the sample diverges across later updates despite the
+zero fixed-input scheduler error. The packed-to-spatial transform carries
+that difference into the decoder. On the recorded BF16 VAE input, the
+isolated Engine decoder measured cosine distance 0.000016874834 from
+recorded BF16 raw RGB and 0.003783964914 from the FP32 raw RGB witness.
+The original reference BF16-to-FP32 raw RGB distance was 0.003763929269.
+These are fixed-input diagnostics. The previously recorded Engine
+trajectory distance of 0.0049132967742 remains the gating result.
+The recorded data localizes drift before decode and does not establish a
+specific kernel or rounding operation as its cause.
+
+The one investigation ended with product code, the comparison, margins,
+teacher-forced proposals and frozen tolerances untouched. The full model
+acceptance suite was left unrun. Local diagnostic receipts are
+`build/g5b-investigation/probe.log` and
+`build/g5b-investigation/isolated-vae.log`.

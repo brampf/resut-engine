@@ -353,6 +353,11 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   comparison built with the workspace tests. Its recorded run and the
   frozen decision stay with the original comparison candidate
   `3bffe561a7ffbac1171fd41401117784357e86f1`.
+- **Bounded precision investigation:** the spec audit found no documented
+  departure. The three fixed-input VAE unpack checks were bit-exact and the
+  pear trace showed drift before decode. The isolated decoder on the
+  recorded BF16 input measured 0.003783964914 cosine distance to the FP32
+  witness. The original gating result stands.
 - **Decision pending:** the implementation stopped on the frozen miss.
   The results include all numeric teacher-forced proposals for the user's
   freeze decision, using 1.25 times each cross-case stage and metric maximum.
