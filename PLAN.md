@@ -466,7 +466,7 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 
 ## G6a — Model store and conversion for Z-Image-Turbo
 
-- **Status:** blocked (workspace and G5c acceptance require Metal access) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
+- **Status:** done (Claude review 2026-12-06: approved; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
 - **Outcome:** `resut model list|inspect|import|convert|remove` handles the pinned
   Z-Image-Turbo snapshot from the local Hugging Face cache, offline, next to the FLUX
   bundle in the same central store.
@@ -495,6 +495,20 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
   tests that could not initialize MLX in the sandbox. The reviewer must
   run `cargo test --workspace` and the G5c public daemon GPU acceptance on
   the reference Mac with Metal access before closing the gate.
+- **Review:** approved by Claude on `3ad7997` (+ record `d0ed3bc`), no blocking
+  findings. The sandbox blocker is resolved: the reviewer ran, on the reference Mac
+  with Metal, `cargo fmt --check`, all-target Clippy, `cargo test --workspace` (all
+  pass, incl. the two FLUX exact tests), the GPU BF16 check, `verified_store_smoke`,
+  `public_flux_daemon_acceptance` (release) and the `z_image_bundle_outputs` schema
+  replay; `resut model list` on `build/g6a-model-store` lists FLUX and Z-Image
+  `available` after a full rehash (29 s). Source checks: one bundle catalog in
+  `resut-model-store` (no second store), tensor roles read from `docs/specs/`,
+  FP32→BF16 round-to-nearest-even with NaN quieting, casts recorded per tensor,
+  FLUX revision 1 layout untouched. Follow-ups: (1) keep `build/g6a-model-store`
+  (Z-Image 49.5 GiB, plus an APFS clone of the FLUX entry) for G6b/G6c, and
+  `build/g5a-model-store` until G6c decides which store acceptance uses; (2) disk is
+  down to ~81 GiB free; (3) offline list/inspect still rehash every entry (now 29 s
+  for both models); the daemon caches, so this matters only for the CLI's offline path.
 
 ## G6b — Z-Image-Turbo BF16 pipeline matches the reference
 
