@@ -331,3 +331,46 @@ decision. The tolerance proposal remains pending the user's freeze.
 | `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
 | `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
 | `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |
+
+## 2026-12-06 — R1 review revision
+
+- **Session and role.** `g3a-r1-review-revision-2026-12-06`, continuing
+  the research/specifier context on `spike/r1`. The candidate merges
+  revised G3a head `ce9c36e` into the prior R1 head `3ef93c6`.
+- **Inputs.** User and reviewer directions, AGENTS.md, PLAN, approved
+  clean-room process, the revised G3a report and pear observations,
+  prior R1 research probes and checkpoint header receipts, and the same
+  pinned local model snapshots and oracle environment. No new upstream
+  source inspection or download was needed.
+- **Effective access and exposure.** The MPS probe ran unsandboxed by
+  user decision, with CPU fallback disabled and the cache read offline.
+  Writes stayed in the worktree and its Git metadata and the research
+  directory. No system settings changed. The target-source pointer
+  flagged in the prior Z-Image handoff was removed. No additional
+  accidental exposure was observed.
+- **Local evidence and replay.** Under `artifacts/r1-bf16/`, the retained
+  FLUX manifest SHA-256 is
+  `6e721de3317f379dd12db0c277b85a36e4b69784251aae91a83f3ea5a65a9cfa`
+  and the revised Z-Image manifest SHA-256 is
+  `06d89b77d40b68da57a998b073d8a53d4d7b2722d9a66979b88fea7fa8820e25`.
+  These manifests bind the six block tensor files. The independent runs
+  matched both manifests and all six files. Auditing the replay files
+  reproduced the tracked index byte-for-byte. The updated probes and
+  Z-Image replay logs are in `research/r1/`.
+
+### R1 revised outgoing candidate SHA-256
+
+Candidate `801c161467baa823f9ed887b19a83f79a982b6f8`. The revised R1 spec hash below supersedes the
+G3a Z-Image stage spec hash for this branch. Other inherited G3a handoff
+hashes apply unchanged. Renewed sanitization review is pending.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/specs/z-image-turbo.md` | `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d` |
+| `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
+| `tests/fixtures/r1/block-inputs.json` | `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68` |

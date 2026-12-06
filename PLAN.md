@@ -169,12 +169,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Acceptance:** Claude sanitization review (math and contracts only; no code,
   pseudocode transliteration or copied comments); every checkpoint tensor in both bundles is
   mapped to a role or explicitly marked unused.
-- **Candidate:** `98dd4fa6b5766ae42d5b220994902d0567157446`.
-  [R1 findings](docs/validation/R1-block-reference.md) record the pure audit
-  of 2,130 tensor entries, the 17 exact fixed-input MPS block checks and
-  independent byte-identical regeneration of the six block files.
-  The original-precision Z-Image FP32 denoiser evidence covers one isolated
-  step. Claude's sanitization review is pending.
+- **Candidate:** `801c161467baa823f9ed887b19a83f79a982b6f8`.
+  The revised R1 spec removes the target-source pointer and describes the
+  G3a BF16-cast reference. The pure audit covered 2,130 checkpoint tensor
+  entries. The MPS model tier checked 17 fixed-input blocks across the
+  recorded runs, including the revised Z-Image probe at the first pear
+  denoiser call. Independent regeneration matched the six block files and
+  the revised index byte-for-byte. Claude's renewed sanitization review
+  is pending. [R1 findings](docs/validation/R1-block-reference.md).
 
 ## Next after the gates
 
