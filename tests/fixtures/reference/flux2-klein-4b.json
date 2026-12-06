@@ -68952,7 +68952,12 @@
     "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
     "torch_revision": "449b1768410104d3ed79d3bcfe4ba1d65c7f22c0"
   },
-  "revision_format": 2,
+  "reference_profile": {
+    "text_encoder": "bfloat16",
+    "transformer": "bfloat16",
+    "vae": "bfloat16"
+  },
+  "revision_format": 3,
   "teacher_forced": {
     "denoiser_00": {
       "expected": "denoiser_00",

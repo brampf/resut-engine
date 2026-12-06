@@ -8,12 +8,17 @@ The fixture uses the distilled operating point of nine evaluations with
 guidance scale 0. [Publisher card][card], [component index][index],
 [Z-Image paper, §4.1][paper].
 
+The reference uses BF16 parameters in the transformer, text encoder and VAE.
+Round the original transformer tensors from their stored FP32 values to BF16
+at load. The FP32 witness shares the realized noise and uses FP32 parameters
+throughout. [Precision decision](../validation/G3-reference.md#decision-z-image-reference-precision).
+
 | Boundary | Contract |
 | --- | --- |
 | Prompt | Render one user message with the bundled chat template, assistant generation prefix enabled and thinking enabled. The fixture tokenizes to 512 positions with padding and truncation. Pass the tokenizer mask as a boolean tensor to Qwen3. |
 | Text conditioning | Qwen3 has hidden width 2560 and 36 transformer blocks. Use the penultimate entry of the returned hidden-state tuple and retain only positions selected by the attention mask. The per-image tensor is `[L,2560]`, where `L` is the count of valid tokens. |
 | Initial noise | The solver grid is `[B,16,h,w]`, where `h=2*floor(H/16)` and `w=2*floor(W/16)` for image height `H` and width `W`. The fixture uses dimensions aligned to 16. Noise is sampled from a standard normal using the seeded CPU generator in FP32, serialized directly in contiguous NCHW order. |
-| Transformer boundary | The denoiser consumes one `[16,1,h,w]` tensor per image, cast to the checkpoint execution dtype. The singleton axis denotes a frame. Spatial patches cover 2 × 2 cells, so the unpadded image token count is `(h/2)*(w/2)`. Each patch holds 64 features in within-patch row, column, then channel order. The denoiser returns the unpatchified tensor in the same `[16,1,h,w]` layout. |
+| Transformer boundary | The denoiser consumes one `[16,1,h,w]` tensor per image, cast to the transformer execution dtype (BF16 in the reference). The singleton axis denotes a frame. Spatial patches cover 2 × 2 cells, so the unpadded image token count is `(h/2)*(w/2)`. Each patch holds 64 features in within-patch row, column, then channel order. The denoiser returns the unpatchified tensor in the same `[16,1,h,w]` layout. |
 | Backbone | Separate image and text refiners each have two blocks. Image features precede caption features in the joint stream of 30 blocks, with width 3840 and 30 attention heads of width 128. Three rotary axes have widths 32, 48 and 48 with base 256. Valid caption tokens carry positions `(l+1,0,0)` and valid image tokens carry positions `(L_p+1,r,c)`, where `L_p` is the caption length rounded up to a multiple of 32. The backbone separately pads image and text sequences to multiples of 32 using learned padding features. |
 | Velocity and guidance | With scale 0, one positive-conditioned prediction is used. Squeeze the frame axis, convert the result to FP32 and negate it at the Euler boundary. If the optional positive guidance path is enabled the pre-negation combination is `positive + scale * (positive - negative)`; the G3 fixture exercises scale 0. |
 | Decode | Cast the final sample to the decoder dtype and apply `z / 0.3611 + 0.1159`. The decoder yields NCHW RGB. Postprocessing exposes NHWC floats mapped by `clamp((rgb + 1)/2, 0, 1)`. |

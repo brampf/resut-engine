@@ -119,14 +119,13 @@ diff -u docs/validation/tolerances-proposed.toml build/g3a-replay-tolerances.tom
   for Z, and RGB for pixel tensors. BF16 repeat metrics use the first
   BF16 output as the target and are recorded independently of witness
   distances.
-- The freeze candidate uses a separate maximum per model, stage and
-  metric across the three reference cases. Each selected denoiser and
-  scheduler step has its own bounds. Each proposed bar is 1.25 times its
-  observed BF16-to-FP32
-  maximum. All metrics must pass for a gating stage. Z-Image denoiser
+- The freeze candidate keys each bar by model, case and stage, including
+  the sampled denoiser and scheduler step indices. Each metric's proposed
+  bar is 1.25 times that case's observed BF16-to-FP32 distance at the
+  corresponding stage. All metrics must pass for a gating stage. Z-Image denoiser
   step 8 is informational because its Euler multiplier is zero. Its
-  numeric bounds remain available for diagnosis. The original two-case
-  values are retained in its `g3_two_case_diagnostics` table. Higher-precision
+  per-case values remain available for diagnosis. The historical two-case
+  values remain in `diagnostics.z-image-turbo.denoiser_08.g3_two_case`. Higher-precision
   outputs are end-to-end witness trajectories, so later-stage differences
   include error propagated from earlier stages. A future tensor comparison
   uses the corresponding FP32 tensor as target and enforces the observed
@@ -153,14 +152,15 @@ stated contract, including an unchanged latent at step 8.
 | Model | Checkpoint storage | BF16 reference boundaries |
 | --- | --- | --- |
 | FLUX | BF16 text encoder, transformer and VAE floating tensors | BF16 conditioning, noise, denoiser output, returned scheduler update and raw decode. Timesteps, sigmas and final normalized RGB are FP32. |
-| Z-Image | BF16 text encoder and VAE, FP32 transformer | BF16 conditioning, denoiser output and raw decode. Noise, scheduler velocity and update, timesteps, sigmas and final normalized RGB are FP32. |
+| Z-Image | BF16 text encoder and VAE, FP32 transformer | BF16 transformer parameters cast from the original weights. Conditioning, denoiser output and raw decode are BF16. Noise, scheduler velocity and update, timesteps, sigmas and final normalized RGB are FP32. |
 
 Both FP32 runs use FP32 parameters, including promoted values for tensors
 shipped in BF16. They share the BF16 run's realized initial values. Model
 execution and all probed compute boundaries run on MPS. Tokenization and
 noise generation use the host, and final normalized arrays are copied to it.
 
-The G3a fixture index uses revision 2 and points into ignored `artifacts/g3a/`.
+The G3a fixture index uses revision 3, records the reference parameter dtypes
+and points into ignored `artifacts/g3a/`.
 The 1024 × 1024 initial noise stays in those full tensors with its shape,
 dtype and digest in Git. The four smaller noise files remain in Git.
 The historical G3 tensors and PNGs stay in ignored `artifacts/reference/`. Its
@@ -179,7 +179,7 @@ The fixture JSON's `teacher_forced` entries map semantic input names and
 the expected output to members of each case's `reference_tensor_file`.
 Resolve that path from `artifacts/g3a/`, verify the file SHA-256, then
 validate tensor shape, dtype and finiteness. Run each stage with the fixed
-recorded boundary tensors in isolation. Use the recorded BF16 experiment
+recorded boundary tensors in isolation. Use the recorded BF16 reference
 output as the comparison target. The end-to-end FP32 witness retains its
 separate role in deriving the trajectory bounds.
 
@@ -192,11 +192,7 @@ separate role in deriving the trajectory bounds.
 
 Teacher-forced numeric limits are `pending-g5` in the tolerance proposal.
 G5 derives them from the Engine's measured BF16 deviation at each fixed
-boundary. Z-Image denoiser step 8 remains informational. The G3 and G3a
-Z-Image BF16 data characterizes an explicitly cast transformer. Its
-published transformer tensors are FP32, which determines the
-original-weight execution profile under MOD-004. Using BF16 transformer
-weights in that profile requires separate precision-change validation.
+boundary. Z-Image denoiser step 8 remains informational.
 
 ## FLUX shift boundary
 
@@ -220,8 +216,9 @@ The primary MPS sweep completed all 18 cases across BF16, BF16 repeat
 and FP32 witness. All six BF16 repeat tensor files and PNGs matched the
 first BF16 run byte-for-byte. The four large-case images inspected in
 BF16 and FP32 show the blue pitcher, three lemons and window lighting.
-The [proposed TOML](tolerances-proposed.toml) reports each stage's
-three-case maximum with the same 25% margin used in G3.
+The [proposed TOML](tolerances-proposed.toml) applies a 25% margin to each
+case's own stage distances. For example, the FLUX final RGB
+maximum channel-relative L₂ bars are about 0.054 for pear and 0.133 for pitcher.
 An independent full replay matched all six tracked fixture files, the
 proposed TOML, all 18 full tensor files and all 18 PNGs byte-for-byte.
 
@@ -237,9 +234,10 @@ which illustrates the timing variability. These measurements describe the
 research oracle. They provide no production admission estimate or
 throughput guarantee. The large-case normalized RGB RMSE was 0.0553
 for FLUX and 0.1098 for Z-Image. Z-Image's informational terminal
-denoiser channel-relative proposed bound rose from 0.963877 to
-0.991411 with the larger case. Its captured final scheduler output
-still matched the input exactly in each run.
+denoiser maximum channel-relative L₂ value with the margin was
+0.991411 for pitcher. The historical two-case maximum with the margin
+was 0.963877. The captured final scheduler output matched its input
+exactly in each run.
 
 `artifacts/g3a/manifest.json` indexes 62 files totaling 689,127,147
 bytes. The two tracked case manifests record each teacher-forced
@@ -297,15 +295,39 @@ of 55.66 GB. Each reported row stayed below that value at sampled driver
 allocation boundaries. Driver allocations and process RSS have different
 counting rules and can overlap.
 
+## Decision: Z-Image reference precision
+
+Use the BF16-cast transformer as the MOD-004 reference. Load the original
+pinned FP32 checkpoint tensors and round them once to BF16. Use BF16
+parameters for the text encoder and VAE as shipped. The G3a runs verified
+the loaded parameter dtypes. Keep the recorded FP32 noise, solver sample,
+velocity and schedule, and FP32 rotary phase and rotation arithmetic.
+The all-FP32 run remains the matched-noise witness.
+
+At 1024 × 1024 the tested BF16 pipeline peaked at 40.23 GB of sampled MPS
+driver allocation. The all-FP32 witness peaked at 65.42 GB against a
+55.66 GB recommended working set. The witness also promotes the encoder
+and VAE, so these peaks describe the complete profiles. The normalized RGB
+RMSE was 0.1098 and the largest channel-relative RGB distance was 0.2226.
+Both images contained the blue pitcher, three lemons and window lighting,
+with differences in arrangement. The BF16 trajectory and image reproduced
+exactly on the reference Mac. Together these results favor BF16 as the baseline
+for the default resolution. RUN-004 still requires Engine-side admission
+estimates and verification against the configured budget.
+
+The FP32-to-BF16 cast is a measured precision change under OPT-002. It defines
+the reference profile for this pinned checkpoint. MOD-005 keeps 8-bit and
+4-bit conversion behind validation of that reference and requires its own
+quality, numerical and resource evidence.
+
 ## Recommendation
 
 Freeze the G3a trajectory proposal for the recorded prompts, resolutions,
 step counts and precision profiles after the handoff review and the
 decision owner's approval. A qualifying comparison must pass exact checks,
 gating numeric checks and visual review together. The teacher-forced limits
-remain pending G5 measurements. Apply the Z-Image results to the tested
-BF16 cast experiment. The FP32-transformer original-weight path requires
-matching reference coverage before it can inherit a numerical gate.
+remain pending G5 measurements. The Z-Image gates apply to the selected
+BF16 reference profile.
 [Milestone status](../../PLAN.md).
 
 ## Limits

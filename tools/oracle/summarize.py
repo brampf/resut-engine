@@ -155,7 +155,7 @@ def summarize_model(model, artifacts, output):
     for group in ("denoiser", "scheduler"):
         stages_with_bounds.extend(f"{group}_{step:02d}" for step in OBSERVED_STEPS[model])
     stages_with_bounds.extend(("vae_decode", "final_image"))
-    bounds = {stage: dict.fromkeys(METRICS, 0.0) for stage in stages_with_bounds}
+    bounds = {}
     fixtures = {}
     observations = {}
     for case_name, case in CASES.items():
@@ -202,8 +202,6 @@ def summarize_model(model, artifacts, output):
                 repeat_error = metrics(repeat[name], tensor, axis)
                 witness_error = metrics(tensor, fp32[name], axis)
                 comparison[name] = {"witness": witness_error, "repeat": repeat_error}
-                for metric, value in witness_error.items():
-                    bounds[name][metric] = max(bounds[name][metric], value)
             stages[name] = entry
         for group in GROUPS:
             if not any(group_of(name) == group for name in comparison):
@@ -221,34 +219,41 @@ def summarize_model(model, artifacts, output):
         }
         observations[case_name] = {"metrics": comparison,
                                    "runs": dict(zip(("bf16", "repeat", "fp32"), runs))}
+        bounds[case_name] = {stage: comparison[stage]["witness"] for stage in stages_with_bounds}
+    profile = {component: dtypes[0]
+               for component, dtypes in environments["bf16"]["parameter_dtypes"].items()}
     write_json(output / f"{model}.json", {"environment": environments["bf16"],
-                                         "cases": fixtures, "revision_format": 2,
+                                         "cases": fixtures, "revision_format": 3,
+                                         "reference_profile": profile,
                                          "teacher_forced": teacher_forced(model)})
     write_json(root / "measurements.json", {"cases": observations, "environments": environments})
-    return bounds
+    return profile, bounds
 
 
 def write_tolerances(path, models, g3_terminal):
     lines = [
         '# G3a freeze candidate. See G3-reference.md for scope, gates and metric definitions.',
-        'schema_version = 2',
+        'schema_version = 3',
         'status = "proposed"',
         'decision = "needs-user"',
         f'witness_multiplier = {MARGIN}',
         f'channel_norm_floor = {NORM_FLOOR}',
     ]
-    for model, groups in models.items():
-        for group, metrics_ in groups.items():
-            lines.extend(("", f'[{model}.{group}]'))
-            if (model, group) == ("z-image-turbo", "denoiser_08"):
-                lines.extend(('gating = false',
-                              'reason = "The final Euler update has zero sigma delta."'))
-            for metric, value in metrics_.items():
-                lines.append(f'{metric} = {value * MARGIN!r}')
-            if (model, group) == ("z-image-turbo", "denoiser_08"):
-                lines.extend(("", f'[{model}.{group}.g3_two_case_diagnostics]'))
-                for metric, value in g3_terminal.items():
-                    lines.append(f'{metric} = {value * MARGIN!r}')
+    for model, (profile, cases) in models.items():
+        lines.extend(("", f'[reference_profiles.{model}]'))
+        for component, dtype in sorted(profile.items()):
+            lines.append(f'{component} = "{dtype}"')
+        for case, stages in cases.items():
+            for stage, distances in stages.items():
+                lines.extend(("", f'[{model}.{case}.{stage}]'))
+                if (model, stage) == ("z-image-turbo", "denoiser_08"):
+                    lines.extend(('gating = false',
+                                  'reason = "The final Euler update has zero sigma delta."'))
+                for metric in METRICS:
+                    lines.append(f'{metric} = {distances[metric] * MARGIN!r}')
+    lines.extend(("", '[diagnostics.z-image-turbo.denoiser_08.g3_two_case]', 'gating = false'))
+    for metric in METRICS:
+        lines.append(f'{metric} = {g3_terminal[metric] * MARGIN!r}')
     for model in models:
         for stage in teacher_forced(model):
             lines.extend(("", f'[teacher_forced.{model}.{stage}]', 'status = "pending-g5"'))

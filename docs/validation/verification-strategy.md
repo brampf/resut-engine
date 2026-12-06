@@ -24,8 +24,9 @@ check shape, dtype and finiteness (no NaN/Inf) first.
 
 Where a higher-precision witness can be produced (FP32, or FP64 on CPU for small
 slices), measure the distance of the **official BF16 reference** to that witness. Our
-BF16 pipeline passes a stage if its distance to the witness is at most that reference
-distance plus a declared margin (proposal: **+25 %**). Where no witness is feasible,
+BF16 pipeline passes a stage for a given model and case if its distance to the
+corresponding witness is at most the BF16-to-witness distance for that same model,
+case and stage plus a declared margin (proposal: **+25 %**). Where no witness is feasible,
 use reference self-variation (repeat runs, alternative valid kernels) as the baseline
 and document it. This gives tolerances derived from evidence, set before any
 candidate is evaluated (NFR-002, OD-08).
