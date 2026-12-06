@@ -238,3 +238,45 @@ and image pairs. Renewal of the applicable approvals is pending.
 | `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
 | `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
 | `tests/fixtures/reference/z-image-turbo.json` | `c7bc38e71e664dde516b8e7c255f0d1eb073b8f3f69788818e9359f535498fe6` |
+
+## 2026-12-06 — G3a review revision
+
+- **Session and role.** `g3a-r1-review-revision-2026-12-06`, continuing
+  the research/specifier context on `spike/g3a` from
+  `30485c9dcb0a0ce6585ab9aa5ab5fa84f4a9ff41`.
+- **Inputs.** User and reviewer directions, AGENTS.md, PLAN, approved
+  clean-room process, MOD-004/005, OPT-002, RUN-004, verification strategy,
+  and the pinned G3a oracle's existing captures and image review. No new
+  upstream source or model assets were acquired for G3a.
+- **Effective access and exposure.** The run was unsandboxed by user
+  decision. Writes stayed within the worktree and its Git metadata and
+  the authorized research directory. No system settings changed. No
+  additional target-source access or accidental exposure was observed.
+- **Replay.** Pure regeneration over the primary and independently
+  regenerated MPS observations reproduced the per-case TOML and all six
+  tracked fixture files byte-for-byte. Both 62-file manifests were checked
+  and all 18 tensor and PNG pairs matched. Primary manifest SHA-256
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
+  replay manifest SHA-256
+  `2f35b67b566b322ca77f7de223eabfa32f5a5b91fe4adbae117e205bc2481264`.
+  The per-case verification receipt is in `research/g3a/`.
+
+### G3a revised outgoing candidate SHA-256
+
+Candidate `d606bde860b9ae2db9fc76e59a9ee61ee2e57594`. The user delegated the reference precision
+decision. The tolerance proposal remains pending the user's freeze.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/specs/z-image-turbo.md` | `19854cc273f0e5098a9fc99c349637a5da37092477520410a63a67e717dea1fd` |
+| `docs/validation/G3-reference.md` | `a290c93c9231eb23c5c71019e830ab17ae5bd9b4f1151cfdb508044b7a5f0ccb` |
+| `docs/validation/tolerances-proposed.toml` | `b8a9ee7c909e91c4969c82a89971fa5cadd05768ae5d6b4aeb3b660972431143` |
+| `docs/validation/verification-strategy.md` | `ff407cc6be0398df7fa672cd0ccfe26285c890feabaae11c2f7a1573fb278ee0` |
+| `tools/oracle/reference.py` | `3814695d40cea5bcdf6ebb0684cbc9e60a8a36dbf3b999abf403afba97541705` |
+| `tools/oracle/summarize.py` | `bb098f713c7dc5c01ede089e785cdd721823a1145f59d33dd5c0dc87fd0ea9c6` |
+| `tests/fixtures/reference/flux2-klein-4b-boat-noise.bin` | `ea0d57ffb95dd205c3610161bc662af0780ef4fe605333c723f94e739b4b44e1` |
+| `tests/fixtures/reference/flux2-klein-4b-pear-noise.bin` | `ef1ba1f71a12d91908eb4a468d34b22ee1ad022544bd36ab6e9c6adbfc61b0c3` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+| `tests/fixtures/reference/z-image-turbo-boat-noise.bin` | `0d20d13e0a1a31f8460e882bbe61124f0b8a784adb0241a386d3a2f4c4ed834c` |
+| `tests/fixtures/reference/z-image-turbo-pear-noise.bin` | `b036cb82761f36fd7740602c68a95d14cb302087ea3cc8088fe30d5bb481c83a` |
+| `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |

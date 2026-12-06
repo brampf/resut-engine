@@ -147,12 +147,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   bump if needed), `docs/validation/G3-reference.md`, sessions entry with handoff hashes.
 - **Acceptance:** deterministic replay still byte-identical; status `needs-user` for the
   freeze; sanitization rules unchanged.
-- **Candidate:** `614ad227d061720e15d2e5d86550c9496c794c37`.
-  [G3a results](docs/validation/G3-reference.md#g3a-measurements) record the
-  MPS model tier and scheduler probe. Independent regeneration matched six
-  fixtures, the proposed TOML, 18 full tensor files and 18 PNGs. The
-  1024 × 1024 Z-Image FP32 witness exceeded the recommended MPS working
-  set and completed. Teacher-forced bars remain `pending-g5`.
+- **Candidate:** `d606bde860b9ae2db9fc76e59a9ee61ee2e57594`.
+  The review revision selects the Z-Image BF16-cast reference and derives
+  each proposed trajectory bar from its own model, case and stage.
+  Pure regeneration over the two independent MPS sweeps matched the two
+  indexes, four noise fixtures and the TOML byte-for-byte. The archived
+  sweeps match all 18 tensor and PNG pairs. All 57 gating stage tables,
+  three informational stage tables and 18 `pending-g5` entries were checked.
+  The tolerance freeze awaits the decision owner.
 
 ## R1 — Block-level model specs for implementation
 
