@@ -1,0 +1,41 @@
+#!/bin/sh
+# Fetch and verify the native build inputs. This is the only networked native step.
+set -eu
+
+tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(CDPATH='' cd -- "$tool_dir/../.." && pwd -P)
+pins="$tool_dir/inputs.lock"
+checksum=$(/usr/bin/shasum -a 256 "$pins")
+destination="$root/build/native/${checksum%% *}"
+
+if [ -f "$destination/inputs.lock" ]; then
+    printf 'Pinned native inputs are ready in %s\n' "$destination"
+    exit 0
+fi
+
+mkdir -p "$root/build/native"
+staging=$(mktemp -d "$root/build/native/.setup.XXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$staging/inputs"
+
+while read -r name version archive_dir sha url; do
+    case "$name" in ''|'#'*) continue ;; esac
+    printf 'Fetching %s %s\n' "$name" "$version"
+    /usr/bin/curl --disable --fail --silent --show-error --location \
+        --proto '=https' --proto-redir '=https' --retry 2 \
+        --output "$staging/archive" "$url"
+    actual=$(/usr/bin/shasum -a 256 "$staging/archive")
+    if [ "${actual%% *}" != "$sha" ]; then
+        printf 'SHA-256 mismatch for %s %s\n' "$name" "$version" >&2
+        exit 1
+    fi
+    mkdir "$staging/$name"
+    /usr/bin/tar -xf "$staging/archive" -C "$staging/$name"
+    mv "$staging/$name/$archive_dir" "$staging/inputs/$name"
+done < "$pins"
+
+cp "$pins" "$staging/inputs/inputs.lock"
+mv -n "$staging/inputs" "$destination"
+test -f "$destination/inputs.lock"
+printf 'Pinned native inputs are ready in %s\n' "$destination"

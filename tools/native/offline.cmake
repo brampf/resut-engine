@@ -1,0 +1,14 @@
+# Native FetchContent inputs prepared by tools/native/setup.
+file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/inputs.lock" pins_digest)
+get_filename_component(engine_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(dependency_root "${engine_root}/build/native/${pins_digest}")
+set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use prepared sources only" FORCE)
+
+foreach(dependency IN ITEMS mlx fmt json gguflib metal_cpp)
+  set(source_dir "${dependency_root}/${dependency}")
+  if(NOT IS_DIRECTORY "${source_dir}")
+    message(FATAL_ERROR "Missing pinned source ${source_dir}. Run ./tools/native/setup.")
+  endif()
+  string(TOUPPER "${dependency}" name)
+  set("FETCHCONTENT_SOURCE_DIR_${name}" "${source_dir}" CACHE PATH "Pinned source" FORCE)
+endforeach()

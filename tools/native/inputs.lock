@@ -1,0 +1,7 @@
+# name version top-level-directory sha256 url
+cmake 4.2.3 cmake-4.2.3-macos-universal c2302d3e9c48daabee5ea7c4db4b2b93b989bcc89dae8b760880e00120641b5b https://github.com/Kitware/CMake/releases/download/v4.2.3/cmake-4.2.3-macos-universal.tar.gz
+mlx 0.32.2 mlx-1f8e74e3f12f31365464a6867c6579f0e9b29d85 cb988a5bdc38c798918d042b9b1c6edda3ccc5f23a2155138d3aa5c1b2acc301 https://codeload.github.com/ml-explore/mlx/tar.gz/1f8e74e3f12f31365464a6867c6579f0e9b29d85
+fmt 12.1.0 fmt-407c905e45ad75fc29bf0f9bb7c5c2fd3475976f 2bc1fe4a5b6d5d6a614239b4ca1d520e66e152a02d3d262684d26dfd6ab3438a https://codeload.github.com/fmtlib/fmt/tar.gz/407c905e45ad75fc29bf0f9bb7c5c2fd3475976f
+json 3.11.3 json d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+gguflib 8fa6eb65236618e28fd7710a0fba565f7faa1848 gguf-tools-8fa6eb65236618e28fd7710a0fba565f7faa1848 9e30bc1eb82cc2231150d39ce37dcdd6f844d6994fba18da83fc537a487ba86f https://codeload.github.com/antirez/gguf-tools/tar.gz/8fa6eb65236618e28fd7710a0fba565f7faa1848
+metal_cpp 26 metal-cpp 4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4 https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip

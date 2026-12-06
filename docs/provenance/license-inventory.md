@@ -391,3 +391,15 @@ accompany the native sources under the local build tree.
 | nlohmann/json | 3.11.3 | MIT |
 | gguf-tools (gguflib) | `8fa6eb65236618e28fd7710a0fba565f7faa1848` | MIT |
 | Apple Metal C++ headers | metal-cpp 26 | Apache-2.0 |
+
+### Repository-local native setup
+
+Kitware CMake 4.2.3 is a build-only tool. The verified macOS universal
+archive carries the BSD-3-Clause license in
+`CMake.app/Contents/doc/cmake/LICENSE.rst` and bundled component notices
+under `CMake.app/Contents/share/cmake-4.2/Licenses`. Setup extracts it
+under ignored `build/`. The version, source archive URLs and SHA-256
+digests for CMake and the native dependencies above are recorded in
+[tools/native/inputs.lock](../../tools/native/inputs.lock). MLX C remains
+part of the Cargo-locked `mlx-sys` registry package. The setup introduces
+no Engine runtime packages.

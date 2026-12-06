@@ -56,20 +56,29 @@ and conversion for the specified revision from the Engine store. Add
 
 ## Development checks
 
-With Rust stable, rustfmt, Clippy, CMake and the Xcode Metal component
-installed, run from the repository root.
+Use Apple Silicon with Rust stable, rustfmt, Clippy, Xcode and its Metal
+component. From the checkout root, run the two explicit download steps in
+a fresh shell, then load the local build environment in that shell.
 
 ```sh
-mkdir -p build/metal build/tmp
-export PATH="$PWD/tools/metal:$PATH"
-export MLX_RS_METAL_PATH="$PWD/build/metal" TMPDIR="$PWD/build/tmp"
-cargo test --locked -p resut-contracts
+./tools/native/setup
+cargo fetch --locked --target aarch64-apple-darwin
+. ./tools/native/env.sh
+```
+
+Setup verifies and unpacks the pinned CMake and native source archives
+under `build/native/`. The environment uses these local inputs and makes
+Cargo and CMake FetchContent offline. For a fresh build, select an unused
+target directory before running the checks.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/clean-target" CMAKE_BUILD_PARALLEL_LEVEL=6
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-Cargo outputs go to `build/target`. The pure tier exercises contracts,
+The default Cargo output directory is `build/target`. The pure tier exercises contracts,
 store integrity, CLI model management and exact pipeline fixtures on the
 CPU. The native dependency build uses the repository-local Metal compiler
 wrapper. [Metal build decision](docs/adr/0005-metal-shader-build.md).
