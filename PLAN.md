@@ -395,7 +395,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5c — Daemon and CLI: first image through the public interface
 
-- **Status:** todo (after G5b) · **Role:** Codex implementation session · **Branch:** `m/g5c-daemon-cli`
+- **Status:** review (2026-12-06) · **Role:** Codex implementation session · **Branch:** `m/g5c-daemon-cli`
 - **Outcome:** `resut start`, `resut generate --request … [--detach] [--events jsonl]`,
   `resut job list|status|wait|cancel`, `resut stop` produce a FLUX PNG end to end, with the
   model resident across requests.
@@ -409,6 +409,25 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   stdout only schema-valid JSON/JSONL; an external measurement (outside this repo, through
   the CLI only) records cold and warm end-to-end time and memory for the pear workload;
   this closes G5.
+
+- **Candidate:** `0f4d7709706c5b113cc1d873a15a6133948d0c8b`.
+  [Results and acceptance evidence](docs/validation/RESULTS.md#g5c--public-flux-generation).
+- **Checks:** Apple M5 Pro, 64 GiB, arm64 macOS 27.2.1, Rust 1.99.1.
+  Pure tier formatting, all-target Clippy and the full workspace suite
+  passed (28 tests). The opt-in GPU tier passed the BF16 check and strict
+  oversized-allocation probe. The opt-in public model tier passed AT-01
+  (FLUX), AT-03, AT-04 and AT-05 with the real CLI and daemon.
+  G3a passed 135 trajectory and 120 teacher-forced checks on schema 4.
+  Pear final RGB and boat text-encoder cosine margins remained 0.74%
+  and 3.40% respectively.
+- **Limits:** one pinned BF16 model and managed PNG output. Public seed
+  repeatability is bit-exact for the pear case. The sanitized reference
+  handoff defines realized noise via fixtures, so G3a verifies parity
+  using those samples. Normal offline model inspection still verifies
+  hashes. Physical pressure and disk-full stress were outside this run.
+- **Next action:** Claude reviews the named candidate and runs the
+  external cold/warm timing and memory check using the
+  [pear workload in README](README.md#generate-the-pear-workload-through-the-cli).
 
 ## After G5
 

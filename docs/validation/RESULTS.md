@@ -246,3 +246,65 @@ teacher-forced proposals and frozen tolerances untouched at the time.
 The investigation ran only the targeted diagnostics. Local receipts are
 `build/g5b-investigation/probe.log` and
 `build/g5b-investigation/isolated-vae.log`.
+
+## G5c — Public FLUX generation
+
+Candidate `0f4d7709706c5b113cc1d873a15a6133948d0c8b`. The reference host
+was an Apple M5 Pro with 64 GiB, arm64 macOS 27.2.1 (26B131), Rust 1.99.1
+and Xcode 27.2 (27B52). The session used the pinned
+`tools/native/setup` and `. ./tools/native/env.sh`, with offline Cargo
+builds and the retained verified model store opened read-only.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check` and standalone G1 draft formatting | Passed. |
+| Pure | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed. |
+| Pure | `cargo test --locked --workspace` | 28 passed, five opt-in tests ignored. Included independent schema validation on live IPC/CLI, endpoint ownership, simultaneous start, stale-socket recovery, connection bounds, strict JSON and model-domain isolation. |
+| GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture` | Synthetic BF16 matmul and Euler update passed. |
+| GPU | Strict standalone `reference_gpu_oversize` using the [G1 command](G1-mlx-feasibility.md) | Child requested 41,747,103,744 bytes against a 41,747,087,360-byte buffer limit. It returned the synchronous size error, completed a matmul on the same stream and exited 0. |
+| Model, public | `RESUT_GPU_TESTS=1 cargo test --locked --release -p resut --test daemon public_flux_daemon_acceptance -- --ignored --nocapture` | Passed AT-01 (FLUX), AT-03, AT-04 and AT-05 through `resut` and `resutd`. |
+| Model, numerical | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture` | All 135 trajectory checks and 120 teacher-forced checks passed with frozen schema 4. |
+
+The public model test verified the PNG signature and 256 × 256 dimensions.
+The macOS image utility identified the file as PNG. Separate requests reused one resident model load. One active job
+and two waiting jobs filled the test queue, and the next submission
+returned `queue_full`. Cancellation was durable for both queued and running
+jobs. A client disconnected after the queued event, and its job
+succeeded. A later CLI job succeeded after running cancellation. Stop
+drained a queued job and removed the socket. After a controlled kill
+of the isolated daemon, the active and queued jobs became `interrupted`
+on restart. The previously committed PNG, typed request, effective
+settings and original build identity survived restart.
+
+For AT-05, the estimate included all 14,078,577,094 converted weight
+bytes. At the test budget of 19,327,352,832 bytes, the 1024 × 1024
+request's estimated peak was 24,153,295,302 bytes and admission refused it.
+The 256 × 256 request's estimated peak was 16,194,603,462 bytes. Invalid
+dimensions, precision and step count created no jobs. The valid requests
+that followed succeeded. Retention and OS pressure responses were
+implemented, with physical memory pressure, disk-full and retention
+exhaustion left outside this acceptance run.
+
+The sanitized spec describes a seeded CPU normal draw and provides
+serialized noise, with no reference seed-to-bytes algorithm. The public
+CLI uses the [explicit Engine mapping](../adr/0012-flux-memory-and-seed.md).
+Independent submissions with seed `000000000000002a` generated a bit-identical
+PNG, with SHA-256
+`03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097`.
+A different seed produced a different PNG. G3a numerical comparison
+continues to use the serialized samples.
+
+The borderline G3a passes reproduced at logged precision. Pear final RGB
+cosine distance was `7.2292849574e-4` against `7.2832944684e-4`
+(0.74% headroom). Boat text-encoder cosine distance was
+`7.6323717846e-5` against `7.9011725679e-5` (3.40% headroom).
+Pear raw VAE cosine distance was `0.0049132967742` against `0.0061`
+(19.45% headroom). The schema 4 tolerance file retained SHA-256
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+
+This milestone exposes one pinned BF16 model and a managed PNG store.
+Live model list and inspect use cached metadata and residency state.
+Full verification runs at model load, and offline model inspection retains
+its integrity checks. External cold/warm timing and memory measurement
+belongs to the reviewer using the [public pear workload](../../README.md#generate-the-pear-workload-through-the-cli).
+Local command logs are under `build/g5c-*.log`.
