@@ -20,12 +20,19 @@ crates is a public CLI or IPC contract.
 Require a caller-verified store and explicit realized FP32 noise.
 The pipeline evaluates the fixed guidance-zero path serially for one
 image. It uses BF16 weights and activations at component boundaries.
-Qwen phase arithmetic and VAE group reductions use FP32. Z-Image rotary
-tables use FP64 angles with FP32 cosine and sine, and the pair rotations
-execute in FP32 before rounding. The time MLP uses FP32 sinusoidal
-features rounded to BF16 at its input. The scheduler sample, signed
-velocity, schedule and Euler arithmetic stay FP32. Decoder
-normalization rounds at the BF16 cast, division and addition boundaries.
+Qwen phase arithmetic and VAE group reductions use FP32. Z-Image forms
+the rotary angles from FP64 tables, rounds the angles to FP32 before
+forming the complex phases, and rotates
+pairs in FP32 before rounding to the head dtype. The time MLP uses FP32
+sinusoidal features rounded to BF16 at its input. Biased denoiser maps
+accumulate the bias with the product before the output cast. The pear
+R1 phase and timestep digests distinguish these precision boundaries.
+The scheduler sample, signed velocity, schedule and Euler arithmetic
+stay FP32. Decoder
+normalization rounds the input and quotient to BF16, using the FP32
+divisor `0.3611`. The addend `0.1159` is rounded to BF16 before the
+addition, whose result is BF16. The captured final FP32 solver sample
+reproduces the recorded decoder input exactly in each fixture case.
 Normalized RGB is FP32.
 
 Z-Image acceptance compares the Engine trajectory with the BF16 capture.
@@ -42,3 +49,10 @@ The internal pipeline handles the recorded input contract. Generation
 through the public daemon and CLI, seeded noise generation, guidance
 and admission are outside this milestone. The user owns changes to
 frozen tolerances and decides the teacher-forced bounds.
+
+The first denoiser call is also replayed with the captured frame and
+time and the trajectory's caption. This isolates differences due to
+conditioning from differences in the replay path. The opt-in FP32
+diagnostic invokes the same denoiser using original FP32 transformer
+shards and the witness inputs. Numerical gates continue to use the
+BF16 capture. [Review measurements](../validation/RESULTS.md#g6b-review-follow-up).

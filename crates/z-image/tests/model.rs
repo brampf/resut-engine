@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, fs};
 use mlx_rs::{Array, Device, Dtype, with_device};
 use resut_z_image::{
     Boundary, ConditioningInput, DenoiserInput, PRECISION, Pipeline, PromptTokenizer, Schedule,
-    entry_path,
+    decoder_input, entry_path,
 };
 use serde_json::Value;
 
@@ -65,7 +65,8 @@ fn teacher_forced(
     spec: &Value,
     floor: f64,
     mut compare: impl FnMut(&str, [f64; METRICS.len()]),
-) {
+) -> Array {
+    let mut first_prediction = None;
     for (stage, entry) in spec.as_object().unwrap() {
         let input = |key: &str| {
             let name = entry["inputs"][key].as_str().unwrap();
@@ -111,6 +112,7 @@ fn teacher_forced(
         compare(stage, measure(&observed, &tensors[target], axis, floor));
 
         if stage == "denoiser_00" {
+            first_prediction = Some(observed.clone());
             // Feed the teacher-forced prediction into the first solver update
             // to see how its deviation propagates with reference conditioning.
             let schedule = Schedule {
@@ -136,11 +138,96 @@ fn teacher_forced(
             }
         }
     }
+    first_prediction.expect("fixture includes the initial denoiser call")
+}
+
+fn assert_exact(actual: &Array, expected: &Array, label: &str) {
+    assert_eq!(actual.dtype(), expected.dtype(), "{label} dtype");
+    assert_eq!(actual.shape(), expected.shape(), "{label} shape");
+    // All finite BF16 bit patterns, including signed zeros, survive widening.
+    assert!(
+        floats_bytes(&values(actual)) == floats_bytes(&values(expected)),
+        "{label} words"
+    );
+}
+
+fn audit_first_prediction(
+    pipeline: &Pipeline,
+    name: &str,
+    reference: &Tensors,
+    caption: &Array,
+    trajectory: &Array,
+    teacher: &Array,
+    floor: f64,
+) {
+    let captured = &reference["denoiser_input_encoder_hidden_states_00"];
+    let valid = reference["attention_mask"]
+        .as_slice::<bool>()
+        .iter()
+        .filter(|&&v| v)
+        .count();
+    assert_eq!(caption.shape(), &[valid as i32, 2560]);
+    assert_exact(
+        captured,
+        &reference["text_encoder"],
+        "captured first caption",
+    );
+    assert_eq!(caption.shape(), captured.shape());
+    assert_eq!(caption.dtype(), captured.dtype());
+    let differing = values(caption)
+        .into_iter()
+        .zip(values(captured))
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+
+    let replay = pipeline
+        .predict(DenoiserInput {
+            latent: &reference["denoiser_input_hidden_states_00"],
+            conditioning: caption,
+            time: &reference["model_time_00"],
+        })
+        .unwrap();
+    assert_exact(
+        &replay,
+        trajectory,
+        "first trajectory prediction with Engine caption replay",
+    );
+
+    let target = &reference["denoiser_00"];
+    let mut teacher_error_sq = 0.0;
+    let mut caption_delta_sq = 0.0;
+    let mut cross = 0.0;
+    for ((a, b), r) in values(trajectory)
+        .into_iter()
+        .zip(values(teacher))
+        .zip(values(target))
+    {
+        let (a, b, r) = (f64::from(a), f64::from(b), f64::from(r));
+        let teacher_error = b - r;
+        let caption_delta = a - b;
+        teacher_error_sq += teacher_error * teacher_error;
+        caption_delta_sq += caption_delta * caption_delta;
+        cross += 2.0 * teacher_error * caption_delta;
+    }
+    let effect = measure(trajectory, teacher, 0, floor);
+    println!("step zero {name}: valid caption {valid}, differing caption words {differing}");
+    println!(
+        "step zero {name}: same-caption replay bit-exact; caption-only output RMSE={:.14e}",
+        effect[1]
+    );
+    println!(
+        "step zero {name}: teacher error squared={teacher_error_sq:.14e}, caption delta squared={caption_delta_sq:.14e}, cross term={cross:.14e}"
+    );
 }
 
 fn stage_key(boundary: Boundary) -> (String, Dtype) {
     match boundary {
         Boundary::TextEncoder => ("text_encoder".into(), PRECISION.text_encoder),
+        Boundary::DenoiserFrame(i) => (
+            format!("denoiser_input_hidden_states_{i:02}"),
+            PRECISION.denoiser,
+        ),
+        Boundary::DenoiserTime(i) => (format!("model_time_{i:02}"), Dtype::Float32),
         Boundary::Denoiser(i) => (format!("denoiser_{i:02}"), PRECISION.denoiser),
         Boundary::Scheduler(i) => (format!("scheduler_{i:02}"), PRECISION.scheduler),
         Boundary::VaeInput => ("vae_input".into(), PRECISION.vae),
@@ -227,28 +314,14 @@ fn g3a_reference_acceptance() {
             }
             let noise = geometry.noise_from_bytes(&bytes).unwrap();
             assert_eq!(floats_bytes(noise.as_slice()), bytes);
-            let initial_frame = noise
-                .squeeze_axes(&[0])
-                .unwrap()
-                .expand_dims(1)
-                .unwrap()
-                .as_dtype(Dtype::Bfloat16)
-                .unwrap();
-            let expected_frame = &reference["denoiser_input_hidden_states_00"];
-            check(
-                "initial denoiser frame",
-                &initial_frame,
-                &case["stages"]["denoiser_input_hidden_states_00"],
+            let vae_input = decoder_input(&reference["scheduler_08"]).unwrap();
+            check("decoder input", &vae_input, &case["stages"]["vae_input"]);
+            assert_exact(
+                &vae_input,
+                &reference["vae_input"],
+                "decoder input from recorded final sample",
             );
-            assert_eq!(
-                floats_bytes(&values(&initial_frame)),
-                floats_bytes(&values(expected_frame))
-            );
-            let time = Schedule::model_time(schedule.timesteps[0]);
-            assert_eq!(
-                floats_bytes(&values(&time)),
-                floats_bytes(&values(&reference["model_time_00"]))
-            );
+            println!("{name}: decoder input from recorded final sample bit-exact");
             let velocity = reference["denoiser_00"]
                 .squeeze_axes(&[1])
                 .unwrap()
@@ -264,7 +337,7 @@ fn g3a_reference_acceptance() {
             );
             println!("{name}: tokens, boolean mask, initial noise and schedule bit-exact");
 
-            teacher_forced(
+            let first_teacher_prediction = teacher_forced(
                 &pipeline,
                 &reference,
                 case,
@@ -334,6 +407,7 @@ fn g3a_reference_acceptance() {
                 }
             };
 
+            let mut trajectory_caption = None;
             let image = pipeline
                 .run(
                     case["inputs"]["prompt"].as_str().unwrap(),
@@ -343,6 +417,23 @@ fn g3a_reference_acceptance() {
                     |boundary, x| {
                         let (stage, dtype) = stage_key(boundary);
                         assert_eq!(x.dtype(), dtype, "{stage}");
+                        match boundary {
+                            Boundary::TextEncoder => trajectory_caption = Some(x.clone()),
+                            Boundary::DenoiserFrame(0) | Boundary::DenoiserTime(0) => {
+                                check(&stage, x, &case["stages"][&stage]);
+                                assert_exact(x, &reference[&stage], &stage);
+                            }
+                            Boundary::Denoiser(0) => audit_first_prediction(
+                                &pipeline,
+                                name,
+                                &reference,
+                                trajectory_caption.as_ref().unwrap(),
+                                x,
+                                &first_teacher_prediction,
+                                floor,
+                            ),
+                            _ => {}
+                        }
                         if bars.contains_key(&stage) {
                             compare(&stage, x);
                         }

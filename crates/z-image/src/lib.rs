@@ -15,6 +15,11 @@ pub use inputs::{ConditioningInput, Geometry, PromptTokenizer, Schedule};
 
 pub const MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 pub const REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+const TRANSFORMER_SHARDS: &[&str] = &[
+    "transformer/diffusion_pytorch_model-00001-of-00003.safetensors",
+    "transformer/diffusion_pytorch_model-00002-of-00003.safetensors",
+    "transformer/diffusion_pytorch_model-00003-of-00003.safetensors",
+];
 const ROLES: &str = include_str!("../../../docs/specs/z-image-turbo-tensor-roles.tsv");
 
 #[derive(Debug)]
@@ -34,8 +39,11 @@ pub const PRECISION: Precision = Precision {
     pixels: Dtype::Float32,
 };
 
+#[derive(Clone, Copy)]
 pub enum Boundary {
     TextEncoder,
+    DenoiserFrame(usize),
+    DenoiserTime(usize),
     Denoiser(usize),
     Scheduler(usize),
     VaeInput,
@@ -67,11 +75,7 @@ impl Pipeline {
                 "text_encoder/model-00001-of-00003.safetensors",
                 "text_encoder/model-00002-of-00003.safetensors",
             ])?,
-            transformer: load(&[
-                "transformer/diffusion_pytorch_model-00001-of-00003.safetensors",
-                "transformer/diffusion_pytorch_model-00002-of-00003.safetensors",
-                "transformer/diffusion_pytorch_model-00003-of-00003.safetensors",
-            ])?,
+            transformer: load(TRANSFORMER_SHARDS)?,
             vae: load(&["vae/diffusion_pytorch_model.safetensors"])?,
         })
     }
@@ -146,10 +150,13 @@ impl Pipeline {
                 .squeeze_axes(&[0])?
                 .expand_dims(1)?
                 .as_dtype(PRECISION.denoiser)?;
+            let model_time = Schedule::model_time(time);
+            observe(Boundary::DenoiserFrame(step), &latent)?;
+            observe(Boundary::DenoiserTime(step), &model_time)?;
             let raw = self.predict(DenoiserInput {
                 latent: &latent,
                 conditioning: &conditioning,
-                time: &Schedule::model_time(time),
+                time: &model_time,
             })?;
             observe(Boundary::Denoiser(step), &raw)?;
             let velocity = raw
@@ -161,13 +168,7 @@ impl Pipeline {
             sample.eval()?;
             observe(Boundary::Scheduler(step), &sample)?;
         }
-        let sample = sample.as_dtype(PRECISION.vae)?.as_dtype(Dtype::Float32)?;
-        let latent = sample
-            .divide(Array::from_f32(0.3611))?
-            .as_dtype(PRECISION.vae)?
-            .as_dtype(Dtype::Float32)?
-            .add(Array::from_f32(0.1159))?
-            .as_dtype(PRECISION.vae)?;
+        let latent = decoder_input(&sample)?;
         observe(Boundary::VaeInput, &latent)?;
         let raw = self.decode(&latent)?;
         observe(Boundary::VaeDecode, &raw)?;
@@ -178,4 +179,26 @@ impl Pipeline {
             .transpose_axes(&[0, 2, 3, 1])?;
         Ok(clip(rgb, (&Array::from_f32(0.0), &Array::from_f32(1.0)))?)
     }
+}
+
+/// Apply the pinned solver-to-decoder transform to an FP32 NCHW sample.
+pub fn decoder_input(sample: &Array) -> Result<Array> {
+    if !matches!(sample.shape(), [1, 16, h, w] if *h > 0 && *w > 0)
+        || sample.dtype() != PRECISION.scheduler
+    {
+        return Err(invalid(
+            "expected a positive 16-channel NCHW FP32 solver sample",
+        ));
+    }
+    let shift = Array::from_f32(0.1159)
+        .as_dtype(PRECISION.vae)?
+        .as_dtype(Dtype::Float32)?;
+    Ok(sample
+        .as_dtype(PRECISION.vae)?
+        .as_dtype(Dtype::Float32)?
+        .divide(Array::from_f32(0.3611))?
+        .as_dtype(PRECISION.vae)?
+        .as_dtype(Dtype::Float32)?
+        .add(shift)?
+        .as_dtype(PRECISION.vae)?)
 }

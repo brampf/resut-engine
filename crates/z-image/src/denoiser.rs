@@ -1,10 +1,14 @@
+#[cfg(test)]
+#[path = "precision_review.rs"]
+mod precision_review;
+
 use mlx_rs::{
     Array, Dtype, fast,
-    ops::{broadcast_to, concatenate, tanh},
+    ops::{addmm, broadcast_to, concatenate, tanh},
 };
 
 use crate::{
-    PRECISION, Result, invalid,
+    Result, invalid,
     ops::{Weights, attention, check, heads, rotate_pairs, silu, swiglu, unheads},
 };
 
@@ -46,7 +50,8 @@ fn phases(positions: impl IntoIterator<Item = [i32; 3]>) -> (Array, Array) {
                 .zip(&frequencies)
                 .flat_map(|(p, axis)| {
                     axis.iter().map(move |f| {
-                        let (s, c) = (f64::from(p) * f).sin_cos();
+                        let angle = (f64::from(p) * f) as f32;
+                        let (s, c) = f64::from(angle).sin_cos();
                         (c as f32, s as f32)
                     })
                 })
@@ -59,16 +64,37 @@ fn phases(positions: impl IntoIterator<Item = [i32; 3]>) -> (Array, Array) {
     )
 }
 
-fn time_embedding(w: &Weights, time: &Array) -> Result<Array> {
+fn affine(w: &Weights, x: &Array, name: &str) -> Result<Array> {
+    let bias = w.get(&format!("{name}.bias"))?;
+    let weight = w.get(&format!("{name}.weight"))?.transpose()?;
+    if x.dtype() == Dtype::Bfloat16 && x.size() == weight.shape()[0] as usize {
+        // The single-row BF16 path rounds the product before adding the bias.
+        // Widen the operands so the conditioning maps round only once.
+        Ok(addmm(
+            bias.as_dtype(Dtype::Float32)?,
+            x.as_dtype(Dtype::Float32)?,
+            weight.as_dtype(Dtype::Float32)?,
+            None,
+            None,
+        )?
+        .as_dtype(x.dtype())?)
+    } else {
+        Ok(addmm(bias, x, &weight, None, None)?)
+    }
+}
+
+fn time_embedding(w: &Weights, time: &Array, dtype: Dtype) -> Result<Array> {
     let frequencies: Vec<_> = (0..128)
         .map(|j| (-10000_f32.ln() * j as f32 / 128.0).exp())
         .collect();
     let angles = time
         .multiply(Array::from_f32(1000.0))?
         .multiply(Array::from_slice(&frequencies, &[128]))?;
-    let features = concatenate(&[angles.cos()?, angles.sin()?], 0)?.as_dtype(PRECISION.denoiser)?;
-    let hidden = silu(&w.affine(&features, "t_embedder.mlp.0")?)?;
-    w.affine(&hidden, "t_embedder.mlp.2")
+    let features = concatenate(&[angles.cos()?, angles.sin()?], 0)?
+        .reshape(&[1, 256])?
+        .as_dtype(dtype)?;
+    let hidden = silu(&affine(w, &features, "t_embedder.mlp.0")?)?;
+    affine(w, &hidden, "t_embedder.mlp.2")
 }
 
 fn attend(w: &Weights, x: &Array, name: &str, (cos, sin): &(Array, Array)) -> Result<Array> {
@@ -90,7 +116,7 @@ fn block(
 ) -> Result<Array> {
     let modulation = time
         .map(|time| -> Result<_> {
-            w.affine(time, &format!("{name}.adaLN_modulation.0"))?
+            affine(w, time, &format!("{name}.adaLN_modulation.0"))?
                 .split_equal(4, -1)
                 .map_err(Into::into)
         })
@@ -129,7 +155,48 @@ fn block(
     Ok(x)
 }
 
+fn image_embedding(w: &Weights, latent: &Array, rows: i32, columns: i32) -> Result<Array> {
+    let count = rows * columns;
+    let patches = latent
+        .reshape(&[16, rows, 2, columns, 2])?
+        .transpose_axes(&[1, 3, 2, 4, 0])?
+        .reshape(&[count, 64])?;
+    pad(
+        affine(w, &patches, "all_x_embedder.2-1")?,
+        w.get("x_pad_token")?,
+    )
+}
+
+fn caption_embedding(w: &Weights, conditioning: &Array) -> Result<Array> {
+    let caption = w.rms(conditioning, "cap_embedder.0", 1e-5)?;
+    pad(
+        affine(w, &caption, "cap_embedder.1")?,
+        w.get("cap_pad_token")?,
+    )
+}
+
+fn image_positions(
+    rows: i32,
+    columns: i32,
+    caption_length: i32,
+) -> impl Iterator<Item = [i32; 3]> + Clone {
+    let count = rows * columns;
+    let first_axis = aligned(caption_length) + 1;
+    (0..aligned(count)).map(move |i| {
+        if i < count {
+            [first_axis, i / columns, i % columns]
+        } else {
+            [0, 0, 0]
+        }
+    })
+}
+
+fn caption_positions(length: i32) -> impl Iterator<Item = [i32; 3]> + Clone {
+    (1..=aligned(length)).map(|i| [i, 0, 0])
+}
+
 pub(crate) fn predict(w: &Weights, input: DenoiserInput<'_>) -> Result<Array> {
+    let dtype = w.get("all_x_embedder.2-1.weight")?.dtype();
     let [16, 1, h, width] = *input.latent.shape() else {
         return Err(invalid("expected one 16-channel denoiser frame"));
     };
@@ -144,38 +211,19 @@ pub(crate) fn predict(w: &Weights, input: DenoiserInput<'_>) -> Result<Array> {
         return Err(invalid("caption length is outside the tokenizer limit"));
     }
     for (x, name) in [(input.latent, "frame"), (input.conditioning, "caption")] {
-        check(x, x.shape(), PRECISION.denoiser, name)?;
+        check(x, x.shape(), dtype, name)?;
     }
     check(input.time, &[1], Dtype::Float32, "model time")?;
 
     let count = rows * columns;
-    let patches = input
-        .latent
-        .reshape(&[16, rows, 2, columns, 2])?
-        .transpose_axes(&[1, 3, 2, 4, 0])?
-        .reshape(&[count, 64])?;
-    let mut image = pad(
-        w.affine(&patches, "all_x_embedder.2-1")?,
-        w.get("x_pad_token")?,
-    )?;
-    let caption = w.rms(input.conditioning, "cap_embedder.0", 1e-5)?;
-    let mut caption = pad(
-        w.affine(&caption, "cap_embedder.1")?,
-        w.get("cap_pad_token")?,
-    )?;
+    let mut image = image_embedding(w, input.latent, rows, columns)?;
+    let mut caption = caption_embedding(w, input.conditioning)?;
 
-    let caption_length = aligned(length);
-    let image_positions = (0..aligned(count)).map(|i| {
-        if i < count {
-            [caption_length + 1, i / columns, i % columns]
-        } else {
-            [0, 0, 0]
-        }
-    });
-    let caption_positions = (1..=caption_length).map(|i| [i, 0, 0]);
+    let image_positions = image_positions(rows, columns, length);
+    let caption_positions = caption_positions(length);
     let image_phases = phases(image_positions.clone());
     let caption_phases = phases(caption_positions.clone());
-    let time = time_embedding(w, input.time)?;
+    let time = time_embedding(w, input.time, dtype)?;
     for layer in 0..2 {
         image = block(
             w,
@@ -198,15 +246,14 @@ pub(crate) fn predict(w: &Weights, input: DenoiserInput<'_>) -> Result<Array> {
         joint = block(w, &joint, &format!("layers.{layer}"), &phases, Some(&time))?;
     }
 
-    let scale = w
-        .affine(&silu(&time)?, "all_final_layer.2-1.adaLN_modulation.1")?
-        .add(Array::from_f32(1.0).as_dtype(PRECISION.denoiser)?)?;
+    let scale = affine(w, &silu(&time)?, "all_final_layer.2-1.adaLN_modulation.1")?
+        .add(Array::from_f32(1.0).as_dtype(dtype)?)?;
     let image = joint.take_axis(
         Array::from_slice(&(0..count).collect::<Vec<_>>(), &[count]),
         1,
     )?;
     let image = fast::layer_norm(&image, None, None, 1e-6)?.multiply(scale)?;
-    let patches = w.affine(&image, "all_final_layer.2-1.linear")?;
+    let patches = affine(w, &image, "all_final_layer.2-1.linear")?;
     Ok(patches
         .reshape(&[rows, columns, 2, 2, 16])?
         .transpose_axes(&[4, 0, 2, 1, 3])?
