@@ -464,6 +464,11 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 
 **Plan approved by the user 2026-12-06** (candidate `425405d`: "Approve, start G6a").
 
+**G6 closure condition (user, 2026-12-06):** G6 closes only when G6c is done **and** the
+G6b FP32 boat/pitcher witness gap (R2) is either resolved or explicitly accepted by the
+user. G6c and R2 run in parallel (user: "Both").
+
+
 ## G6a — Model store and conversion for Z-Image-Turbo
 
 - **Status:** done (Claude review 2026-12-06: approved; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
@@ -574,7 +579,7 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 
 ## G6c — Serve Z-Image through the daemon and CLI, model switching and admission
 
-- **Status:** todo (unblocked; start only on the user's instruction) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Status:** in-progress (started 2026-12-06 on the user's instruction) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
 - **Outcome:** `resut generate` produces Z-Image and FLUX PNGs through the same daemon,
   with explicit model switching and memory admission that accounts for both models.
 - **Do:** register the Z-Image profile in capabilities (sizes, steps, scheduler,
@@ -601,10 +606,31 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
   workload on both models; carried G2 item: after the Z-Image runs, memory pressure
   and swap return to their pre-run level (record before/after; G2 saw Z-Image exceed
   the benchmark's swap-recovery screen) — if they do not, record it as a finding for
-  the Benchmark's Z-Image timing baseline. Closing G6c closes G6.
+  the Benchmark's Z-Image timing baseline. G6 closes with G6c plus R2 (see the G6
+  closure condition).
 - **Stop:** physical memory-pressure and disk-full stress stay out of scope unless the
   user asks; any change to frozen tolerances, confirmed requirements or the advertised
   public limits beyond the 2048 decision above goes to the user.
+
+## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
+
+- **Status:** in-progress (started 2026-12-06 on the user's instruction) · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Outcome:** an explanation of the residual FP32 difference between the Engine and the
+  G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
+  control in cosine), or evidence that it is within reference nondeterminism; plus the
+  spec facts the G6b bisect established.
+- **Do:** (1) record the verified BF16 decoder-shift rounding in `docs/specs/z-image-turbo.md`;
+  (2) capture G3a timestep, modulation and phase boundaries with operation dtypes, to
+  establish when the R1-observed rounding applies; (3) block-level FP32 captures for boat
+  and pitcher (and pear as control) at the first denoiser call, localizing where the
+  witness diverges, delivered as sanitized fixtures/spec facts the implementer can
+  compare against; (4) a conclusion: a documented structural difference for the
+  implementation to fix, or a measured bound that supports accepting the gap.
+- **Acceptance:** Claude sanitization review (math, contracts and data only; no code,
+  pseudocode transliteration or copied comments); provenance entry in
+  `docs/provenance/sessions.md`; no product code changes; does not touch G6c work.
+- **Stop:** tolerance changes are the user's decision; a finding that requires product
+  changes goes back to the coordinator as a follow-up, not into this session.
 
 ## After G6
 
