@@ -25,9 +25,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Stop:** do not download weights in G0; metadata and license files only.
 - **Result:** [G0 findings](docs/validation/G0-clean-room-licensing.md), handoff hashes in
   [sessions.md](docs/provenance/sessions.md). G3 added the reference stack to the
-  [license inventory](docs/provenance/license-inventory.md). Remaining follow-ups:
-  reconcile the inventory with the dependencies G1 actually selects and back up
-  `research/` outside Git.
+  [license inventory](docs/provenance/license-inventory.md). G4 reconciles the
+  G1 selection and the production workspace graph. The research workspace backup
+  remains outside Git.
 
 ## G1 — MLX Rust backend on the reference Mac
 
@@ -202,7 +202,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G4 — Public contracts and workspace foundation
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g4-contracts`
+- **Status:** done (Claude review 2026-12-06: approve, no blocking findings; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g4-contracts`
 - **Outcome:** the Engine's public, versioned contracts exist as schemas, Rust types and
   conformance fixtures that an independent client can use without Engine code.
 - **Do:**
@@ -224,6 +224,44 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   JSON Schemas and the Rust types; state-machine tests cover every allowed and forbidden
   transition; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`
   pass; ADRs cover each decision above. No daemon or model code yet.
+- **Candidate:** `e24d1483c45351ec98a99c278b22f7dd24c33890`.
+  [Public schema guide](schemas/README.md), [ADRs](docs/adr/) and
+  [implementation provenance](docs/provenance/sessions.md).
+- **Checks:** pure tier on arm64 macOS 27.2.1 with Rust 1.99.1.
+  `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`,
+  `cargo test --workspace` and all-target/all-feature Clippy passed.
+  Ten tests checked 18 published schemas, 92 labelled cases and every
+  one of the 110 job, model and daemon state pairs. The portable example's
+  artifact length and SHA-256 matched. The license inventory covers
+  all 80 locked registry packages and the selected G1 MLX tuple.
+- **Metal build probe:** Xcode 27.2 with Metal 32023.922. The scoped wrapper
+  compiled an original synthetic shader to a macOS MetalLib. Full native
+  MLX rebuild, runtime Metal dispatch and model checks did not run.
+- **Limits:** G4 implements the contracts and framing codec. Live
+  CLI/daemon/MCP, filesystem authorization, scheduling, persistence and
+  release checks await their runtime milestones. The schema describes
+  JSON objects; generic Serde can also accept positional struct input.
+  Strict JSON object shape and duplicate-member enforcement belong at
+  the transport boundary.
+- **Review:** candidate `e24d148` (+ status commit `628efde`). Reviewer re-ran
+  `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo test --workspace`: all passed. Checked that fixtures are judged by an
+  independent validator (`jsonschema`) on the published files and by Serde decoding,
+  that published schemas are regenerated-and-compared, and that the three state
+  matrices cover every pair via schema, decode and constructor. A boundary probe
+  (prompt length in Unicode scalars incl. 4-byte and combining characters, seed
+  format, negative/float dimensions, model/revision/profile shape, duplicate keys)
+  showed schema and Rust agreeing on every case. Exit codes match API-003's
+  proposal. ADRs 0001–0008 cover IPC framing/CLI output, paths/permissions, limits
+  and timeouts, compatibility, Metal build, schema conformance, evidence/persistence
+  and lifecycle. No daemon/model code; no Studio/Benchmark dependency. Follow-ups
+  for later milestones (not blocking):
+  1. G5c transport must reject non-object JSON (Serde accepts positional arrays for
+     structs) and duplicate members before typed decoding, with tests.
+  2. Width/height upper bounds and per-model parameter limits are enforced from
+     capabilities, not the request schema; G5c admission tests must cover them.
+  3. Metal wrapper is proven only by a synthetic shader compile; the first
+     production MLX crate (G5b) must build through it and record that.
 
 ## G5a — Model store and conversion for FLUX.2 Klein 4B
 

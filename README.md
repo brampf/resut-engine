@@ -7,10 +7,10 @@ and Z-Image-Turbo, BF16 reference first.
 
 ## Status
 
-Feasibility gates G0–G3 are done; development milestones G4–G5 are planned in [PLAN.md](PLAN.md).
-The [G1 Rust/MLX spike](docs/validation/G1-mlx-feasibility.md) passed standalone
-CPU and Metal tests on the M5 Pro reference Mac. There is no production build,
-supported model or release yet.
+The [G4 public contracts](schemas/README.md) include Engine-owned JSON Schemas,
+Rust types, state machines and labelled conformance fixtures. This workspace
+contains the contracts library and schema tools. Runtime milestones are
+tracked in [PLAN.md](PLAN.md).
 
 ## Documents
 
@@ -19,19 +19,23 @@ supported model or release yet.
 - G0 clean-room process and licensing: [docs/validation/G0-clean-room-licensing.md](docs/validation/G0-clean-room-licensing.md)
 - How agents work in this repository: [AGENTS.md](AGENTS.md)
 
-## Prerequisites (expected)
+## Development checks
 
-Apple Silicon Mac, macOS 27 (initial development target), Xcode command-line tools,
-Rust stable via rustup. The G1 spike also requires CMake on PATH.
-From the repository root, run its CPU test:
+With Rust stable, rustfmt and Clippy installed through rustup, run from the
+repository root:
 
 ```sh
-CARGO_TARGET_DIR="$PWD/build/g1-target" MLX_RS_METAL_PATH="$PWD/build/g1-metallib-cpu" \
-  cargo test --locked --manifest-path drafts/g1-mlx/Cargo.toml
+cargo test --locked -p resut-contracts
+cargo fmt --check
+cargo clippy --locked --workspace -- -D warnings
+cargo test --locked --workspace
 ```
 
-See the [G1 findings](docs/validation/G1-mlx-feasibility.md) for the opt-in
-reference Mac GPU command.
+Cargo outputs go to `build/target`. This is the pure verification tier.
+It exercises contract documents and Rust types without a daemon or GPU.
+See the [G1 findings](docs/validation/G1-mlx-feasibility.md) for standalone
+MLX and GPU spike commands and the [Metal build decision](docs/adr/0005-metal-shader-build.md)
+for the repository-local compiler workaround.
 
 ## License
 

@@ -66,6 +66,118 @@ milestone selects exact dependencies and features.
 | `tracing`, diagnostics | `0.1.44` | MIT, [LICENSE](https://docs.rs/crate/tracing/0.1.44/source/LICENSE). |
 | `sha2`, artifact integrity | `0.11.3` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-MIT), [Apache](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-APACHE). |
 
+## Selected MLX tuple from G1
+
+G1 used `mlx-rs 0.34.0` and `mlx-sys 0.7.0` under their MIT/Apache-2.0
+dual license above. The selected native dependencies are mlx-c 0.7.0
+at `a341b4925024b88b2c593468f16e12f5e17315da` ([MIT license][selected-mlx-c])
+and MLX 0.32.2 at `1f8e74e3f12f31365464a6867c6579f0e9b29d85`
+([MIT license][selected-mlx]). These supersede the candidates for the
+observed G1 build. The separate [G1 lock][g1-lock] records its Rust dependency
+versions. G4 verifies a scoped Metal compiler wrapper and does not link these
+packages into the contracts workspace.
+
+## G4 resolved Cargo dependencies
+
+Reconciled against the committed [workspace lock][g4-lock] and license
+expressions reported by `cargo metadata --locked --format-version 1`.
+`cargo tree --locked -p resut-contracts --target aarch64-apple-darwin` with
+`-e normal,build` and `-e normal,build,dev` distinguishes the default
+library/build graph from conformance tooling. Schemars is also available
+via the optional schema publication feature. The validator has default
+features disabled and uses self-contained schema files. Expressions reflect
+registry declarations. Release packaging must record actual contents and
+satisfy all chosen notices, including the Unicode terms where applicable.
+
+| Crate | Locked version | Declared license | G4 scope |
+| --- | --- | --- | --- |
+| `ahash` | `0.8.16` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `aho-corasick` | `1.1.5` | `Unlicense OR MIT` | Default library/build |
+| `allocator-api2` | `0.2.22` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `autocfg` | `1.5.1` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
+| `bit-set` | `0.8.0` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
+| `bit-vec` | `0.8.0` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
+| `bitflags` | `2.13.2` | `MIT OR Apache-2.0` | Other target or inactive |
+| `borrow-or-share` | `0.2.4` | `MIT-0` | Conformance or schema tooling |
+| `bumpalo` | `3.20.4` | `MIT OR Apache-2.0` | Other target or inactive |
+| `bytecount` | `0.6.9` | `Apache-2.0/MIT` | Conformance or schema tooling |
+| `cfg-if` | `1.0.5` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `data-encoding` | `2.11.1` | `MIT` | Conformance or schema tooling |
+| `dyn-clone` | `1.0.20` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `email_address` | `0.2.10` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `equivalent` | `1.0.3` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
+| `fancy-regex` | `0.20.2` | `MIT` | Conformance or schema tooling |
+| `fluent-uri` | `0.4.1` | `MIT` | Conformance or schema tooling |
+| `foldhash` | `0.2.0` | `Zlib` | Conformance or schema tooling |
+| `getrandom` | `0.3.4` | `MIT OR Apache-2.0` | Other target or inactive |
+| `getrandom` | `0.4.3` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `hashbrown` | `0.17.2` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `heck` | `0.5.0` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `itoa` | `1.0.19` | `MIT OR Apache-2.0` | Default library/build |
+| `js-sys` | `0.3.107` | `MIT OR Apache-2.0` | Other target or inactive |
+| `jsonschema` | `0.64.1` | `MIT` | Conformance or schema tooling |
+| `jsonschema-regex` | `0.64.1` | `MIT` | Conformance or schema tooling |
+| `jsonschema-value` | `0.64.1` | `MIT` | Conformance or schema tooling |
+| `libc` | `0.2.191` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `lock_api` | `0.4.14` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `memchr` | `2.8.3` | `Unlicense OR MIT` | Default library/build |
+| `micromap` | `0.3.0` | `MIT` | Conformance or schema tooling |
+| `num-bigint` | `0.4.8` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `num-cmp` | `0.1.0` | `MIT/Apache-2.0` | Conformance or schema tooling |
+| `num-integer` | `0.1.47` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `num-traits` | `0.2.19` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `once_cell` | `1.21.4` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `outref` | `0.5.2` | `MIT` | Conformance or schema tooling |
+| `parking_lot` | `0.12.5` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `parking_lot_core` | `0.9.12` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `percent-encoding` | `2.3.2` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `proc-macro2` | `1.0.107` | `MIT OR Apache-2.0` | Default library/build |
+| `quote` | `1.0.47` | `MIT OR Apache-2.0` | Default library/build |
+| `r-efi` | `5.3.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | Other target or inactive |
+| `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | Other target or inactive |
+| `redox_syscall` | `0.5.18` | `MIT` | Other target or inactive |
+| `ref-cast` | `1.0.27` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `ref-cast-impl` | `1.0.27` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `referencing` | `0.64.1` | `MIT` | Conformance or schema tooling |
+| `regex` | `1.13.2` | `MIT OR Apache-2.0` | Default library/build |
+| `regex-automata` | `0.4.19` | `MIT OR Apache-2.0` | Default library/build |
+| `regex-syntax` | `0.8.12` | `MIT OR Apache-2.0` | Default library/build |
+| `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | Other target or inactive |
+| `schemars` | `1.2.3` | `MIT` | Conformance or schema tooling |
+| `schemars_derive` | `1.2.3` | `MIT` | Conformance or schema tooling |
+| `scopeguard` | `1.2.0` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `serde` | `1.0.229` | `MIT OR Apache-2.0` | Default library/build |
+| `serde_core` | `1.0.229` | `MIT OR Apache-2.0` | Default library/build |
+| `serde_derive` | `1.0.229` | `MIT OR Apache-2.0` | Default library/build |
+| `serde_derive_internals` | `0.30.0` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `serde_json` | `1.0.154` | `MIT OR Apache-2.0` | Default library/build |
+| `smallvec` | `1.16.6` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `strum` | `0.28.0` | `MIT` | Conformance or schema tooling |
+| `strum_macros` | `0.28.0` | `MIT` | Conformance or schema tooling |
+| `syn` | `2.0.119` | `MIT OR Apache-2.0` | Conformance or schema tooling |
+| `syn` | `3.0.10` | `MIT OR Apache-2.0` | Default library/build |
+| `unicode-general-category` | `1.1.0` | `Apache-2.0` | Conformance or schema tooling |
+| `unicode-ident` | `1.0.27` | `(MIT OR Apache-2.0) AND Unicode-3.0` | Default library/build |
+| `uuid-simd` | `0.8.0` | `MIT` | Conformance or schema tooling |
+| `version_check` | `0.9.5` | `MIT/Apache-2.0` | Conformance or schema tooling |
+| `vsimd` | `0.8.0` | `MIT` | Conformance or schema tooling |
+| `wasip2` | `1.0.4+wasi-0.2.12` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Other target or inactive |
+| `wasm-bindgen` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
+| `wasm-bindgen-macro` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
+| `wasm-bindgen-macro-support` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
+| `wasm-bindgen-shared` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
+| `windows-link` | `0.2.1` | `MIT OR Apache-2.0` | Other target or inactive |
+| `wit-bindgen` | `0.57.1` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Other target or inactive |
+| `zerocopy` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` | Conformance or schema tooling |
+| `zerocopy-derive` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` | Other target or inactive |
+| `zmij` | `1.0.23` | `MIT` | Default library/build |
+
+
+[selected-mlx-c]: https://github.com/ml-explore/mlx-c/blob/a341b4925024b88b2c593468f16e12f5e17315da/LICENSE
+[selected-mlx]: https://github.com/ml-explore/mlx/blob/1f8e74e3f12f31365464a6867c6579f0e9b29d85/LICENSE
+[g1-lock]: ../../drafts/g1-mlx/Cargo.lock
+[g4-lock]: ../../Cargo.lock
+
 ## G3 reference stack
 
 These packages run the isolated G3 oracle. Their licenses apply to the
