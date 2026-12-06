@@ -435,3 +435,9 @@ hashes apply unchanged. Renewed sanitization review is pending.
 | `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
 | `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
 | `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
+
+The same implementation context addressed the G5a independent review
+finding about positional JSON arrays in nested structs. Inputs for this
+follow-up were the reviewer reproduction, G4 contracts and fixtures,
+and G5a code, tests and retained acceptance store. The access boundary
+and exposure record above apply.

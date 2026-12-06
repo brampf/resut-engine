@@ -86,5 +86,7 @@ Repeated import verifies the explicitly selected source and the committed
 store, and repeated conversion verifies and reuses the committed conversion.
 Removal is idempotent and reports the resulting absent state.
 References and residency are false or absent for this offline milestone.
-The CLI rejects non-object JSON and duplicate members at every nesting
-depth before decoding persisted manifests, shard headers or the index.
+The CLI checks for a JSON object with unique members before decoding
+persisted manifests, shard headers or the index. Strict contract decoding
+compares input arrays to the serialized contract shape to reject positional
+struct arrays, including inside Serde's buffered tagged enums.

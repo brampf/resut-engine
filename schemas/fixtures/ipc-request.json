@@ -23,6 +23,17 @@
     }
   },
   {
+    "label": "positional-page-in-tagged-command",
+    "valid": false,
+    "instance": {
+      "ipc_revision": 1,
+      "command": {
+        "op": "model_list",
+        "page": [25, null]
+      }
+    }
+  },
+  {
     "label": "job-wait-events",
     "valid": true,
     "instance": {

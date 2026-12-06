@@ -4,7 +4,7 @@ use resut_contracts::{
     ComponentRole, Count, DType, GitHash, Identifier, Message, ModelFile, ModelId, ModelManifest,
     PortablePath, Positive, Revision1, Sha256, Tensor, json::decode_object,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
 pub const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
@@ -12,7 +12,7 @@ pub const CACHE_REPOSITORY: &str = "models--black-forest-labs--FLUX.2-klein-4B";
 pub const FORMAT: &str = "mlx-safetensors";
 pub const INDEX: &str = "text_encoder/model.safetensors.index.json";
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Asset {
     pub path: String,
@@ -36,7 +36,7 @@ pub(crate) struct Catalog {
 
 impl Catalog {
     pub fn pinned() -> Self {
-        #[derive(Deserialize)]
+        #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         struct Receipt {
             assets: Vec<Asset>,
@@ -101,14 +101,14 @@ impl Catalog {
     }
 
     pub fn index_matches(&self, bytes: &[u8]) -> crate::Result<()> {
-        #[derive(Deserialize)]
+        #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         struct Index {
             metadata: Metadata,
             weight_map: BTreeMap<String, String>,
         }
 
-        #[derive(Deserialize)]
+        #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         struct Metadata {
             total_parameters: u64,

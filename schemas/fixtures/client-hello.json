@@ -36,6 +36,14 @@
     "selected_ipc": null
   },
   {
+    "label": "positional-ipc-range",
+    "valid": false,
+    "instance": {
+      "discovery_revision": 1,
+      "ipc": [1, 1]
+    }
+  },
+  {
     "label": "unknown-discovery-version",
     "valid": false,
     "instance": {

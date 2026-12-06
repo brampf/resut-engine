@@ -5,7 +5,8 @@ use std::{
 
 use resut_contracts::{
     Command, Conversion, Count, ErrorCode, Identifier, IpcResponse, ModelManifest, ModelState,
-    ModelSummary, Positive, Quantization, Reply, Revision1, json::decode_object,
+    ModelSummary, Positive, Quantization, Reply, Revision1,
+    json::{decode_object, decode_object_value},
 };
 
 use crate::{
@@ -400,7 +401,7 @@ fn read_manifest(directory: &Directory, path: &str) -> Result<ModelManifest> {
         )
         .at(path));
     }
-    serde_json::from_value(value).map_err(|error| Failure::integrity(path, error))
+    decode_object_value(&value).map_err(|error| Failure::integrity(path, error))
 }
 
 fn write_manifest(stage: &Directory, manifest: &ModelManifest) -> Result<()> {

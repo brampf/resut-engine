@@ -318,6 +318,25 @@ fn original_and_manifest_corruption_prevent_conversion() {
 }
 
 #[test]
+fn persisted_manifest_rejects_positional_tensor_objects() {
+    let fixture = Fixture::new();
+    fixture.import().unwrap();
+    let manifest = fixture.entry().join(MANIFEST);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    let tensor = &mut json["files"][0]["tensors"][0];
+    *tensor = serde_json::json!([tensor["name"], tensor["shape"], tensor["dtype"]]);
+    fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&manifest, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    let error = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap_err();
+    assert_integrity(error, MANIFEST, "/files/0/tensors/0");
+    assert!(!fixture.entry().join("converted").exists());
+}
+
+#[test]
 fn source_links_are_confined_to_pinned_cache_objects() {
     let mut fixture = Fixture::new();
     let hub = fixture.root.parent().unwrap().join("hub");

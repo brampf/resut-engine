@@ -3,17 +3,60 @@
 use std::{collections::HashSet, fmt};
 
 use serde::{
-    Deserialize, Deserializer,
+    Deserialize, Deserializer, Serialize,
     de::{self, DeserializeOwned, MapAccess, SeqAccess, Visitor},
 };
+use serde_json::Value;
 
-/// Rejects positional objects and duplicate members at any nesting depth before
-/// decoding into a contract type. Callers must bound the input bytes.
-pub fn decode_object<T: DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T> {
+/// Decodes a contract object with unique members and rejects positional struct
+/// arrays at every depth. Callers must bound the input bytes and use types
+/// with the wire shape described by [`decode_object_value`].
+pub fn decode_object<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> serde_json::Result<T> {
     let mut deserializer = serde_json::Deserializer::from_slice(bytes);
     deserializer.deserialize_map(UniqueMembers)?;
     deserializer.end()?;
-    serde_json::from_slice(bytes)
+    decode_object_value(&serde_json::from_slice(bytes)?)
+}
+
+/// Decodes an object after a caller has checked its version. Parse wire bytes
+/// with `decode_object::<Value>` first so duplicate members are rejected.
+/// Contract types must preserve wire field names and array order when
+/// serialized. Default fields may be omitted.
+pub fn decode_object_value<T: DeserializeOwned + Serialize>(
+    input: &Value,
+) -> serde_json::Result<T> {
+    if !input.is_object() {
+        return Err(de::Error::custom("expected a JSON object"));
+    }
+
+    let decoded = T::deserialize(input)?;
+    // Tagged enums can buffer nested fields before asking Serde to decode
+    // them. Compare the wire shape after decoding to cover those fields too.
+    let encoded = serde_json::to_value(&decoded)?;
+    if let Some(path) = positional_array(input, Some(&encoded)) {
+        return Err(de::Error::custom(format_args!(
+            "unexpected positional array at {path}"
+        )));
+    }
+    Ok(decoded)
+}
+
+fn positional_array(input: &Value, encoded: Option<&Value>) -> Option<String> {
+    match input {
+        Value::Array(values) => match encoded {
+            Some(Value::Array(encoded)) => values.iter().enumerate().find_map(|(index, value)| {
+                positional_array(value, encoded.get(index)).map(|path| format!("/{index}{path}"))
+            }),
+            // Some contract fields omit a valid empty array on serialization.
+            None if values.is_empty() => None,
+            _ => Some(String::new()),
+        },
+        Value::Object(fields) => fields.iter().find_map(|(key, value)| {
+            positional_array(value, encoded.and_then(|encoded| encoded.get(key)))
+                .map(|path| format!("/{}{path}", key.replace('~', "~0").replace('/', "~1")))
+        }),
+        _ => None,
+    }
 }
 
 struct UniqueMembers;
