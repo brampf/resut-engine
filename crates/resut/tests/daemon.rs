@@ -61,7 +61,7 @@ impl Fixture {
             .env("RESUT_DATA_ROOT", self.path("data"))
             .env("RESUT_WAITING_JOBS", "2")
             .env("RESUT_CONNECTIONS", "8")
-            .env("RESUT_MEMORY_BUDGET_BYTES", (18u64 << 30).to_string())
+            .env_remove("RESUT_MEMORY_BUDGET_BYTES")
             .env(
                 "RESUT_MODEL_STORE_ROOT",
                 if self.model {
@@ -399,6 +399,42 @@ fn symlinked_root_components_report_private_path_error() {
     assert!(!fixture.socket().exists());
 }
 
+fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
+    let measurements = result["outcome"]["measurements"].as_array().unwrap();
+    let metric = |name| measurements.iter().find(|m| m["metric"] == name);
+    let active = metric("mlx_active_bytes").unwrap();
+    let peak = metric("mlx_peak_bytes").unwrap();
+    let estimate = metric("estimated_peak_bytes").unwrap();
+    assert_eq!(peak["source"], "mlx_allocator");
+    assert_eq!(peak["unit"], "bytes");
+    assert_eq!(peak["observation"]["availability"], "measured");
+    assert_eq!(peak["observation"]["method"]["aggregation"], "high_water");
+    assert_eq!(active["observation"]["method"]["aggregation"], "instant");
+    assert_eq!(estimate["observation"]["availability"], "estimated");
+    let value = |m: &Value| m["observation"]["value"].as_f64().unwrap();
+    let measured_bytes = value(peak);
+    let estimated_bytes = value(estimate);
+    assert!(measured_bytes >= value(active) && value(active) > 0.0);
+    assert!(
+        measured_bytes <= estimated_bytes,
+        "{size}×{size} measured {measured_bytes:.0} bytes exceeds estimate {estimated_bytes:.0}"
+    );
+
+    let model_load = metric("mlx_model_load_peak_bytes");
+    assert_eq!(model_load.is_some(), cold);
+    let load_bytes = model_load.map(|load| {
+        assert_eq!(load["stage"], "model_load");
+        assert_eq!(load["observation"]["availability"], "measured");
+        assert_eq!(load["observation"]["method"]["aggregation"], "high_water");
+        let bytes = value(load);
+        assert!(bytes > 0.0 && bytes <= measured_bytes);
+        bytes
+    });
+    println!(
+        "{size}×{size} cold={cold} mlx_peak_bytes={measured_bytes:.0} estimated_peak_bytes={estimated_bytes:.0} model_load_peak_bytes={load_bytes:?}"
+    );
+}
+
 #[test]
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_flux_daemon_acceptance() {
@@ -413,7 +449,7 @@ fn public_flux_daemon_acceptance() {
     );
     let slow = fixture.request("long.json", json!({"steps":50}), 256, 256);
 
-    let too_large = fixture.request("large.json", json!({}), 1024, 1024);
+    let too_large = fixture.request("large.json", json!({}), 2048, 2048);
     let refusal = fixture.json(
         &[
             "generate",
@@ -426,11 +462,12 @@ fn public_flux_daemon_acceptance() {
         "structured-error",
     );
     assert_eq!(refusal["code"], "resource_refused");
+    assert_eq!(refusal["context"]["limit"], 48u64 << 30);
     assert!(
         refusal["message"]
             .as_str()
             .unwrap()
-            .contains("resident weights 14078577094")
+            .contains("estimated peak 106697198022 bytes (resident weights 14078577094,")
     );
     let unsupported = fixture.request("unsupported.json", json!({"precision":"f16"}), 256, 256);
     let result = fixture.json(
@@ -519,6 +556,8 @@ fn public_flux_daemon_acceptance() {
 
     let original = fixture.json(&["job", "wait", &first, "--json"], 0, "generation-result");
     let repeated = fixture.json(&["job", "wait", &second, "--json"], 0, "generation-result");
+    check_allocator_peak(&original, 256, true);
+    check_allocator_peak(&repeated, 256, false);
     let artifact = &original["outcome"]["outputs"][0];
     assert_eq!(
         original["outcome"]["effective_settings"]["hardware_path"],
@@ -616,10 +655,26 @@ fn public_flux_daemon_acceptance() {
         artifact["sha256"]
     );
 
+    for size in [1024, 1536] {
+        let request = fixture.request("peak.json", json!({"steps":4}), size, size);
+        let result = fixture.json(
+            &["generate", "--request", request.to_str().unwrap(), "--json"],
+            0,
+            "generation-result",
+        );
+        check_allocator_peak(&result, size, false);
+    }
+
     let draining = fixture.detach(&pear);
     fixture.stop();
     fixture.start();
     assert_eq!(fixture.state(&draining), "succeeded");
+    let drained_result = fixture.json(
+        &["job", "wait", &draining, "--json"],
+        0,
+        "generation-result",
+    );
+    check_allocator_peak(&drained_result, 256, false);
     let restored = fixture.json(&["job", "status", &first, "--json"], 0, "ipc-response");
     let original_request: resut_contracts::GenerationRequest =
         serde_json::from_slice(&pear_document).unwrap();

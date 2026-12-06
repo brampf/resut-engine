@@ -558,6 +558,7 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         let mut error_code = JobFailureCode::ExecutionFailed;
         let result = (|| -> backend::Result<_> {
             checkpoint()?;
+            inference.begin_job()?;
             if !inference.resident() {
                 let mut state = runtime.state.lock().unwrap();
                 state.model = ModelState::Loading;

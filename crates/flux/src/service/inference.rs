@@ -14,6 +14,7 @@ use super::{
 pub struct Inference {
     pipeline: Option<Pipeline>,
     loads: u64,
+    model_load_peak: Option<usize>,
 }
 
 pub struct Image {
@@ -35,6 +36,12 @@ pub fn clear_cache() -> Result<()> {
 }
 
 impl Inference {
+    pub fn begin_job(&mut self) -> Result<()> {
+        self.model_load_peak = None;
+        memory::reset_peak_memory()?;
+        Ok(())
+    }
+
     pub fn resident(&self) -> bool {
         self.pipeline.is_some()
     }
@@ -47,6 +54,9 @@ impl Inference {
         if self.pipeline.is_none() {
             let pipeline = Pipeline::from_verified_store(model_root)?;
             pipeline.materialize_weights(checkpoint)?;
+            let peak = allocator_peak()?;
+            memory::reset_peak_memory()?;
+            self.model_load_peak = Some(peak);
             self.pipeline = Some(pipeline);
             self.loads += 1;
         }
@@ -110,6 +120,9 @@ impl Inference {
             request.height.get() as u32,
             pixels.try_as_slice::<f32>()?,
         )?;
+        // A cold job spans both counter windows. Keep the high-water mark
+        // from loading even if inference itself uses less memory.
+        let peak = allocator_peak()?.max(self.model_load_peak.unwrap_or_default());
         let mut measurements = vec![
             measured("model_loads", "daemon", Unit::Count, self.loads),
             measured(
@@ -125,6 +138,14 @@ impl Inference {
                 memory::cache_memory()? as u64,
             ),
         ];
+        measurements.push(peak_measurement("mlx_peak_bytes", peak, None));
+        if let Some(load_peak) = self.model_load_peak {
+            measurements.push(peak_measurement(
+                "mlx_model_load_peak_bytes",
+                load_peak,
+                Some("model_load"),
+            ));
+        }
         for (metric, value) in [
             ("resident_weights_bytes", plan.resident_bytes),
             ("activation_allowance_bytes", plan.activation_bytes),
@@ -140,6 +161,27 @@ impl Inference {
             });
         }
         Ok(Image { png, measurements })
+    }
+}
+
+fn allocator_peak() -> Result<usize> {
+    // A reset may precede the next allocation. Capture live bytes as well
+    // so the high-water mark still includes already resident allocations.
+    Ok(memory::peak_memory()?.max(memory::active_memory()?))
+}
+
+fn peak_measurement(metric: &str, value: usize, stage: Option<&str>) -> Measurement {
+    Measurement {
+        metric: id(metric),
+        source: id("mlx_allocator"),
+        unit: Unit::Bytes,
+        stage: stage.map(id),
+        observation: Observation::Measured {
+            value: number(value as f64),
+            method: MeasurementMethod::HighWater {
+                clock: Clock::HostMonotonic,
+            },
+        },
     }
 }
 

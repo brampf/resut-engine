@@ -19,9 +19,19 @@ memory, leaving the macOS pressure check active. Before admission and
 at worker checkpoints, a pressure level other than normal refuses or
 fails the job. The daemon applies an MLX process allocation limit and
 cache limit when it first loads the model. Successful results carry
-MLX active and cached bytes and macOS memory pressure and system swap
-usage as point observations. Allocator estimates and observations are
-separate. System swap usage does not attribute bytes to the daemon.
+MLX active and cached bytes and macOS pressure and system swap usage
+as point observations. System swap usage does not attribute bytes to
+the daemon.
+
+The serial worker resets the process-global MLX peak at the start of
+each job. On a cold job it captures the model-load high-water mark
+after materializing the weights and resets again for generation.
+`mlx_peak_bytes` is the larger of the two measured windows on a cold job
+and the measured generation high-water mark on a resident job. Cold
+results also include `mlx_model_load_peak_bytes`. These counters cover
+active bytes tracked by MLX. The cache counter is a separate point
+observation, and macOS process footprint includes other allocations.
+`estimated_peak_bytes` remains the conservative admission allowance.
 
 In the public reference profile, parse the 16 lowercase hex digits as
 one unsigned 64-bit integer and construct the explicit MLX 0.32.2 random
