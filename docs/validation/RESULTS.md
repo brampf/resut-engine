@@ -1,12 +1,42 @@
 # Verification results
 
+## G6b schema 5 decision and acceptance
+
+Candidate `5c94c6bcf610e07e052eba8a7b72488fa7dc5501` is ready for independent review.
+On 2026-12-06 the user decided “Widen both, freeze all.” The approved
+[schema 5 tolerances](tolerances.toml) have SHA-256
+`34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`.
+
+| Boat maximum absolute error | Measured | Schema 4 bound | Schema 5 bound | Headroom |
+| --- | ---: | ---: | ---: | ---: |
+| `denoiser_00` | 0.2734375 | 0.269504189491272 | 0.3418 | 20.00% |
+| `scheduler_00` | 0.012428998947143555 | 0.012250244617462158 | 0.01554 | 20.02% |
+
+The bounds round up from 1.25 times the measured values. The user also
+froze the ten [round-3 teacher-forced stages](#revised-teacher-forced-proposals).
+All 150 fixed-input metrics gate, including `denoiser_08`. The four
+teacher-forced scheduler stages use exact zero. In the free trajectory,
+`denoiser_08` remains diagnostic because the Euler multiplier is zero.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace -- -D warnings`, `cargo clippy --locked --workspace --all-targets -- -D warnings` | Passed. |
+| Pure | `cargo test --locked --workspace` | 35 passed and nine opt-ins were ignored. |
+| Model GPU | `RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture` | Passed on the reference M5 Pro with 64 GiB. FLUX passed 135 trajectory and 120 teacher-forced checks. Z-Image passed all exact checks, 150 trajectory gates and 150 teacher-forced gates, and reported 15 non-gating diagnostics. |
+
+All compared metric values reproduced at logged precision. The
+Z-Image pitcher text p99 channel-relative L₂ pass had 3.52% headroom.
+FLUX retained its 0.74% pear image and 3.40% boat text cosine margins.
+The FP32 witness residual for boat and pitcher remains an open
+research question. The schema 5 run is in `build/g6b-round4-model.log`.
+
 ## G6b bisect and final verification
+
 
 Candidate `3b75b0c8b0b524eb5a143e970ea3210da9db54cc` follows the
 second changes-required review of `cebf122` and `0b40695`. The complete run passed 148 of 150 Z-Image trajectory metrics and
 every exact check. Both remaining misses involve the first boat
-denoiser prediction and its resulting scheduler update. G6b is
-**needs-user**.
+denoiser prediction and its resulting scheduler update under schema 4.
 
 ### Isolated G3a trajectories
 

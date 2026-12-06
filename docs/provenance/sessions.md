@@ -649,3 +649,13 @@ The research-owned Z-Image spec was restored byte-for-byte to
 `0e6fa05e0c07129f7af340e12d71a1b73c4aa73d8b5143e0f894d8a61a73833d`.
 The original G3a manifest, R1 index and schema 4 tolerances retain
 their recorded digests. [Bisect and final verification](../validation/RESULTS.md#g6b-bisect-and-final-verification).
+
+### G6b schema 5 decision (2026-12-06)
+
+The same IMPLEMENTATION session applied the user’s “Widen both, freeze
+all” decision relayed by Claude. It checked the approved round-3 table
+and local MLX acceptance receipts, used the existing offline stores and
+G3a handoff read-only, and reran both model suites with unsandboxed
+access for Metal. The research spec and research workspace were outside
+the change. Schema 5 has SHA-256
+`34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`. [Decision and verification](../validation/RESULTS.md#g6b-schema-5-decision-and-acceptance).
