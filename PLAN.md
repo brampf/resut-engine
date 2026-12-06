@@ -202,7 +202,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G4 — Public contracts and workspace foundation
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g4-contracts`
+- **Status:** done (Claude review 2026-12-06: approve, no blocking findings; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g4-contracts`
 - **Outcome:** the Engine's public, versioned contracts exist as schemas, Rust types and
   conformance fixtures that an independent client can use without Engine code.
 - **Do:**
@@ -243,6 +243,25 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   JSON objects; generic Serde can also accept positional struct input.
   Strict JSON object shape and duplicate-member enforcement belong at
   the transport boundary.
+- **Review:** candidate `e24d148` (+ status commit `628efde`). Reviewer re-ran
+  `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo test --workspace`: all passed. Checked that fixtures are judged by an
+  independent validator (`jsonschema`) on the published files and by Serde decoding,
+  that published schemas are regenerated-and-compared, and that the three state
+  matrices cover every pair via schema, decode and constructor. A boundary probe
+  (prompt length in Unicode scalars incl. 4-byte and combining characters, seed
+  format, negative/float dimensions, model/revision/profile shape, duplicate keys)
+  showed schema and Rust agreeing on every case. Exit codes match API-003's
+  proposal. ADRs 0001–0008 cover IPC framing/CLI output, paths/permissions, limits
+  and timeouts, compatibility, Metal build, schema conformance, evidence/persistence
+  and lifecycle. No daemon/model code; no Studio/Benchmark dependency. Follow-ups
+  for later milestones (not blocking):
+  1. G5c transport must reject non-object JSON (Serde accepts positional arrays for
+     structs) and duplicate members before typed decoding, with tests.
+  2. Width/height upper bounds and per-model parameter limits are enforced from
+     capabilities, not the request schema; G5c admission tests must cover them.
+  3. Metal wrapper is proven only by a synthetic shader compile; the first
+     production MLX crate (G5b) must build through it and record that.
 
 ## G5a — Model store and conversion for FLUX.2 Klein 4B
 
