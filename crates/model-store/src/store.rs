@@ -16,7 +16,7 @@ use crate::{
     safetensors,
 };
 
-const PIPELINE_DIR: &str = "flux2-klein-4b";
+pub(crate) const PIPELINE_DIR: &str = "flux2-klein-4b";
 const MANIFEST: &str = "manifest.json";
 const PENDING_IMPORT: &str = "pending-import";
 const PENDING_CONVERSION: &str = "pending-conversion";

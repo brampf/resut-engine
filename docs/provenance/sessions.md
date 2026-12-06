@@ -441,3 +441,33 @@ finding about positional JSON arrays in nested structs. Inputs for this
 follow-up were the reviewer reproduction, G4 contracts and fixtures,
 and G5a code, tests and retained acceptance store. The access boundary
 and exposure record above apply.
+
+## 2026-12-06 — G5b FLUX BF16 pipeline (IMPLEMENTATION)
+
+- Codex implementation on `m/g5b-flux-pipeline` from G5a merge `722222d`.
+  Ran unsandboxed on the reference Mac to access Metal. Work and generated
+  evidence stayed in the Engine checkout, with normal Cargo cache access.
+- Read project instructions, plan, requirements, ADR 0005 and the G5a store
+  interfaces, provenance records, the G1, G3a and R1 verification reports,
+  the frozen strategy and tolerance file, and the FLUX R1 spec, shared
+  Qwen3/VAE spec, tensor mapping and tracked FLUX fixtures. Consulted Cargo
+  registry metadata and MLX Rust binding API declarations for backend use.
+  Read the retained G5a converted weights and bundled tokenizer assets.
+- Model source was `build/g5a-model-store`, opened read-only at the pinned
+  G5a revision. No model downloads, target or reference implementation source,
+  research workspace, reference tooling source, or client repository access.
+  No accidental exposure observed. Full G3a and R1 tensor artifacts were
+  absent from this checkout when work started.
+- Used the committed Metal compiler wrapper and the G1 native dependency
+  inputs already retained under this checkout's ignored `build/`.
+
+| Approved input | Verified SHA-256 |
+| --- | --- |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/validation/G3-reference.md` | `1dee5f3df86b44de7a58552d1595ed107408a0941a5449df8ea609a2d02f3bd8` |
+| `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
+| `docs/validation/tolerances.toml` | `aeff5b4b3bf4b7db3ad9051c8fb10ad5b00d278c49b07dc2c5d5f81e48697d25` |
+| `docs/validation/verification-strategy.md` | `ff407cc6be0398df7fa672cd0ccfe26285c890feabaae11c2f7a1573fb278ee0` |
+| `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |

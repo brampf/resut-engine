@@ -282,3 +282,101 @@ contains no Python wheels or model weights.
 [bfl-docs]: https://github.com/black-forest-labs/flux2/blob/50fe5162777813d869182b139e83b10743caef15/README.md#flux2-autoencoder
 [apache]: https://www.apache.org/licenses/LICENSE-2.0
 [mit]: https://spdx.org/licenses/MIT.html
+
+## G5b Cargo dependency additions
+
+Declarations below are from locked Cargo metadata. Scope follows the
+`resut-flux` dependency graph for `aarch64-apple-darwin`. Build/runtime
+includes build scripts and procedural macros. MLX uses the G1-selected
+MLX C and MLX core revisions listed above with Accelerate and Metal.
+Release packaging must also reconcile native transitive inputs and notices,
+including the statically built Oniguruma used by the tokenizer, the
+MLX-linked native libraries and the compiled Metal shader library.
+
+| Crate | Locked version | Declared license | G5b scope |
+| --- | --- | --- | --- |
+| `base64` | `0.13.1` | `MIT/Apache-2.0` | Build/runtime |
+| `bindgen` | `0.72.1` | `BSD-3-Clause` | Build/runtime |
+| `castaway` | `0.2.4` | `MIT` | Build/runtime |
+| `cc` | `1.13.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `cexpr` | `0.6.0` | `Apache-2.0/MIT` | Build/runtime |
+| `clang-sys` | `1.9.1` | `Apache-2.0` | Build/runtime |
+| `cmake` | `0.1.58` | `MIT OR Apache-2.0` | Build/runtime |
+| `compact_str` | `0.9.1` | `MIT` | Build/runtime |
+| `crossbeam-deque` | `0.8.8` | `MIT OR Apache-2.0` | Build/runtime |
+| `crossbeam-epoch` | `0.9.21` | `MIT OR Apache-2.0` | Build/runtime |
+| `crossbeam-utils` | `0.8.23` | `MIT OR Apache-2.0` | Build/runtime |
+| `crunchy` | `0.2.4` | `MIT` | Other target or inactive |
+| `darling` | `0.20.11` | `MIT` | Build/runtime |
+| `darling` | `0.24.1` | `MIT` | Build/runtime |
+| `darling_core` | `0.20.11` | `MIT` | Build/runtime |
+| `darling_core` | `0.24.1` | `MIT` | Build/runtime |
+| `darling_macro` | `0.20.11` | `MIT` | Build/runtime |
+| `darling_macro` | `0.24.1` | `MIT` | Build/runtime |
+| `dary_heap` | `0.3.9` | `MIT OR Apache-2.0` | Build/runtime |
+| `derive_builder` | `0.20.2` | `MIT OR Apache-2.0` | Build/runtime |
+| `derive_builder_core` | `0.20.2` | `MIT OR Apache-2.0` | Build/runtime |
+| `derive_builder_macro` | `0.20.2` | `MIT OR Apache-2.0` | Build/runtime |
+| `either` | `1.19.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `esaxx-rs` | `0.1.10` | `Apache-2.0` | Build/runtime |
+| `find-msvc-tools` | `0.1.17` | `MIT OR Apache-2.0` | Build/runtime |
+| `fnv` | `1.0.7` | `Apache-2.0 / MIT` | Build/runtime |
+| `glob` | `0.3.4` | `MIT OR Apache-2.0` | Build/runtime |
+| `half` | `2.7.1` | `MIT OR Apache-2.0` | Build/runtime |
+| `ident_case` | `1.0.1` | `MIT/Apache-2.0` | Build/runtime |
+| `indexmap` | `2.14.2` | `Apache-2.0 OR MIT` | Build/runtime |
+| `itertools` | `0.13.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `itertools` | `0.14.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `itertools` | `0.15.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `libloading` | `0.8.9` | `ISC` | Build/runtime |
+| `log` | `0.4.35` | `MIT OR Apache-2.0` | Build/runtime |
+| `mach-sys` | `0.5.4` | `GPL-3.0 OR Apache-2.0` | Build/runtime |
+| `macro_rules_attribute` | `0.2.3` | `Apache-2.0 OR MIT OR Zlib` | Build/runtime |
+| `macro_rules_attribute-proc_macro` | `0.2.3` | `Apache-2.0 OR MIT OR Zlib` | Build/runtime |
+| `minimal-lexical` | `0.2.1` | `MIT/Apache-2.0` | Build/runtime |
+| `mlx-internal-macros` | `0.34.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `mlx-macros` | `0.34.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `mlx-rs` | `0.34.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `mlx-sys` | `0.7.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `monostate` | `0.1.18` | `MIT OR Apache-2.0` | Build/runtime |
+| `monostate-impl` | `0.1.18` | `MIT OR Apache-2.0` | Build/runtime |
+| `nom` | `7.1.3` | `MIT` | Build/runtime |
+| `num-complex` | `0.4.6` | `MIT OR Apache-2.0` | Build/runtime |
+| `num_enum` | `0.7.6` | `BSD-3-Clause OR MIT OR Apache-2.0` | Build/runtime |
+| `num_enum_derive` | `0.7.6` | `BSD-3-Clause OR MIT OR Apache-2.0` | Build/runtime |
+| `onig` | `6.5.3` | `MIT` | Build/runtime |
+| `onig_sys` | `69.9.3` | `MIT` | Build/runtime |
+| `paste` | `1.0.15` | `MIT OR Apache-2.0` | Build/runtime |
+| `pastey` | `0.2.3` | `MIT OR Apache-2.0` | Build/runtime |
+| `pkg-config` | `0.3.34` | `MIT OR Apache-2.0` | Build/runtime |
+| `ppv-lite86` | `0.2.21` | `MIT OR Apache-2.0` | Build/runtime |
+| `prettyplease` | `0.2.37` | `MIT OR Apache-2.0` | Build/runtime |
+| `proc-macro-crate` | `3.5.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `rand` | `0.9.5` | `MIT OR Apache-2.0` | Build/runtime |
+| `rand_chacha` | `0.9.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `rand_core` | `0.9.5` | `MIT OR Apache-2.0` | Build/runtime |
+| `rayon` | `1.12.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `rayon-cond` | `0.4.0` | `Apache-2.0/MIT` | Build/runtime |
+| `rayon-core` | `1.13.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `rustc-hash` | `2.1.4` | `Apache-2.0 OR MIT` | Build/runtime |
+| `ryu` | `1.0.23` | `Apache-2.0 OR BSL-1.0` | Build/runtime |
+| `serde_spanned` | `1.1.3` | `MIT OR Apache-2.0` | Test |
+| `shlex` | `1.3.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `shlex` | `2.0.1` | `MIT OR Apache-2.0` | Build/runtime |
+| `spm_precompiled` | `0.1.4` | `Apache-2.0` | Build/runtime |
+| `static_assertions` | `1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `strsim` | `0.11.1` | `MIT` | Build/runtime |
+| `thiserror` | `2.0.21` | `MIT OR Apache-2.0` | Build/runtime |
+| `thiserror-impl` | `2.0.21` | `MIT OR Apache-2.0` | Build/runtime |
+| `tokenizers` | `0.22.2` | `Apache-2.0` | Build/runtime |
+| `toml` | `0.9.12+spec-1.1.0` | `MIT OR Apache-2.0` | Test |
+| `toml_datetime` | `0.7.5+spec-1.1.0` | `MIT OR Apache-2.0` | Test |
+| `toml_datetime` | `1.1.3+spec-1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `toml_edit` | `0.25.21+spec-1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `toml_parser` | `1.1.7+spec-1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
+| `toml_writer` | `1.2.0+spec-1.1.0` | `MIT OR Apache-2.0` | Test |
+| `unicode-normalization-alignments` | `0.1.12` | `MIT/Apache-2.0` | Build/runtime |
+| `unicode-segmentation` | `1.13.3` | `MIT OR Apache-2.0` | Build/runtime |
+| `unicode_categories` | `0.1.1` | `MIT OR Apache-2.0` | Build/runtime |
+| `winnow` | `0.7.15` | `MIT` | Test |
+| `winnow` | `1.0.5` | `MIT` | Build/runtime |

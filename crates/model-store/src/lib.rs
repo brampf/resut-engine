@@ -100,6 +100,11 @@ pub fn default_root(home: &Path) -> PathBuf {
     home.join("Library/Application Support/de.brampf.resut.engine")
 }
 
+/// Locate the pinned entry. Callers must verify the store before loading assets.
+pub fn pinned_entry_path(root: &Path) -> PathBuf {
+    root.join("models").join(store::PIPELINE_DIR).join(REVISION)
+}
+
 /// Run one G5a model command under the store lock. Network and GPU access are
 /// outside this crate. The caller supplies the per-user data root.
 pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
