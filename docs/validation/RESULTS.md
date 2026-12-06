@@ -1,5 +1,97 @@
 # Verification results
 
+## G6c two-model daemon serving
+
+Candidate `4c4840388811f654f353570347775fae0fb02196`. The reference host was
+an Apple M5 Pro with 64 GiB, arm64 macOS 27.2.1 (26B131), Rust 1.99.1,
+Xcode 27.2 (27B52) and MLX 0.32.2 through mlx-rs 0.34.0. Tests used the
+offline native environment. GPU commands held the shared `gpu.lock`.
+The release CLI reported the candidate commit with `dirty=false`.
+The two-model daemon tests read the verified G6a store. The retained G5a store also
+served the legacy FLUX and model smoke tests.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 37 tests passed and 12 opt-ins were ignored. |
+| Synthetic GPU | `cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture` | Passed BF16 Metal matmul and Euler. |
+| Model numerical | `cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1` | Passed the FLUX store smoke test and both G3a acceptance runners (AT-02). |
+| GPU diagnostic | `cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1` | Ran the existing FP32 witness and R1 fingerprint diagnostics with default MLX settings. |
+| Model public | `cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1` | Passed the existing FLUX lifecycle test, two-model CLI acceptance and both explicit-budget 2048 tests (AT-01, AT-03, AT-04, AT-05). |
+
+All GPU and model commands used `RESUT_GPU_TESTS=1`. The frozen schema 5
+tolerances keep SHA-256
+`34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`.
+The FLUX fixture run passed 135 trajectory and 120 teacher-forced checks.
+Z-Image passed the exact checks, 150 trajectory gates and 150 teacher-forced
+gates, with 15 non-gating trajectory diagnostics. The FP32 witness and R1
+fingerprint differences are diagnostic.
+
+FLUX pear image cosine distance was 7.2292849574e-4 against 7.2832944684e-4 (0.74% headroom).
+FLUX boat text cosine distance was 7.6323717846e-5 against 7.9011725679e-5 (3.40%).
+Z-Image pitcher text p99 channel-relative L₂ was
+4.47007827609519e-2 against 4.63331038797921e-2 (3.52%).
+
+Through separate `resut` processes, the release test produced valid PNGs
+for both models. It observed one running FLUX job and two FIFO waiters
+requesting Z-Image and FLUX, verified combined residency and reuse, and
+cancelled a queued Z-Image job. It cancelled an active switch at
+`model_load` after FLUX had been unloaded, then generated another Z-Image
+PNG successfully. After a controlled daemon kill during the switch back
+to FLUX, the active FLUX job and queued Z-Image job returned
+`interrupted` after restart. The previously committed PNG survived.
+Independent Z-Image generations with seed `000000000000002a` produced
+the same PNG bytes, SHA-256
+`288d8b89411af7fbe2e81a3ded4ffda7ed6f5b00ee8360012c4fe05e15a6f3d5`.
+
+The allocator measurements cover active MLX allocations. The plan adds
+full converted weights, a shape-dependent workspace allowance and a
+512 MiB cache allowance. The working envelope uses 10,000 bytes per
+requested image location with a fixed 1 GiB FLUX or 2 GiB Z-Image reserve.
+Measured increases above the full weight bytes were about 8,850 bytes per
+image location at 1536 and 2048 for both. The estimates leave room for
+non-weight work and the cache. [Residency and seed decision](../adr/0015-two-model-serving.md).
+
+| CLI workload | Residency or budget | Measured MLX peak (bytes) | Estimated peak (bytes) |
+| --- | --- | ---: | ---: |
+| FLUX 256² | Cold | 14,988,231,778 | 16,344,549,830 |
+| Z-Image 256² | Cold with FLUX retained | 35,232,476,392 | 37,670,410,124 |
+| FLUX 256² | Warm with Z-Image retained | 35,240,307,944 | 36,596,668,300 |
+| Z-Image 256² | Warm with FLUX retained | 35,232,476,392 | 37,670,410,124 |
+| FLUX 1024² | Warm | 23,371,775,840 | 26,174,949,830 |
+| FLUX 1536² | After unloading Z-Image | 34,953,641,824 | 39,282,149,830 |
+| Z-Image 1536² | Cold after switch cancellation | 41,115,906,464 | 46,529,433,030 |
+| FLUX 2048² | Cold, 56 GiB budget | 51,209,404,256 | 57,632,229,830 |
+| Z-Image 2048² | Cold, 61 GiB budget | 57,368,916,384 | 64,879,513,030 |
+
+**2048 decision.** Keep 2048 in capabilities and retain refusal at the
+default 48 GiB budget. At 2048, the FLUX active peak alone leaves about
+315 MiB at the default, less than the allocator cache allowance. The
+Z-Image active peak alone exceeds that budget. Both produced a valid
+2048 PNG when the explicit budget covered the conservative estimate.
+At the default budget with both models resident, Z-Image 2048 required
+64,879,513,030 bytes alone or 78,958,090,124 bytes with FLUX retained.
+It was refused before queuing. The following FLUX 1536 request unloaded
+Z-Image, succeeded under budget and recorded the unload in its plan.
+
+| Serving check | Pressure before/after | System swap used before/after (MiB) |
+| --- | --- | ---: |
+| Alternating-model CLI run | 1 → 1 | 5,579.88 → 5,499.88 |
+| Standalone Z-Image 2048² | 1 → 1 | 5,499.88 → 4,775.69 |
+
+Both runs ended at normal pressure with swap usage below their starting
+levels. A preliminary combined FLUX and Z-Image AT-02 replay increased
+system swap from 4,410.88 to 5,725.62 MiB while pressure stayed at 1.
+That replay included both models and the local reference tensors. The
+host-wide counter could not attribute the increase to either model.
+This is a finding for the reviewer's Z-Image timing baseline
+(`build/g6c-at02-host.log`).
+
+External CLI-only
+cold, warm and switch timing and process-memory measurement remains with
+the independent reviewer. [Reviewer workload commands](../../README.md#generate-the-pear-workload-through-the-cli).
+Local command logs are in `build/g6c-final-*.log`. Physical memory-pressure
+and disk-full stress remain outside G6c.
+
 ## G6b schema 5 decision and acceptance
 
 Candidate `5c94c6bcf610e07e052eba8a7b72488fa7dc5501` is ready for independent review.

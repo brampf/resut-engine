@@ -84,6 +84,11 @@ request. The daemon keeps the other resident model when its full weights
 and the requested peak fit together, or unloads it before allocating
 for the next job. If the requested job exceeds the budget on its own,
 the daemon refuses admission before creating a job.
+On the 64 GiB reference Mac, both 2048 × 2048 workloads exceed the
+default admission budget. The registered maximum was verified at
+explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
+[Measured peaks and budget decision](docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
+
 `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
 default limits of 16 waiting jobs and 32 connections.
 [Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).

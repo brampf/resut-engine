@@ -579,7 +579,22 @@ user. G6c and R2 run in parallel (user: "Both").
 
 ## G6c — Serve Z-Image through the daemon and CLI, model switching and admission
 
-- **Status:** in-progress (started 2026-12-06 on the user's instruction) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Candidate:** `4c4840388811f654f353570347775fae0fb02196`. Independent Claude review is next.
+- **Checks:** Pure tier passed formatting, all-target Clippy and the full workspace
+  suite (37 tests passed). The serialized opt-in tiers passed the synthetic Metal
+  test, both frozen schema 5 reference suites, the FLUX smoke and Z-Image
+  diagnostics, and four public CLI model tests, including alternating-model
+  lifecycle and both 2048 peak measurements.
+- **Limits:** 2048 stays in capabilities with budget-based refusal at the default
+  48 GiB. Successful 2048 runs used explicit 56 GiB (FLUX) and 61 GiB (Z-Image)
+  budgets on the reference Mac. External cold/warm/switch timing and
+  process-memory measurement remains with the reviewer. Serving ended at
+  normal pressure with lower swap usage. The preliminary combined numerical
+  replay saw a host-wide swap increase. Physical pressure and disk-full
+  stress remain outside the milestone.
+- **Evidence:** [G6c verification](docs/validation/RESULTS.md#g6c-two-model-daemon-serving)
+  and [residency decision](docs/adr/0015-two-model-serving.md).
 - **Outcome:** `resut generate` produces Z-Image and FLUX PNGs through the same daemon,
   with explicit model switching and memory admission that accounts for both models.
 - **Do:** register the Z-Image profile in capabilities (sizes, steps, scheduler,
