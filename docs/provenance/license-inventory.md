@@ -178,6 +178,31 @@ satisfy all chosen notices, including the Unicode terms where applicable.
 [g1-lock]: ../../drafts/g1-mlx/Cargo.lock
 [g4-lock]: ../../Cargo.lock
 
+## G5a Cargo dependency additions
+
+Versions and declared expressions come from the workspace Cargo lock and
+`cargo metadata --offline --locked --format-version 1`. The shipping scope
+below comes from `cargo tree -p resut --target aarch64-apple-darwin -e normal,build`.
+`libc 0.2.191`, already inventoried for G4, now also appears in the Apple
+Silicon runtime graph. G5a uses an original, bounded Safetensors reader.
+
+| Crate | Locked version | Declared license | G5a scope |
+| --- | --- | --- | --- |
+| `block-buffer` | `0.12.1` | `MIT OR Apache-2.0` | Runtime |
+| `const-oid` | `0.10.3` | `Apache-2.0 OR MIT` | Runtime |
+| `cpufeatures` | `0.3.1` | `MIT OR Apache-2.0` | Runtime |
+| `crypto-common` | `0.2.2` | `MIT OR Apache-2.0` | Runtime |
+| `digest` | `0.11.3` | `MIT OR Apache-2.0` | Runtime |
+| `errno` | `0.3.15` | `MIT OR Apache-2.0` | Runtime |
+| `fastrand` | `2.5.0` | `Apache-2.0 OR MIT` | Test tooling |
+| `hybrid-array` | `0.4.15` | `MIT OR Apache-2.0` | Runtime |
+| `linux-raw-sys` | `0.12.1` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Other target |
+| `rustix` | `1.1.6` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Runtime |
+| `sha2` | `0.11.3` | `MIT OR Apache-2.0` | Runtime |
+| `tempfile` | `3.27.0` | `MIT OR Apache-2.0` | Test tooling |
+| `typenum` | `1.20.1` | `MIT OR Apache-2.0` | Runtime |
+| `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` | Other target |
+
 ## G3 reference stack
 
 These packages run the isolated G3 oracle. Their licenses apply to the

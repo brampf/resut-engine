@@ -6,3 +6,7 @@
   job and model lifecycle contracts, and the portable external evidence
   bundle format. The schemas and labelled conformance fixtures can be used
   independently of the Engine.
+- Added offline `resut model list`, `inspect`, `import`, `convert` and
+  `remove` for the pinned FLUX.2 Klein 4B bundle, with verified originals,
+  deterministic MLX-loadable Safetensors and atomic publication.
+- Added strict JSON object decoding with nested duplicate-member rejection.

@@ -8,6 +8,7 @@ mod lifecycle;
 mod scalar;
 
 pub mod framing;
+pub mod json;
 #[cfg(any(test, feature = "schema"))]
 pub mod schema;
 

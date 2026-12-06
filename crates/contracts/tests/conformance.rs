@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
-use resut_contracts::*;
+use resut_contracts::{json::decode_object, *};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ fn validate_rust(name: &str, instance: &Value) -> Result<Value, serde_json::Erro
         instance: &Value,
     ) -> Result<Value, serde_json::Error> {
         let wire = serde_json::to_vec(instance)?;
-        serde_json::to_value(serde_json::from_slice::<T>(&wire)?)
+        serde_json::to_value(decode_object::<T>(&wire)?)
     }
 
     match name {

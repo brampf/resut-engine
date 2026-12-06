@@ -404,3 +404,40 @@ hashes apply unchanged. Renewed sanitization review is pending.
   maintained by input selection.
 - Scope: public contracts, native pure-tier conformance and state-machine
   checks, local Metal compiler build probe and license reconciliation.
+
+## 2026-12-06 — G5a FLUX model store (IMPLEMENTATION)
+
+- Session: Codex G5a implementation and verification on `m/g5a-model-store`,
+  based on `e1621df1ed4a8063c4db453494267f7f17b55af7`. The candidate is
+  identified under G5a in [PLAN.md](../../PLAN.md).
+- Inputs: repository instructions, README, PLAN, CHANGELOG, requirements,
+  G4 contracts, schemas, fixtures and ADRs, the license inventory, clean-room
+  process, verification strategy, G1 and G3 findings, and reviewed R1
+  handoffs below. Used Cargo registry API declarations and metadata to
+  check general-purpose Rust APIs, versions and license expressions.
+- Model data: read the pinned FLUX.2 Klein 4B snapshot at revision
+  `e7b7dc27f91deacad38e78976d1f2b499d76a294` in the user's Hugging Face
+  cache, plus its cached Hub tree metadata. The catalog matches approved
+  LFS SHA-256 for the four source weight files and the Hub LFS SHA-256 or
+  Git blob ID for each ancillary asset. The implementation receipt at
+  `crates/model-store/src/flux-assets.json` has SHA-256
+  `2edaefdcda6cb3216487abb8f67d60b7cfb319c4da95585a53cbe51c4c6119bf`.
+- Effective access: workspace-write sandbox on the reference Apple Silicon Mac.
+  The cache was opened read-only. Store and acceptance evidence were created
+  under ignored `build/`. No Metal execution, model downloads, research
+  workspace reads, target implementation source reads or client repository
+  reads. Exposure incidents: none observed.
+
+| Approved input | Verified SHA-256 |
+| --- | --- |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
+
+The same implementation context addressed the G5a independent review
+finding about positional JSON arrays in nested structs. Inputs for this
+follow-up were the reviewer reproduction, G4 contracts and fixtures,
+and G5a code, tests and retained acceptance store. The access boundary
+and exposure record above apply.

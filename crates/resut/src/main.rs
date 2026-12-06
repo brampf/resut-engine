@@ -1,0 +1,216 @@
+#![forbid(unsafe_code)]
+
+use std::{
+    env,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+use resut_contracts::{
+    AbsolutePath, Command, ErrorCode, ErrorContext, GitHash, Identifier, IpcResponse, Message,
+    ModelId, Page, Positive, Reply, Revision1, StructuredError,
+};
+
+const USAGE: &str = "\
+Usage:
+  resut model list [--limit N] [--cursor CURSOR] [--store-root PATH] [--json]
+  resut model inspect|convert|remove MODEL --revision SHA [--store-root PATH] [--json]
+  resut model import MODEL --revision SHA --directory PATH [--store-root PATH] [--json]
+";
+
+fn main() -> ExitCode {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args == ["--help"] || args == ["model", "--help"] {
+        print!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    let machine = args.iter().any(|arg| arg == "--json");
+    let result = parse(&args)
+        .map_err(|message| Box::new(error(ErrorCode::InvalidInput, message)))
+        .and_then(|(command, root)| {
+            resut_model_store::execute(&root, command)
+                .map_err(|failure| Box::new(failure.structured()))
+        });
+
+    match result {
+        Ok(response) => {
+            let output = if machine {
+                write_json(&response)
+            } else {
+                write_human(&response)
+            };
+            match output {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("write response: {error}");
+                    ExitCode::from(ErrorCode::ExecutionFailed.exit_code())
+                }
+            }
+        }
+        Err(error) => {
+            if machine {
+                if let Err(write_error) = write_json(&error) {
+                    eprintln!("write structured error: {write_error}");
+                }
+            } else {
+                eprintln!("{}", error.message.as_str());
+            }
+            ExitCode::from(error.code.exit_code())
+        }
+    }
+}
+
+fn error(code: ErrorCode, message: &'static str) -> StructuredError {
+    StructuredError {
+        error_revision: Revision1::V1,
+        code,
+        message: Message::new(message.into()).unwrap(),
+        retryable: false,
+        context: ErrorContext::default(),
+    }
+}
+
+fn parse(args: &[std::ffi::OsString]) -> Result<(Command, PathBuf), &'static str> {
+    let mut args = args
+        .iter()
+        .map(|arg| arg.to_str().ok_or("arguments must be UTF-8"));
+    if args.next().transpose()? != Some("model") {
+        return Err("expected resut model; see resut --help");
+    }
+    let operation = args.next().transpose()?.ok_or("missing model operation")?;
+    let model = if operation == "list" {
+        None
+    } else {
+        let value = args.next().transpose()?.ok_or("missing model ID")?;
+        Some(ModelId::new(value.into()).map_err(|_| "invalid model ID")?)
+    };
+    let mut revision = None;
+    let mut directory = None;
+    let mut store_root = None;
+    let mut limit = None;
+    let mut cursor = None;
+    let mut json = false;
+    while let Some(flag) = args.next().transpose()? {
+        if flag == "--json" && !json {
+            json = true;
+            continue;
+        }
+        let destination = match flag {
+            "--revision" if model.is_some() => &mut revision,
+            "--directory" if operation == "import" => &mut directory,
+            "--store-root" => &mut store_root,
+            "--limit" if operation == "list" => &mut limit,
+            "--cursor" if operation == "list" => &mut cursor,
+            _ => return Err("unknown, duplicate or misplaced option; see resut --help"),
+        };
+        if destination.is_some() {
+            return Err("duplicate option");
+        }
+        *destination = Some(
+            args.next()
+                .transpose()?
+                .filter(|value| !value.starts_with("--"))
+                .ok_or("missing option value")?,
+        );
+    }
+
+    let command = if let Some(model) = model {
+        let revision = GitHash::new(revision.ok_or("missing --revision")?.into())
+            .map_err(|_| "--revision must be a lowercase 40-digit Git hash")?;
+        match operation {
+            "inspect" => Command::ModelInspect { model, revision },
+            "import" => Command::ModelImport {
+                model,
+                revision,
+                directory: AbsolutePath::new(directory.ok_or("missing --directory")?.into())
+                    .map_err(|_| "--directory must be an absolute path")?,
+            },
+            "convert" => Command::ModelConvert { model, revision },
+            "remove" => Command::ModelRemove { model, revision },
+            _ => return Err("unknown model operation; see resut --help"),
+        }
+    } else {
+        let number = limit
+            .unwrap_or("25")
+            .parse()
+            .map_err(|_| "--limit must be an integer from 1 to 100")?;
+        Command::ModelList {
+            page: Page {
+                limit: Positive::new(number)
+                    .map_err(|_| "--limit must be an integer from 1 to 100")?,
+                cursor: cursor
+                    .map(|value| Identifier::new(value.into()).map_err(|_| "invalid --cursor"))
+                    .transpose()?,
+            },
+        }
+    };
+    let root = match store_root {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let home = env::var_os("HOME")
+                .filter(|home| Path::new(home).is_absolute())
+                .ok_or("HOME must be an absolute path; supply --store-root to override")?;
+            resut_model_store::default_root(Path::new(&home))
+        }
+    };
+    Ok((command, root))
+}
+
+fn write_json(document: &impl serde::Serialize) -> io::Result<()> {
+    let bytes = serde_json::to_vec(document)?;
+    if bytes.len() > resut_contracts::framing::RESPONSE_BYTES as usize {
+        return Err(io::Error::other("model reply exceeds the 1 MiB limit"));
+    }
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(&bytes)?;
+    stdout.write_all(b"\n")
+}
+
+fn write_human(response: &IpcResponse) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    let mut show_model = |model: &resut_contracts::ModelSummary| {
+        let state = match model.state {
+            resut_contracts::ModelState::Absent if model.store_bytes.get() > 0 => "imported",
+            resut_contracts::ModelState::Absent => "absent",
+            resut_contracts::ModelState::Available => "available",
+            _ => unreachable!("offline model state"),
+        };
+        writeln!(
+            stdout,
+            "{} @ {}  {state}  {} bytes in store",
+            model.model.as_str(),
+            model.revision.as_str(),
+            model.store_bytes.get()
+        )
+    };
+    match &response.reply {
+        Reply::Models { models, .. } => {
+            for model in models {
+                show_model(model)?;
+            }
+        }
+        Reply::Model { model, manifest } => {
+            show_model(model)?;
+            if let Some(manifest) = manifest {
+                writeln!(stdout, "License {}", manifest.license.as_str())?;
+                for file in manifest.files.iter().chain(
+                    manifest
+                        .conversion
+                        .iter()
+                        .flat_map(|conversion| &conversion.files),
+                ) {
+                    writeln!(
+                        stdout,
+                        "{}  {} bytes  {}",
+                        file.path.as_str(),
+                        file.size_bytes.get(),
+                        file.sha256.as_str()
+                    )?;
+                }
+            }
+        }
+        _ => unreachable!("offline model reply"),
+    }
+    Ok(())
+}
