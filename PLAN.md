@@ -277,20 +277,26 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   missing or mismatched shards rejected with precise errors (AT-06); interrupted
   conversion never listed as valid; concurrent operations do not corrupt the store;
   machine output matches the G4 schemas.
-- **Candidate:** `7574f5afcbe032e9c2dce75e316e462c281f77b6`.
+- **Candidate:** `c31e7df676886ec54dd2fad4d839d7c022890e57`.
   [Store ADR](docs/adr/0009-offline-flux-model-store.md) and
   [acceptance evidence](docs/validation/G5a-model-store.md).
+- **Review follow-up:** review of `7574f5a` found that Serde accepted positional
+  arrays for nested structs. The revised candidate rejects them on the strict
+  JSON path and preserves duplicate-member rejection. The regressions cover
+  ClientHello, IPC commands with tagged enums, and persisted model manifests.
 - **Checks:** pure tier on the reference M5 Pro Mac with Rust 1.99.1.
   `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` passed (21 tests). The offline model check
-  imported all 18 pinned files and converted 609 BF16 tensors into four
-  Safetensors shards. SIGKILL left only uncommitted output. Concurrent retries
-  returned identical manifests and independent SHA-256 checks matched all four
-  converted files. The real CLI receipts passed the G4 schemas.
+  and `cargo test --workspace` passed (22 tests). The original offline model
+  check on `7574f5a` imported all 18 pinned files and converted 609 BF16
+  tensors into four Safetensors shards. SIGKILL left only uncommitted
+  output. Concurrent retries returned identical manifests and independent
+  SHA-256 checks matched all four converted files. The revised candidate
+  re-read and verified the retained store and produced a byte-identical
+  inspect receipt. The real CLI receipts passed the G4 schemas.
 - **Disk and limits:** `build/g5a-model-store` holds 30,058,708,839 logical
   asset bytes and occupies 28.1 GiB. Keep it for G5b. The default macOS layout
   was tested using an isolated home. Live MLX loading and Metal execution
-  remain G5b checks. Independent milestone review is pending.
+  remain G5b checks. Independent re-review is pending.
 
 ## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
 
