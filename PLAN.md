@@ -156,6 +156,12 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   three informational stage tables and 18 `pending-g5` entries were checked.
   The tolerance freeze awaits the decision owner.
 
+- **Claude review (2026-12-06), candidate `ce9c36e`:** amendments 1–3 done; re-review of the
+  fix pass confirmed per-case bars (e.g. FLUX final image: pear 0.054, boat 0.029, pitcher
+  0.133; previously pooled 0.133 for all) and the documented Z-Image precision decision
+  (BF16-cast transformer as the MOD-004 reference, all-FP32 run as witness; rationale in
+  `G3-reference.md`). Replay byte-identical. Approve; freeze is the user's decision.
+
 ## R1 — Block-level model specs for implementation
 
 - **Status:** review · **Role:** Codex research session · **Branch:** `spike/r1`
@@ -177,6 +183,12 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
   denoiser call. Independent regeneration matched the six block files and
   the revised index byte-for-byte. Claude's renewed sanitization review
   is pending. [R1 findings](docs/validation/R1-block-reference.md).
+
+- **Claude review (2026-12-06), candidate `ce50c9a`:** sanitization **approved** for
+  implementation use. Specs are prose and equations; tensor-role tables come from Safetensors
+  headers (2,130 entries, every one assigned a role or marked unused); links go only to model
+  cards, configs, the paper and public API docs. The target-source pointer was removed and
+  the Z-Image spec aligned with the BF16 reference. 17 isolated block replays matched.
 
 ## Next after the gates
 
