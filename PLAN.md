@@ -650,7 +650,7 @@ user. G6c and R2 run in parallel (user: "Both").
 
 ## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
 
-- **Status:** done (Claude sanitization review 2026-12-06: approved; merged to `main`); the user's G6 decision on the residual gap is pending · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Status:** done (round 2: Claude sanitization review 2026-12-06 approved; merged to `main`); the user's acceptance of the measured residual is pending · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
 - **Outcome:** an explanation of the residual FP32 difference between the Engine and the
   G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
   control in cosine), or evidence that it is within reference nondeterminism; plus the
@@ -693,6 +693,34 @@ user. G6c and R2 run in parallel (user: "Both").
   1.3× (boat) and 2.3× (pitcher) the fused-versus-explicit attention control. Accepting
   that residual is the user's decision. Implementation follow-up if accepted: run the
   Engine's FP32 witness diagnostic with TF32 disabled and record the setting.
+- **Round 2 candidate:** `c0658dcd55c5496dccc18622bb9113f2e92bcf10`.
+  The user requested further investigation after the approved round-1 merge
+  (`c0d469d`). With TF32 disabled, first-output RMSE and maximum absolute error
+  fall within the measured native-MPS-centered reference radii for pear, boat
+  and pitcher. The pinned early MLP output projection matches PyTorch CPU
+  byte-for-byte, and fixed-input late blocks show amplification through the
+  free trajectory. Pitcher RMSE is `1.912e-5` against a reference radius of
+  `2.197e-5`. The bound covers evaluation zero on the pinned stack and the three
+  original G3a inputs. The user's G6 decision remains pending.
+  [Round 2 findings](docs/validation/R2-zimage-fp32-gap.md#round-2--tf32-disabled-fp32-residual).
+- **Round 2 checks:** reference Mac model tier for native CPU and MPS, alternative
+  FP32 reduction orders, TF32-disabled MLX and fixed-input block replays. Pure
+  checks verified the 1,482 comparison rows, output bounds, repeatability and
+  handoff hashes.
+- **Claude review, round 2 (2026-12-06), candidate `f4e2529` (handoff `c0658dc`):**
+  sanitization **approved**: findings, block series and summary fixtures are
+  measurements, digests and protocol prose; no code, pseudocode, copied comments or
+  source pointers; no crate, tensor-role or tolerance changes; 2.58 GiB raw evidence
+  stays in `research/r2/round2` with an inventory. Conclusion: with TF32 disabled,
+  the Engine's first-evaluation output lies inside the measured spread of valid FP32
+  reference computations (CPU vs MPS, attention and affine reduction-order arms) for
+  pear, boat and pitcher on RMSE and max-abs (pitcher 1.912e-5 vs radius 2.197e-5,
+  3.154e-4 vs 3.372e-4); no structural or mathematical correction was found; error is
+  carried forward and amplified through the joint blocks, concentrated in specific
+  activations. Limits: evaluation zero, three G3a inputs, one host. Optional follow-up
+  (not required for G6): the Engine's rotary angle rounding differs slightly from the
+  spec'd FP64→FP32 angle construction (cosine-lane RMSE ≤1.5e-7); round 1 showed it is
+  not the cause of the gap.
 
 ## After G6
 
