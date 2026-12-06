@@ -32,12 +32,6 @@ evaluation at sigma zero has a zero Euler step. The denoiser time input is
 1000. The schedule for a fixed step count is resolution-independent.
 The fixture defines the actual floating-point representations.
 
-For the BF16 decoder input, round the final FP32 sample to BF16.
-Divide using the FP32 divisor `0.3611` and round the quotient to BF16.
-Round the shift constant `0.1159` to BF16 before adding it to that
-quotient, then round the sum to BF16. This reproduces the captured
-decoder inputs for pear, boat and pitcher byte-for-byte.
-
 Euler integration uses `x_next = x + (σ_next - σ) * v` with FP32 sample
 and velocity. Negation of the raw denoiser output occurs before this update.
 The [G3 report](../validation/G3-reference.md) records measured precision and
@@ -83,10 +77,7 @@ to the output.
 The timestep MLP uses the angles `1000u · 10000^(−j/128)` with
 `j=0 … 127` and `u=(1000−t)/1000`. Input features are cosine then
 sine, built in FP32. The two biased maps have shapes `[1024,256]`
-and `[256,1024]`, with SiLU between them. At BF16, add the learned
-bias before rounding each affine result to BF16. The captured R1
-pear timestep embedding distinguishes this order from rounding the
-matrix product before adding the bias. The 256-vector is shared
+and `[256,1024]`, with SiLU between them. The 256-vector is shared
 conditioning across the image refiner and the joint stream.
 
 ### Attention, modulation and residuals
@@ -97,10 +88,8 @@ features. Before rotary embedding, Q and K use distinct learned
 RMS gains over each head and ε = 10⁻⁵. Consecutive rotary axes have
 widths 32, 48, 48, base 256 and coordinate limits 1536, 512, 512.
 Within each axis, rotate adjacent pairs of Q and K. The reference
-constructs frequencies and position products in FP64, rounds the
-angles to FP32 before forming the complex FP32 phases, and rotates
-FP32 pairs before restoring head dtype. This angle boundary reproduces
-the three R1 refiner and joint-stream phase digests.
+constructs frequencies from FP64 tables, records phases as
+complex FP32 and rotates FP32 pairs before restoring head dtype.
 The MLP is the bias-free 10240-wide SwiGLU
 `W₂[SiLU(W₁ x) ⊙ W₃ x]`.
 

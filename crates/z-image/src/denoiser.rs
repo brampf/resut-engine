@@ -50,8 +50,7 @@ fn phases(positions: impl IntoIterator<Item = [i32; 3]>) -> (Array, Array) {
                 .zip(&frequencies)
                 .flat_map(|(p, axis)| {
                     axis.iter().map(move |f| {
-                        let angle = (f64::from(p) * f) as f32;
-                        let (s, c) = f64::from(angle).sin_cos();
+                        let (s, c) = (f64::from(p) * f).sin_cos();
                         (c as f32, s as f32)
                     })
                 })

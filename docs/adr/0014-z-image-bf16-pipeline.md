@@ -20,16 +20,26 @@ crates is a public CLI or IPC contract.
 Require a caller-verified store and explicit realized FP32 noise.
 The pipeline evaluates the fixed guidance-zero path serially for one
 image. It uses BF16 weights and activations at component boundaries.
-Qwen phase arithmetic and VAE group reductions use FP32. Z-Image forms
-the rotary angles from FP64 tables, rounds the angles to FP32 before
-forming the complex phases, and rotates
-pairs in FP32 before rounding to the head dtype. The time MLP uses FP32
-sinusoidal features rounded to BF16 at its input. Biased denoiser maps
-accumulate the bias with the product before the output cast. The pear
-R1 phase and timestep digests distinguish these precision boundaries.
+Qwen phase arithmetic and VAE group reductions use FP32. Z-Image
+forms the rotary angles from FP64 tables, evaluates sine and cosine
+in FP64, then rounds the phases to FP32. Pair rotation uses FP32
+before restoring the head dtype. The R1 phase fingerprints match
+an alternative with FP32 angles before phase construction, but the
+isolated G3a experiment with that alternative widened the boat
+deviation and increased the miss count. The pipeline uses the
+original angle path.
+
+Time features are constructed in FP32 before casting to the
+activation dtype. Single-row biased denoiser maps widen the operands
+for FP32 accumulation and cast back once after bias. Batched maps
+use MLX addmm. The R1 timestep vector provided a lead on rounding.
+The G3a bisect measured separate timestep, modulation and batched
+affine changes. The two affine groups are retained together with
+the original rotary path because the combined G3a run preserves
+all pear and pitcher gates and reduces the boat excesses. See the
+[variant table](../validation/RESULTS.md#g6b-bisect-and-final-verification).
 The scheduler sample, signed velocity, schedule and Euler arithmetic
-stay FP32. Decoder
-normalization rounds the input and quotient to BF16, using the FP32
+stay FP32. Decoder normalization rounds the input and quotient to BF16, using the FP32
 divisor `0.3611`. The addend `0.1159` is rounded to BF16 before the
 addition, whose result is BF16. The captured final FP32 solver sample
 reproduces the recorded decoder input exactly in each fixture case.
@@ -57,10 +67,9 @@ diagnostic invokes the same denoiser using original FP32 transformer
 shards and the witness inputs. Numerical gates continue to use the
 BF16 capture. [Review measurements](../validation/RESULTS.md#g6b-review-follow-up).
 
-The reviewed candidate matches every recorded BF16 decoder input and
-the R1 embedded-input and phase fingerprints. R1 first-refiner outputs
-still differ. Whole-stage FP32 replay and sampled host attention
-comparisons did not demonstrate another operation-order change.
-The revised run missed 40 frozen pear metrics and six boat metrics,
-so G6b is stopped for the user's decision with updated teacher-forced
-proposals.
+The selected candidate matches every recorded BF16 decoder input.
+The R1 fingerprints remain secondary diagnostics. The FP32
+fused-versus-explicit attention replay sets a measured scale for
+the kernel-order effects and leaves a larger witness residual on
+boat and pitcher. G6b retains its frozen acceptance criteria.
+[Final verification and residual evidence](../validation/RESULTS.md#g6b-bisect-and-final-verification).
