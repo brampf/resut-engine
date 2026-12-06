@@ -134,23 +134,23 @@ fn verified_store_smoke() {
 
 type Tensors = HashMap<String, Array>;
 
-fn checked_load(path: &Path, expected: &str) -> Tensors {
-    let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert_eq!(digest(bytes), expected, "{}", path.display());
+fn checked_load(root: &Path, relative: &str, manifest: &Value) -> Tensors {
+    let path = root.join(relative);
+    let entry = &manifest["files"][relative];
+    let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert_eq!(
+        Some(bytes.len() as u64),
+        entry["bytes"].as_u64(),
+        "{relative} size"
+    );
+    let hash = digest(bytes);
+    assert_eq!(
+        Some(hash.as_str()),
+        entry["sha256"].as_str(),
+        "{relative} SHA-256"
+    );
+    println!("verified {relative} {hash}");
     with_device(Device::cpu(), || Array::load_safetensors(path)).unwrap()
-}
-
-fn witness_hash<'a>(manifest: &'a Value, path: &str) -> &'a str {
-    let files = &manifest["files"];
-    let file = if let Some(entries) = files.as_array() {
-        entries
-            .iter()
-            .find(|entry| entry["path"].as_str() == Some(path))
-    } else {
-        files.get(path)
-    };
-    file.and_then(|v| v["sha256"].as_str())
-        .unwrap_or_else(|| panic!("missing FP32 witness checksum for {path}"))
 }
 
 fn values(x: &Array) -> Vec<f32> {
@@ -322,9 +322,8 @@ fn g3a_reference_acceptance() {
     );
     let manifest: Value = serde_json::from_slice(&manifest).unwrap();
     let fixture = fixture();
-    let frozen: toml::Value = include_str!("../../../docs/validation/tolerances.toml")
-        .parse()
-        .unwrap();
+    let frozen: toml::Value =
+        toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
     assert_eq!(frozen["status"].as_str(), Some("frozen"));
     assert_eq!(frozen["schema_version"].as_integer(), Some(3));
     let floor = frozen["channel_norm_floor"].as_float().unwrap();
@@ -336,14 +335,14 @@ fn g3a_reference_acceptance() {
             println!("G3a case {name}");
             let case = &fixture["cases"][name];
             let bf16_path = case["reference_tensor_file"].as_str().unwrap();
-            let bf16_hash = case["reference_tensor_file_sha256"].as_str().unwrap();
-            let tensors = checked_load(&artifacts.join(bf16_path), bf16_hash);
+            assert_eq!(
+                case["reference_tensor_file_sha256"].as_str(),
+                manifest["files"][bf16_path]["sha256"].as_str()
+            );
+            let tensors = checked_load(&artifacts, bf16_path, &manifest);
             let fp32_path = bf16_path.replacen("/bf16/", "/fp32/", 1);
             assert_ne!(bf16_path, fp32_path);
-            let witness = checked_load(
-                &artifacts.join(&fp32_path),
-                witness_hash(&manifest, &fp32_path),
-            );
+            let witness = checked_load(&artifacts, &fp32_path, &manifest);
             teacher_forced(
                 &pipeline,
                 &tensors,
@@ -398,6 +397,14 @@ fn g3a_reference_acceptance() {
             );
             let geometry = geometry(case);
             let noise = geometry.noise_from_bytes(&noise_bytes).unwrap();
+            assert!(
+                noise
+                    .as_slice::<bf16>()
+                    .iter()
+                    .zip(noise_bytes.as_chunks::<2>().0)
+                    .all(|(value, bytes)| value.to_bits().to_le_bytes() == *bytes)
+            );
+            println!("{name}: initial noise bit-exact and shared with FP32 witness");
             let image = pipeline
                 .run(
                     case["inputs"]["prompt"].as_str().unwrap(),
