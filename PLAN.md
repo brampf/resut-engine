@@ -156,7 +156,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## R1 — Block-level model specs for implementation
 
-- **Status:** todo (after G3a) · **Role:** Codex research session · **Branch:** `spike/r1`
+- **Status:** review · **Role:** Codex research session · **Branch:** `spike/r1`
 - **Outcome:** sanitized functional/mathematical specs sufficient for an implementer who
   never sees reference source: per block attention (head layout, QK norm, RoPE
   application), modulation/conditioning, normalizations, MLP/activation, residual
@@ -167,8 +167,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 - **Acceptance:** Claude sanitization review (math and contracts only; no code,
   pseudocode transliteration or copied comments); every checkpoint tensor in both bundles is
   mapped to a role or explicitly marked unused.
+- **Candidate:** `98dd4fa6b5766ae42d5b220994902d0567157446`.
+  [R1 findings](docs/validation/R1-block-reference.md) record the pure audit
+  of 2,130 tensor entries, the 17 exact fixed-input MPS block checks and
+  independent byte-identical regeneration of the six block files.
+  The original-precision Z-Image FP32 denoiser evidence covers one isolated
+  step. Claude's sanitization review is pending.
 
 ## Next after the gates
 
-G4 (CLI/IPC/job/evidence contracts) and the first BF16 pipeline (G5) are planned after the
-user reviews G0–G3 results.
+G4 (CLI/IPC/job/evidence contracts) and the first BF16 pipeline (G5) follow
+the G3a tolerance decision and applicable R1 handoff approval.

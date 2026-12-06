@@ -271,3 +271,21 @@ and image pairs. Renewal of the applicable approvals is pending.
   `5a77192e9b02fedb70094f552f148109bcd5489021c07f3af5a2a621631994e9`
   bind the six ignored block tensor files. The serialized header and
   source receipts and probe logs are under `research/r1/`.
+
+### R1 outgoing candidate SHA-256
+
+Candidate `98dd4fa6b5766ae42d5b220994902d0567157446`. Header coverage and
+fixed-input MPS checks passed. Independent regeneration matched both
+block manifests and all six full block tensor files. Claude's independent
+sanitization review and implementation receipt are pending.
+
+| Repository-relative file | SHA-256 |
+| --- | --- |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| `docs/specs/flux2-klein-4b.md` | `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d` |
+| `docs/specs/qwen3-and-vae.md` | `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea` |
+| `docs/specs/z-image-turbo-tensor-roles.tsv` | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/specs/z-image-turbo.md` | `3f2393fca28d37742d2dec92a14aaef669db891c8b7cf09ba37aeecc8910ef4a` |
+| `docs/validation/R1-block-reference.md` | `ee3a9fe10d93fecac1762fadba6a5f0c0ce5e61a0790de32d8275998f709a94c` |
+| `tests/fixtures/r1/block-inputs.json` | `46b1d5b33b54bb3b8b9357d894277018c9171229a638820cd56e5891669652cd` |
