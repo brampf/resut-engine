@@ -462,9 +462,11 @@ only in model crates. Same rules as G5: Codex implements, Claude reviews each
 milestone, GPU sessions run unsandboxed only with the user's confirmation, no reading
 of the research workspace, frozen tolerances are never relaxed. Order: G6a → G6b → G6c.
 
+**Plan approved by the user 2026-12-06** (candidate `425405d`: "Approve, start G6a").
+
 ## G6a — Model store and conversion for Z-Image-Turbo
 
-- **Status:** todo (plan awaiting user approval) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
+- **Status:** in progress (started 2026-12-06) · **Role:** Codex implementation session · **Branch:** `m/g6a-zimage-store`
 - **Outcome:** `resut model list|inspect|import|convert|remove` handles the pinned
   Z-Image-Turbo snapshot from the local Hugging Face cache, offline, next to the FLUX
   bundle in the same central store.
