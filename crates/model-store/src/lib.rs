@@ -118,3 +118,16 @@ pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
         .collect();
     store::execute(root, &catalogs, command)
 }
+
+/// Resolve a supported model and revision to its store entry without opening it.
+/// Callers must verify the entry before loading its converted tensors.
+pub fn model_entry_path(root: &Path, model: &str, revision: &str) -> Option<PathBuf> {
+    let bundle = catalog::BUNDLES
+        .iter()
+        .find(|bundle| bundle.model == model && bundle.revision == revision)?;
+    Some(
+        root.join("models")
+            .join(bundle.pipeline)
+            .join(bundle.revision),
+    )
+}

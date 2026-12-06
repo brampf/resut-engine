@@ -12,9 +12,10 @@ Rust types, state machines and labelled conformance fixtures. The `resut`
 CLI manages the pinned FLUX.2 Klein 4B and Z-Image-Turbo bundles offline.
 Runtime milestones are tracked in [PLAN.md](PLAN.md).
 
-The internal `resut-flux` crate runs the pinned BF16 pipeline from a verified
-local conversion and an explicit packed initial sample. Pipeline
-verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
+The internal `resut-flux` and `resut-z-image` crates run the pinned BF16
+pipelines from verified local conversions and explicit initial samples.
+Z-Image-Turbo uses FP32 NCHW noise and the fixed guidance-zero path.
+Pipeline verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
 
 ## Generate the pear workload through the CLI
 
@@ -154,14 +155,16 @@ CPU. The native dependency build uses the repository-local Metal compiler
 wrapper. [Metal build decision](docs/adr/0005-metal-shader-build.md).
 
 Run the opt-in tiers on the reference M5 Pro Mac. The synthetic GPU check
-uses no weights. The model tests use `build/g5a-model-store` read-only.
-Full acceptance also requires the approved G3a FLUX handoff under
-`artifacts/g3a/`, including its manifest and original BF16 and FP32 tensors.
+uses no weights. The model tests read the retained stores at
+`build/g5a-model-store` and `build/g6a-model-store`. Full acceptance also
+requires the approved G3a handoff for both models under `artifacts/g3a/`,
+including its manifest and original BF16 and FP32 tensors. The combined
+command runs both model suites serially.
 
 ```sh
 RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture
 RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model verified_store_smoke -- --ignored --nocapture
-RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux -p resut-z-image --test model g3a_reference_acceptance -- --ignored --nocapture
 RESUT_GPU_TESTS=1 cargo test --locked --release -p resut --test daemon public_flux_daemon_acceptance -- --ignored --nocapture
 ```
 

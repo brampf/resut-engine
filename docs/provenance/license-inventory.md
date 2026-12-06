@@ -418,3 +418,9 @@ built on `mlx-rs 0.34.0`. The daemon links Apple SDK libraries
 `libsqlite3` (SQLite upstream is public domain) and `libz` (upstream
 zlib license). The binaries use the operating system libraries
 dynamically. The Engine bundles no SQLite or zlib sources or libraries.
+
+## G6b Cargo dependency reuse
+
+The local MIT workspace crates `resut-model-mlx` and `resut-z-image`
+reuse the locked MLX, half, tokenizers and test dependencies inventoried
+for G5b. No third-party package or version was added.

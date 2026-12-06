@@ -1,0 +1,44 @@
+# ADR 0014 — Z-Image-Turbo BF16 pipeline
+
+## Context
+
+G6b implements the pinned Z-Image-Turbo profile against the G3a BF16
+handoff and the sanitized R1 contracts. The model store already
+publishes the six verified inference shards under conversion revision 2.
+
+## Decision
+
+`resut-z-image` owns the tokenizer template, spatial and patch layouts,
+refiners, joint transformer, scheduler, and decoder input and image
+boundaries. `resut-flux` retains its existing interfaces and profile.
+Both use `resut-model-mlx`, an internal model-layer crate that owns
+the common tensor operations, coefficient loading, Qwen3 blocks and
+VAE decoder blocks. The shared block APIs receive the tap indices or
+optional input projection from the calling profile. None of these
+crates is a public CLI or IPC contract.
+
+Require a caller-verified store and explicit realized FP32 noise.
+The pipeline evaluates the fixed guidance-zero path serially for one
+image. It uses BF16 weights and activations at component boundaries.
+Qwen phase arithmetic and VAE group reductions use FP32. Z-Image rotary
+tables use FP64 angles with FP32 cosine and sine, and the pair rotations
+execute in FP32 before rounding. The time MLP uses FP32 sinusoidal
+features rounded to BF16 at its input. The scheduler sample, signed
+velocity, schedule and Euler arithmetic stay FP32. Decoder
+normalization rounds at the BF16 cast, division and addition boundaries.
+Normalized RGB is FP32.
+
+Z-Image acceptance compares the Engine trajectory with the BF16 capture.
+The matched-noise FP32 file is the witness. The Z-Image and FLUX tests
+share the same metrics and can run serially from one selection, using
+the FLUX comparison already established in G5b. Z-Image denoiser step 8
+is measured with its per-case diagnostic bars. It has a zero Euler
+multiplier. Teacher-forced proposals use 1.25 times the largest measured
+deviation per stage and metric across the three cases.
+
+## Consequences
+
+The internal pipeline handles the recorded input contract. Generation
+through the public daemon and CLI, seeded noise generation, guidance
+and admission are outside this milestone. The user owns changes to
+frozen tolerances and decides the teacher-forced bounds.

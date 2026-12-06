@@ -19,3 +19,6 @@
 - Added offline Z-Image-Turbo import and conversion in the shared model
   store. The reference conversion records tensor dtypes and rounds the
   original FP32 transformer to BF16.
+- Added the internal Z-Image-Turbo BF16 pipeline and its G3a numerical
+  acceptance runner. Both model pipelines share MLX primitives, Qwen3
+  blocks and VAE decoder blocks.

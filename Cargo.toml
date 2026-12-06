@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/contracts", "crates/daemon", "crates/flux", "crates/model-store", "crates/resut"]
+members = ["crates/contracts", "crates/daemon", "crates/flux", "crates/model-mlx", "crates/model-store", "crates/resut", "crates/z-image"]
 resolver = "3"
 exclude = ["drafts/g1-mlx"]
 
