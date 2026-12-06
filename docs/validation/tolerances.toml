@@ -1,7 +1,13 @@
 # Frozen G3 tolerances (frozen by the user 2026-12-06). See G3-reference.md for scope, gates
 # and metric definitions. Changing any gating bar requires an explicit user decision and a
-# new schema_version; teacher-forced bars stay pending-g5 until frozen after G5 measurements.
-schema_version = 3
+# new schema_version.
+# G5b decision, 2026-12-06, decision owner: the user. Approved both the
+# FLUX pear vae_decode cosine_distance amendment (0.004704911586340815 to
+# 0.0061, rounded from 1.25 × the measured 0.0049132967742) and the FLUX
+# teacher-forced proposals in RESULTS.md, including exact zero for scheduler bars.
+# The bounded investigation found no documented precision departure and
+# observed drift accumulating from text conditioning through denoising.
+schema_version = 4
 status = "frozen"
 decision = "approved by the user 2026-12-06"
 witness_multiplier = 1.25
@@ -64,7 +70,7 @@ p99_channel_relative_l2 = 0.280471766996426
 [flux2-klein-4b.pear.vae_decode]
 max_absolute = 1.1517610773444176
 rmse = 0.06608472856376278
-cosine_distance = 0.004704911586340815
+cosine_distance = 0.0061
 max_channel_relative_l2 = 0.1233068996545264
 p99_channel_relative_l2 = 0.12294176430855419
 
@@ -452,28 +458,68 @@ max_channel_relative_l2 = 0.9638770132768659
 p99_channel_relative_l2 = 0.9474517980046684
 
 [teacher_forced.flux2-klein-4b.text_encoder]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 72.5
+rmse = 0.1984015487
+cosine_distance = 7.174983643e-05
+max_channel_relative_l2 = 0.2962381969
+p99_channel_relative_l2 = 0.2267893136
 
 [teacher_forced.flux2-klein-4b.vae_decode]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.1782226562
+rmse = 0.004604981615
+cosine_distance = 2.109354302e-05
+max_channel_relative_l2 = 0.008094990449
+p99_channel_relative_l2 = 0.008072649402
 
 [teacher_forced.flux2-klein-4b.denoiser_00]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.5078125
+rmse = 0.03674954499
+cosine_distance = 0.0004487808150
+max_channel_relative_l2 = 0.0499187754
+p99_channel_relative_l2 = 0.04832354826
 
 [teacher_forced.flux2-klein-4b.scheduler_00]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0
 
 [teacher_forced.flux2-klein-4b.denoiser_02]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 1.389160156
+rmse = 0.02352694856
+cosine_distance = 0.0001756838231
+max_channel_relative_l2 = 0.02902049961
+p99_channel_relative_l2 = 0.02828324449
 
 [teacher_forced.flux2-klein-4b.scheduler_02]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0
 
 [teacher_forced.flux2-klein-4b.denoiser_03]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.302734375
+rmse = 0.0165354389
+cosine_distance = 8.289277943e-05
+max_channel_relative_l2 = 0.02181547292
+p99_channel_relative_l2 = 0.02158228897
 
 [teacher_forced.flux2-klein-4b.scheduler_03]
-status = "pending-g5"
+status = "frozen"
+max_absolute = 0.0
+rmse = 0.0
+cosine_distance = 0.0
+max_channel_relative_l2 = 0.0
+p99_channel_relative_l2 = 0.0
 
 [teacher_forced.z-image-turbo.text_encoder]
 status = "pending-g5"

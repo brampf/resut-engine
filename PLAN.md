@@ -319,7 +319,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
 
-- **Status:** todo (after G5a) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
+- **Status:** done (Claude review 2026-12-06: approve; tolerance amendment and teacher-forced freeze approved by the user 2026-12-06; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
 - **Outcome:** a typed Rust/MLX pipeline (Qwen3 conditioning, denoiser, scheduler, VAE)
   that reproduces the G3 reference within the frozen tolerances.
 - **Do:** implement from `docs/specs/` (R1) only; exact stages bit-exact (tokens, masks,
@@ -328,9 +328,70 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   record measured teacher-forced deviations and propose their bars for the user freeze;
   domain-purity test (verification strategy §9); effective precision per component
   reported (MOD-004).
-- **Acceptance:** all exact stages identical; every gating end-to-end bar passes for all
-  three cases; teacher-forced bars proposed with evidence (`needs-user`); results in
+- **Acceptance:** all exact stages identical; every end-to-end and teacher-forced bar passes for all
+  three cases; results in
   `docs/validation/RESULTS.md` including borderline passes; no optimization.
+- **Candidate:** `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
+  [G5b results](docs/validation/RESULTS.md) and
+  [pipeline ADR](docs/adr/0010-flux-bf16-pipeline.md).
+- **Checks:** formatting, all-target Clippy and the pure workspace suite
+  passed (26 tests, including domain purity). Synthetic GPU and model smoke
+  passed on the reference M5 Pro with 64 GiB and macOS 27.2.1. The production
+  build used the ADR 0005 wrapper. Exact checks and paired visual review
+  passed for pear, boat and pitcher. The approved G3a manifest and every
+  reference file used were verified.
+- **Decision (user, 2026-12-06):** the bounded investigation found no
+  documented precision departure and observed drift accumulating from text
+  conditioning through denoising. The user approved amending only pear
+  raw VAE cosine distance from 0.004704911586340815 to 0.0061 and freezing
+  the FLUX teacher-forced proposals, including zero scheduler deviation.
+  Schema 4 SHA-256 is
+  `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+- **Frozen result:** all 135 trajectory checks and 120 teacher-forced
+  checks passed. Pear raw VAE cosine distance reproduced at 0.0049132967742
+  (19.45% headroom). The two borderline passes were pear final RGB cosine
+  distance (0.74% headroom) and boat text encoder cosine distance
+  (3.40% headroom).
+- **Independent review follow-up:** the reviewer reproduced the frozen miss.
+  The candidate resolves the separate clean-checkout build finding with
+  checksum-pinned local CMake and native inputs and offline test commands.
+  Formatting, all-target Clippy and the pure workspace suite, including
+  domain purity, passed with a fresh `build/clean-target`. The opt-in
+  synthetic GPU check passed on the reference Mac. The reference
+  comparison built with the workspace tests at that stage. The original
+  schema 3 comparison candidate was `3bffe561a7ffbac1171fd41401117784357e86f1`.
+- **Bounded precision investigation:** the spec audit found no documented
+  departure. The three fixed-input VAE unpack checks were bit-exact and the
+  pear trace showed drift before decode. The isolated decoder on the
+  recorded BF16 input measured 0.003783964914 cosine distance to the FP32
+  witness.
+- **Review limit:** reference noise replay uses serialized samples.
+  Seed-to-noise parity is outside the demonstrated coverage.
+- **Review (Claude, 2026-12-06):** final candidate `8b84d4b` (+ results `cecfda4`).
+  Review history: (1) the first comparison run missed the frozen pear raw VAE cosine
+  bar by 4.43%; the reviewer reproduced it exactly on the M5 Pro. (2) Blocking: the
+  native MLX build depended on an uncommitted CMake download and pre-fetched sources
+  in `build/`, so a clean checkout could not build; fixed in `314e311` (pinned,
+  hash-checked `tools/native/setup`, offline build afterwards) and verified by the
+  reviewer from a fresh target directory. This closes G4 follow-up 3. (3) The user
+  chose a bounded investigation; it found no spec departure (`bf0a135`). (4) The user
+  approved, directly to the reviewer, widening only that bar to 0.0061 and freezing the
+  FLUX teacher-forced bars (`tolerances.toml` schema 4, SHA-256
+  `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`). The reviewer
+  confirmed by diff that no other frozen value changed and that the acceptance test now
+  gates on the teacher-forced bars, then re-ran with the documented setup: `cargo fmt
+  --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test
+  --workspace`, the GPU test and `g3a_reference_acceptance` — all 255 checks passed
+  (135 trajectory, 120 teacher-forced). Visual check: engine and BF16 reference pear
+  images are indistinguishable. Follow-ups (not blocking):
+  1. Two borderline passes remain (pear final RGB cosine, 0.74% headroom; boat text
+     encoder cosine, 3.40%). Any later change to kernels, MLX version or op order must
+     re-run the G3a acceptance; expect these to fail first.
+  2. Z-Image teacher-forced bars stay `pending-g5` until G6.
+  3. Retained local inputs: `build/g5a-model-store` (28.1 GiB) and `artifacts/g3a`
+     (APFS clone of the G3 worktree handoff) are needed by G5c/G6 acceptance runs.
+  4. Seed-to-noise parity is not demonstrated (reference noise is replayed from
+     serialized samples); G5c generation from a seed must address it.
 
 ## G5c — Daemon and CLI: first image through the public interface
 

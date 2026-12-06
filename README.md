@@ -12,6 +12,10 @@ Rust types, state machines and labelled conformance fixtures. The `resut`
 CLI manages the pinned FLUX.2 Klein 4B bundle offline. Runtime milestones
 are tracked in [PLAN.md](PLAN.md).
 
+The internal `resut-flux` crate runs the pinned BF16 pipeline from a verified
+local conversion and an explicit packed initial sample. Pipeline
+verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
+
 ## Offline model store
 
 Build the CLI with `cargo build --locked --release -p resut`. Use the
@@ -52,23 +56,43 @@ and conversion for the specified revision from the Engine store. Add
 
 ## Development checks
 
-With Rust stable, rustfmt and Clippy installed through rustup, run from the
-repository root:
+Use Apple Silicon with Rust stable, rustfmt, Clippy, Xcode and its Metal
+component. From the checkout root, run the two explicit download steps in
+a fresh shell, then load the local build environment in that shell.
 
 ```sh
-cargo test --locked -p resut-contracts
+./tools/native/setup
+cargo fetch --locked --target aarch64-apple-darwin
+. ./tools/native/env.sh
+```
+
+Setup verifies and unpacks the pinned CMake and native source archives
+under `build/native/`. The environment uses these local inputs and makes
+Cargo and CMake FetchContent offline. For a fresh build, select an unused
+target directory before running the checks.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/clean-target" CMAKE_BUILD_PARALLEL_LEVEL=6
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-Cargo outputs go to `build/target`. This is the pure verification tier.
-It exercises contract documents, model-store integrity and the CLI without
-a daemon or GPU. The pinned real-bundle acceptance is a separate offline
-model check. [G5a verification](docs/validation/G5a-model-store.md).
-See the [G1 findings](docs/validation/G1-mlx-feasibility.md) for standalone
-MLX and GPU spike commands and the [Metal build decision](docs/adr/0005-metal-shader-build.md)
-for the repository-local compiler workaround.
+The default Cargo output directory is `build/target`. The pure tier exercises contracts,
+store integrity, CLI model management and exact pipeline fixtures on the
+CPU. The native dependency build uses the repository-local Metal compiler
+wrapper. [Metal build decision](docs/adr/0005-metal-shader-build.md).
+
+Run the opt-in tiers on the reference M5 Pro Mac. The synthetic GPU check
+uses no weights. The model tests use `build/g5a-model-store` read-only.
+Full acceptance also requires the approved G3a FLUX handoff under
+`artifacts/g3a/`, including its manifest and original BF16 and FP32 tensors.
+
+```sh
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test gpu -- --ignored --nocapture
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model verified_store_smoke -- --ignored --nocapture
+RESUT_GPU_TESTS=1 cargo test --locked -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture
+```
 
 ## License
 

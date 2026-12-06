@@ -10,3 +10,6 @@
   `remove` for the pinned FLUX.2 Klein 4B bundle, with verified originals,
   deterministic MLX-loadable Safetensors and atomic publication.
 - Added strict JSON object decoding with nested duplicate-member rejection.
+- Added the internal Rust/MLX BF16 pipeline for the pinned FLUX.2 Klein 4B
+  conversion and fixture runners for exact, teacher-forced and trajectory
+  checks. See [verification results](docs/validation/RESULTS.md) for status.
