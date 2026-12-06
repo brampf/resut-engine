@@ -395,7 +395,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5c — Daemon and CLI: first image through the public interface
 
-- **Status:** review (2026-12-06, revised candidate) · **Role:** Codex implementation session · **Branch:** `m/g5c-daemon-cli`
+- **Status:** done (2026-12-06) · **Role:** Codex implementation session · **Branch:** `m/g5c-daemon-cli`
 - **Outcome:** `resut start`, `resut generate --request … [--detach] [--events jsonl]`,
   `resut job list|status|wait|cancel`, `resut stop` produce a FLUX PNG end to end, with the
   model resident across requests.
@@ -430,9 +430,25 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   hashes. The conservative 2048 × 2048 estimate is 106,697,198,022 bytes
   and admission refuses it on 64 GiB. Physical pressure and disk-full
   stress were outside this run.
-- **Next action:** Claude reviews the named candidate and runs the
-  external cold/warm timing and memory check using the
-  [pear workload in README](README.md#generate-the-pear-workload-through-the-cli).
+- **Review:** approved by Claude on `39057e7` (+ record `fc662be`). First candidate
+  `0f4d770` returned for RUN-005 (no measured per-job peak; only post-job counters)
+  and an opaque `Not a directory` error for symlinked roots; both fixed and checked.
+  External measurement (outside the repo, CLI only, release build of `c1a301c`;
+  harness and raw outputs in `../logs/G5c-measure/`): pear
+  256×256, 4 steps: start 0.05 s, cold generate 12.9 s (includes load verification
+  and weight load), warm 1.43 s ×2, three bit-identical PNGs, one model load;
+  daemon phys_footprint 14 GB, peak RSS 11.4 GiB. Reviewer black-box probes: 2048²
+  refused before admission (exit 7, no job created), 1024²/1536² succeeded,
+  detached cancel → `cancelled`, `kill -9` during a job → restart recovers the
+  stale socket and marks the job `interrupted`, non-object/duplicate/invalid/oversized
+  frames rejected, duplicate `start` idempotent. Full suite (+ GPU tier) re-run on
+  the merge commit. Follow-ups: (1) the planner is conservative (1536² estimate 48 GB
+  vs measured 35 GB; 2048² always refused on 64 GiB although capabilities advertise
+  2048) — calibrate when larger sizes matter; (2) 1024² margin is only 3% (23.37 vs
+  24.15 GB), so re-measure peaks on any kernel/MLX change; (3) the G5b borderline
+  passes and the re-run rule still hold; (4) physical memory-pressure and disk-full
+  stress remain untested; (5) Z-Image teacher-forced bars stay `pending-g5` until G6.
+  G5 is closed.
 
 ## After G5
 
