@@ -2,16 +2,22 @@
 
 ## G5b — FLUX.2 Klein 4B BF16
 
-Candidate `3bffe561a7ffbac1171fd41401117784357e86f1`. The model run
-completed all three cases. **134 of 135 frozen bars passed.** The pear
-raw VAE cosine distance was 0.0049132967742 against a bound of
-0.0047049115863, an overage of 4.43%. Two passes were borderline.
-The pear final RGB cosine distance had 0.74% headroom and the boat
-text encoder cosine distance had 3.40% headroom.
+Candidate `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
+All **135 trajectory checks** and **120 teacher-forced checks** passed for
+pear, boat and pitcher. All trajectory measurements reproduced at logged
+precision. The two borderline passes were pear final RGB cosine
+distance (0.74% headroom) and boat text encoder cosine distance
+(3.40% headroom). No teacher-forced checks were borderline.
 
-The frozen file retains SHA-256
-`aeff5b4b3bf4b7db3ad9051c8fb10ad5b00d278c49b07dc2c5d5f81e48697d25`.
-The pipeline math was held fixed after the failed bar.
+On 2026-12-06, the user approved changing the pear raw VAE cosine
+distance bound from 0.004704911586340815 to 0.0061, rounded from 1.25
+times the measured 0.0049132967742. The bounded investigation found no
+documented precision departure and saw drift accumulate from text
+conditioning through denoising. The pear raw VAE measurement has 19.45%
+headroom under the amended bound. The user also froze the proposed
+FLUX teacher-forced limits and made them gating for every case.
+The [frozen file](tolerances.toml) is schema 4 and its SHA-256 is
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
 
 ### Build and tiers
 
@@ -37,7 +43,7 @@ The model weights came from the verified G5a store, opened read-only.
 | Pure | `cargo test --workspace` | 26 passed, four ignored. Includes domain purity and per-channel metric math. |
 | GPU | `RESUT_GPU_TESTS=1 cargo test -p resut-flux --test gpu -- --ignored --nocapture` | Passed synthetic BF16 matmul and Euler update on Metal. |
 | Model smoke | `RESUT_GPU_TESTS=1 cargo test -p resut-flux --test model verified_store_smoke -- --ignored --nocapture` | Passed all three tokenizer checks and real-weight pear and boat execution. |
-| Model acceptance | `RESUT_GPU_TESTS=1 cargo test -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture` | All three cases completed in 34.72 seconds. One frozen metric failed. |
+| Model acceptance | `RESUT_GPU_TESTS=1 cargo test -p resut-flux --test model g3a_reference_acceptance -- --ignored --nocapture` | Passed in 28.06 seconds using the documented native setup and schema 4. |
 
 ### Exact checks and paired visual comparison
 
@@ -62,7 +68,8 @@ The six PNGs used for comparison matched the manifest hashes.
 Each exact BF16 noise sample was shared with the FP32 witness after
 promotion. Reference noise is replayed from serialized samples.
 Seed-to-noise parity is outside the demonstrated coverage.
-Local evidence is in `build/g5b-acceptance.log`,
+Schema 4 run logs are in `build/g5b-frozen-v4/`. Earlier evidence is in
+`build/g5b-acceptance.log`,
 `build/g5b-visual-hashes.log` and `build/g5b-paired/`.
 
 ### Effective precision (MOD-004)
@@ -95,7 +102,7 @@ Borderline passes are within 5% of the bound.
 | pear | `scheduler_02` | 0.5963227004 / 0.7966729067 (+25.15%) | 0.03168239266 / 0.03957941116 (+19.95%) | 0.0008014645866 / 0.001000802929 (+19.92%) | 0.06148087655 / 0.0819414354 (+24.97%) | 0.06006872609 / 0.07634562545 (+21.32%) |
 | pear | `denoiser_03` | 3.136538327 / 3.862079158 (+18.79%) | 0.1631474766 / 0.2007416124 (+18.73%) | 0.009342377208 / 0.01132628298 (+17.52%) | 0.2132954046 / 0.2674762537 (+20.26%) | 0.2059210253 / 0.2343755138 (+12.14%) |
 | pear | `scheduler_03` | 2.810388446 / 3.522751182 (+20.22%) | 0.139441097 / 0.172140335 (+19.00%) | 0.01147127994 / 0.01401241099 (+18.13%) | 0.2313978668 / 0.2808023719 (+17.59%) | 0.2299276123 / 0.280471767 (+18.02%) |
-| pear | `vae_decode` | 0.8181315660 / 1.151761077 (+28.97%) | 0.06086466028 / 0.06608472856 (+7.90%) | **0.004913296774 / 0.004704911586 (-4.43%)** | 0.1087250355 / 0.1233068996 (+11.83%) | 0.1085275066 / 0.1229417643 (+11.72%) |
+| pear | `vae_decode` | 0.8181315660 / 1.151761077 (+28.97%) | 0.06086466028 / 0.06608472856 (+7.90%) | 0.004913296774 / 0.0061 (+19.45%) | 0.1087250355 / 0.1233068996 (+11.83%) | 0.1085275066 / 0.1229417643 (+11.72%) |
 | pear | `final_image` | 0.409065783 / 0.5758805573 (+28.97%) | 0.03042035796 / 0.0330682619 (+8.01%) | **0.0007229284957 / 0.0007283294468 (+0.74%)** | 0.04742696925 / 0.05384060585 (+11.91%) | 0.04723632085 / 0.05357024169 (+11.82%) |
 | boat | `text_encoder` | 135.7460938 / 169.6826172 (+20.00%) | 0.2173837972 / 0.2543834274 (+14.54%) | **7.632371785e-05 / 7.901172568e-05 (+3.40%)** | 0.2313270328 / 0.2730561666 (+15.28%) | 0.198507436 / 0.2313958327 (+14.21%) |
 | boat | `denoiser_00` | 0.4494177997 / 0.7705923915 (+41.68%) | 0.04172314918 / 0.05428026379 (+23.13%) | 0.000461418204 / 0.0006122532512 (+24.64%) | 0.04790736364 / 0.07134254296 (+32.85%) | 0.04519526938 / 0.06805869199 (+33.59%) |
@@ -116,41 +123,42 @@ Borderline passes are within 5% of the bound.
 | pitcher | `vae_decode` | 1.746804357 / 2.115056217 (+17.41%) | 0.07693615029 / 0.1382029425 (+44.33%) | 0.007008931287 / 0.01817159928 (+61.43%) | 0.1214007567 / 0.241692054 (+49.77%) | 0.1213295465 / 0.2410477219 (+49.67%) |
 | pitcher | `final_image` | 0.8734021783 / 1.057528108 (+17.41%) | 0.03846732996 / 0.06910694809 (+44.34%) | 0.001771827096 / 0.004594385888 (+61.43%) | 0.0668313333 / 0.1330622032 (+49.77%) | 0.06664277794 / 0.1324419146 (+49.68%) |
 
-### Teacher-forced measurements and proposed bars
+### Frozen teacher-forced metrics
 
 The inputs and comparison outputs are the original BF16 reference tensors.
-The table lists measured distances for each case.
+Each cell gives the measured distance and headroom against the bound below.
 
 | Case | Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| pear | `text_encoder` | 54 | 0.1392016763 | 4.416285064e-05 | 0.1949960598 | 0.1623624422 |
-| pear | `denoiser_00` | 0.134765625 | 0.01205515395 | 3.076939676e-05 | 0.01294380901 | 0.01212310468 |
-| pear | `scheduler_00` | 0 | 0 | 0 | 0 | 0 |
-| pear | `denoiser_02` | 0.09765625 | 0.01043449682 | 3.811943222e-05 | 0.01239188099 | 0.01184300278 |
-| pear | `scheduler_02` | 0 | 0 | 0 | 0 | 0 |
-| pear | `denoiser_03` | 0.09375 | 0.01171159811 | 4.807690755e-05 | 0.01557749118 | 0.01476762206 |
-| pear | `scheduler_03` | 0 | 0 | 0 | 0 | 0 |
-| pear | `vae_decode` | 0.08203125 | 0.003424724472 | 1.687483441e-05 | 0.006475992359 | 0.006458119521 |
-| boat | `text_encoder` | 53 | 0.1360552676 | 4.215360709e-05 | 0.1759764989 | 0.1499442446 |
-| boat | `denoiser_00` | 0.1171875 | 0.01028531121 | 2.792774472e-05 | 0.01088042992 | 0.01002063724 |
-| boat | `scheduler_00` | 0 | 0 | 0 | 0 | 0 |
-| boat | `denoiser_02` | 0.09375 | 0.01140492228 | 5.034278562e-05 | 0.01544109567 | 0.01495979428 |
-| boat | `scheduler_02` | 0 | 0 | 0 | 0 | 0 |
-| boat | `denoiser_03` | 0.1262207031 | 0.01168983518 | 5.085525628e-05 | 0.01745237834 | 0.01726583118 |
-| boat | `scheduler_03` | 0 | 0 | 0 | 0 | 0 |
-| boat | `vae_decode` | 0.05908203125 | 0.002101625778 | 1.119383576e-05 | 0.005996452734 | 0.005969231494 |
-| pitcher | `text_encoder` | 58 | 0.158721239 | 5.739986914e-05 | 0.2369905575 | 0.1814314509 |
-| pitcher | `denoiser_00` | 0.40625 | 0.02939963599 | 0.000359024652 | 0.03993502032 | 0.03865883861 |
-| pitcher | `scheduler_00` | 0 | 0 | 0 | 0 | 0 |
-| pitcher | `denoiser_02` | 1.111328125 | 0.01882155885 | 0.0001405470585 | 0.02321639969 | 0.02262659559 |
-| pitcher | `scheduler_02` | 0 | 0 | 0 | 0 | 0 |
-| pitcher | `denoiser_03` | 0.2421875 | 0.01322835112 | 6.631422355e-05 | 0.01702051677 | 0.01673763981 |
-| pitcher | `scheduler_03` | 0 | 0 | 0 | 0 | 0 |
-| pitcher | `vae_decode` | 0.142578125 | 0.003683985292 | 1.648189763e-05 | 0.006088514676 | 0.006080902233 |
+| pear | `text_encoder` | 54 (+25.52%) | 0.1392016763 (+29.84%) | 4.416285064e-05 (+38.45%) | 0.1949960598 (+34.18%) | 0.1623624422 (+28.41%) |
+| pear | `denoiser_00` | 0.134765625 (+73.46%) | 0.01205515395 (+67.20%) | 3.076939676e-05 (+93.14%) | 0.01294380901 (+74.07%) | 0.01212310468 (+74.91%) |
+| pear | `scheduler_00` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| pear | `denoiser_02` | 0.09765625 (+92.97%) | 0.01043449682 (+55.65%) | 3.811943222e-05 (+78.30%) | 0.01239188099 (+57.30%) | 0.01184300278 (+58.13%) |
+| pear | `scheduler_02` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| pear | `denoiser_03` | 0.09375 (+69.03%) | 0.01171159811 (+29.17%) | 4.807690755e-05 (+42.00%) | 0.01557749118 (+28.59%) | 0.01476762206 (+31.58%) |
+| pear | `scheduler_03` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| pear | `vae_decode` | 0.08203125 (+53.97%) | 0.003424724472 (+25.63%) | 1.687483441e-05 (+20.00%) | 0.006475992359 (+20.00%) | 0.006458119521 (+20.00%) |
+| boat | `text_encoder` | 53 (+26.90%) | 0.1360552676 (+31.42%) | 4.215360709e-05 (+41.25%) | 0.1759764989 (+40.60%) | 0.1499442446 (+33.88%) |
+| boat | `denoiser_00` | 0.1171875 (+76.92%) | 0.01028531121 (+72.01%) | 2.792774472e-05 (+93.78%) | 0.01088042992 (+78.20%) | 0.01002063724 (+79.26%) |
+| boat | `scheduler_00` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| boat | `denoiser_02` | 0.09375 (+93.25%) | 0.01140492228 (+51.52%) | 5.034278562e-05 (+71.34%) | 0.01544109567 (+46.79%) | 0.01495979428 (+47.11%) |
+| boat | `scheduler_02` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| boat | `denoiser_03` | 0.1262207031 (+58.31%) | 0.01168983518 (+29.30%) | 5.085525628e-05 (+38.65%) | 0.01745237834 (+20.00%) | 0.01726583118 (+20.00%) |
+| boat | `scheduler_03` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| boat | `vae_decode` | 0.05908203125 (+66.85%) | 0.002101625778 (+54.36%) | 1.119383576e-05 (+46.93%) | 0.005996452734 (+25.92%) | 0.005969231494 (+26.06%) |
+| pitcher | `text_encoder` | 58 (+20.00%) | 0.158721239 (+20.00%) | 5.739986914e-05 (+20.00%) | 0.2369905575 (+20.00%) | 0.1814314509 (+20.00%) |
+| pitcher | `denoiser_00` | 0.40625 (+20.00%) | 0.02939963599 (+20.00%) | 0.000359024652 (+20.00%) | 0.03993502032 (+20.00%) | 0.03865883861 (+20.00%) |
+| pitcher | `scheduler_00` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| pitcher | `denoiser_02` | 1.111328125 (+20.00%) | 0.01882155885 (+20.00%) | 0.0001405470585 (+20.00%) | 0.02321639969 (+20.00%) | 0.02262659559 (+20.00%) |
+| pitcher | `scheduler_02` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| pitcher | `denoiser_03` | 0.2421875 (+20.00%) | 0.01322835112 (+20.00%) | 6.631422355e-05 (+20.00%) | 0.01702051677 (+21.98%) | 0.01673763981 (+22.45%) |
+| pitcher | `scheduler_03` | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) | 0 (exact zero) |
+| pitcher | `vae_decode` | 0.142578125 (+20.00%) | 0.003683985292 (+20.00%) | 1.648189763e-05 (+21.86%) | 0.006088514676 (+24.79%) | 0.006080902233 (+24.67%) |
 
-The proposed bounds use 1.25 × the largest measured value across the
-three cases for each metric and stage. They await the user’s freeze decision.
-The three sampled Euler updates had zero measured deviation on the recorded inputs.
+The user froze these bounds at 1.25 × the largest measured value across
+the three cases for each metric and stage, using the proposed numbers
+as recorded. Each positive bound below applies independently to each
+case. The three sampled Euler updates require exact zero deviation.
 
 | Stage | Max absolute | RMSE | Cosine distance | Max channel-relative L₂ | P99 channel-relative L₂ |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -229,12 +237,12 @@ isolated Engine decoder measured cosine distance 0.000016874834 from
 recorded BF16 raw RGB and 0.003783964914 from the FP32 raw RGB witness.
 The original reference BF16-to-FP32 raw RGB distance was 0.003763929269.
 These are fixed-input diagnostics. The previously recorded Engine
-trajectory distance of 0.0049132967742 remains the gating result.
+trajectory distance of 0.0049132967742 was the gating result under schema 3.
 The recorded data localizes drift before decode and does not establish a
 specific kernel or rounding operation as its cause.
 
 The one investigation ended with product code, the comparison, margins,
-teacher-forced proposals and frozen tolerances untouched. The full model
-acceptance suite was left unrun. Local diagnostic receipts are
+teacher-forced proposals and frozen tolerances untouched at the time.
+The investigation ran only the targeted diagnostics. Local receipts are
 `build/g5b-investigation/probe.log` and
 `build/g5b-investigation/isolated-vae.log`.

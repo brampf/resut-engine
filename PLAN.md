@@ -319,7 +319,7 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
 
 ## G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
 
-- **Status:** needs-user (pear raw VAE cosine distance exceeded the frozen bar) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
 - **Outcome:** a typed Rust/MLX pipeline (Qwen3 conditioning, denoiser, scheduler, VAE)
   that reproduces the G3 reference within the frozen tolerances.
 - **Do:** implement from `docs/specs/` (R1) only; exact stages bit-exact (tokens, masks,
@@ -328,10 +328,10 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   record measured teacher-forced deviations and propose their bars for the user freeze;
   domain-purity test (verification strategy §9); effective precision per component
   reported (MOD-004).
-- **Acceptance:** all exact stages identical; every gating end-to-end bar passes for all
-  three cases; teacher-forced bars proposed with evidence (`needs-user`); results in
+- **Acceptance:** all exact stages identical; every end-to-end and teacher-forced bar passes for all
+  three cases; results in
   `docs/validation/RESULTS.md` including borderline passes; no optimization.
-- **Candidate:** `314e311214ec9ab15146446e6cb63f33fb39548a`.
+- **Candidate:** `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
   [G5b results](docs/validation/RESULTS.md) and
   [pipeline ADR](docs/adr/0010-flux-bf16-pipeline.md).
 - **Checks:** formatting, all-target Clippy and the pure workspace suite
@@ -340,29 +340,33 @@ scope go to the user. GPU work runs unsandboxed (see AGENTS.md / user decision).
   build used the ADR 0005 wrapper. Exact checks and paired visual review
   passed for pear, boat and pitcher. The approved G3a manifest and every
   reference file used were verified.
-- **Frozen result:** 134 of 135 bars passed. Pear raw VAE cosine distance
-  was 0.0049132967742 versus 0.0047049115863, 4.43% over. The two borderline
-  passes were pear final RGB cosine distance (0.74% headroom) and boat
-  text encoder cosine distance (3.40% headroom).
+- **Decision (user, 2026-12-06):** the bounded investigation found no
+  documented precision departure and observed drift accumulating from text
+  conditioning through denoising. The user approved amending only pear
+  raw VAE cosine distance from 0.004704911586340815 to 0.0061 and freezing
+  the FLUX teacher-forced proposals, including zero scheduler deviation.
+  Schema 4 SHA-256 is
+  `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+- **Frozen result:** all 135 trajectory checks and 120 teacher-forced
+  checks passed. Pear raw VAE cosine distance reproduced at 0.0049132967742
+  (19.45% headroom). The two borderline passes were pear final RGB cosine
+  distance (0.74% headroom) and boat text encoder cosine distance
+  (3.40% headroom).
 - **Independent review follow-up:** the reviewer reproduced the frozen miss.
   The candidate resolves the separate clean-checkout build finding with
   checksum-pinned local CMake and native inputs and offline test commands.
   Formatting, all-target Clippy and the pure workspace suite, including
   domain purity, passed with a fresh `build/clean-target`. The opt-in
   synthetic GPU check passed on the reference Mac. The reference
-  comparison built with the workspace tests. Its recorded run and the
-  frozen decision stay with the original comparison candidate
-  `3bffe561a7ffbac1171fd41401117784357e86f1`.
+  comparison built with the workspace tests at that stage. The original
+  schema 3 comparison candidate was `3bffe561a7ffbac1171fd41401117784357e86f1`.
 - **Bounded precision investigation:** the spec audit found no documented
   departure. The three fixed-input VAE unpack checks were bit-exact and the
   pear trace showed drift before decode. The isolated decoder on the
   recorded BF16 input measured 0.003783964914 cosine distance to the FP32
-  witness. The original gating result stands.
-- **Decision pending:** the implementation stopped on the frozen miss.
-  The results include all numeric teacher-forced proposals for the user's
-  freeze decision, using 1.25 times each cross-case stage and metric maximum.
-  Reference noise replay uses serialized samples. Seed-to-noise parity is
-  outside the demonstrated coverage.
+  witness.
+- **Review limit:** reference noise replay uses serialized samples.
+  Seed-to-noise parity is outside the demonstrated coverage.
 
 ## G5c — Daemon and CLI: first image through the public interface
 

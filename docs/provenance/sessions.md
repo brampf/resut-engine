@@ -468,7 +468,7 @@ and exposure record above apply.
 | `docs/specs/flux2-klein-4b-tensor-roles.tsv` | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
 | `docs/validation/G3-reference.md` | `1dee5f3df86b44de7a58552d1595ed107408a0941a5449df8ea609a2d02f3bd8` |
 | `docs/validation/R1-block-reference.md` | `ad1f5f3aea0196f3e1238588af33dc6d1a6dc23ccdf8fd290842a251a3019d9c` |
-| `docs/validation/tolerances.toml` | `aeff5b4b3bf4b7db3ad9051c8fb10ad5b00d278c49b07dc2c5d5f81e48697d25` |
+| Original schema 3 `docs/validation/tolerances.toml` (historical input) | `aeff5b4b3bf4b7db3ad9051c8fb10ad5b00d278c49b07dc2c5d5f81e48697d25` |
 | `docs/validation/verification-strategy.md` | `ff407cc6be0398df7fa672cd0ccfe26285c890feabaae11c2f7a1573fb278ee0` |
 | `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
 
@@ -489,3 +489,22 @@ bytes. Fresh-target checks used the installed Rust and Xcode tools,
 the verified local native inputs and the existing Cargo cache on the
 reference Mac. The model comparison was compiled with the workspace
 tests. No further model comparison was run.
+
+### G5b tolerance decision and rerun
+
+On 2026-12-06 the user, as decision owner, approved amending only the FLUX
+pear `vae_decode.cosine_distance` trajectory bound from 0.004704911586340815
+to 0.0061 and freezing the proposed FLUX teacher-forced bounds, including
+zero at the scheduler steps. The new pear bound rounds 1.25 times the
+measured 0.0049132967742. The bounded investigation found no documented
+precision departure and observed drift accumulating from text conditioning
+through denoising. All other trajectory values retained their original bytes.
+
+The active schema 4 `docs/validation/tolerances.toml` has SHA-256
+`a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+The same implementation context reran the pure, synthetic GPU and model
+acceptance tiers with the documented native setup on the reference Mac.
+It used the verified G5a model store and approved G3a handoff from the
+same checkout. The pipeline and distance calculations were held fixed.
+All trajectory and teacher-forced checks passed for the three FLUX cases.
+[Results](../validation/RESULTS.md).
