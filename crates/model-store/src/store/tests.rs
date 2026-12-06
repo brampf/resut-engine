@@ -1,0 +1,351 @@
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    sync::Barrier,
+};
+
+use resut_contracts::{
+    AbsolutePath, ComponentRole, DType, GitHash, Message, ModelId, Sha256, Tensor,
+};
+use sha2::{Digest, Sha256 as Hasher};
+
+use super::*;
+use crate::catalog::{Asset, CACHE_REPOSITORY, TensorSpec};
+
+const SHARD: &str = "transformer/test.safetensors";
+const HEADER: &str = r#"{"drop":{"dtype":"BF16","shape":[1],"data_offsets":[0,2]},"keep":{"dtype":"BF16","shape":[2],"data_offsets":[2,6]}}"#;
+const PAYLOAD: &[u8] = &[1, 2, 0x80, 0x3f, 0xa0, 0xbf];
+
+fn wire(header: &str) -> Vec<u8> {
+    let mut buffer = (header.len() as u64).to_le_bytes().to_vec();
+    buffer.extend_from_slice(header.as_bytes());
+    buffer.extend_from_slice(PAYLOAD);
+    buffer
+}
+
+fn hash(bytes: &[u8]) -> Sha256 {
+    let hex = Hasher::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join("");
+    Sha256::new(hex).unwrap()
+}
+
+struct Fixture {
+    _temp: tempfile::TempDir,
+    root: std::path::PathBuf,
+    source: std::path::PathBuf,
+    catalog: Catalog,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("store namespace");
+        let source = base.join("snapshot ; literal");
+        fs::create_dir_all(source.join("transformer")).unwrap();
+        let bytes = wire(HEADER);
+        fs::write(source.join(SHARD), &bytes).unwrap();
+        let mut tensors = BTreeMap::new();
+        for (name, width, active) in [("drop", 1, false), ("keep", 2, true)] {
+            tensors.insert(
+                name.into(),
+                TensorSpec {
+                    tensor: Tensor {
+                        name: Message::new(name.into()).unwrap(),
+                        shape: vec![Count::new(width).unwrap()],
+                        dtype: DType::Bf16,
+                    },
+                    active,
+                },
+            );
+        }
+        let sha256 = hash(&bytes);
+        let catalog = Catalog {
+            assets: vec![Asset {
+                path: SHARD.into(),
+                role: ComponentRole::Transformer,
+                bytes: bytes.len() as u64,
+                blob: sha256.as_str().into(),
+                sha256,
+                xet: None,
+                tensors,
+            }],
+        };
+        Self {
+            _temp: temp,
+            root,
+            source,
+            catalog,
+        }
+    }
+
+    fn import(&self) -> Result<IpcResponse> {
+        execute(
+            &self.root,
+            &self.catalog,
+            Command::ModelImport {
+                model: ModelId::new(MODEL.into()).unwrap(),
+                revision: GitHash::new(REVISION.into()).unwrap(),
+                directory: AbsolutePath::new(self.source.to_str().unwrap().into()).unwrap(),
+            },
+        )
+    }
+
+    fn command(&self, make: impl FnOnce(ModelId, GitHash) -> Command) -> Result<IpcResponse> {
+        execute(
+            &self.root,
+            &self.catalog,
+            make(
+                ModelId::new(MODEL.into()).unwrap(),
+                GitHash::new(REVISION.into()).unwrap(),
+            ),
+        )
+    }
+
+    fn entry(&self) -> std::path::PathBuf {
+        self.root.join("models").join(PIPELINE_DIR).join(REVISION)
+    }
+
+    fn list(&self) -> Result<IpcResponse> {
+        execute(
+            &self.root,
+            &self.catalog,
+            Command::ModelList {
+                page: resut_contracts::Page {
+                    limit: Positive::new(25).unwrap(),
+                    cursor: None,
+                },
+            },
+        )
+    }
+}
+
+fn assert_integrity(error: Failure, field: &str, detail: &str) {
+    assert_eq!(error.code, ErrorCode::IntegrityFailed);
+    assert_eq!(error.field.as_deref(), Some(field));
+    assert!(error.message.contains(detail), "{}", error.message);
+}
+
+#[test]
+fn rejects_missing_corrupted_and_mismatched_shards_without_publishing() {
+    let fixture = Fixture::new();
+    let shard = fixture.source.join(SHARD);
+    fs::remove_file(&shard).unwrap();
+    assert_integrity(
+        fixture.import().unwrap_err(),
+        SHARD,
+        "required file is missing",
+    );
+    fs::write(&shard, b"wrong file").unwrap();
+    assert_integrity(fixture.import().unwrap_err(), SHARD, "size mismatch");
+    fs::write(&shard, wire(&HEADER.replace("[2]", "[3]"))).unwrap();
+    assert_integrity(fixture.import().unwrap_err(), SHARD, "shape does not match");
+    let mut corrupt = wire(HEADER);
+    *corrupt.last_mut().unwrap() ^= 1;
+    fs::write(&shard, corrupt).unwrap();
+    assert_integrity(fixture.import().unwrap_err(), SHARD, "SHA-256 mismatch");
+
+    assert!(!fixture.entry().exists());
+    assert!(!fixture.entry().with_file_name(PENDING_IMPORT).exists());
+    fs::write(&shard, wire(HEADER)).unwrap();
+    assert!(fixture.import().is_ok());
+}
+
+#[test]
+fn rejects_duplicate_headers_and_invalid_tensor_ranges() {
+    for (header, expected) in [
+        (
+            HEADER.replace("\"shape\":[2]", "\"dtype\":\"BF16\""),
+            "duplicate member",
+        ),
+        (HEADER.replace("[2,6]", "[1,5]"), "gap or overlap"),
+    ] {
+        let mut fixture = Fixture::new();
+        let bytes = wire(&header);
+        fixture.catalog.assets[0].bytes = bytes.len() as u64;
+        fixture.catalog.assets[0].sha256 = hash(&bytes);
+        fs::write(fixture.source.join(SHARD), bytes).unwrap();
+        assert_integrity(fixture.import().unwrap_err(), SHARD, expected);
+        assert!(!fixture.entry().exists());
+    }
+}
+
+#[test]
+fn stale_staging_is_invisible_and_retry_preserves_originals() {
+    let fixture = Fixture::new();
+    fixture.import().unwrap();
+    let staging = fixture.entry().join(PENDING_CONVERSION);
+    fs::create_dir(&staging).unwrap();
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(staging.join(MANIFEST), b"interrupted").unwrap();
+
+    let Reply::Models { models, .. } = fixture.list().unwrap().reply else {
+        panic!("expected models")
+    };
+    assert_eq!(models[0].state, ModelState::Absent);
+    assert_eq!(models[0].store_bytes.get(), wire(HEADER).len() as u64);
+
+    let result = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    assert!(!staging.exists());
+    let Reply::Model {
+        model,
+        manifest: Some(manifest),
+    } = result.reply
+    else {
+        panic!("expected model")
+    };
+    assert_eq!(model.state, ModelState::Available);
+    let output = fixture.entry().join("converted").join(SHARD);
+    let converted = fs::read(&output).unwrap();
+    let json_len = u64::from_le_bytes(converted[..8].try_into().unwrap()) as usize;
+    assert_eq!(8 + json_len, 128);
+    let text = std::str::from_utf8(&converted[8..8 + json_len]).unwrap();
+    assert_eq!(
+        text.trim_end(),
+        r#"{"keep":{"dtype":"BF16","shape":[2],"data_offsets":[0,4]}}"#
+    );
+    assert_eq!(&converted[8 + json_len..], &[0x80, 0x3f, 0xa0, 0xbf]);
+    assert_eq!(
+        manifest.conversion.unwrap().files[0].sha256,
+        hash(&converted)
+    );
+    let original = fixture.entry().join("original").join(SHARD);
+    assert_eq!(fs::read(&original).unwrap(), wire(HEADER));
+    assert_eq!(
+        fs::metadata(&original).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+    assert_eq!(fs::read(fixture.source.join(SHARD)).unwrap(), wire(HEADER));
+
+    // A same-size payload corruption after publication cannot be listed as available.
+    fs::set_permissions(&output, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut tampered = converted;
+    *tampered.last_mut().unwrap() ^= 1;
+    fs::write(&output, tampered).unwrap();
+    assert_integrity(
+        fixture.list().unwrap_err(),
+        "converted/transformer/test.safetensors",
+        "SHA-256 mismatch",
+    );
+
+    fixture
+        .command(|model, revision| Command::ModelRemove { model, revision })
+        .unwrap();
+    assert!(!fixture.entry().exists());
+    assert!(!fixture.entry().with_file_name(PENDING_REMOVE).exists());
+    assert_eq!(fs::read(fixture.source.join(SHARD)).unwrap(), wire(HEADER));
+}
+
+#[test]
+fn simultaneous_operations_share_the_same_committed_store() {
+    let fixture = Fixture::new();
+    let ready = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            ready.wait();
+            fixture.import().unwrap()
+        });
+        let second = scope.spawn(|| {
+            ready.wait();
+            fixture.import().unwrap()
+        });
+        assert_eq!(first.join().unwrap(), second.join().unwrap());
+    });
+
+    std::thread::scope(|scope| {
+        let convert = || {
+            ready.wait();
+            fixture
+                .command(|model, revision| Command::ModelConvert { model, revision })
+                .unwrap()
+        };
+        let first = scope.spawn(convert);
+        let second = scope.spawn(convert);
+        assert_eq!(first.join().unwrap(), second.join().unwrap());
+    });
+    let inspected = fixture
+        .command(|model, revision| Command::ModelInspect { model, revision })
+        .unwrap();
+    assert!(
+        matches!(inspected.reply, Reply::Model { model, .. } if model.state == ModelState::Available)
+    );
+}
+
+#[test]
+fn original_and_manifest_corruption_prevent_conversion() {
+    let fixture = Fixture::new();
+    fixture.import().unwrap();
+    let shard = fixture.entry().join("original").join(SHARD);
+    let manifest = fixture.entry().join(MANIFEST);
+    let good = fs::read(&manifest).unwrap();
+    fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600)).unwrap();
+    for (json, reason) in [
+        (b"[]".as_slice(), "expected"),
+        (
+            br#"{"manifest_revision":1,"manifest_revision":1}"#.as_slice(),
+            "duplicate member",
+        ),
+    ] {
+        fs::write(&manifest, json).unwrap();
+        let error = fixture
+            .command(|model, revision| Command::ModelConvert { model, revision })
+            .unwrap_err();
+        assert_integrity(error, MANIFEST, reason);
+    }
+    fs::write(&manifest, br#"{"manifest_revision":2,"future_field":true}"#).unwrap();
+    let error = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::IncompatibleVersion);
+    assert!(error.message.contains("revision 2"));
+    fs::write(&manifest, good).unwrap();
+    fs::set_permissions(&shard, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut bytes = wire(HEADER);
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&shard, bytes).unwrap();
+    let error = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap_err();
+    assert_integrity(error, SHARD, "SHA-256 mismatch");
+    assert!(!fixture.entry().join("converted").exists());
+    assert!(!fixture.entry().join(PENDING_CONVERSION).exists());
+}
+
+#[test]
+fn source_links_are_confined_to_pinned_cache_objects() {
+    let mut fixture = Fixture::new();
+    let hub = fixture.root.parent().unwrap().join("hub");
+    let repo = hub.join(CACHE_REPOSITORY);
+    let snapshot = repo.join("snapshots").join(REVISION);
+    let xet = "ab".repeat(32);
+    let xet_blob = hub.join("blobs").join("ab").join(&xet);
+    fs::create_dir_all(xet_blob.parent().unwrap()).unwrap();
+    fs::write(&xet_blob, wire(HEADER)).unwrap();
+    let asset = &mut fixture.catalog.assets[0];
+    asset.xet = Some(Sha256::new(xet.clone()).unwrap());
+    fs::create_dir_all(repo.join("blobs")).unwrap();
+    let blob = repo.join("blobs").join(&asset.blob);
+    symlink(format!("../../blobs/ab/{xet}"), &blob).unwrap();
+    let shard = snapshot.join(SHARD);
+    fs::create_dir_all(shard.parent().unwrap()).unwrap();
+    symlink(format!("../../../blobs/{}", asset.blob), &shard).unwrap();
+
+    fs::remove_file(fixture.source.join(SHARD)).unwrap();
+    symlink(&xet_blob, fixture.source.join(SHARD)).unwrap();
+    let error = fixture.import().unwrap_err();
+    assert_eq!(error.code, ErrorCode::UnsafePath);
+
+    fixture.source = snapshot;
+    fs::remove_file(&blob).unwrap();
+    symlink(&xet_blob, &blob).unwrap();
+    assert_integrity(fixture.import().unwrap_err(), SHARD, "different Xet object");
+    fs::remove_file(&blob).unwrap();
+    symlink(format!("../../blobs/ab/{xet}"), &blob).unwrap();
+    fixture.import().unwrap();
+}

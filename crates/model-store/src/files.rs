@@ -1,0 +1,409 @@
+use std::{
+    ffi::OsStr,
+    fs::{File, Permissions, TryLockError},
+    io,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    path::{Component, Path},
+    time::{Duration, Instant},
+};
+
+use resut_contracts::ErrorCode;
+use rustix::{
+    fs::{self, AtFlags, Dir, FileType, Mode, OFlags},
+    io::Errno,
+    process::geteuid,
+};
+
+use crate::{
+    Failure, Result,
+    catalog::{Asset, CACHE_REPOSITORY, REVISION},
+};
+
+const DIRECTORY_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+const READ_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NONBLOCK);
+
+pub(crate) struct Directory(File);
+
+impl Directory {
+    fn open(parent: &File, name: impl rustix::path::Arg) -> io::Result<Self> {
+        Ok(Self(
+            fs::openat(parent, name, DIRECTORY_FLAGS, Mode::empty())?.into(),
+        ))
+    }
+
+    fn ensure(parent: &File, name: impl rustix::path::Arg + Copy) -> io::Result<Self> {
+        match fs::mkdirat(parent, name, Mode::from_bits_truncate(0o700)) {
+            Ok(()) => parent.sync_all()?,
+            Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+        Self::open(parent, name)
+    }
+
+    pub fn absolute(path: &Path, create: bool) -> Result<Option<Self>> {
+        if path
+            .to_str()
+            .and_then(|path| resut_contracts::AbsolutePath::new(path.into()).ok())
+            .is_none()
+            || path
+                .components()
+                .any(|component| component == Component::ParentDir)
+        {
+            return Err(Failure::new(
+                ErrorCode::UnsafePath,
+                "expected an absolute UTF-8 path without parent traversal",
+            ));
+        }
+
+        let mut current = Self(
+            fs::open("/", DIRECTORY_FLAGS, Mode::empty())
+                .map_err(|error| Failure::io("open filesystem root", error))?
+                .into(),
+        );
+        for component in path.components() {
+            if let Component::Normal(name) = component {
+                let next = match Self::open(&current.0, name) {
+                    Err(error) if create && error.kind() == io::ErrorKind::NotFound => {
+                        Self::ensure(&current.0, name)
+                    }
+                    result => result,
+                };
+                match next {
+                    Ok(directory) => current = directory,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound && !create => {
+                        return Ok(None);
+                    }
+                    Err(error) => return Err(Failure::io("open absolute directory", error)),
+                }
+            }
+        }
+        Ok(Some(current))
+    }
+
+    pub fn require_private(&self) -> Result<()> {
+        let stat =
+            fs::fstat(&self.0).map_err(|error| Failure::io("check store directory", error))?;
+        if stat.st_uid != geteuid().as_raw() || stat.st_mode & 0o7777 != 0o700 {
+            return Err(Failure::new(
+                ErrorCode::UnsafePath,
+                "store directories must be owned by the effective user with mode 0700",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn private_child(&self, name: &str) -> Result<Option<Self>> {
+        match Self::open(&self.0, name) {
+            Ok(directory) => {
+                directory.require_private()?;
+                Ok(Some(directory))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Failure::io(&format!("open {name} directory"), error)),
+        }
+    }
+
+    pub fn ensure_private_child(&self, name: &str) -> Result<Self> {
+        let directory = Self::ensure(&self.0, name)
+            .map_err(|error| Failure::io(&format!("create {name} directory"), error))?;
+        directory.require_private()?;
+        Ok(directory)
+    }
+
+    fn regular(&self, name: &str, managed: bool) -> io::Result<File> {
+        let file: File = fs::openat(&self.0, name, READ_FLAGS, Mode::empty())?.into();
+        check_file(&file, managed)?;
+        Ok(file)
+    }
+
+    fn resolve<T>(
+        &self,
+        path: &str,
+        managed: bool,
+        action: impl FnOnce(&Self, &str) -> io::Result<T>,
+    ) -> io::Result<T> {
+        if let Some((parent, name)) = path.rsplit_once('/') {
+            let mut directory = Self(self.0.try_clone()?);
+            // Logical asset paths are restricted by the pinned catalog.
+            for component in parent.split('/') {
+                directory = Self::open(&directory.0, component)?;
+                if managed {
+                    directory.require_private().map_err(io::Error::other)?;
+                }
+            }
+            action(&directory, name)
+        } else {
+            action(self, path)
+        }
+    }
+
+    pub fn read(&self, path: &str) -> Result<File> {
+        self.resolve(path, true, |parent, name| parent.regular(name, true))
+            .map_err(|error| asset_error(path, error))
+    }
+
+    pub fn create(&self, name: &str) -> Result<File> {
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let file = fs::openat(&self.0, name, flags, Mode::from_bits_truncate(0o600))
+            .map_err(|error| Failure::io(&format!("create {name}"), error))?;
+        Ok(file.into())
+    }
+
+    pub fn create_asset(&self, path: &str) -> Result<(Self, File)> {
+        if let Some((parent, name)) = path.rsplit_once('/') {
+            let mut directory = Self(
+                self.0
+                    .try_clone()
+                    .map_err(|error| Failure::io("open staging directory", error))?,
+            );
+            for component in parent.split('/') {
+                directory = directory.ensure_private_child(component)?;
+            }
+            let file = directory.create(name)?;
+            Ok((directory, file))
+        } else {
+            let file = self.create(path)?;
+            let directory = self
+                .0
+                .try_clone()
+                .map_err(|error| Failure::io("open staging directory", error))?;
+            Ok((Self(directory), file))
+        }
+    }
+
+    pub fn seal(&self, file: &File, path: &str) -> Result<()> {
+        file.set_permissions(Permissions::from_mode(0o400))
+            .and_then(|()| file.sync_all())
+            .map_err(|error| Failure::io(&format!("seal {path}"), error))?;
+        self.sync()
+    }
+
+    pub fn sync(&self) -> Result<()> {
+        self.0
+            .sync_all()
+            .map_err(|error| Failure::io("sync store directory", error))
+    }
+
+    pub fn rename(&self, source: &str, destination: &str) -> Result<()> {
+        // A no-replace rename also protects a destination created by a process
+        // that does not honor the store lock.
+        fs::renameat_with(
+            &self.0,
+            source,
+            &self.0,
+            destination,
+            fs::RenameFlags::NOREPLACE,
+        )
+        .map_err(|error| Failure::io(&format!("publish {destination}"), error))?;
+        self.sync()
+    }
+
+    pub fn discard(&self, name: &str) -> Result<()> {
+        if let Some(directory) = self.private_child(name)? {
+            directory.empty()?;
+            fs::unlinkat(&self.0, name, AtFlags::REMOVEDIR)
+                .map_err(|error| Failure::io(&format!("remove {name} directory"), error))?;
+            self.sync()?;
+        }
+        Ok(())
+    }
+
+    fn empty(&self) -> Result<()> {
+        let entries = Dir::read_from(&self.0)
+            .map_err(|error| Failure::io("read cleanup directory", error))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| Failure::io("read cleanup entry", error))?;
+            let name = entry.file_name();
+            if matches!(name.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            let stat = fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)
+                .map_err(|error| Failure::io("check cleanup entry", error))?;
+            let flags = if FileType::from_raw_mode(stat.st_mode) == FileType::Directory {
+                let child = Self::open(&self.0, name)
+                    .map_err(|error| Failure::io("open cleanup directory", error))?;
+                child.require_private()?;
+                child.empty()?;
+                AtFlags::REMOVEDIR
+            } else {
+                // Unlink only the entry itself, including a corrupt symlink.
+                AtFlags::empty()
+            };
+            fs::unlinkat(&self.0, name, flags)
+                .map_err(|error| Failure::io("remove cleanup entry", error))?;
+        }
+        self.sync()
+    }
+
+    pub fn lock(&self, deadline: Deadline) -> Result<File> {
+        let flags =
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let file: File = fs::openat(
+            &self.0,
+            "store.lock",
+            flags,
+            Mode::from_bits_truncate(0o600),
+        )
+        .map_err(|error| Failure::io("open store lock", error))?
+        .into();
+        check_file(&file, true).map_err(|error| Failure::io("check store lock", error))?;
+        loop {
+            deadline.check()?;
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+                Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(TryLockError::Error(error)) => {
+                    return Err(Failure::io("lock model store", error));
+                }
+            }
+        }
+    }
+}
+
+fn check_file(file: &File, managed: bool) -> io::Result<()> {
+    let stat = fs::fstat(file)?;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a regular file",
+        ));
+    }
+    if managed
+        && (stat.st_uid != geteuid().as_raw()
+            || !matches!(stat.st_mode & 0o7777, 0o400 | 0o600)
+            || stat.st_nlink != 1)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a private, independently owned store file",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn asset_error(path: &str, error: io::Error) -> Failure {
+    match error.kind() {
+        io::ErrorKind::NotFound => Failure::integrity(path, "required file is missing"),
+        io::ErrorKind::UnexpectedEof => Failure::integrity(path, "unexpected end of file"),
+        io::ErrorKind::InvalidData => Failure::integrity(path, error),
+        _ => Failure::io(&format!("read {path}"), error).at(path),
+    }
+}
+
+pub(crate) struct Source {
+    directory: Directory,
+    blobs: Option<Directory>,
+    xet_blobs: Option<Directory>,
+}
+
+impl Source {
+    pub fn open(path: &Path) -> Result<Self> {
+        let directory = Directory::absolute(path, false)?
+            .ok_or_else(|| Failure::new(ErrorCode::NotFound, "import directory is missing; supply the pinned local snapshot or a complete flat copy"))?;
+        let cache = path.parent().and_then(Path::parent).filter(|repo| {
+            path.file_name() == Some(OsStr::new(REVISION))
+                && path.parent().and_then(Path::file_name) == Some(OsStr::new("snapshots"))
+                && repo.file_name() == Some(OsStr::new(CACHE_REPOSITORY))
+        });
+        let blobs = if let Some(repo) = cache {
+            Directory::absolute(&repo.join("blobs"), false)?
+        } else {
+            None
+        };
+        let xet_blobs = if let Some(hub) = cache.and_then(Path::parent) {
+            Directory::absolute(&hub.join("blobs"), false)?
+        } else {
+            None
+        };
+        Ok(Self {
+            directory,
+            blobs,
+            xet_blobs,
+        })
+    }
+
+    pub fn read(&self, asset: &Asset) -> Result<File> {
+        self.directory
+            .resolve(&asset.path, false, |directory, name| {
+                let result = directory.regular(name, false);
+                let Some(blobs) = &self.blobs else {
+                    return result;
+                };
+                if !is_symlink_error(&result) {
+                    return result;
+                }
+
+                // Match HF's symlink spelling, then open the pinned blob by name
+                // under our held descriptor. Never follow the link itself.
+                let prefix = if asset.path.contains('/') {
+                    "../../../blobs/"
+                } else {
+                    "../../blobs/"
+                };
+                let expected = format!("{prefix}{}", asset.blob);
+                let target = fs::readlinkat(&directory.0, name, Vec::new())?;
+                if target.to_bytes() != OsStr::new(&expected).as_bytes() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "snapshot link points to a different blob",
+                    ));
+                }
+                let blob = blobs.regular(&asset.blob, false);
+                if !is_symlink_error(&blob) {
+                    return blob;
+                }
+                let xet = asset
+                    .xet
+                    .as_ref()
+                    .ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::InvalidData, "unexpected link for a Git blob")
+                    })?
+                    .as_str();
+                let xet_path = format!("{}/{xet}", &xet[..2]);
+                let expected = format!("../../blobs/{xet_path}");
+                let target = fs::readlinkat(&blobs.0, &asset.blob, Vec::new())?;
+                if target.to_bytes() != expected.as_bytes() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "blob link points to a different Xet object",
+                    ));
+                }
+                let xet_blobs = self.xet_blobs.as_ref().ok_or(io::ErrorKind::NotFound)?;
+                xet_blobs.resolve(&xet_path, false, |directory, name| {
+                    directory.regular(name, false)
+                })
+            })
+            .map_err(|error| asset_error(&asset.path, error))
+    }
+}
+
+fn is_symlink_error(result: &io::Result<File>) -> bool {
+    result.as_ref().err().and_then(io::Error::raw_os_error) == Some(Errno::LOOP.raw_os_error())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Deadline(Instant);
+
+impl Deadline {
+    pub fn start() -> Self {
+        Self(Instant::now() + Duration::from_secs(30 * 60))
+    }
+
+    pub fn check(self) -> Result<()> {
+        if Instant::now() >= self.0 {
+            return Err(Failure::new(
+                ErrorCode::DeadlineExceeded,
+                "model operation exceeded 30 minutes",
+            ));
+        }
+        Ok(())
+    }
+}
