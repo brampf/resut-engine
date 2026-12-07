@@ -468,6 +468,11 @@ of the research workspace, frozen tolerances are never relaxed. Order: G6a → G
 G6b FP32 boat/pitcher witness gap (R2) is either resolved or explicitly accepted by the
 user. G6c and R2 run in parallel (user: "Both").
 
+**G6 closed 2026-12-07.** The user accepted the measured R2 FP32 residual (relayed:
+"tell the coordinate session to accept and close G6"): with TF32 disabled the Engine's
+first-evaluation FP32 output lies inside the measured spread of valid FP32 reference
+computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merged.
+
 
 ## G6a — Model store and conversion for Z-Image-Turbo
 
@@ -645,12 +650,11 @@ user. G6c and R2 run in parallel (user: "Both").
   Memory pressure stayed normal; swap 4,720 → 4,704 MiB across all runs, so the G2
   Z-Image swap-recovery concern did not reproduce on CLI serving (the host-wide
   increase during the combined AT-02 replay stays recorded as a Benchmark finding).
-  G6 stays open pending R2 round 2 (the user chose "Investigate further" on the
-  residual FP32 gap).
+  G6 closed 2026-12-07 after the user accepted the R2 residual.
 
 ## R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
 
-- **Status:** done (round 2: Claude sanitization review 2026-12-06 approved; merged to `main`); the user's acceptance of the measured residual is pending · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Status:** done (round 2: Claude sanitization review 2026-12-06 approved; merged to `main`); the measured residual was accepted by the user 2026-12-07 · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
 - **Outcome:** an explanation of the residual FP32 difference between the Engine and the
   G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
   control in cosine), or evidence that it is within reference nondeterminism; plus the
@@ -723,6 +727,18 @@ user. G6c and R2 run in parallel (user: "Both").
   not the cause of the gap.
 
 ## After G6
+
+Open items carried from G6 (to schedule when the next milestones are planned):
+
+1. Run the Engine's FP32 witness diagnostic with TF32 disabled (`MLX_ENABLE_TF32=0`)
+   and record the setting with the results (R2).
+2. 2048 capability versus budget: capabilities advertise 2048, but the default
+   48 GiB budget always refuses it; successful 2048 runs needed explicit 56 GiB
+   (FLUX) and 61 GiB (Z-Image) budgets on the 64 GiB reference Mac. Decide before
+   Studio planning whether capabilities report the largest size admissible under
+   the current budget, or clients handle the refusal.
+3. Optional: align the Engine's rotary angle rounding with the spec'd FP64→FP32
+   angle construction (R2: cosine-lane RMSE ≤1.5e-7; not the cause of the gap).
 
 Next milestones (optimizations, quantization per MOD-005, MCP) are planned after the
 G6 review.
