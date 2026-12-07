@@ -1086,3 +1086,359 @@ The G3a comparison stands on the verified `0f4d770` result. The pipeline
 math, fixtures and frozen tolerances are unchanged. The external
 cold/warm timing and process-memory measurement remains with the
 reviewer. Local command logs are under `build/g5c-review-*.log`.
+
+## Milestone records
+
+Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
+`c5b8643`); only heading levels and relative links were adjusted. Requirement
+IDs, decisions, candidates and review wording are unchanged.
+
+### G4 — Public contracts and workspace foundation
+
+- **Status:** done (Claude review 2026-12-06: approve, no blocking findings; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g4-contracts`
+- **Outcome:** the Engine's public, versioned contracts exist as schemas, Rust types and
+  conformance fixtures that an independent client can use without Engine code.
+- **Do:**
+  - Create the production Cargo workspace (`crates/contracts` first; other crates only
+    when a milestone needs them), `rust-toolchain.toml`, `CARGO_TARGET_DIR=build/target`,
+    and a committed, documented solution for the Metal shader build (G1 follow-up 1).
+  - Define and publish under `schemas/` (JSON Schema): generation request, result envelope,
+    JSONL events, structured errors, capabilities/version handshake, job and model state
+    machines, model manifest, and the external evidence bundle schema (MCP-005).
+  - Decide and document IPC framing over the per-user Unix domain socket, exit codes,
+    path/permission rules, request/event size limits, queue bounds and timeouts
+    (API-001..008, RUN-002/003, DAT-005, NFR-005; OD-06, OD-09).
+  - Write the compatibility policy (REL-002/003) and conformance fixtures under
+    `schemas/fixtures/` covering success, every error class, cancellation, interruption,
+    unsupported fields and incompatible versions.
+  - Reconcile `docs/provenance/license-inventory.md` with the dependencies actually used
+    (G0 follow-up).
+- **Acceptance:** every fixture validates (or is rejected) exactly as labelled by both the
+  JSON Schemas and the Rust types; state-machine tests cover every allowed and forbidden
+  transition; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`
+  pass; ADRs cover each decision above. No daemon or model code yet.
+- **Candidate:** `e24d1483c45351ec98a99c278b22f7dd24c33890`.
+  [Public schema guide](../../schemas/README.md), [ADRs](../adr/) and
+  [implementation provenance](../provenance/sessions.md).
+- **Checks:** pure tier on arm64 macOS 27.2.1 with Rust 1.99.1.
+  `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`,
+  `cargo test --workspace` and all-target/all-feature Clippy passed.
+  Ten tests checked 18 published schemas, 92 labelled cases and every
+  one of the 110 job, model and daemon state pairs. The portable example's
+  artifact length and SHA-256 matched. The license inventory covers
+  all 80 locked registry packages and the selected G1 MLX tuple.
+- **Metal build probe:** Xcode 27.2 with Metal 32023.922. The scoped wrapper
+  compiled an original synthetic shader to a macOS MetalLib. Full native
+  MLX rebuild, runtime Metal dispatch and model checks did not run.
+- **Limits:** G4 implements the contracts and framing codec. Live
+  CLI/daemon/MCP, filesystem authorization, scheduling, persistence and
+  release checks await their runtime milestones. The schema describes
+  JSON objects; generic Serde can also accept positional struct input.
+  Strict JSON object shape and duplicate-member enforcement belong at
+  the transport boundary.
+- **Review:** candidate `e24d148` (+ status commit `628efde`). Reviewer re-ran
+  `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo test --workspace`: all passed. Checked that fixtures are judged by an
+  independent validator (`jsonschema`) on the published files and by Serde decoding,
+  that published schemas are regenerated-and-compared, and that the three state
+  matrices cover every pair via schema, decode and constructor. A boundary probe
+  (prompt length in Unicode scalars incl. 4-byte and combining characters, seed
+  format, negative/float dimensions, model/revision/profile shape, duplicate keys)
+  showed schema and Rust agreeing on every case. Exit codes match API-003's
+  proposal. ADRs 0001–0008 cover IPC framing/CLI output, paths/permissions, limits
+  and timeouts, compatibility, Metal build, schema conformance, evidence/persistence
+  and lifecycle. No daemon/model code; no Studio/Benchmark dependency. Follow-ups
+  for later milestones (not blocking):
+  1. G5c transport must reject non-object JSON (Serde accepts positional arrays for
+     structs) and duplicate members before typed decoding, with tests.
+  2. Width/height upper bounds and per-model parameter limits are enforced from
+     capabilities, not the request schema; G5c admission tests must cover them.
+  3. Metal wrapper is proven only by a synthetic shader compile; the first
+     production MLX crate (G5b) must build through it and record that.
+
+### G5b — FLUX.2 Klein 4B BF16 pipeline matches the reference
+
+- **Status:** done (Claude review 2026-12-06: approve; tolerance amendment and teacher-forced freeze approved by the user 2026-12-06; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g5b-flux-pipeline`
+- **Outcome:** a typed Rust/MLX pipeline (Qwen3 conditioning, denoiser, scheduler, VAE)
+  that reproduces the G3 reference within the frozen tolerances.
+- **Do:** implement from `docs/specs/` (R1) only; exact stages bit-exact (tokens, masks,
+  noise, schedule); teacher-forced per-stage tests using the recorded inputs; end-to-end
+  comparison for pear, boat and pitcher against `docs/validation/tolerances.toml`;
+  record measured teacher-forced deviations and propose their bars for the user freeze;
+  domain-purity test (verification strategy §9); effective precision per component
+  reported (MOD-004).
+- **Acceptance:** all exact stages identical; every end-to-end and teacher-forced bar passes for all
+  three cases; results in
+  `docs/validation/RESULTS.md` including borderline passes; no optimization.
+- **Candidate:** `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
+  [G5b results](RESULTS.md) and
+  [pipeline ADR](../adr/0010-flux-bf16-pipeline.md).
+- **Checks:** formatting, all-target Clippy and the pure workspace suite
+  passed (26 tests, including domain purity). Synthetic GPU and model smoke
+  passed on the reference M5 Pro with 64 GiB and macOS 27.2.1. The production
+  build used the ADR 0005 wrapper. Exact checks and paired visual review
+  passed for pear, boat and pitcher. The approved G3a manifest and every
+  reference file used were verified.
+- **Decision (user, 2026-12-06):** the bounded investigation found no
+  documented precision departure and observed drift accumulating from text
+  conditioning through denoising. The user approved amending only pear
+  raw VAE cosine distance from 0.004704911586340815 to 0.0061 and freezing
+  the FLUX teacher-forced proposals, including zero scheduler deviation.
+  Schema 4 SHA-256 is
+  `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`.
+- **Frozen result:** all 135 trajectory checks and 120 teacher-forced
+  checks passed. Pear raw VAE cosine distance reproduced at 0.0049132967742
+  (19.45% headroom). The two borderline passes were pear final RGB cosine
+  distance (0.74% headroom) and boat text encoder cosine distance
+  (3.40% headroom).
+- **Independent review follow-up:** the reviewer reproduced the frozen miss.
+  The candidate resolves the separate clean-checkout build finding with
+  checksum-pinned local CMake and native inputs and offline test commands.
+  Formatting, all-target Clippy and the pure workspace suite, including
+  domain purity, passed with a fresh `build/clean-target`. The opt-in
+  synthetic GPU check passed on the reference Mac. The reference
+  comparison built with the workspace tests at that stage. The original
+  schema 3 comparison candidate was `3bffe561a7ffbac1171fd41401117784357e86f1`.
+- **Bounded precision investigation:** the spec audit found no documented
+  departure. The three fixed-input VAE unpack checks were bit-exact and the
+  pear trace showed drift before decode. The isolated decoder on the
+  recorded BF16 input measured 0.003783964914 cosine distance to the FP32
+  witness.
+- **Review limit:** reference noise replay uses serialized samples.
+  Seed-to-noise parity is outside the demonstrated coverage.
+- **Review (Claude, 2026-12-06):** final candidate `8b84d4b` (+ results `cecfda4`).
+  Review history: (1) the first comparison run missed the frozen pear raw VAE cosine
+  bar by 4.43%; the reviewer reproduced it exactly on the M5 Pro. (2) Blocking: the
+  native MLX build depended on an uncommitted CMake download and pre-fetched sources
+  in `build/`, so a clean checkout could not build; fixed in `314e311` (pinned,
+  hash-checked `tools/native/setup`, offline build afterwards) and verified by the
+  reviewer from a fresh target directory. This closes G4 follow-up 3. (3) The user
+  chose a bounded investigation; it found no spec departure (`bf0a135`). (4) The user
+  approved, directly to the reviewer, widening only that bar to 0.0061 and freezing the
+  FLUX teacher-forced bars (`tolerances.toml` schema 4, SHA-256
+  `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`). The reviewer
+  confirmed by diff that no other frozen value changed and that the acceptance test now
+  gates on the teacher-forced bars, then re-ran with the documented setup: `cargo fmt
+  --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test
+  --workspace`, the GPU test and `g3a_reference_acceptance` — all 255 checks passed
+  (135 trajectory, 120 teacher-forced). Visual check: engine and BF16 reference pear
+  images are indistinguishable. Follow-ups (not blocking):
+  1. Two borderline passes remain (pear final RGB cosine, 0.74% headroom; boat text
+     encoder cosine, 3.40%). Any later change to kernels, MLX version or op order must
+     re-run the G3a acceptance; expect these to fail first.
+  2. Z-Image teacher-forced bars stay `pending-g5` until G6.
+  3. Retained local inputs: `build/g5a-model-store` (28.1 GiB) and `artifacts/g3a`
+     (APFS clone of the G3 worktree handoff) are needed by G5c/G6 acceptance runs.
+  4. Seed-to-noise parity is not demonstrated (reference noise is replayed from
+     serialized samples); G5c generation from a seed must address it.
+
+### G5c — Daemon and CLI: first image through the public interface
+
+- **Status:** done (2026-12-06) · **Role:** Codex implementation session · **Branch:** `m/g5c-daemon-cli`
+- **Outcome:** `resut start`, `resut generate --request … [--detach] [--events jsonl]`,
+  `resut job list|status|wait|cancel`, `resut stop` produce a FLUX PNG end to end, with the
+  model resident across requests.
+- **Do:** `resutd` owns MLX resources, residency, FIFO queue with bounded admission and one
+  active job (RUN-001/002); cancellation, shutdown, restart marks orphans `interrupted`
+  (RUN-003); admission memory estimate counting full resident weights and refusal before
+  large allocations (RUN-004/005, G1 follow-ups 2–3, strict oversize test); effective
+  settings and build identity in results (RUN-007, OBS-009 minimal); persisted job records
+  (DAT-001); stale-socket and duplicate-daemon handling (API-007).
+- **Acceptance:** AT-01 (FLUX part), AT-03, AT-04, AT-05 on the reference Mac; machine
+  stdout only schema-valid JSON/JSONL; an external measurement (outside this repo, through
+  the CLI only) records cold and warm end-to-end time and memory for the pear workload;
+  this closes G5.
+
+- **Candidate:** `39057e7a205ec36f7b5ebfde5394de72cffc57bb` for renewed
+  Claude review. The previous candidate `0f4d770` needed per-job MLX peaks
+  and a clear diagnostic for symlinked root components. Both fixes are in
+  the revised candidate. [Review verification](RESULTS.md#g5c-review-fixes).
+- **Checks:** Apple M5 Pro, 64 GiB, arm64 macOS 27.2.1, Rust 1.99.1.
+  Formatting, all-target Clippy and the pure workspace suite passed
+  (29 tests). The opt-in public model tier passed AT-01 (FLUX), AT-03,
+  AT-04 and AT-05 with the real CLI and daemon. Measured MLX job peaks
+  were below their estimates at 256, 1024 and 1536 square.
+  The BF16 check, strict oversized-allocation probe and G3a reference
+  checks passed on `0f4d770`. Pipeline math and frozen schema 4 are
+  unchanged. Pear final RGB and boat text-encoder cosine margins from
+  that run were 0.74% and 3.40% respectively.
+- **Limits:** one pinned BF16 model and managed PNG output. Public seed
+  repeatability is bit-exact for the pear case. The sanitized reference
+  handoff defines realized noise via fixtures, so G3a verifies parity
+  using those samples. Normal offline model inspection still verifies
+  hashes. The conservative 2048 × 2048 estimate is 106,697,198,022 bytes
+  and admission refuses it on 64 GiB. Physical pressure and disk-full
+  stress were outside this run.
+- **Review:** approved by Claude on `39057e7` (+ record `fc662be`). First candidate
+  `0f4d770` returned for RUN-005 (no measured per-job peak; only post-job counters)
+  and an opaque `Not a directory` error for symlinked roots; both fixed and checked.
+  External measurement (outside the repo, CLI only, release build of `c1a301c`;
+  harness and raw outputs in `../logs/G5c-measure/`): pear
+  256×256, 4 steps: start 0.05 s, cold generate 12.9 s (includes load verification
+  and weight load), warm 1.43 s ×2, three bit-identical PNGs, one model load;
+  daemon phys_footprint 14 GB, peak RSS 11.4 GiB. Reviewer black-box probes: 2048²
+  refused before admission (exit 7, no job created), 1024²/1536² succeeded,
+  detached cancel → `cancelled`, `kill -9` during a job → restart recovers the
+  stale socket and marks the job `interrupted`, non-object/duplicate/invalid/oversized
+  frames rejected, duplicate `start` idempotent. Full suite (+ GPU tier) re-run on
+  the merge commit. Follow-ups: (1) the planner is conservative (1536² estimate 48 GB
+  vs measured 35 GB; 2048² always refused on 64 GiB although capabilities advertise
+  2048) — calibrate when larger sizes matter; (2) 1024² margin is only 3% (23.37 vs
+  24.15 GB), so re-measure peaks on any kernel/MLX change; (3) the G5b borderline
+  passes and the re-run rule still hold; (4) physical memory-pressure and disk-full
+  stress remain untested; (5) Z-Image teacher-forced bars stay `pending-g5` until G6.
+  G5 is closed.
+
+### G6 — Z-Image-Turbo through the same framework
+
+Second initial model, pinned `Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6`
+([spec](../specs/z-image-turbo.md)). G6 extends the shared crates
+(`resut-contracts`, `resut-model-store`, `resut-daemon`, `resut`) and adds one model
+crate beside `resut-flux`; it does not build a second store, daemon or CLI. The
+domain-purity test (verification strategy §9) stays in force and must also cover the
+new model crate's boundary: model names, model math and image representation live
+only in model crates. Same rules as G5: Codex implements, Claude reviews each
+milestone, GPU sessions run unsandboxed only with the user's confirmation, no reading
+of the research workspace, frozen tolerances are never relaxed. Order: G6a → G6b → G6c.
+
+**Plan approved by the user 2026-12-06** (candidate `425405d`: "Approve, start G6a").
+
+**G6 closure condition (user, 2026-12-06):** G6 closes only when G6c is done **and** the
+G6b FP32 boat/pitcher witness gap (R2) is either resolved or explicitly accepted by the
+user. G6c and R2 run in parallel (user: "Both").
+
+**G6 closed 2026-12-07.** The user accepted the measured R2 FP32 residual (relayed:
+"tell the coordinate session to accept and close G6"): with TF32 disabled the Engine's
+first-evaluation FP32 output lies inside the measured spread of valid FP32 reference
+computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merged.
+
+### G6b — Z-Image-Turbo BF16 pipeline matches the reference
+
+- **Status:** done (Claude review 2026-12-06: approved; tolerance amendment and teacher-forced freeze approved by the user 2026-12-06; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6b-zimage-pipeline`
+- **Outcome:** a Z-Image model crate runs the pinned BF16 pipeline from the verified
+  G6a conversion and passes the frozen G3 Z-Image tolerances for pear, boat and pitcher.
+- **Do:** implement from `docs/specs/z-image-turbo.md` (R1 block-level specs),
+  `tests/fixtures/` and `docs/validation/` only; reuse the shared MLX helpers that
+  G5b introduced where they are model-neutral (move them to a shared place rather than
+  copy them); compare against the **BF16-cast reference** selected in G3a
+  (`[reference_profiles.z-image-turbo]`: text encoder, transformer and VAE BF16; the
+  all-FP32 run stays a witness only); exact stages bit-exact (tokens, masks, noise
+  replay, schedule); per-stage end-to-end trajectory checks against the frozen bars;
+  `denoiser_08` evaluated and reported but **non-gating** (`gating = false`, zero sigma
+  delta in the final update); teacher-forced per-stage checks for the
+  `[teacher_forced.z-image-turbo.*]` entries now `pending-g5`, recording measured
+  deviations and **proposed** bars with the same method as FLUX
+  (1.25 × the largest measured value, per stage); effective precision per component
+  (MOD-004); results and borderline passes in `docs/validation/RESULTS.md`; extend
+  `g3a_reference_acceptance` (or a sibling test) so both models gate in one opt-in run.
+- **Acceptance:** all gating Z-Image trajectory checks pass on the reference Mac with
+  `RESUT_GPU_TESTS=1`; FLUX G3a acceptance still passes unchanged; domain-purity test
+  passes; teacher-forced bar proposal recorded with evidence; status `needs-user` for
+  the teacher-forced freeze, then `review` once the user has frozen the bars and the
+  acceptance gates on them.
+- **Stop:** a frozen bar fails → record evidence, set `needs-user`, do not tune around
+  it (G5b precedent: investigation first, any tolerance change is the user's decision).
+  Teacher-forced bars are frozen only by the user. No optimization, no quantization
+  (MOD-005), no daemon work.
+- **Candidate:** `5c94c6bcf610e07e052eba8a7b72488fa7dc5501`. On 2026-12-06 the user approved
+  “Widen both, freeze all,” amending only the two boat maximum
+  absolute trajectory bounds and freezing the round-3 teacher-forced
+  proposals in schema 5.
+- **Checks:** formatting, workspace Clippy (standard and all targets)
+  and the pure workspace suite passed (35 passed, nine opt-ins ignored).
+  The combined model run on the reference M5 Pro, 64 GiB, passed all
+  255 FLUX checks and all Z-Image exact checks, 150 frozen trajectory
+  gates and 150 teacher-forced gates. Z-Image step 8 is diagnostic on
+  the trajectory and gated on fixed inputs.
+- **Evidence:** [Schema 5 decision and acceptance](RESULTS.md#g6b-schema-5-decision-and-acceptance)
+  gives the digest, amended bounds and passing margins. The
+  [bisect](RESULTS.md#g6b-bisect-and-final-verification)
+  records the pear regression, R1 configuration and FP32 evidence.
+- **Research follow-up:** record the verified BF16 decoder-shift
+  rounding in the research-owned spec. Capture the G3a timestep,
+  modulation and phase boundaries with operation dtypes to establish
+  when the R1-observed rounding applies. Investigate the residual
+  FP32 boat and pitcher gaps against the measured attention control.
+- **Review (Claude, 2026-12-06):** approved on evidence commit `d093eaa`
+  (candidate `5c94c6b`). The schema 5 diff changes only the two approved boat
+  bounds (0.3418, 0.01554) and freezes the round-3 teacher-forced proposals as
+  recorded; product source is unchanged from the reviewed `3b75b0c`, and
+  `docs/specs/` is untouched. `tolerances.toml` SHA-256
+  `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`. Reviewer
+  re-run on the reference Mac: fmt, all-target Clippy, `cargo test --workspace`,
+  and `RESUT_GPU_TESTS=1` G3a acceptance for FLUX and Z-Image all pass (one
+  borderline pass: pitcher text_encoder p99 channel L2 at 96.5% of its bar;
+  Z-Image peak 29,564,596,236 bytes). Note: `denoiser_08` teacher-forced is now
+  gating (stricter than the original non-gating plan, within the approved
+  freeze). Retained evidence: `build/g6b-bisect/` and the round-4 model log back
+  RESULTS.md; `build/g6a-model-store` stays for G6c.
+
+### G6c — Serve Z-Image through the daemon and CLI, model switching and admission
+
+- **Status:** done (Claude review 2026-12-06: approved; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
+- **Candidate:** `4c4840388811f654f353570347775fae0fb02196`. 
+- **Checks:** Pure tier passed formatting, all-target Clippy and the full workspace
+  suite (37 tests passed). The serialized opt-in tiers passed the synthetic Metal
+  test, both frozen schema 5 reference suites, the FLUX smoke and Z-Image
+  diagnostics, and four public CLI model tests, including alternating-model
+  lifecycle and both 2048 peak measurements.
+- **Limits:** 2048 stays in capabilities with budget-based refusal at the default
+  48 GiB. Successful 2048 runs used explicit 56 GiB (FLUX) and 61 GiB (Z-Image)
+  budgets on the reference Mac. External cold/warm/switch timing and
+  process-memory measurement remains with the reviewer. Serving ended at
+  normal pressure with lower swap usage. The preliminary combined numerical
+  replay saw a host-wide swap increase. Physical pressure and disk-full
+  stress remain outside the milestone.
+- **Evidence:** [G6c verification](RESULTS.md#g6c-two-model-daemon-serving)
+  and [residency decision](../adr/0015-two-model-serving.md).
+- **Outcome:** `resut generate` produces Z-Image and FLUX PNGs through the same daemon,
+  with explicit model switching and memory admission that accounts for both models.
+- **Do:** register the Z-Image profile in capabilities (sizes, steps, scheduler,
+  guidance from the spec); explicit model switching and safe unloading (RUN-003):
+  the daemon decides per job whether the other model stays resident or is unloaded
+  first, and records that decision; admission estimates peak for the requested model
+  and size plus whatever stays resident (both models' full resident weights counted
+  when both are kept), refusing before allocation (RUN-004/005); per-job measured
+  peak, current and estimated counters for both models (G5c fix carried forward);
+  carried G5 item: calibrate the conservative activation estimate from measured peaks
+  so that a 2048×2048 request is admitted when its measured peak fits the budget,
+  keeping a margin and the refusal-before-allocation guarantee (G5c: 1536² estimate
+  48 GB vs 35 GB measured; 2048² estimated 107 GB and always refused while
+  capabilities advertise 2048) — if 2048 still cannot fit on 64 GiB, either lower the
+  advertised maximum or keep the refusal, and record which; a 2048² measurement per
+  model if admitted; seed repeatability for Z-Image (same seed → identical PNG).
+- **Acceptance:** AT-01 completed for both models (valid PNG through the CLI, no
+  Python or cloud process); AT-02 both models (G6b + FLUX G3a); AT-03/AT-04/AT-05
+  re-run with jobs alternating FLUX and Z-Image from separate CLI processes (queue
+  order, one active job, switching, cancel during a switch, restart → `interrupted`);
+  a refusal when the switch or the combined residency would exceed the budget,
+  followed by a successful job; external measurement through the CLI only (by the
+  reviewer, outside the repo): cold, warm and switch times and memory for the pear
+  workload on both models; carried G2 item: after the Z-Image runs, memory pressure
+  and swap return to their pre-run level (record before/after; G2 saw Z-Image exceed
+  the benchmark's swap-recovery screen) — if they do not, record it as a finding for
+  the Benchmark's Z-Image timing baseline. G6 closes with G6c plus R2 (see the G6
+  closure condition).
+- **Stop:** physical memory-pressure and disk-full stress stay out of scope unless the
+  user asks; any change to frozen tolerances, confirmed requirements or the advertised
+  public limits beyond the 2048 decision above goes to the user.
+- **Claude review (2026-12-06), candidate `a08c410` (code `4c48403`):** approved, no
+  blocking findings. Admission refuses before allocation at submit and re-plans at
+  FIFO dispatch; a switch unloads the other model and clears the cache before load;
+  the high-water mark spans starting residency, load and inference; the decision is
+  persisted in an additive column (ADR 0015). Reviewer suite on the reference Mac:
+  fmt, all-target Clippy, `cargo test --workspace`, and with `RESUT_GPU_TESTS=1` both
+  G3a model suites and all four public CLI tests (two-model lifecycle, FLUX lifecycle,
+  both explicit-budget 2048 runs) pass.
+  **External CLI-only measurement** (pear 256², release build `a08c410` dirty=false,
+  `logs/G6c-measure/`, outside the repo). Default budget: cold FLUX 12.7 s, warm FLUX
+  1.4 s, cold Z-Image with FLUX retained 25.1 s, warm Z-Image 3.2 s, switch back to
+  FLUX with both resident 1.6 s; fresh daemon cold Z-Image 22.8 s, warm 2.6 s, cold
+  FLUX with Z-Image retained 14.5 s. Forced unload at a 30 GiB budget: FLUX → Z-Image
+  23.3 s, Z-Image → FLUX 13.3 s, each switch recording the unloaded bytes and never
+  holding both. Peak `resutd` RSS 20–25 GB; phys_footprint 14 GB (FLUX), 20 GB
+  (Z-Image), 33 GB (both). Every measured MLX peak stayed below its estimate.
+  Memory pressure stayed normal; swap 4,720 → 4,704 MiB across all runs, so the G2
+  Z-Image swap-recovery concern did not reproduce on CLI serving (the host-wide
+  increase during the combined AT-02 replay stays recorded as a Benchmark finding).
+  G6 closed 2026-12-07 after the user accepted the R2 residual.

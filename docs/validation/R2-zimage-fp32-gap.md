@@ -384,3 +384,83 @@ one, with deterministic algorithms requested on both. The
 instrumented MLX output matched its unobserved replay byte-for-byte
 for all three cases. Pure checks verified the fixtures and handoff
 digests. [Provenance](../provenance/sessions.md).
+
+## Milestone record
+
+Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
+`c5b8643`); only heading levels and relative links were adjusted. Requirement
+IDs, decisions, candidates and review wording are unchanged.
+
+### R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
+
+- **Status:** done (round 2: Claude sanitization review 2026-12-06 approved; merged to `main`); the measured residual was accepted by the user 2026-12-07 · **Role:** Codex research session (separate from every implementation session) · **Branch:** `r/r2-zimage-fp32-gap`
+- **Outcome:** an explanation of the residual FP32 difference between the Engine and the
+  G3a FP32 witness for boat and pitcher (G6b: 9.89× / 4.06× the attention kernel-order
+  control in cosine), or evidence that it is within reference nondeterminism; plus the
+  spec facts the G6b bisect established.
+- **Do:** (1) record the verified BF16 decoder-shift rounding in `docs/specs/z-image-turbo.md`;
+  (2) capture G3a timestep, modulation and phase boundaries with operation dtypes, to
+  establish when the R1-observed rounding applies; (3) block-level FP32 captures for boat
+  and pitcher (and pear as control) at the first denoiser call, localizing where the
+  witness diverges, delivered as sanitized fixtures/spec facts the implementer can
+  compare against; (4) a conclusion: a documented structural difference for the
+  implementation to fix, or a measured bound that supports accepting the gap.
+- **Acceptance:** Claude sanitization review (math, contracts and data only; no code,
+  pseudocode transliteration or copied comments); provenance entry in
+  `docs/provenance/sessions.md`; no product code changes; does not touch G6c work.
+- **Stop:** tolerance changes are the user's decision; a finding that requires product
+  changes goes back to the coordinator as a follow-up, not into this session.
+- **Candidate:** `c12149597d37e6f5ae3a0ee9e38faa46596a47a8`.
+- **Result:** the default MLX Metal FP32 path permits TF32 matrix kernels. The
+  first substantial divergence appears in the input projections. Disabling
+  TF32 cuts first-output RMSE about 700× for boat and 289× for pitcher.
+  The G3a reference replays are byte-identical to their witnesses.
+  [Findings and fixture index](R2-zimage-fp32-gap.md).
+- **Checks:** reference Mac model tier for G3a fixed-input BF16 and FP32 replays,
+  MLX block captures with TF32 enabled and disabled, and the independent G6b
+  attention comparison with TF32 disabled. Pure checks verified all 171 block
+  rows, schedule summaries, decoder normalization and provenance digests.
+  Measurements cover the first FP32 denoiser evaluation and the BF16 affine
+  boundaries across all nine times. Runtime policy and tolerance decisions
+  remain with the coordinator and user.
+- **Claude review (2026-12-06), candidate `8d2add3` (handoff `c121495`):** sanitization
+  **approved**. The spec changes are prose and equations (decoder normalization with
+  explicit rounding, timestep/modulation operation dtypes, rotary phase construction);
+  the findings file and fixtures (120 KiB) are measurements, digests and samples; links
+  go only to the model card, configs and public Diffusers docs; no code, pseudocode,
+  copied comments or source pointers; no crate, tensor-role or tolerance changes
+  (the crates' `include_str!` inputs are untouched). Raw evidence (8.17 GiB) stays in
+  `research/r2` with a SHA-256 inventory. Conclusion for the G6 closure condition: the
+  FP32 witness gap is explained by MLX's default TF32 matrix kernels on FP32 tensors;
+  with `MLX_ENABLE_TF32=0` the first-output residual is at most 1.92e-5 RMSE, about
+  1.3× (boat) and 2.3× (pitcher) the fused-versus-explicit attention control. Accepting
+  that residual is the user's decision. Implementation follow-up if accepted: run the
+  Engine's FP32 witness diagnostic with TF32 disabled and record the setting.
+- **Round 2 candidate:** `c0658dcd55c5496dccc18622bb9113f2e92bcf10`.
+  The user requested further investigation after the approved round-1 merge
+  (`c0d469d`). With TF32 disabled, first-output RMSE and maximum absolute error
+  fall within the measured native-MPS-centered reference radii for pear, boat
+  and pitcher. The pinned early MLP output projection matches PyTorch CPU
+  byte-for-byte, and fixed-input late blocks show amplification through the
+  free trajectory. Pitcher RMSE is `1.912e-5` against a reference radius of
+  `2.197e-5`. The bound covers evaluation zero on the pinned stack and the three
+  original G3a inputs. The user's G6 decision remains pending.
+  [Round 2 findings](R2-zimage-fp32-gap.md#round-2--tf32-disabled-fp32-residual).
+- **Round 2 checks:** reference Mac model tier for native CPU and MPS, alternative
+  FP32 reduction orders, TF32-disabled MLX and fixed-input block replays. Pure
+  checks verified the 1,482 comparison rows, output bounds, repeatability and
+  handoff hashes.
+- **Claude review, round 2 (2026-12-06), candidate `f4e2529` (handoff `c0658dc`):**
+  sanitization **approved**: findings, block series and summary fixtures are
+  measurements, digests and protocol prose; no code, pseudocode, copied comments or
+  source pointers; no crate, tensor-role or tolerance changes; 2.58 GiB raw evidence
+  stays in `research/r2/round2` with an inventory. Conclusion: with TF32 disabled,
+  the Engine's first-evaluation output lies inside the measured spread of valid FP32
+  reference computations (CPU vs MPS, attention and affine reduction-order arms) for
+  pear, boat and pitcher on RMSE and max-abs (pitcher 1.912e-5 vs radius 2.197e-5,
+  3.154e-4 vs 3.372e-4); no structural or mathematical correction was found; error is
+  carried forward and amplified through the joint blocks, concentrated in specific
+  activations. Limits: evaluation zero, three G3a inputs, one host. Optional follow-up
+  (not required for G6): the Engine's rotary angle rounding differs slightly from the
+  spec'd FP64→FP32 angle construction (cosine-lane RMSE ≤1.5e-7); round 1 showed it is
+  not the cause of the gap.

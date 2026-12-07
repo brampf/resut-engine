@@ -44,3 +44,31 @@ the decision owner records G0 approval.
 The G0 candidate is the SHA-256-identified working-tree draft. The managed
 sandbox rejected the Git ref write needed for `spike/g0`, and the escalation
 request failed. The branch and candidate commit remain pending.
+
+## Milestone record
+
+Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
+`c5b8643`); only heading levels and relative links were adjusted. Requirement
+IDs, decisions, candidates and review wording are unchanged.
+
+### G0 — Clean-room process and licensing
+
+- **Status:** done (approved by the user 2026-12-05; Claude review: approve, no blocking findings) · **Role:** Codex research session
+- **Outcome:** an approved, written provenance workflow and license inventory that
+  later sessions follow.
+- **Deliver:** `docs/provenance/clean-room-process.md` (roles, permitted inputs per role,
+  isolation rules, handoff format and hashing, exposure handling), `docs/provenance/sessions.md`
+  (session register, start with this session), `docs/provenance/license-inventory.md`
+  (MLX, mlx-rs, safetensors, rmcp and other candidate crates; FLUX.2 Klein 4B and
+  Z-Image-Turbo with every component — text encoder, tokenizer, transformer, VAE — at the
+  revision you inspect, license text and any usage restrictions; redistribution
+  consequences for release binaries), and the local research-workspace location
+  (outside all repositories) with what may and may not leave it.
+- **Acceptance:** each model component has a recorded license and source revision;
+  unresolved rights questions are listed as open; status set to `needs-user` for approval.
+- **Stop:** do not download weights in G0; metadata and license files only.
+- **Result:** [G0 findings](G0-clean-room-licensing.md), handoff hashes in
+  [sessions.md](../provenance/sessions.md). G3 added the reference stack to the
+  [license inventory](../provenance/license-inventory.md). G4 reconciles the
+  G1 selection and the production workspace graph. The research workspace backup
+  remains outside Git.
