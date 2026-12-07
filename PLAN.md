@@ -86,6 +86,15 @@ Still-open review follow-ups and limits (details in the linked records):
 8. Physical memory-pressure and disk-full stress are untested (G5c, G6c). The
    host-wide swap increase during the combined AT-02 replay is recorded as a
    Benchmark finding (G6c).
+9. Store import duplicates the Hugging Face cache (user-approved 2026-12-07; schedule
+   with the next Engine milestones). The importer copies original payloads into the
+   store (ADR 0009: copied to independent files, sealed with mode 0400), about 42 GB
+   for the two pinned models. Use an APFS clone (`clonefile`) when source and store
+   share a volume, falling back to a byte copy otherwise. Keep sealing, SHA-256
+   verification and MOD-006 immutability; a clone is copy-on-write, so later changes
+   to or deletion of the cache file never alter the store copy. When implemented,
+   record it in ADR 0009/0013 and add a test proving that a changed or removed source
+   leaves the store intact.
 
 ## Retained local inputs (ignored, not in Git)
 
