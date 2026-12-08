@@ -25,8 +25,19 @@ actionable resource failure. Exports outside the managed store are never
 pruned. Physical crash recovery and disk-full behavior are runtime tests.
 
 An exchange bundle is an immutable directory with a root `bundle.json` and
-the files listed in its `outputs`. The manifest identifies a specific
-suite revision, run, trial and job, model revision, build and environment.
+the files listed in its `outputs`. The exporter assigns `run_id` to a
+measurement run and `trial_id` to a measured attempt within that run.
+`suite` identifies the workload and metric definitions, and `suite_revision`
+identifies the definition used for the trial. These fields apply to both
+producer kinds along with the model revision and environment.
+
+Revision 1 records the Engine build in `engine` and the daemon job ID in
+`job_id`. In revision 2 the Engine producer case carries the build
+identity and the required `producer.job_id` returned by the daemon.
+The external producer case carries a provider name, version and any
+available identity digests. External bundles omit `job_id` and use the run
+and trial IDs. Each revision has its own schema.
+[Published schemas and fixtures](../../schemas/README.md#external-evidence).
 Each output contains a logical ID, media type, size and lowercase SHA-256
 of the file's exact bytes. Paths use portable ASCII slash-separated segments
 with no leading or trailing dots in a segment, maximum 240 characters,

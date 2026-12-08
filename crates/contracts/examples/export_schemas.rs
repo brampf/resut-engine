@@ -8,7 +8,16 @@ fn main() -> io::Result<()> {
         )
     })?;
     fs::create_dir_all(&destination)?;
-    for (name, schema) in resut_contracts::schema::documents() {
+    let documents = match env::args().nth(2).as_deref() {
+        None => resut_contracts::schema::documents(),
+        Some("2") => vec![resut_contracts::schema::evidence_v2()],
+        Some(_) => {
+            return Err(io::Error::other(
+                "expected schema revision 2 or no revision",
+            ));
+        }
+    };
+    for (name, schema) in documents {
         let json = serde_json::to_string_pretty(&schema)?;
         fs::write(
             destination.join(format!("{name}.schema.json")),

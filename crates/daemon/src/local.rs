@@ -156,6 +156,26 @@ impl Endpoint {
         Ok(stream)
     }
 
+    pub fn measurement_guard(&self, exclusive: bool) -> io::Result<File> {
+        let dir = directory(&self.0, true)?;
+        let flags =
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let file = File::from(at::openat(
+            &dir,
+            "measurement.lock",
+            flags,
+            Mode::from_bits_truncate(0o600),
+        )?);
+        private_file(&file)?;
+        let result = if exclusive {
+            file.try_lock()
+        } else {
+            file.try_lock_shared()
+        };
+        result.map_err(io::Error::from)?;
+        Ok(file)
+    }
+
     pub fn listen(&self) -> io::Result<Listener> {
         let dir = directory(&self.0, true)?;
         let flags =

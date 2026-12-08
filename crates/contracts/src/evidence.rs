@@ -54,6 +54,57 @@ pub struct EvidenceBundle {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
+pub struct EvidenceBundleV2 {
+    pub bundle_revision: crate::Revision2,
+    /// Exporter's identifier for the measurement run grouping trials, for either producer kind.
+    pub run_id: Identifier,
+    /// Exporter's identifier for one measured trial within the run, for either producer kind.
+    pub trial_id: Identifier,
+    /// Identifier of the workload and metric definitions used by the run, for either producer kind.
+    pub suite: Identifier,
+    /// Revision of the named suite definition used for this trial, for either producer kind.
+    pub suite_revision: Identifier,
+    pub model: ModelId,
+    pub model_revision: GitHash,
+    pub producer: ProducerIdentity,
+    pub environment: Environment,
+    pub measurements: Vec<Measurement>,
+    pub outputs: Vec<BundleArtifact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields, tag = "kind", rename_all = "snake_case")]
+pub enum ProducerIdentity {
+    /// An Engine trial records the job returned by the daemon.
+    Engine {
+        provider: Identifier,
+        build: BuildIdentity,
+        /// Engine job ID returned by the daemon for the measured generation.
+        job_id: Identifier,
+    },
+    /// An external trial uses the exporter's run and trial IDs and omits job_id.
+    External {
+        provider: Identifier,
+        version: Message,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        #[cfg_attr(any(test, feature = "schema"), schemars(schema_with = "digest_schema"))]
+        digests: std::collections::BTreeMap<Identifier, Sha256>,
+    },
+}
+
+#[cfg(any(test, feature = "schema"))]
+fn digest_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "propertyNames": generator.subschema_for::<Identifier>(),
+        "additionalProperties": generator.subschema_for::<Sha256>(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct Environment {
     pub os: Identifier,
     pub os_version: Identifier,
@@ -293,24 +344,45 @@ impl std::error::Error for EvidenceDecodeError {
     }
 }
 
-impl EvidenceBundle {
+#[derive(Debug, Clone, PartialEq)]
+pub enum EvidenceDocument {
+    V1(EvidenceBundle),
+    V2(EvidenceBundleV2),
+}
+
+fn bundle_revision(bytes: &[u8]) -> Result<u64, EvidenceDecodeError> {
+    #[derive(Deserialize)]
+    struct Header {
+        bundle_revision: crate::InterfaceRevision,
+    }
+
+    if bytes.len() > EVIDENCE_MANIFEST_BYTES {
+        return Err(EvidenceDecodeError::SizeLimitExceeded);
+    }
+    let header: Header =
+        serde_json::from_slice(bytes).map_err(EvidenceDecodeError::InvalidInput)?;
+    Ok(header.bundle_revision.get())
+}
+
+impl EvidenceDocument {
     /// Selects the revision before decoding its body. The caller authorizes the
     /// root and verifies actual files separately.
     pub fn from_json(bytes: &[u8]) -> Result<Self, EvidenceDecodeError> {
-        #[derive(Deserialize)]
-        struct Header {
-            bundle_revision: crate::InterfaceRevision,
+        match bundle_revision(bytes)? {
+            1 => crate::json::decode_object(bytes).map(Self::V1),
+            2 => crate::json::decode_object(bytes).map(Self::V2),
+            revision => return Err(EvidenceDecodeError::UnsupportedRevision(revision)),
         }
+        .map_err(EvidenceDecodeError::InvalidInput)
+    }
+}
 
-        if bytes.len() > EVIDENCE_MANIFEST_BYTES {
-            return Err(EvidenceDecodeError::SizeLimitExceeded);
-        }
-        let header: Header =
-            serde_json::from_slice(bytes).map_err(EvidenceDecodeError::InvalidInput)?;
-        if header.bundle_revision.get() != Revision1::V1.get() {
-            return Err(EvidenceDecodeError::UnsupportedRevision(
-                header.bundle_revision.get(),
-            ));
+impl EvidenceBundle {
+    /// Decodes a revision 1 document. Use EvidenceDocument to accept both revisions.
+    pub fn from_json(bytes: &[u8]) -> Result<Self, EvidenceDecodeError> {
+        let revision = bundle_revision(bytes)?;
+        if revision != Revision1::V1.get() {
+            return Err(EvidenceDecodeError::UnsupportedRevision(revision));
         }
         serde_json::from_slice(bytes).map_err(EvidenceDecodeError::InvalidInput)
     }

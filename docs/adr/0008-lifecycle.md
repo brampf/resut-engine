@@ -1,6 +1,6 @@
 # 0008 Job, model and daemon lifecycle
 
-Requirements RUN-002/003, API-005/007/008, DAT-001/003.
+Requirements RUN-002/003, API-005/007/008, DAT-001/003, REL-014.
 
 Transition schemas describe changes, so an observation of the same state is
 a snapshot rather than a transition. A new accepted job starts queued.
@@ -41,15 +41,52 @@ ready daemon, waits for startup or gets unavailable. It never signals
 a PID taken from a lockfile. The CLI launches the matching daemon
 executable directly from its chosen installation.
 
-`maintenance drain` closes admission and lets queued and active work finish.
-`maintenance resume` reopens admission when shutdown is not pending and no
-maintenance lease is held. A maintenance lock grants an idle daemon lease
-on its connection, stops new work, and releases on connection close. The
-lease consumes a connection slot. An occupied daemon reports unavailable
-when asked for a lease. An installer defers activation while work or another
-owner's lease exists. `stop` drains, transitions to stopping once idle,
-then closes and releases resources. `health` checks the peer and build
-identity and reports current daemon status. Stop never kills a busy daemon,
-including after a deadline. An unexpected exit from any live phase returns
-the observed process state to stopped. Restart reconciles durable records
-before becoming ready.
+## Maintenance and measurement leases
+
+`resut maintenance drain --json` closes admission and lets queued and
+active work finish. `resut maintenance resume --json` reopens admission
+when there is no lease or pending shutdown. An installer acquires
+`resut maintenance lock --json` when the queue is empty and no job is
+active. This idle lease closes job admission and reserves activation for
+its holder. An occupied daemon returns retryable `unavailable`. Use
+`resut maintenance health --json` to query the authenticated peer and its
+build identity. `maintenance status` and `status` expose the same live
+lifecycle state.
+
+`resut measurement lock HOLDER --ttl-seconds N --json` acquires an
+exclusive coordination lease while the daemon is ready. Job submission
+and processing continue. The holder is an identifier supplied by the
+measurement harness. The TTL is an integer from 1 to 3600 seconds. Both
+leases defer a competing lifecycle lock, drain, resume and stop with
+retryable `unavailable`. While a measurement lease is active, model
+import, convert and remove also defer, including for alternate stores
+when invoked against the same runtime root. The daemon and offline
+mutation commands take conflicting kernel locks on the endpoint's
+stable `measurement.lock` file. The daemon's independent model-store
+read lock still protects the serving store.
+
+Both CLI lock commands print one successful status JSON line and stay
+running to own the lease. A harness keeps the process alive while it
+runs jobs through other connections. Terminate and reap the holder
+process to release early. Process exit, socket disconnect or measurement
+expiry releases ownership automatically. Measurement expiry uses elapsed
+monotonic time. The status includes `maintenance_locked` for the idle
+lease and, when held, `measurement_lease` with `holder`,
+`acquired_unix_ms` and `expires_unix_ms` for the measurement lease.
+
+A socket client negotiates IPC 1 and sends one framed
+`maintenance_lock` or `measurement_lock` command. The measurement
+command has `holder` and `ttl_seconds` fields. On grant the server sends
+a `daemon` reply with current status. Keep both sides of that connection
+open without sending more frames. Closing the client write side releases
+the lease. The server closes the connection when the lease expires.
+An idle maintenance lease consumes one normal connection slot. After the
+measurement lease is granted, its socket is counted separately so the
+ordinary connection limit still applies to jobs and status requests.
+Installation clients sharing the endpoint must acquire the idle lease
+before changing an installation and defer if acquisition fails.
+
+`stop` drains, transitions to stopping once idle, then releases resources.
+Stop never kills a busy daemon, including after a deadline. An unexpected
+exit from any live phase returns the observed process state to stopped.
+Restart reconciles durable records before becoming ready.

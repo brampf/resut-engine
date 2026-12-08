@@ -34,6 +34,7 @@ impl ReferenceProfile {
             optimizations: vec![],
             width: size,
             height: size,
+            admissible_max_square: None,
             steps: PositiveRange {
                 min: positive(self.steps.0),
                 max: positive(self.steps.1),

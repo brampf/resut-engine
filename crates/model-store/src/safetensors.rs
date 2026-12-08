@@ -243,13 +243,12 @@ pub(crate) fn require_size(input: &File, path: &str, expected: u64) -> Result<()
 /// and verifying its complete pinned digest before the caller can publish it.
 pub(crate) fn import(
     input: &mut File,
-    output: &File,
+    mut output: impl Write,
     asset: &Asset,
     catalog: &crate::catalog::Catalog,
     deadline: Deadline,
 ) -> Result<()> {
     let mut input = HashReader::new(input);
-    let mut output = output;
     let mut remaining = asset.bytes;
     if !asset.tensors.is_empty() {
         let header = Header::read(&mut input, asset.bytes, asset, false)?;

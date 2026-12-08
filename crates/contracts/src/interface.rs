@@ -194,6 +194,8 @@ pub struct ModelCapability {
     pub optimizations: Vec<Identifier>,
     pub width: DimensionLimit,
     pub height: DimensionLimit,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admissible_max_square: Option<Count>,
     pub steps: PositiveRange,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guidance: Option<NumberRange>,
@@ -318,6 +320,10 @@ pub enum Command {
     MaintenanceResume {},
     MaintenanceLock {},
     MaintenanceHealth {},
+    MeasurementLock {
+        holder: Identifier,
+        ttl_seconds: crate::MeasurementTtl,
+    },
     Metrics {},
     TraceList {
         page: Page,
@@ -443,4 +449,15 @@ pub struct DaemonStatus {
     pub active_job: Option<Identifier>,
     pub waiting_jobs: Count,
     pub maintenance_locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measurement_lease: Option<MeasurementLease>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct MeasurementLease {
+    pub holder: Identifier,
+    pub acquired_unix_ms: Count,
+    pub expires_unix_ms: Count,
 }

@@ -147,7 +147,13 @@ macro_rules! integer {
 integer!(Count, u64::MIN, MAX_SAFE_INTEGER);
 integer!(Positive, 1, MAX_SAFE_INTEGER);
 integer!(Revision1, 1, 1);
+integer!(Revision2, 2, 2);
+integer!(MeasurementTtl, 1, 3600);
 integer!(InterfaceRevision, 1, NonZeroU32::MAX.get() as u64);
+
+impl Revision2 {
+    pub const V2: Self = Self(2);
+}
 
 impl Revision1 {
     pub const V1: Self = Self(1);

@@ -5,6 +5,7 @@ mod catalog;
 mod files;
 mod safetensors;
 mod store;
+mod verification;
 
 use std::path::{Path, PathBuf};
 
@@ -112,11 +113,30 @@ pub fn pinned_entry_path(root: &Path) -> PathBuf {
 /// Run one offline model command under the store lock. Network and GPU access are
 /// outside this crate. The caller supplies the per-user data root.
 pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
-    let catalogs: Vec<_> = catalog::BUNDLES
+    store::execute(root, &catalogs(), command, None)
+}
+
+/// Use a private, separate cache for offline list and inspect. Cache access
+/// failures fall back to complete verification.
+pub fn execute_cached(
+    root: &Path,
+    command: Command,
+    cache_root: &Path,
+    rehash: bool,
+) -> Result<IpcResponse> {
+    let cache = verification::Cache {
+        root: cache_root,
+        store: root,
+        rehash,
+    };
+    store::execute(root, &catalogs(), command, Some(&cache))
+}
+
+fn catalogs() -> Vec<catalog::Catalog> {
+    catalog::BUNDLES
         .iter()
         .map(|bundle| catalog::Catalog::pinned(bundle))
-        .collect();
-    store::execute(root, &catalogs, command)
+        .collect()
 }
 
 /// Resolve a supported model and revision to its store entry without opening it.

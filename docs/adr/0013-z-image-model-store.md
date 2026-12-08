@@ -12,7 +12,10 @@ The pinned bundle catalog belongs in `resut-model-store`, where ADR 0009
 and the domain-purity test already place model registration. Catalog
 records select each model's receipt, conversion policy and directory.
 The store applies the same path handling, lock, checksums and atomic
-publication to both bundles. No model mapping is needed in the shared CLI,
+publication to both bundles. G7a uses the descriptor-based APFS clone
+and byte-copy fallback from ADR 0009 for the 19 original files. Both
+paths seal the independently owned files with mode 0400. Offline
+verification receipts and `--rehash` apply equally to both catalogs. No model mapping is needed in the shared CLI,
 IPC contracts or daemon transport. The offline catalog exposes both
 bundles and uses the previous bundle's stable pipeline identifier as
 the continuation cursor. The existing daemon lease still serves the

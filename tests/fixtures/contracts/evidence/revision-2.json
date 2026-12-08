@@ -1,0 +1,632 @@
+[
+  {
+    "label": "engine",
+    "valid": true,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "engine",
+        "provider": "resut",
+        "build": {
+          "engine_version": "0.1.0",
+          "git_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "dirty": false,
+          "target": "aarch64-apple-darwin",
+          "toolchain": "rustc fixture",
+          "cargo_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "profile": "release",
+          "variant": "minimal",
+          "features": [],
+          "compiler_flags": [],
+          "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "job_id": "job-fixture"
+      }
+    }
+  },
+  {
+    "label": "external-without-job-id",
+    "valid": true,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "external",
+        "provider": "example-renderer",
+        "version": "2026.12 build 7",
+        "digests": {
+          "binary": "4444444444444444444444444444444444444444444444444444444444444444",
+          "package": "7777777777777777777777777777777777777777777777777777777777777777"
+        }
+      }
+    }
+  },
+  {
+    "label": "external-version-only",
+    "valid": true,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "external",
+        "provider": "example-renderer",
+        "version": "2026.12"
+      }
+    }
+  },
+  {
+    "label": "engine-without-build",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "engine",
+        "provider": "resut",
+        "job_id": "job-fixture"
+      }
+    }
+  },
+  {
+    "label": "external-with-engine-build",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "external",
+        "provider": "example-renderer",
+        "version": "2026.12 build 7",
+        "digests": {
+          "binary": "4444444444444444444444444444444444444444444444444444444444444444",
+          "package": "7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "build": {
+          "engine_version": "0.1.0",
+          "git_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "dirty": false,
+          "target": "aarch64-apple-darwin",
+          "toolchain": "rustc fixture",
+          "cargo_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "profile": "release",
+          "variant": "minimal",
+          "features": [],
+          "compiler_flags": [],
+          "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    }
+  },
+  {
+    "label": "external-invalid-digest",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "external",
+        "provider": "example-renderer",
+        "version": "2026.12 build 7",
+        "digests": {
+          "binary": "not-sha256"
+        }
+      }
+    }
+  },
+  {
+    "label": "external-invalid-digest-name",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "external",
+        "provider": "example-renderer",
+        "version": "2026.12 build 7",
+        "digests": {
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    }
+  },
+  {
+    "label": "unknown-producer-kind",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "unknown",
+        "provider": "example-renderer",
+        "version": "2026.12 build 7",
+        "digests": {
+          "binary": "4444444444444444444444444444444444444444444444444444444444444444",
+          "package": "7777777777777777777777777777777777777777777777777777777777777777"
+        }
+      }
+    }
+  },
+  {
+    "label": "legacy-identity-on-revision-2",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "engine": {
+        "engine_version": "0.1.0",
+        "git_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "dirty": false,
+        "target": "aarch64-apple-darwin",
+        "toolchain": "rustc fixture",
+        "cargo_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "profile": "release",
+        "variant": "minimal",
+        "features": [],
+        "compiler_flags": [],
+        "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "label": "engine-without-job-id",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "engine",
+        "provider": "resut",
+        "build": {
+          "engine_version": "0.1.0",
+          "git_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "dirty": false,
+          "target": "aarch64-apple-darwin",
+          "toolchain": "rustc fixture",
+          "cargo_lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "profile": "release",
+          "variant": "minimal",
+          "features": [],
+          "compiler_flags": [],
+          "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    }
+  },
+  {
+    "label": "external-with-engine-job-id",
+    "valid": false,
+    "instance": {
+      "bundle_revision": 2,
+      "run_id": "run-fixture",
+      "trial_id": "trial-fixture",
+      "suite": "fixture-suite",
+      "suite_revision": "1",
+      "model": "example/synthetic-model",
+      "model_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "os": "macos",
+        "os_version": "27.2.1",
+        "architecture": "aarch64",
+        "hardware": "Synthetic host",
+        "memory_bytes": 68719476736
+      },
+      "measurements": [
+        {
+          "metric": "queue_wait",
+          "unit": "nanoseconds",
+          "source": "external_fixture",
+          "observation": {
+            "availability": "measured",
+            "value": 0,
+            "method": {
+              "aggregation": "duration",
+              "clock": "host_monotonic"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "artifact": {
+            "id": "notes-fixture",
+            "media_type": "text/plain",
+            "size_bytes": 33,
+            "sha256": "eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1"
+          },
+          "path": "outputs/notes.txt"
+        }
+      ],
+      "producer": {
+        "kind": "external",
+        "provider": "example-renderer",
+        "version": "2026.12 build 7",
+        "digests": {
+          "binary": "4444444444444444444444444444444444444444444444444444444444444444",
+          "package": "7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "job_id": "job-fixture"
+      }
+    }
+  }
+]

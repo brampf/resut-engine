@@ -156,26 +156,32 @@ impl Directory {
         Ok(file.into())
     }
 
-    pub fn create_asset(&self, path: &str) -> Result<(Self, File)> {
-        if let Some((parent, name)) = path.rsplit_once('/') {
-            let mut directory = Self(
-                self.0
-                    .try_clone()
-                    .map_err(|error| Failure::io("open staging directory", error))?,
-            );
+    pub fn asset_parent<'a>(&self, path: &'a str) -> Result<(Self, &'a str)> {
+        let mut directory = Self(
+            self.0
+                .try_clone()
+                .map_err(|error| Failure::io("open staging directory", error))?,
+        );
+        let name = if let Some((parent, name)) = path.rsplit_once('/') {
             for component in parent.split('/') {
                 directory = directory.ensure_private_child(component)?;
             }
-            let file = directory.create(name)?;
-            Ok((directory, file))
+            name
         } else {
-            let file = self.create(path)?;
-            let directory = self
-                .0
-                .try_clone()
-                .map_err(|error| Failure::io("open staging directory", error))?;
-            Ok((Self(directory), file))
-        }
+            path
+        };
+        Ok((directory, name))
+    }
+
+    pub fn create_asset(&self, path: &str) -> Result<(Self, File)> {
+        let (parent, name) = self.asset_parent(path)?;
+        let file = parent.create(name)?;
+        Ok((parent, file))
+    }
+
+    pub fn clone_asset(&self, input: &File, name: &str) -> io::Result<File> {
+        clone_file(input, &self.0, name)?;
+        self.regular(name, false)
     }
 
     pub fn seal(&self, file: &File, path: &str) -> Result<()> {
@@ -242,6 +248,15 @@ impl Directory {
         self.sync()
     }
 
+    pub fn cache_file(&self, name: &str) -> io::Result<File> {
+        let flags =
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let file: File = fs::openat(&self.0, name, flags, Mode::from_bits_truncate(0o600))?.into();
+        check_file(&file, true)?;
+        file.try_lock().map_err(io::Error::from)?;
+        Ok(file)
+    }
+
     pub fn shared_lock(&self) -> Result<File> {
         let file = match self.regular("store.lock", true) {
             Ok(file) => file,
@@ -274,7 +289,15 @@ impl Directory {
     }
 
     pub fn lock(&self, deadline: Deadline, mutate: bool) -> Result<File> {
-        let file = self.open_lock()?;
+        let file = if mutate {
+            self.open_lock()?
+        } else {
+            match self.regular("store.lock", true) {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => self.open_lock()?,
+                Err(error) => return Err(Failure::io("open shared store lock", error)),
+            }
+        };
         loop {
             deadline.check()?;
             let result = if mutate {
@@ -300,6 +323,25 @@ impl Directory {
             }
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn clone_file(input: &File, parent: &File, name: &str) -> io::Result<()> {
+    fs::fclonefileat(input, parent, name, fs::CloneFlags::NOOWNERCOPY)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clone_file(_: &File, _: &File, _: &str) -> io::Result<()> {
+    Err(Errno::NOTSUP.into())
+}
+
+pub(crate) fn clone_unavailable(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(code) if [Errno::XDEV, Errno::NOTSUP, Errno::NOSYS]
+            .iter().any(|errno| errno.raw_os_error() == code)
+    )
 }
 
 fn check_file(file: &File, managed: bool) -> io::Result<()> {

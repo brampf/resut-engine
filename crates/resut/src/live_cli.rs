@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use std::{fs::File, io::Read};
 
 use resut_contracts::{framing::*, json::decode_object, *};
@@ -13,6 +15,8 @@ const HELP: &str = "\
   resut job status|cancel ID [--json]
   resut job wait ID [--events jsonl] [--json]
   resut artifact inspect ID [--json]
+  resut maintenance status|drain|resume|lock|health [--json]
+  resut measurement lock HOLDER --ttl-seconds N [--json]
 ";
 
 pub(crate) fn help() -> &'static str {
@@ -46,8 +50,32 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
         output(&status)?;
         return Ok(0);
     }
+    match args.as_slice() {
+        ["measurement", "lock", holder, "--ttl-seconds", ttl] => {
+            let holder = Identifier::new((*holder).into())
+                .map_err(|_| invalid("invalid measurement holder"))?;
+            let ttl_seconds = ttl
+                .parse()
+                .ok()
+                .and_then(|seconds| MeasurementTtl::new(seconds).ok())
+                .ok_or_else(|| invalid("--ttl-seconds must be an integer from 1 to 3600"))?;
+            return hold_lease(
+                Command::MeasurementLock {
+                    holder,
+                    ttl_seconds,
+                },
+                streaming,
+            );
+        }
+        ["maintenance", "lock"] => return hold_lease(Command::MaintenanceLock {}, streaming),
+        _ => {}
+    }
     let (command, delivery) = match args.as_slice() {
         ["hardware"] => (Command::Hardware {}, None),
+        ["maintenance", "status"] => (Command::MaintenanceStatus {}, None),
+        ["maintenance", "health"] => (Command::MaintenanceHealth {}, None),
+        ["maintenance", "drain"] => (Command::MaintenanceDrain {}, None),
+        ["maintenance", "resume"] => (Command::MaintenanceResume {}, None),
         ["generate", rest @ ..] => generate(rest)?,
         ["job", "list", rest @ ..] => (Command::JobList { page: page(rest)? }, None),
         ["job", "status", id] => (
@@ -85,7 +113,12 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
         _ => return Err(invalid("unknown or malformed command; see resut --help")),
     };
     if delivery.is_none() {
-        output(&client::operation(command)?)?;
+        let response = client::operation(command)?;
+        if let Reply::Daemon { status } = response.reply {
+            output(&status)?;
+        } else {
+            output(&response)?;
+        }
         return Ok(0);
     }
     let connection = Connection::connect()?;
@@ -118,6 +151,17 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
             }
         }
     }
+}
+
+fn hold_lease(command: Command, streaming: &mut bool) -> client::Result<u8> {
+    let lease = client::Lease::acquire(command)?;
+    output(&lease.status)?;
+    std::io::stdout()
+        .flush()
+        .map_err(|error| Box::new(failure(ErrorCode::ExecutionFailed, &error.to_string())))?;
+    *streaming = true;
+    lease.wait()?;
+    Ok(0)
 }
 
 fn strip_json<'a>(args: &[&'a str]) -> client::Result<Vec<&'a str>> {

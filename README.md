@@ -84,8 +84,12 @@ request. The daemon keeps the other resident model when its full weights
 and the requested peak fit together, or unloads it before allocating
 for the next job. If the requested job exceeds the budget on its own,
 the daemon refuses admission before creating a job.
-On the 64 GiB reference Mac, both 2048 × 2048 workloads exceed the
-default admission budget. The registered maximum was verified at
+Each model in `capabilities --json` reports `admissible_max_square`, the
+largest supported square side that passes the daemon's current memory
+plan. Zero means no square is admissible. The `width` and `height` ranges
+describe the static model profile. Admission also checks queue capacity
+and host pressure when a job is submitted. On the 64 GiB reference Mac,
+both 2048 × 2048 workloads exceed the default admission budget. The registered maximum was verified at
 explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
 [Measured peaks and budget decision](docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
 
@@ -93,6 +97,25 @@ explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
 default limits of 16 waiting jobs and 32 connections.
 [Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).
 [Two-model residency, memory and seed decision](docs/adr/0015-two-model-serving.md).
+
+## External measurements and evidence
+
+Run `resut measurement lock SESSION --ttl-seconds 300 --json` as a
+child process with stdout piped. Read its first JSON line before starting
+measurements. The process owns the lease until it exits or the requested
+1–3600 second TTL expires. Submit and wait for jobs through separate
+connections to the same daemon. `resut status --json` reports the holder,
+acquisition time and expiry in `measurement_lease`. Keep using the same
+runtime root for all participants.
+
+Installation clients use `resut maintenance lock --json` to acquire the
+idle activation lease. While either lease is held, competing activation
+and stop requests defer. The measurement lease also defers model-store
+mutations through that endpoint. See the [CLI and socket lifecycle protocol](docs/adr/0008-lifecycle.md).
+
+External harnesses can export revision 2 evidence bundles with their own
+producer identity. Both revisions have downloadable schemas and fixture
+instances in the [public schema documentation](schemas/README.md#external-evidence).
 
 ## Offline model store
 
@@ -113,9 +136,10 @@ snapshot="$HOME/.cache/huggingface/hub/models--black-forest-labs--FLUX.2-klein-4
 ```
 
 Inspect shows expected assets, checksums and license before import. Import
-requires the complete 18-file local bundle and copies 15,980,131,745 bytes
-of originals. Allow approximately 28 GiB for the originals and the BF16
-conversion together. Add `--store-root "$PWD/build/local-model-store"`
+requires the complete 18-file local bundle. The store clones originals
+on the same APFS volume when supported and copies bytes on other volumes.
+Both paths verify SHA-256 and seal independent store files. Allow about
+28 GiB when the originals require a full copy plus the BF16 conversion. Add `--store-root "$PWD/build/local-model-store"`
 to every invocation to use an isolated store. The default data root is
 `~/Library/Application Support/de.brampf.resut.engine`.
 
@@ -127,7 +151,7 @@ same commands. Its 19 originals and six converted shards occupy about
 model=Tongyi-MAI/Z-Image-Turbo
 revision=f332072aa78be7aecdf3ee76d5c247082da564a6
 snapshot="$HOME/.cache/huggingface/hub/models--Tongyi-MAI--Z-Image-Turbo/snapshots/$revision"
-store="$PWD/build/g6a-model-store"
+store="$PWD/build/local-model-store"
 
 "$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" --store-root "$store"
 "$resut_cli" model convert "$model" --revision "$revision" --store-root "$store"
@@ -135,11 +159,14 @@ store="$PWD/build/g6a-model-store"
 ```
 
 The model becomes `available` after conversion. Offline list and inspect
-verify committed files by SHA-256. Use `--store-root` to select offline
-catalog discovery while the daemon is running. Live daemon discovery reports
-both generation profiles and their residency. Full verification runs
-before model load. Stop the daemon before mutating its leased store. `resut model remove MODEL --revision SHA` removes the originals
-and conversion for the specified revision from the Engine store. Add
+verify committed assets with SHA-256 and reuse the receipt while file
+identities match. Receipts live under `model-verification/` in the Engine
+data root (`RESUT_DATA_ROOT` can override it). Use `--rehash` on either
+command to run full offline verification immediately. Use `--store-root`
+to select an offline catalog while the daemon is running. Full SHA-256
+verification runs before model load. Stop the daemon before mutating its
+leased store. `resut model remove MODEL --revision SHA` removes the
+originals and conversion for the specified revision from the Engine store. Add
 `--json` to any model operation for the public machine contract.
 [FLUX store and conversion](docs/adr/0009-offline-flux-model-store.md),
 [Z-Image-Turbo catalog and conversion](docs/adr/0013-z-image-model-store.md).
@@ -193,6 +220,7 @@ resut_gpu_lock=../logs/gpu.lock
 lockf "$resut_gpu_lock" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
 lockf "$resut_gpu_lock" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
 lockf "$resut_gpu_lock" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
+lockf "$resut_gpu_lock" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
 lockf "$resut_gpu_lock" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
 ```
 

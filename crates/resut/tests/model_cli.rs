@@ -66,6 +66,8 @@ fn default_root_discovery_and_explicit_root_override() {
     let list = reply(
         cli()
             .env("HOME", &home)
+            .env("RESUT_RUNTIME_ROOT", home.join("r"))
+            .env("RESUT_DATA_ROOT", &expected)
             .args(["model", "list", "--json"])
             .output()
             .unwrap(),
@@ -79,6 +81,8 @@ fn default_root_discovery_and_explicit_root_override() {
     error(
         cli()
             .env("HOME", &home)
+            .env("RESUT_RUNTIME_ROOT", home.join("r"))
+            .env("RESUT_DATA_ROOT", &expected)
             .args([
                 "model",
                 "import",
@@ -135,6 +139,8 @@ fn absent_operations_and_cli_errors_use_public_contracts() {
     let root = temp.path().canonicalize().unwrap().join("store");
     let run = |args: &[&str]| {
         cli()
+            .env("RESUT_RUNTIME_ROOT", root.with_file_name("r"))
+            .env("RESUT_DATA_ROOT", root.with_file_name("data"))
             .args(args)
             .args(["--store-root", root.to_str().unwrap(), "--json"])
             .output()
@@ -194,6 +200,8 @@ fn missing_shard_is_a_machine_integrity_error_with_logical_asset_path() {
 
     let result = error(
         cli()
+            .env("RESUT_RUNTIME_ROOT", base.join("r"))
+            .env("RESUT_DATA_ROOT", base.join("data"))
             .args([
                 "model",
                 "import",
