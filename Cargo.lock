@@ -1191,12 +1191,15 @@ name = "resut-flux"
 version = "0.1.0"
 dependencies = [
  "half",
+ "libc",
  "mlx-rs",
+ "mlx-sys",
  "resut-contracts",
  "resut-model-mlx",
  "resut-model-store",
  "serde_json",
  "sha2",
+ "tempfile",
  "tokenizers",
  "toml",
 ]
@@ -1206,12 +1209,8 @@ name = "resut-model-mlx"
 version = "0.1.0"
 dependencies = [
  "half",
- "libc",
  "mlx-rs",
- "mlx-sys",
  "resut-contracts",
- "resut-model-store",
- "tempfile",
 ]
 
 [[package]]

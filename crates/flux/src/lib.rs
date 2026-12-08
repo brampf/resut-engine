@@ -12,6 +12,8 @@ pub use resut_model_mlx::Result;
 use resut_model_mlx::invalid;
 
 mod denoiser;
+#[allow(unsafe_code)]
+mod mapped;
 mod text;
 mod vae;
 
@@ -66,7 +68,7 @@ impl Pipeline {
         let converted = entry.join("converted");
         let tokenizer = PromptTokenizer::load(&entry.join("original/tokenizer/tokenizer.json"))?;
         let text = match resut_model_store::open_klein_text_weights(root)? {
-            Some(shards) => Weights::load_mapped_bf16(&shards)?,
+            Some(shards) => mapped::load(&shards)?,
             None => Weights::load(&converted, TEXT_ASSETS, ROLES, Dtype::Bfloat16)?,
         };
         Ok(Self {

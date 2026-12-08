@@ -1,5 +1,6 @@
 //! Map sealed BF16 tensors as MLX views of read-only file pages.
 use std::{
+    collections::HashMap,
     ffi::c_void,
     fs::File,
     io,
@@ -12,11 +13,24 @@ use std::{
 };
 
 use mlx_rs::{Array, Device, with_device};
-use resut_model_store::Bf16TensorRange;
+use resut_model_store::{Bf16Shard, Bf16TensorRange};
 
-use crate::{Result, invalid};
+use crate::{Result, invalid, ops::Weights};
 
-pub(crate) fn tensor(file: &File, range: &Bf16TensorRange) -> Result<Array> {
+pub(crate) fn load(shards: &[Bf16Shard]) -> Result<Weights> {
+    let mut weights = HashMap::new();
+    for shard in shards {
+        for range in shard.tensors() {
+            let tensor = tensor(shard.file(), range)?;
+            if weights.insert(range.name.clone(), tensor).is_some() {
+                return Err(invalid(format!("duplicate coefficient {}", range.name)));
+            }
+        }
+    }
+    Ok(Weights::from_named_arrays(weights))
+}
+
+fn tensor(file: &File, range: &Bf16TensorRange) -> Result<Array> {
     with_device(Device::cpu(), || map_tensor(file, range))
 }
 
