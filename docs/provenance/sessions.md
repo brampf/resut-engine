@@ -970,3 +970,26 @@ have the same digest.
 | G8a Z-Image cohort | `ebd396b02051f6ef3dbe824c0a002e92b6ec675fa3c38f683884029599c530af` |
 | G7b Minimal Klein cohort | `cf468544c671cabb84ba5f181f03654a285f00b4ca1f13e920dcdb35d8786907` |
 | G7b Minimal Z-Image cohort | `b1e9e17c222d95986de7a47fdeb6deb62dd627d3ada16dbb1d04883012148380` |
+
+### Reviewer-authorized continuation
+
+The same implementation context resumed under the corrected paired budgets
+in `8964713`. The clean G8a and `813f962` release pairs were used for
+the interleaved check and sequential development cohorts as recorded in
+[RESULTS](../validation/RESULTS.md#g7b--instrumentation-build-variants-and-telemetry).
+The full README GPU tier and cross-version CLI and retention checks ran
+on `813f962`. The combined G3a metric digest matched the earlier
+recorded digest. Cohort receipts remain under ignored `build/g7b/`.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| `abba-A1.jsonl` | `562886fdd52344f156aba1b6567c8c72ebc84bd393bac3ee7e5da7d39b1afa8a` |
+| `abba-B1.jsonl` | `1e46d69561011cf6cdc01365bc16177525a07482727e35d2a2ad81ecab1aa8c9` |
+| `abba-B2.jsonl` | `5482e8e6c015a09b340805fbc5ab6fada08502c1b355aa9d0b9124bea762aee5` |
+| `abba-A2.jsonl` | `cc67bf5fb21dddb8dc985dbca9f4c02895960347e65d99e0174bd75f886214e9` |
+| `standard-klein.jsonl` | `422a03b242050ecfd2a32a0bd5672d9e379fa22a9e0e937657895ca3699abe31` |
+| `standard-z-image.jsonl` | `74776d2117db91a23404fb50a1218f693b8f9d2515676cebc56553b1360099fc` |
+| `observable-klein.jsonl` | `c0e74e78a4f0d60291f43d9dbc247a99580979447758316a26b558c17aba8fdc` |
+| `observable-z-image.jsonl` | `d13dd09a86153eb8fc64ba2e0e2486017a84d8fa6411bfcf82ddf81b12c9fe3e` |
+| `research-klein.jsonl` | `3c72ae3ac34157fdda6354a350639af96031954857067f28c89e80cd2820e359` |
+| `research-z-image.jsonl` | `4f7621b4445f760eb34fbc01bf07c4324c788342154dc4802bdb659aa3ba4174` |

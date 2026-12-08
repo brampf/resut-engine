@@ -17,7 +17,8 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3 and G8a are done and merged.
 
-**Next action:** finish G7b verification for reviewer-owned paired Benchmark acceptance.
+**Next action:** Claude reviews G7b candidate `813f962` and runs the
+authoritative paired Benchmark comparison against G8a main `bba0e28`.
 G7a, R3 and G8a are done. Before G8b the user freezes (or revises) the R3
 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
@@ -227,7 +228,7 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** in-progress · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
 - **Original development thresholds (predeclared in `48e30e1`):** relative to G8a main (`bba0e28`),
   Minimal and Standard may increase warm median public CLI time and daemon
   lifetime peak physical footprint by at most 2% each, for each pinned 512²
@@ -249,18 +250,38 @@ G3a acceptance for both models (open item 4).
   Both Minimal PNG hashes matched their baseline on every trial. This was
   a sequential Engine development run. The authoritative paired Benchmark
   verdict is pending. See [measurements and receipts](docs/validation/RESULTS.md#g7b--instrumentation-build-variants-and-telemetry).
-- **Checks:** candidate `813f962` passed fmt, Clippy for each feature set,
-  workspace tests, all four clean release builds and Minimal dependency
-  and symbol inspection. The opt-in daemon observability fixture passed
-  in Minimal, Observable and Research, including a saturated Research
-  terminal event. Earlier implementation `beaabe6` passed all five
-  README GPU commands and matched all 573 G8a G3a rows. The complete GPU
-  rerun on `813f962` and the remaining overhead and PNG comparisons stopped
-  at the Minimal measurement.
-- **Handoff:** the [README](README.md#observability) gives the four exact
-  build commands. [ADR 0017](docs/adr/0017-observability-builds.md) records
-  the cumulative Cargo features, runtime sampling and unavailable profiling
-  data. Review awaits the user's decision on the threshold breach.
+- **Interleaved development re-check (Z-Image Minimal):** A1/B1/B2/A2 warm
+  medians were 7.02 / 7.15 / 7.11 / 6.92 s. With ten warm requests per
+  build, the pooled medians were 6.925 s on G8a and 7.130 s on Minimal
+  (+2.96%). Peak footprint rose 0.01%. All 24 PNG hashes matched G8a.
+  The re-check was below the +3% diagnostic trigger.
+- **Remaining development cohorts:** Standard warm medians were 2.95 s
+  (−1.34%) for Klein and 6.95 s (0.00%) for Z-Image. Observable recorded
+  3.01 s (+0.67%) and 7.25 s (+4.32%). Research recorded 3.01 s (+0.67%)
+  and 7.28 s (+4.75%). All 36 PNG hashes matched G8a.
+  [Full measurements and footprint deltas](docs/validation/RESULTS.md#g7b--instrumentation-build-variants-and-telemetry).
+- **Checks on `813f962`:** pure fmt, all-target Clippy for each feature
+  set, workspace tests, all four clean release builds, and Minimal dependency
+  and symbol inspection passed. All five README GPU commands passed,
+  including both 2048² fits and the TF32-disabled witness. Both G3a suites
+  matched all 573 G8a rows byte for byte. The daemon fixture passed across
+  all four variants, including a saturated Research terminal event.
+  The G8a CLI read the Research result through the existing contract,
+  and the private store pruned the expired diagnostic job on restart.
+- **Review candidate:** `813f962`. Build the four executable pairs with
+  the commands below from a clean checkout of that commit. The paired
+  Benchmark remains the acceptance gate. [ADR 0017](docs/adr/0017-observability-builds.md)
+  describes the host profiling and unavailable Metal device timestamps,
+  individual allocator lifetimes and serving-time reference deltas.
+
+  ```sh
+  . ./tools/native/env.sh
+  cargo build --locked --release -p resut --bins --no-default-features --target-dir build/variants/minimal
+  cargo build --locked --release -p resut --bins --no-default-features --features telemetry --target-dir build/variants/standard
+  cargo build --locked --release -p resut --bins --no-default-features --features profiling --target-dir build/variants/observable
+  cargo build --locked --release -p resut --bins --no-default-features --features diagnostics --target-dir build/variants/research
+  ```
+
 - **Outcome:** Minimal, Standard, Observable and Research builds from one commit; the
   minimal build carries no project instrumentation.
 - **Do:** compile-time removable collectors (OBS-001); runtime toggles and bounded
