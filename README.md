@@ -24,7 +24,7 @@ From the checkout root, prepare the documented [native environment](#development
 and build the two sibling executables. Use a single local store containing
 both imported and converted bundles. The reference checkout's verified
 store is `build/g6a-model-store`. Omit the override to use the default store.
-On the shared reference Mac, hold `lockf ../logs/gpu.lock`
+On the shared reference Mac, hold `lockf "$RESUT_GPU_LOCK"`
 around the entire generation sequence, including daemon stop.
 
 ```sh
@@ -216,7 +216,7 @@ including its manifest and original BF16 and FP32 tensors.
 
 ```sh
 export RESUT_GPU_TESTS=1
-resut_gpu_lock=../logs/gpu.lock
+resut_gpu_lock="${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 lockf "$resut_gpu_lock" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
 lockf "$resut_gpu_lock" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
 lockf "$resut_gpu_lock" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
