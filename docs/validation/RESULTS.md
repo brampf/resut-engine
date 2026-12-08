@@ -81,6 +81,20 @@ linked from the [public schema documentation](../../schemas/README.md#external-e
 The separately produced and validated Benchmark fixture remains a
 cross-project acceptance item.
 
+### Claude review follow-up (2026-12-08)
+
+Candidate `58f393ed81b0f8b70b2a19ae9892f730ea9a4b14` addresses the
+review of `3a896f0`. The updated revision 2 fixtures accept external
+manifests without a job ID and reject Engine manifests missing
+`producer.job_id` and external manifests carrying it. Both the Rust
+decoder and the independent Draft 2020-12 validator passed these cases.
+
+`cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+and `cargo test --locked --workspace` passed on the follow-up. The
+workspace run passed 44 tests and reported 12 ignored opt-ins. The
+follow-up is scoped to the evidence contract and documentation. The
+Metal and store receipt results above are from `4e5b936`.
+
 ## G6c two-model daemon serving
 
 Candidate `4c4840388811f654f353570347775fae0fb02196`. The reference host was

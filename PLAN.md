@@ -17,7 +17,7 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). The G7a Engine candidate is in review.
 
-**Next action:** Claude reviews G7a candidate `4e5b936`. The separately
+**Next action:** Claude re-reviews G7a candidate `58f393e`. The separately
 produced and validated Benchmark fixture is still required for G7a acceptance.
 
 ## How milestones run
@@ -95,17 +95,28 @@ G3a acceptance for both models (open item 4).
   current 3.40 s, and every frozen G3a bar still passing. The same no-regression
   rule applies to Z-Image, whose own memory baseline is measured first in G8a.
 
+- **G7a revision 1 schemas.** The user approved the prepublication additions
+  `admissible_max_square`, `measurement_lease` and the `measurement_lock`
+  IPC command on 2026-12-08. Revision 1 stays in use and clients refresh
+  their schema copies.
+
 ### G7a — Store, evidence and lease interfaces (Benchmark follow-ups)
 
 - **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7a-interfaces`
-- **Candidate:** `4e5b936cdf01190ea965b2e3e583f39ec414e480`.
-- **Checks:** pure fmt and all-target Clippy passed, with 44 workspace tests
-  passing. Both retained store receipts passed. Reference Mac opt-ins
-  passed synthetic Metal, both G3a model suites, FLUX store smoke, both
-  default diagnostics, the isolated TF32-off replay, and all four release
-  daemon tests. All 555 frozen G3a gate lines matched the G6c replay. Warm
-  offline list took 0.01–0.26 s on the read-only G6a store. See
-  [G7a results](docs/validation/RESULTS.md#g7a-store-evidence-and-lease-interfaces).
+- **Candidate:** `58f393ed81b0f8b70b2a19ae9892f730ea9a4b14`.
+- **Claude review of `3a896f0`:** the follow-up puts the required job ID
+  in the revision 2 Engine producer case. External producers identify
+  the trial with the run and trial IDs and omit the job ID.
+- **Checks:** reran pure fmt, all-target Clippy and the workspace suite
+  on the follow-up. All 44 tests passed, including revision 2 schema
+  and Rust conformance. The previous candidate `4e5b936` passed both
+  retained store receipts and the Reference Mac opt-ins for synthetic
+  Metal, both G3a model suites, FLUX store smoke, both default diagnostics,
+  the isolated TF32-off replay, and all four release daemon tests. All
+  555 frozen G3a gate lines matched the G6c replay. Warm offline list
+  took 0.01–0.26 s on the read-only G6a store. The follow-up changes the
+  evidence contract and documentation, so the prior Metal results apply.
+  See [G7a results](docs/validation/RESULTS.md#g7a-store-evidence-and-lease-interfaces).
 - **Known limits:** cross-volume fallback was exercised through a synthetic
   error fixture. Offline verification requires a full rehash on a cold
   cache, mismatch or explicit `--rehash`. Engine-owned external bundle
