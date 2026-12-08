@@ -17,8 +17,8 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a and R3 are done and merged.
 
-**Next action:** resume G8a baseline measurements once the shared GPU lock is
-available. Before G8b the user freezes (or revises)
+**Next action:** profile the G8a baseline and test memory reduction hypotheses.
+Before G8b the user freezes (or revises)
 the R3 proposed bars. Benchmark follow-up: refresh its vendored Engine schemas and
 validate a revision 2 bundle for a non-Engine provider (user decision 2026-12-08:
 G7a merges first, the Benchmark validation follows).
@@ -160,18 +160,17 @@ G3a acceptance for both models (open item 4).
 
 ### G8a — BF16 memory reduction (evidence-driven)
 
-- **Status:** needs-user · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **Status:** in progress · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
 - **D3 thresholds (declared before candidate measurements):** FLUX.2 Klein at
   512×512 and 4 steps through `resut` and `resutd`: daemon lifetime maximum
   physical footprint ≤11.1 GiB and warm median ≤3.468 s (3.40 s × 1.02).
   Z-Image at 512×512 and its default steps: daemon peak at or below its
   measured baseline on `7c7e9c5`, with warm median within 2% of that baseline.
   Both models must pass all frozen G3a schema 5 bars without numerical change.
-- **Checkpoint:** `c64c559` adds the in-repository measurement procedure.
-  The shared `$RESUT_GPU_LOCK` was absent and `lockf -n -k` exited 69. The user
-  needs to restore the shared lock or identify its existing location.
-  The release build and pure fmt, all-target Clippy and workspace tests passed
-  on the baseline code. Both model baselines and all GPU tiers are pending.
+- **Baseline (`7c7e9c5`):** Klein 15.22 GiB and 3.41 s warm median.
+  Z-Image 20.96 GiB and 7.65 s warm median. Z-Image's resulting ceilings are
+  22,509,894,896 bytes and 7.803 s. The release build and pure fmt, all-target
+  Clippy and workspace tests passed on the baseline code.
   See [G8a results](docs/validation/RESULTS.md#g8a-bf16-memory-reduction).
 - **Outcome:** the D3 memory target met without speed regression or numerical change
   beyond frozen bars.

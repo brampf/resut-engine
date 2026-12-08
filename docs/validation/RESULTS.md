@@ -14,11 +14,26 @@ build 26B131, Rust 1.99.1).
 | Build | `. ./tools/native/env.sh`, `cargo build --locked --release -p resut` | Passed on `7c7e9c5` product code. |
 | Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed on the same product code. |
 | Measurement tooling | `sh -n tools/native/measure-daemon`, strict C17 compiler checks, mock CLI and local synthetic Unix peer | Passed. The mock produced a build row and six trial rows and exercised Darwin's lifetime footprint query. |
-| GPU baseline | `lockf -n -k "$RESUT_GPU_LOCK" true` | Exited 69 because the shared file was absent. Measurements for both models and the opt-in GPU suites are pending. |
+| GPU baseline | `lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon MODEL build/g8a-baseline` | Both cohorts completed after restoration of the shared lock. The lock identity stayed constant. |
 
-Baseline and treatment footprint, runtime, PNG hashes, and admission
-peaks remain unmeasured. Profiling and hypothesis trials start after the
-baseline. The Benchmark comparison belongs to the reviewer.
+### Baseline on `7c7e9c5`
+
+Built from a clean detached checkout with the release command above. Copied
+the siblings `resut` and `resutd` into `build/g8a-baseline` and switched
+back to the milestone branch to run the measurement script. Both receipts
+reported `7c7e9c5` and `dirty=false`. Each cohort returned the same PNG SHA-256
+on all six requests. The physical-footprint high-water mark was reached
+in the cold request for both models. Byte counters are exact.
+
+| Model, workload | Cold time (s) | Warm times (s) | Median (s) | Lifetime footprint (bytes) | MLX load peak / job peak (bytes) | MLX end active / cache (bytes) | Estimated peak (bytes) |
+| --- | ---: | --- | ---: | ---: | --- | --- | ---: |
+| Z-Image, 512², 9 steps | 27.39 | 7.81, 7.60, 7.61, 7.66, 7.65 | 7.65 | 22,509,894,896 | 20,252,043,398 / 22,628,068,758 | 20,252,043,398 / 536,870,912 | 25,557,913,030 |
+| Klein, 512², 4 steps | 14.17 | 3.32, 3.52, 3.36, 3.41, 3.54 | 3.41 | 16,341,363,752 | 14,078,506,566 / 16,462,658,390 | 14,078,506,566 / 536,870,912 | 18,310,629,830 |
+
+- Z-Image pear PNG SHA-256 `c7d299fe64acc9ccd864c67b10e89c03226020bf5cca24bf0ba97395f6098be8`.
+- Klein pear PNG SHA-256 `ea30a005aeb5f92661b022af3609fb16c9bceb53cd80d43932051dd719d38be3`.
+
+The Benchmark build-versus-build comparison belongs to the reviewer.
 
 ## G7a store, evidence and lease interfaces
 
