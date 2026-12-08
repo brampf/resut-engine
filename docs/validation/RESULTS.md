@@ -70,6 +70,19 @@ that path. The mapped view introduces a weight-loading operation, so both
 frozen suites and admission peaks are re-run. Rotary alignment stays outside
 the candidate to isolate the weight representation change.
 
+The clean mapped build `779d4d8` with the original 512 MiB cache reached
+10,113,457,040 bytes (9.42 GiB) and 3.17 s warm median for Klein. Z-Image's
+PNG and MLX counters were unchanged, and its 7.53 s median met the timing
+bar. Its daemon lifetime peak of 22,518,447,392 bytes exceeded the strict
+Z-Image baseline by 8,552,496 bytes. That build was insufficient for D3.
+The workspace boundary check also caught a store dependency in the shared
+MLX crate. The mapped loader now lives in the Klein adapter, preserving the
+shared crate's model and store independence.
+
+The next trial keeps the mapped weights and lowers the shared cache
+cap by 128 MiB to 384 MiB. This isolates the allocator policy and preserves
+both default-budget admissible-size boundaries in the planner.
+
 ## G7a store, evidence and lease interfaces
 
 Candidate `4e5b936cdf01190ea965b2e3e583f39ec414e480` ran on the

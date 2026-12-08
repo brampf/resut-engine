@@ -4,7 +4,7 @@ use resut_contracts::*;
 
 use crate::{Result, png};
 
-pub const CACHE_BYTES: u64 = 512 << 20;
+pub const CACHE_BYTES: u64 = 384 << 20;
 
 pub struct ReferenceProfile {
     pub model: &'static str,

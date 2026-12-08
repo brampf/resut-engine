@@ -24,8 +24,9 @@ things. The admission planner keeps charging the full BF16 weights
 because the mapped ranges still count in MLX and can be resident under
 pressure. Klein's workspace allowance adds 5 MiB. That bounds the measured
 2,310,592 bytes of prefixes by allowing a full 16 KiB page for each of the
-298 mapped tensors. The existing per-area terms and cache budget remain
-in force. The planner still refuses over-budget work before model
-allocation and rechecks the budget at FIFO dispatch.
+298 mapped tensors. Both profiles share a 384 MiB allocator cache allowance.
+This reduces transient footprint and preserves the existing per-area
+envelopes and default-budget size boundaries. The planner still refuses
+over-budget work before model allocation and rechecks it at FIFO dispatch.
 
 [G8a measurements and numerical verification](../validation/RESULTS.md#g8a-bf16-memory-reduction)
