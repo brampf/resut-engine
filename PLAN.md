@@ -17,7 +17,8 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a and R3 are done and merged.
 
-**Next action:** profile the G8a baseline and test memory reduction hypotheses.
+**Next action:** Claude reviews G8a candidate `03e7353` and runs the Benchmark
+build-versus-build comparison.
 Before G8b the user freezes (or revises)
 the R3 proposed bars. Benchmark follow-up: refresh its vendored Engine schemas and
 validate a revision 2 bundle for a non-Engine provider (user decision 2026-12-08:
@@ -160,7 +161,8 @@ G3a acceptance for both models (open item 4).
 
 ### G8a — BF16 memory reduction (evidence-driven)
 
-- **Status:** in progress · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **Candidate:** `03e7353d6767e10903f182877faf2a9dce62e9ca`.
 - **D3 thresholds (declared before candidate measurements):** FLUX.2 Klein at
   512×512 and 4 steps through `resut` and `resutd`: daemon lifetime maximum
   physical footprint ≤11.1 GiB and warm median ≤3.468 s (3.40 s × 1.02).
@@ -172,8 +174,21 @@ G3a acceptance for both models (open item 4).
   22,509,894,896 bytes and 7.803 s. The release build and pure fmt, all-target
   Clippy and workspace tests passed on the baseline code.
   See [G8a results](docs/validation/RESULTS.md#g8a-bf16-memory-reduction).
-- **Outcome:** the D3 memory target met without speed regression or numerical change
-  beyond frozen bars.
+- **Outcome:** Klein peak 15.22 → 9.13 GiB, warm median 3.41 → 2.89 s,
+  cold 14.17 → 14.57 s. Z-Image peak 20.96 → 20.69 GiB,
+  warm median 7.65 → 6.96 s, cold 27.39 → 25.72 s.
+  Both models met D3. The candidate maps sealed Klein BF16 text weights
+  and uses a 384 MiB shared cache cap. The planner charges full weight
+  bytes and reserves 5 MiB for Klein mapping prefixes.
+- **Checks:** pure fmt, all-target Clippy and workspace suite passed.
+  On the reference M5 Pro, every README `RESUT_GPU_TESTS=1` command
+  passed under the shared lock. Both frozen schema 5 suites and both
+  512² PNG hashes matched their baseline measurements. All measured
+  admission peaks stayed below estimates, including the two explicit-budget
+  2048² runs. The public suite observed refusal before allocation.
+- **Limits:** timing and daemon physical footprint are from the pinned 512²
+  pear workload on the reference Mac. The reviewer owns the Benchmark
+  comparison. Rotary alignment was left for a separate numerical change.
 - **Do:** measure both baselines through the Engine daemon and CLI first; profile where the
   Klein peak comes from (resident text encoder during denoising, VAE workspace,
   allocator cache, intermediate lifetimes); change one hypothesis at a time (e.g.
@@ -283,8 +298,9 @@ Still-open review follow-ups and limits (details in the linked records):
    expected to fail first: FLUX pear final RGB cosine (0.74% headroom), boat text
    encoder cosine (3.40%), Z-Image pitcher text-encoder p99 channel L2 (96.5% of
    its bar); FLUX 1024² admission margin is about 3% (G5b, G5c, G6b).
-5. The admission planner stays conservative (G5c: 1536² estimate 48 GB vs 35 GB
-   measured); calibrate when larger sizes matter (G5c, G6c).
+5. G8a recalibrated the cache and mapping-prefix allowances and verified
+   admission through 2048². The planner retains conservative workspace
+   allowances and charges full BF16 weight bytes under pressure.
 6. Resolved in G7a. Offline list and inspect reuse verified receipts while
    file identity matches. A full rehash remains available on demand.
 7. Seed-to-noise parity with the reference is not demonstrated; G3a replays

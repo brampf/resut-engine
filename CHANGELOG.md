@@ -41,3 +41,4 @@
   the CLI, including daemon lifetime peak footprint and job MLX counters.
 - Mapped the sealed FLUX.2 Klein BF16 text-encoder weights read-only to reduce
   daemon physical footprint while preserving full admission accounting.
+  Reduced the shared allocator cache allowance to 384 MiB.

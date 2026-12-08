@@ -79,9 +79,87 @@ The workspace boundary check also caught a store dependency in the shared
 MLX crate. The mapped loader now lives in the Klein adapter, preserving the
 shared crate's model and store independence.
 
-The next trial keeps the mapped weights and lowers the shared cache
-cap by 128 MiB to 384 MiB. This isolates the allocator policy and preserves
-both default-budget admissible-size boundaries in the planner.
+The final trial keeps the mapped weights and lowers the shared cache cap
+by 128 MiB to 384 MiB. It meets both models' footprint and timing targets
+and preserves the default-budget admissible-size boundaries.
+
+### Candidate `03e7353`
+
+The release build reported `dirty=false` for both cohorts. The test machine
+used Xcode 27.2 (27B52) and the existing MLX 0.32.2 via mlx-rs 0.34.0.
+Cold time covers the first generation after starting a new daemon, with the
+OS page cache in its ordinary state. The lifetime peak includes all six jobs.
+End active, cache, job peak and estimate were constant within each cohort.
+Every PNG hash matched
+that model's baseline.
+
+| Model | Cold time (s) | Warm times (s) | Warm median (s) | Cold footprint (bytes) | Lifetime footprint (bytes) | MLX load peak / job peak (bytes) | MLX end active / cache (bytes) | Estimated peak (bytes) |
+| --- | ---: | --- | ---: | ---: | ---: | --- | --- | ---: |
+| Z-Image | 25.72 | 6.84, 6.85, 6.96, 7.11, 7.12 | 6.96 | 22,206,332,168 | 22,218,226,976 | 20,252,043,398 / 22,628,068,758 | 20,252,043,398 / 273,940,624 | 25,423,695,302 |
+| Klein | 14.57 | 2.91, 2.88, 2.87, 2.89, 2.94 | 2.89 | 9,797,557,136 | 9,805,061,032 | 14,080,817,158 / 16,464,968,982 | 14,080,817,158 / 281,804,944 | 18,181,654,982 |
+
+Klein lifetime footprint fell 40.0%, from 15.22 to 9.13 GiB, below the
+11.1 GiB ceiling. Its warm median fell from 3.41 to 2.89 s,
+below the 3.468 s ceiling. Z-Image fell from 20.96 to 20.69 GiB and
+from 7.65 to 6.96 s. For both cohorts every measured MLX peak and
+lifetime footprint fit within the admission estimate.
+
+| Tier | Command or check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 45 passed and 12 opt-ins were ignored. The mapped BF16 regression exercised an unaligned file offset and an array that outlives the source file handle. |
+| Synthetic GPU | README FLUX `--test gpu` opt-in | Metal BF16 matmul and Euler passed. |
+| Model GPU | README FLUX and Z-Image `--test model` opt-in | Both schema 5 acceptances, FLUX store smoke and metric sanity test passed. The two G3a logs matched `7c7e9c5` byte for byte across 573 numerical rows, including 555 gated values. |
+| Model GPU diagnostics | README Z-Image `--lib` opt-in and separate `MLX_ENABLE_TF32=0` FP32 witness | Both default-setting diagnostics, the pure position check and the TF32-disabled FP32 replay passed. |
+| Public model and lifecycle | README release `--test daemon public_` opt-in | All four passed, including admission refusal, single and dual residency, queueing, cancellation, crash recovery and both 2048² jobs. |
+
+The gated rows are 135 trajectory and 120 teacher-forced checks for
+Klein and 150 trajectory and 150 teacher-forced checks for Z-Image.
+The remaining rows are 15 non-gating denoiser metrics and three decoder
+input diagnostics. Exact input checks passed in both builds. The schema
+5 tolerance file retained its recorded SHA-256.
+
+Selected MLX high-water marks from the public daemon suite show the
+admission envelope with the 384 MiB cache allowance and Klein's 5 MiB
+mapping-prefix reserve. Every measurement in the suite was below its
+estimate.
+
+| Model and size | Measured MLX peak (bytes) | Admission estimate (bytes) |
+| --- | ---: | ---: |
+| Klein 256² | 14,990,542,370 | 16,215,574,982 |
+| Klein 256² with Z-Image retained | 35,242,585,768 | 36,467,693,452 |
+| Z-Image 256² with Klein retained | 35,234,754,216 | 37,536,192,396 |
+| Klein 1024² | 23,374,086,432 | 26,045,974,982 |
+| Klein 1536² | 34,955,952,416 | 39,153,174,982 |
+| Z-Image 1536² | 41,115,906,464 | 46,395,215,302 |
+| Klein 2048², 56 GiB budget | 51,211,714,848 | 57,503,254,982 |
+| Z-Image 2048², 61 GiB budget | 57,368,916,384 | 64,745,295,302 |
+
+Default-budget capability maxima stayed at 1888² for Klein and 1680²
+for Z-Image. A Z-Image 1696² request was refused before queueing or
+allocation with a 51,566,415,302-byte solo estimate against a
+51,539,607,552-byte budget. Observed system memory pressure was normal
+at the public suite's check-ins.
+
+For review, build each clean revision in the Engine checkout from the
+pinned native environment. Copy each executable pair before switching
+revisions so the matching `resutd` remains next to its CLI.
+
+```sh
+git switch --detach 7c7e9c5
+. ./tools/native/env.sh
+cargo build --locked --release -p resut
+mkdir -p build/g8a-baseline
+cp build/target/release/resut build/target/release/resutd build/g8a-baseline/
+git switch --detach 03e7353
+. ./tools/native/env.sh
+cargo build --locked --release -p resut
+mkdir -p build/g8a-candidate
+cp build/target/release/resut build/target/release/resutd build/g8a-candidate/
+```
+
+The process-footprint and timing results apply to the pinned 512² pear
+workloads on this reference Mac. The reviewer owns independent Benchmark
+build-versus-build verification.
 
 ## G7a store, evidence and lease interfaces
 
