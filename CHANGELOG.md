@@ -37,3 +37,5 @@
   Jobs can run while a measurement lease is held.
 - Added `admissible_max_square` to live model capabilities, computed
   by the memory admission planner.
+- Added a reference Mac measurement procedure for BF16 generation through
+  the CLI, including daemon lifetime peak footprint and job MLX counters.
