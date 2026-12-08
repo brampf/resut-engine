@@ -877,3 +877,30 @@ updated handoff has these hashes.
 | --- | --- |
 | `schemas/v2/evidence-bundle.schema.json` | `8d47a7dd41e77cd5ad85d39a235625bf04c7dcfdf23266c9274fb409b210e000` |
 | `tests/fixtures/contracts/evidence/revision-2.json` | `21ff3a511183838ff073c2e3e1d964b7c4cbd0e6121163f2eb5c59b33c521df5` |
+
+## 2026-12-08 — G8a implementation session
+
+- **Session ID.** `g8a-implementation-2026-12-08`.
+- **Role and scope.** IMPLEMENTATION for G8a on `m/g8a-memory` from
+  `7c7e9c5`. The user authorized unsandboxed access for Metal work under
+  `$RESUT_GPU_LOCK`. The shared file was absent, so GPU work is pending.
+- **Inputs.** User assignment, AGENTS.md, README, PLAN, relevant Engine
+  requirements and ADRs, Engine code and tests, project/Rust/Cargo skills,
+  the two Engine pear request fixtures, the frozen G3a tolerance file and
+  manifest checksums, local macOS command manuals and compiler diagnostics.
+  The retained model store roots were checked for presence.
+- **Boundary and exposure.** The model stores and G3a handoff remained
+  read-only. There were no model downloads or opens of restricted
+  workspaces, other checkouts or third-party source. No accidental
+  restricted exposure was observed.
+- **Outgoing handoff.** The measurement procedure and synthetic verification
+  are recorded in [RESULTS](../validation/RESULTS.md#g8a-bf16-memory-reduction).
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| Frozen `docs/validation/tolerances.toml` | `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| `tests/fixtures/g5c/pear.json` | `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` |
+| `tests/fixtures/g6c/pear-z-image.json` | `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a` |
+| `tools/native/measure-daemon` | `1643e9950c3a81464afb62a91ccc5c3bf78c7e6acf7f54aeb14a9ff4ea0df64c` |
+| `tools/native/daemon-footprint.c` | `9a1d601630d642935f93d6dcf59f2153193b6248a17144f2197fc5fe051fccc9` |

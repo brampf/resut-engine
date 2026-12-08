@@ -1,5 +1,25 @@
 # Verification results
 
+## G8a BF16 memory reduction
+
+The implementation branch started at `7c7e9c5` and recorded the D3
+thresholds in `1ed1e86`. The [measurement procedure](../../README.md#generate-the-pear-workload-through-the-cli)
+is in `c64c559`. It samples the daemon lifetime physical footprint and
+the job's MLX counters separately. The cohort has one cold job and five
+warm jobs on the reference Mac (M5 Pro, 64 GiB, arm64 macOS 27.2.1
+build 26B131, Rust 1.99.1).
+
+| Tier | Command or check | Result |
+| --- | --- | --- |
+| Build | `. ./tools/native/env.sh`, `cargo build --locked --release -p resut` | Passed on `7c7e9c5` product code. |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed on the same product code. |
+| Measurement tooling | `sh -n tools/native/measure-daemon`, strict C17 compiler checks, mock CLI and local synthetic Unix peer | Passed. The mock produced a build row and six trial rows and exercised Darwin's lifetime footprint query. |
+| GPU baseline | `lockf -kn "$RESUT_GPU_LOCK" true` | Exited 69 because the shared file was absent. Measurements for both models and the opt-in GPU suites are pending. |
+
+Baseline and treatment footprint, runtime, PNG hashes, and admission
+peaks remain unmeasured. Profiling and hypothesis trials start after the
+baseline. The Benchmark comparison belongs to the reviewer.
+
 ## G7a store, evidence and lease interfaces
 
 Candidate `4e5b936cdf01190ea965b2e3e583f39ec414e480` ran on the
