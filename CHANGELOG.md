@@ -42,3 +42,7 @@
 - Mapped the sealed FLUX.2 Klein BF16 text-encoder weights read-only to reduce
   daemon physical footprint while preserving full admission accounting.
   Reduced the shared allocator cache allowance to 384 MiB.
+- Added Minimal, Standard (default), Observable and Research build variants.
+  The existing build identity reports their compiled collector features.
+  Successful sampled jobs carry bounded stage telemetry, host profiling
+  and opt-in diagnostic summaries in the existing measurement array.

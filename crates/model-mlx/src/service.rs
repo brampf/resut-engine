@@ -157,14 +157,32 @@ impl ReferenceProfile {
 
 pub type ProgressUpdate<'a> = Option<(&'a str, Progress)>;
 
-pub fn encode_png(settings: &EffectiveSettings, pixels: Array) -> Result<Vec<u8>> {
+pub fn encode_png(
+    settings: &EffectiveSettings,
+    pixels: Array,
+    #[cfg(feature = "telemetry")] trace: &mut crate::telemetry::PipelineTrace<'_>,
+) -> Result<Vec<u8>> {
     let pixels = pixels.contiguous()?;
     pixels.eval()?;
-    Ok(png::encode(
+    #[cfg(feature = "telemetry")]
+    {
+        trace.boundary(
+            "pixels",
+            None,
+            true,
+            #[cfg(feature = "diagnostics")]
+            &pixels,
+        );
+        trace.after_checkpoint(true);
+    }
+    let png = png::encode(
         settings.width.get() as u32,
         settings.height.get() as u32,
         pixels.try_as_slice::<f32>()?,
-    )?)
+    )?;
+    #[cfg(feature = "telemetry")]
+    trace.png();
+    Ok(png)
 }
 
 pub fn denoising_progress(completed: usize, total: Positive) -> ProgressUpdate<'static> {
@@ -188,16 +206,19 @@ pub fn clear_cache() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "telemetry")]
 pub fn reset_peak() -> Result<()> {
     memory::reset_peak_memory()?;
     Ok(())
 }
 
+#[cfg(feature = "telemetry")]
 pub fn allocator_peak() -> Result<usize> {
     // An already resident allocation may predate the job's peak reset.
     Ok(memory::peak_memory()?.max(memory::active_memory()?))
 }
 
+#[cfg(feature = "telemetry")]
 pub fn allocator_measurements(
     starting_peak: usize,
     load_peak: Option<usize>,
@@ -221,6 +242,7 @@ pub fn allocator_measurements(
     Ok(measurements)
 }
 
+#[cfg(feature = "telemetry")]
 fn allocator_measurement(
     metric: &str,
     value: usize,

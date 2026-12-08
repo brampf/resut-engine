@@ -203,6 +203,55 @@ originals and conversion for the specified revision from the Engine store. Add
 - G0 clean-room process and licensing: [docs/validation/G0-clean-room-licensing.md](docs/validation/G0-clean-room-licensing.md)
 - How agents work in this repository: [AGENTS.md](AGENTS.md)
 
+## Observability
+
+Build the following from the same clean commit after loading `tools/native/env.sh`.
+Each command writes `resut` and `resutd` together under its target directory's
+`release/` path. Standard is the default when no feature flags are supplied.
+
+```sh
+cargo build --locked --release -p resut --bins --no-default-features --target-dir build/variants/minimal
+cargo build --locked --release -p resut --bins --no-default-features --features telemetry --target-dir build/variants/standard
+cargo build --locked --release -p resut --bins --no-default-features --features profiling --target-dir build/variants/observable
+cargo build --locked --release -p resut --bins --no-default-features --features diagnostics --target-dir build/variants/research
+```
+
+Check the CLI with `resut --version --json` and the running daemon with
+`resut capabilities --json`. Their build identities include variant,
+compiled collector flags and the digest of each actual executable. Run
+each pair with its own private runtime and data roots when comparing variants.
+
+Set collector switches in the environment of `resut start`. Restart the
+daemon to change them. A switch only applies when its collector was compiled in.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `RESUT_TELEMETRY=0\|1` | `1` in Standard and above | Run, queue, stage and completed-step durations, memory and cache counters |
+| `RESUT_PROFILING=0\|1` | `1` in Observable and Research | Host operation spans, residency decisions and observable model residence |
+| `RESUT_DIAGNOSTICS=0\|1` | `0` in Research | Tensor dimensions, dtype and bounded aggregate statistics |
+| `RESUT_TRACE_EVERY` | `1` | Sample the first and then every Nth dispatch, up to 1,000,000 |
+| `RESUT_TRACE_CAPACITY` | `512` | Retain up to N events per trace, with a maximum of 2,048 |
+
+Inspect successful sampled jobs with `resut job wait <job-id> --json`.
+The existing outcome `measurements` array links observations to the
+result's job, effective settings, outputs and build identity. Use
+`collector_dropped_events` and `collector_failures` to assess coverage.
+Unavailable observations include a reason and a null value. Minimal
+generates with no collectors. All variants generate independently of MCP.
+Diagnostics are retained with the private job record and its existing
+authorization and pruning. See the [metric boundaries and privacy rules](docs/adr/0017-observability-builds.md).
+
+To measure overhead through the public CLI, run the native procedure on the
+reference Mac with `$RESUT_GPU_LOCK` set and the retained stores available.
+Use the previous main build and each candidate variant with the same model,
+workload and host conditions. Record the supplied environment switches.
+
+```sh
+: "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
+lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon klein build/variants/standard/release
+lockf -n -k "$RESUT_GPU_LOCK" env RESUT_DIAGNOSTICS=1 sh tools/native/measure-daemon z-image build/variants/research/release
+```
+
 ## Development checks
 
 Use Apple Silicon with Rust stable, rustfmt, Clippy, Xcode and its Metal

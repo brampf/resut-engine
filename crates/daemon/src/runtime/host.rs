@@ -42,6 +42,7 @@ pub(super) fn check_pressure() -> Result<(), String> {
     }
 }
 
+#[cfg(feature = "telemetry")]
 pub(super) fn measurements() -> io::Result<Vec<Measurement>> {
     let (pressure, swap) = os_memory()?;
     Ok([
@@ -62,4 +63,15 @@ pub(super) fn measurements() -> io::Result<Vec<Measurement>> {
         },
     })
     .collect())
+}
+
+#[cfg(feature = "telemetry")]
+pub(super) fn process_peak() -> io::Result<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // getrusage writes a complete structure on success. Darwin reports
+    // ru_maxrss in bytes, over the lifetime of the calling process.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    u64::try_from(unsafe { usage.assume_init() }.ru_maxrss).map_err(io::Error::other)
 }

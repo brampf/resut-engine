@@ -215,14 +215,23 @@ impl Jobs {
         Ok(())
     }
 
-    pub fn next(&mut self, queue_timeout_ms: u64) -> io::Result<Option<Record>> {
+    pub fn next(
+        &mut self,
+        queue_timeout_ms: u64,
+        #[cfg(feature = "telemetry")] enqueued: &mut Option<Instant>,
+    ) -> io::Result<Option<Record>> {
         self.expire_queued(queue_timeout_ms)?;
         let Some((id, _)) = self.queue.front() else {
             return Ok(None);
         };
         let mut record = self.queued_record(id)?;
         self.transition(&mut record, JobState::Running)?;
-        self.active = self.queue.pop_front().map(|(id, _)| id);
+        let next = self.queue.pop_front();
+        #[cfg(feature = "telemetry")]
+        {
+            *enqueued = next.as_ref().map(|(_, time)| *time);
+        }
+        self.active = next.map(|(id, _)| id);
         Ok(Some(record))
     }
 

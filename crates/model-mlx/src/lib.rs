@@ -6,6 +6,8 @@ pub mod ops;
 mod png;
 pub mod qwen3;
 pub mod service;
+#[cfg(feature = "telemetry")]
+pub mod telemetry;
 pub mod vae;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;

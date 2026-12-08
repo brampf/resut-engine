@@ -1,7 +1,9 @@
 use resut_contracts::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{count, failure, id, message};
+#[cfg(feature = "telemetry")]
+use crate::message;
+use crate::{count, failure, id};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -68,6 +70,7 @@ impl MemoryPlan {
         })
     }
 
+    #[cfg(feature = "telemetry")]
     pub fn measurements(self) -> impl Iterator<Item = Measurement> {
         let retained = self.residency == Residency::RetainOther;
         [

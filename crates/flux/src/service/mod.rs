@@ -3,6 +3,9 @@ use mlx_rs::{Device, Dtype, random, with_device};
 use resut_contracts::{EffectiveSettings, GenerationRequest, Progress};
 use resut_model_mlx::service::{self, ProgressUpdate, ReferenceProfile};
 
+#[cfg(feature = "telemetry")]
+use resut_model_mlx::telemetry::{PipelineTrace, Trace};
+
 use crate::{Boundary, Geometry, Pipeline, Result};
 
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
@@ -33,6 +36,7 @@ pub fn generate(
     request: &GenerationRequest,
     settings: &EffectiveSettings,
     mut checkpoint: impl FnMut(ProgressUpdate<'static>) -> Result<()>,
+    #[cfg(feature = "telemetry")] trace: Option<&mut Trace>,
 ) -> Result<Vec<u8>> {
     let geometry = Geometry::new(request.width.get() as i32, request.height.get() as i32)?;
     let seed = u64::from_str_radix(request.seed.as_str(), 16)?;
@@ -45,6 +49,10 @@ pub fn generate(
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(noise)
     })?;
     with_device(Device::gpu(), || {
+        #[cfg(feature = "telemetry")]
+        let mut trace = PipelineTrace::new(trace);
+        #[cfg(feature = "telemetry")]
+        trace.start();
         let pixels = pipeline.run(
             request.prompt.as_str(),
             geometry,
@@ -52,6 +60,21 @@ pub fn generate(
             &noise,
             |boundary, value| {
                 value.eval()?;
+                #[cfg(feature = "telemetry")]
+                let (operation, step, complete) = match boundary {
+                    Boundary::TextEncoder => ("text_encoder", None, true),
+                    Boundary::Denoiser(step) => ("denoiser", Some(step), false),
+                    Boundary::Scheduler(step) => ("denoising", Some(step), true),
+                    Boundary::VaeDecode => ("vae", None, true),
+                };
+                #[cfg(feature = "telemetry")]
+                trace.boundary(
+                    operation,
+                    step,
+                    complete,
+                    #[cfg(feature = "diagnostics")]
+                    value,
+                );
                 checkpoint(match boundary {
                     Boundary::TextEncoder => service::denoising_progress(0, settings.steps),
                     Boundary::Scheduler(step) => {
@@ -59,9 +82,17 @@ pub fn generate(
                     }
                     Boundary::VaeDecode => Some(("png", Progress::Indeterminate {})),
                     Boundary::Denoiser(_) => None,
-                })
+                })?;
+                #[cfg(feature = "telemetry")]
+                trace.after_checkpoint(complete);
+                Ok(())
             },
         )?;
-        service::encode_png(settings, pixels)
+        service::encode_png(
+            settings,
+            pixels,
+            #[cfg(feature = "telemetry")]
+            &mut trace,
+        )
     })
 }

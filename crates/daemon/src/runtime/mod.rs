@@ -4,6 +4,8 @@ mod host;
 mod jobs;
 mod sqlite;
 mod store;
+#[cfg(feature = "telemetry")]
+mod telemetry;
 
 use std::{
     fs::File,
@@ -34,6 +36,8 @@ use jobs::{Api, Jobs, Watch, failed};
 const POLL: Duration = Duration::from_millis(25);
 
 struct Config {
+    #[cfg(feature = "telemetry")]
+    telemetry: telemetry::Config,
     capabilities: Capabilities,
     hardware: Environment,
     budget: u64,
@@ -172,6 +176,8 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             fatal: false,
         }),
         config: Config {
+            #[cfg(feature = "telemetry")]
+            telemetry: telemetry::Config::from_env()?,
             capabilities,
             hardware,
             budget,
@@ -782,10 +788,18 @@ fn connection(
 
 fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result<()> {
     let mut residents = Model::ALL.map(|_| backend::Resident::default());
+    #[cfg(feature = "telemetry")]
+    let mut next_sample = 0;
     loop {
         let mut state = runtime.state.lock().unwrap();
+        #[cfg(feature = "telemetry")]
+        let mut enqueued = None;
         let mut record = loop {
-            if let Some(record) = state.jobs.next(QUEUE_TIMEOUT_MS)? {
+            if let Some(record) = state.jobs.next(
+                QUEUE_TIMEOUT_MS,
+                #[cfg(feature = "telemetry")]
+                &mut enqueued,
+            )? {
                 break record;
             }
             if state.stop {
@@ -793,6 +807,19 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
             }
             state = runtime.changed.wait(state).unwrap();
         };
+        #[cfg(feature = "telemetry")]
+        let mut trace = runtime.config.telemetry.sample(&mut next_sample);
+        #[cfg(feature = "telemetry")]
+        let run_start = telemetry::start(&trace);
+        #[cfg(feature = "telemetry")]
+        if let (Some(trace), Some(enqueued), Some(run_start)) = (&mut trace, enqueued, run_start) {
+            trace.timing(
+                "stage_duration_ns",
+                "queue",
+                "resut_daemon",
+                run_start.duration_since(enqueued),
+            );
+        }
         let request = &record.snapshot.request;
         let model = runtime
             .model(&request.model, &request.revision)
@@ -842,8 +869,15 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         let mut error_code = JobFailureCode::ExecutionFailed;
         let result = (|| -> backend::Result<_> {
             checkpoint()?;
-            backend::reset_peak()?;
-            let starting_peak = backend::allocator_peak()?;
+            #[cfg(feature = "telemetry")]
+            let mut allocator = telemetry::Allocator::default();
+            #[cfg(feature = "telemetry")]
+            if let Some(trace) = &mut trace {
+                telemetry::describe(trace, plan, cold);
+                if trace.collectors.telemetry {
+                    allocator.start(trace);
+                }
+            }
             if plan.residency == Residency::UnloadOther {
                 model_stage(
                     runtime,
@@ -852,7 +886,22 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                     ModelState::Unloading,
                     "model_unload",
                 )?;
+                #[cfg(feature = "telemetry")]
+                let unload_start = telemetry::start(&trace);
+                #[cfg(feature = "profiling")]
+                if let Some(loaded_at) = residents[other].loaded_at.take()
+                    && let Some(trace) = trace.as_mut().filter(|t| t.collectors.profiling)
+                {
+                    trace.timing(
+                        "model_residence_duration_ns",
+                        "model_unload",
+                        "resut_daemon",
+                        loaded_at.elapsed(),
+                    );
+                }
                 let unload = residents[other].unload();
+                #[cfg(feature = "telemetry")]
+                telemetry::duration(&mut trace, "model_unload", unload_start);
                 runtime.state.lock().unwrap().models[other] = if unload.is_ok() {
                     ModelState::Available
                 } else {
@@ -861,8 +910,9 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                 unload?;
                 checkpoint()?;
             }
-            let mut load_peak = None;
             if cold {
+                #[cfg(feature = "telemetry")]
+                let load_start = telemetry::start(&trace);
                 model_stage(runtime, job_id, index, ModelState::Loading, "model_load")?;
                 let profile = model.profile();
                 if let Err(error) = lease.inspect(profile.model, profile.revision, true) {
@@ -871,19 +921,36 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                 }
                 checkpoint()?;
                 backend::configure(runtime.config.budget)?;
-                backend::reset_peak()?;
+                #[cfg(feature = "telemetry")]
+                if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
+                    allocator.before_load(trace);
+                }
                 residents[index].load(model, model_root, checkpoint)?;
+                #[cfg(feature = "telemetry")]
+                if runtime.config.telemetry.telemetry() {
+                    residents[index].loads += 1;
+                }
+                #[cfg(feature = "profiling")]
+                if runtime.config.telemetry.profiling() {
+                    residents[index].loaded_at = Some(Instant::now());
+                }
                 runtime.state.lock().unwrap().models[index] = ModelState::Resident;
-                load_peak = Some(backend::allocator_peak()?);
-                backend::reset_peak()?;
+                #[cfg(feature = "telemetry")]
+                if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
+                    allocator.after_load(trace);
+                }
+                #[cfg(feature = "telemetry")]
+                telemetry::duration(&mut trace, "model_load", load_start);
             }
             runtime.state.lock().unwrap().jobs.progress(
                 job_id,
                 "text_encoder",
                 Progress::Indeterminate {},
             )?;
-            let png =
-                residents[index].generate(&record.snapshot.request, settings, |progress| {
+            let png = residents[index].generate(
+                &record.snapshot.request,
+                settings,
+                |progress| {
                     checkpoint()?;
                     if let Some((stage, progress)) = progress {
                         runtime
@@ -894,22 +961,16 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                             .progress(job_id, stage, progress)?;
                     }
                     Ok(())
-                })?;
-            let mut measurements = backend::allocator_measurements(starting_peak, load_peak)?;
-            measurements.extend(plan.measurements());
-            measurements.extend(host::measurements()?);
-            measurements.push(Measurement {
-                metric: id("model_loads"),
-                source: id("daemon"),
-                unit: Unit::Count,
-                stage: None,
-                observation: Observation::Measured {
-                    value: FiniteNumber::new(residents[index].loads as f64).unwrap(),
-                    method: MeasurementMethod::Instant {
-                        clock: Clock::HostMonotonic,
-                    },
                 },
-            });
+                #[cfg(feature = "telemetry")]
+                trace.as_mut(),
+            )?;
+            let measurements = Vec::new();
+            #[cfg(feature = "telemetry")]
+            let measurements = match trace.as_mut().filter(|t| t.collectors.telemetry) {
+                Some(trace) => allocator.finish(trace, plan, residents[index].loads),
+                None => measurements,
+            };
             checkpoint()?;
             Ok((png, measurements))
         })();
@@ -925,12 +986,23 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         }
         let outcome = match result {
             Ok((png, measurements)) if !cancelling => match state.jobs.output(&record, &png) {
-                Ok(artifact) => JobOutcome::Succeeded {
-                    outputs: vec![artifact],
-                    effective_settings: record.snapshot.effective_settings.clone().unwrap(),
-                    warnings: vec![],
-                    measurements,
-                },
+                Ok(artifact) => {
+                    #[cfg(feature = "telemetry")]
+                    let measurements = {
+                        let mut measurements = measurements;
+                        telemetry::duration(&mut trace, "run", run_start);
+                        if let Some(trace) = trace {
+                            measurements.extend(trace.finish());
+                        }
+                        measurements
+                    };
+                    JobOutcome::Succeeded {
+                        outputs: vec![artifact],
+                        effective_settings: record.snapshot.effective_settings.clone().unwrap(),
+                        warnings: vec![],
+                        measurements,
+                    }
+                }
                 Err(error) => failed(&record, JobFailureCode::ResourceRefused, &error.to_string()),
             },
             Ok(_) => jobs::cancelled(&record),

@@ -74,8 +74,23 @@ pub fn build_identity() -> io::Result<BuildIdentity> {
         toolchain: message(env!("RESUT_BUILD_COMPILER")),
         cargo_lock_sha256: Sha256::new(env!("RESUT_BUILD_LOCK").into()).unwrap(),
         profile: id(env!("RESUT_BUILD_PROFILE")),
-        variant: BuildVariant::Minimal,
-        features: vec![],
+        variant: if cfg!(feature = "diagnostics") {
+            BuildVariant::Research
+        } else if cfg!(feature = "profiling") {
+            BuildVariant::Observable
+        } else if cfg!(feature = "telemetry") {
+            BuildVariant::Standard
+        } else {
+            BuildVariant::Minimal
+        },
+        features: vec![
+            #[cfg(feature = "telemetry")]
+            Feature::Telemetry,
+            #[cfg(feature = "profiling")]
+            Feature::Profiling,
+            #[cfg(feature = "diagnostics")]
+            Feature::Diagnostics,
+        ],
         compiler_flags: env!("RESUT_BUILD_FLAGS")
             .split('\t')
             .filter(|s| !s.is_empty())
