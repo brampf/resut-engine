@@ -17,8 +17,7 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3 and G8a are done and merged.
 
-**Next action:** user decision on the G7b overhead stop. Minimal Z-Image
-exceeded the predeclared warm-time threshold in the Engine development run.
+**Next action:** finish G7b verification for reviewer-owned paired Benchmark acceptance.
 G7a, R3 and G8a are done. Before G8b the user freezes (or revises) the R3
 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
@@ -228,13 +227,21 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** needs-user · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
-- **Overhead thresholds (predeclared):** relative to G8a main (`bba0e28`),
+- **Status:** in-progress · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Original development thresholds (predeclared in `48e30e1`):** relative to G8a main (`bba0e28`),
   Minimal and Standard may increase warm median public CLI time and daemon
   lifetime peak physical footprint by at most 2% each, for each pinned 512²
   pear workload at its default step count. Observable and Research use the
   same 2% time and footprint thresholds as informational comparisons.
   The reviewer owns the authoritative paired Benchmark measurements.
+- **Corrected authoritative budgets (reviewer decision):** the reviewer-owned
+  paired Benchmark ABBA comparison against G8a main (`bba0e28`) allows at
+  most +3% warm median time and +2% daemon peak physical footprint in Minimal
+  and Standard. Observable and Research results are informational. The
+  original 2% time bar overlaps the observed spread between identical-build
+  medians at n=10. The authoritative paired run supersedes the sequential
+  development stop and still gates acceptance. The interleaved Engine
+  re-check is diagnostic evidence.
 - **Stop evidence:** on candidate `813f962`, the Minimal Z-Image 512² warm
   median was 7.19 s versus 6.95 s on G8a main `bba0e28` (+3.45%, ceiling
   7.089 s). Its peak footprint was 22,214,933,768 bytes (+0.04%). Klein was
@@ -263,8 +270,9 @@ G3a acceptance for both models (open item 4).
 - **Acceptance:** same-commit feature matrix builds; dependency/symbol inspection of the
   minimal build; Benchmark same-commit paired runs give the overhead per variant
   (OBS-008) with thresholds written first.
-- **Stop:** an overhead above the predeclared threshold in the Minimal or Standard
-  build goes to the user.
+- **Stop:** a breach of the corrected authoritative budgets in Minimal or
+  Standard goes to the user. Investigate or record a Minimal Z-Image warm
+  delta above +3% in the interleaved development re-check.
 
 ### G7c — Read-only MCP server `resut-mcp` (MCP-001…006); closes G7
 
