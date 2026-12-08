@@ -285,6 +285,24 @@ Still-open review follow-ups and limits (details in the linked records):
    supported, with a byte-copy fallback. The clone and fallback fixtures
    verify sealing and source independence. ADRs 0009 and 0013 record the
    shared import behavior.
+10. GPU lock overlap, 2026-12-08. Engine-side sessions called `lockf` without
+    `-k`. `lockf` then deletes the lock file on exit, so a waiting session can lock a
+    new inode while another still holds the old one. R3 detected one overlap, a
+    Z-Image BF16 repeat against a G7a check, excluded that capture and reran it.
+    Overlaps may also have gone undetected during the G7a and R3 runs.
+    Assessment: the G3a gate lines, the TF32-off FP32 witness, the R3 deviations
+    and proposed bars, and the R3 image review are deterministic numerics. They are
+    unaffected, and G3a and TF32-off reproduced on the G7a merge candidate. G7a's
+    admissible maxima (1888 for FLUX, 1680 for Z-Image) are computed by the
+    admission planner from budget and configuration, not measured. R3's elapsed
+    times and allocator samples were never used. The only host-dependent G7a
+    numbers are the offline `model list` wall times (cold 30.37 s, warm
+    0.01–0.26 s, `--rehash` 30.10 s). Treat them as possibly measured under
+    contention. The 2 s warm acceptance holds because contention can only slow a
+    run. G8a's baseline step re-measures the cold and warm list times on main.
+    The G6c external measurement (2026-12-06) finished before the concurrent R2
+    round 2 started, so it is unaffected. Fix: always `lockf -k "$RESUT_GPU_LOCK"`
+    and never delete the lock file.
 
 ## Retained local inputs (ignored, not in Git)
 
