@@ -17,8 +17,8 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a and R3 are done and merged.
 
-**Next action:** start G8a (BF16 memory reduction) on the user's go-ahead; GPU
-sessions need the user's confirmation. Before G8b the user freezes (or revises)
+**Next action:** G8a (BF16 memory reduction) is in progress on `m/g8a-memory`
+(user confirmed GPU use 2026-12-08). Before G8b the user freezes (or revises)
 the R3 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
