@@ -168,7 +168,7 @@ G3a acceptance for both models (open item 4).
   measured baseline on `7c7e9c5`, with warm median within 2% of that baseline.
   Both models must pass all frozen G3a schema 5 bars without numerical change.
 - **Checkpoint:** `c64c559` adds the in-repository measurement procedure.
-  The shared `$RESUT_GPU_LOCK` was absent and `lockf -kn` exited 69. The user
+  The shared `$RESUT_GPU_LOCK` was absent and `lockf -n -k` exited 69. The user
   needs to restore the shared lock or identify its existing location.
   The release build and pure fmt, all-target Clippy and workspace tests passed
   on the baseline code. Both model baselines and all GPU tiers are pending.

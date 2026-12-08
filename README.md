@@ -24,7 +24,7 @@ From the checkout root, prepare the documented [native environment](#development
 and build the two sibling executables. Use a single local store containing
 both imported and converted bundles. The reference checkout's verified
 store is `build/g6a-model-store`. Omit the override to use the default store.
-On the shared reference Mac, hold `lockf -kn "$RESUT_GPU_LOCK"`
+On the shared reference Mac, hold `lockf -n -k "$RESUT_GPU_LOCK"`
 around the entire generation sequence, including daemon stop.
 
 ```sh
@@ -71,8 +71,8 @@ configuration, verified model store, and shared GPU lock.
 ```sh
 . ./tools/native/env.sh
 cargo build --locked --release -p resut
-lockf -kn "$RESUT_GPU_LOCK" sh tools/native/measure-daemon z-image
-lockf -kn "$RESUT_GPU_LOCK" sh tools/native/measure-daemon klein
+lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon z-image
+lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon klein
 ```
 
 Each invocation starts a fresh daemon with the default admission budget.
@@ -84,7 +84,7 @@ Use the median of the five warm times. The cold footprint includes startup
 and loading. Later footprint readings are cumulative across jobs in the
 same daemon. The footprint probe queries Darwin's
 `ri_lifetime_max_phys_footprint` for the process serving the isolated socket.
-The `-kn` flags keep the shared lock file and require it to already exist.
+The `-k` flag preserves the shared lock file after release. Without it, lock ordering and inode identity are not guaranteed. The `-n` flag requires an existing lock file.
 
 `generate --detach --json` returns the job ID immediately.
 `job list --json`, `job status ID --json`, `job wait ID --json` and
@@ -238,12 +238,12 @@ including its manifest and original BF16 and FP32 tensors.
 
 ```sh
 export RESUT_GPU_TESTS=1
-resut_gpu_lock="${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
-lockf -kn "$resut_gpu_lock" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
-lockf -kn "$resut_gpu_lock" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
-lockf -kn "$resut_gpu_lock" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
-lockf -kn "$resut_gpu_lock" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
-lockf -kn "$resut_gpu_lock" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
+: "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
+lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
 ```
 
 ## License

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from the checkout root under lockf -kn "$RESUT_GPU_LOCK".
+# Run from the checkout root under lockf -n -k "$RESUT_GPU_LOCK".
 set -eu
 
 case "${1:-}" in
