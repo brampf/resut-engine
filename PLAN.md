@@ -227,7 +227,13 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Status:** in progress · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Overhead thresholds (predeclared):** relative to G8a main (`bba0e28`),
+  Minimal and Standard may increase warm median public CLI time and daemon
+  lifetime peak physical footprint by at most 2% each, for each pinned 512²
+  pear workload at its default step count. Observable and Research use the
+  same 2% time and footprint thresholds as informational comparisons.
+  The reviewer owns the authoritative paired Benchmark measurements.
 - **Outcome:** Minimal, Standard, Observable and Research builds from one commit; the
   minimal build carries no project instrumentation.
 - **Do:** compile-time removable collectors (OBS-001); runtime toggles and bounded
