@@ -15,10 +15,10 @@ Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines throug
 one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
-D3 "≤ MFLUX, no slowdown"). G7a and R3 are done and merged.
+D3 "≤ MFLUX, no slowdown"). G7a, R3 and G8a are done and merged.
 
-**Next action:** Claude reviews G8a candidate `37447eb` (pre-rewrite `03e7353`) and
-runs the Benchmark build-versus-build comparison. Before G8b the user freezes (or
+**Next action:** start G7b (instrumentation build variants) on the user's go-ahead.
+G7a, R3 and G8a are done. Before G8b the user freezes (or
 revises) the R3 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
@@ -163,8 +163,28 @@ G3a acceptance for both models (open item 4).
 
 ### G8a — BF16 memory reduction (evidence-driven)
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
-- **Candidate:** `03e7353d6767e10903f182877faf2a9dce62e9ca`.
+- **Status:** done (merged 2026-12-08) · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **Candidate:** `37447eb` (records below written before the history rewrite cite
+  `03e7353` for it and `7c7e9c5` for the baseline `4bc95a1`; see
+  [history rewrite map](docs/provenance/history-rewrite.md)). Merge candidate `0c9cf48`.
+- **Claude review:** approved. Klein's sealed BF16 text-encoder shards are mapped
+  read-only from the store under the daemon's read lease, and admission still
+  charges the full weights. The shared allocator cache cap went from 512 to
+  384 MiB. Both G3a suites matched the baseline byte for byte. Full suite on
+  `0c9cf48`: pure fmt, Clippy and tests, and every README GPU tier (synthetic
+  Metal, both model suites with G3a acceptance, Z-Image lib, TF32-off FP32
+  witness, release daemon tests) passed.
+- **Benchmark build-versus-build (2026-12-08, user-confirmed, real tier, ABBA,
+  keep-awake, GPU lock and measurement lease held in all 8 blocks):** baseline
+  `4bc95a1`, treatment `0c9cf48`. Klein 512², 4 steps (compare verdict improved,
+  5% budgets): warm median 3.248 → 2.957 s (−9.0%), daemon peak physical
+  footprint 14.93 → 9.03 GiB (highest treatment trial 9.11 GiB, at most 11.1 GiB),
+  daemon RSS 13.29 → 7.49 GiB, MLX allocator peak unchanged at 15.33 GiB,
+  model-cold time 13.76 → 13.96 s (+1.5%). Z-Image 512², 9 steps (observation
+  study; the Benchmark has no Z-Image verdict yet): warm median 7.602 → 6.927 s
+  with non-overlapping ranges, peak footprint 20.63 → 20.61 GiB, RSS 19.04 → 19.03 GiB.
+  Every trial was ok, with no host compromise, no swap growth and normal pressure.
+  D3 is met.
 - **D3 thresholds (declared before candidate measurements):** FLUX.2 Klein at
   512×512 and 4 steps through `resut` and `resutd`: daemon lifetime maximum
   physical footprint ≤11.1 GiB and warm median ≤3.468 s (3.40 s × 1.02).
@@ -328,7 +348,9 @@ Still-open review follow-ups and limits (details in the linked records):
     numbers are the offline `model list` wall times (cold 30.37 s, warm
     0.01–0.26 s, `--rehash` 30.10 s). Treat them as possibly measured under
     contention. The 2 s warm acceptance holds because contention can only slow a
-    run. G8a's baseline step re-measures the cold and warm list times on main.
+    run. Re-measured after the incident with the `4bc95a1` release build under
+    `lockf -k`, with no other GPU or disk work running: cold 27.49 s, warm 0.01 s
+    three times, `--rehash` 27.45 s.
     The G6c external measurement (2026-12-06) finished before the concurrent R2
     round 2 started, so it is unaffected. Fix: always `lockf -k "$RESUT_GPU_LOCK"`
     and never delete the lock file.
