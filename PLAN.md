@@ -19,9 +19,7 @@ D3 "≤ MFLUX, no slowdown"). G7a and R3 are done and merged.
 
 **Next action:** start G8a (BF16 memory reduction) on the user's go-ahead; GPU
 sessions need the user's confirmation. Before G8b the user freezes (or revises)
-the R3 proposed bars. Benchmark follow-up: refresh its vendored Engine schemas and
-validate a revision 2 bundle for a non-Engine provider (user decision 2026-12-08:
-G7a merges first, the Benchmark validation follows).
+the R3 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
 
@@ -112,9 +110,14 @@ G3a acceptance for both models (open item 4).
   their schema copies. Full suite on the merge candidate: pure fmt/Clippy/tests and
   all README GPU tiers (synthetic Metal, both model suites with G3a acceptance,
   Z-Image lib, TF32-off FP32 witness, release daemon tests) passed.
-- **Follow-up (Benchmark, user-approved):** the Benchmark refreshes its vendored v1
-  schemas and validates a revision 2 bundle for a non-Engine provider; defects come
-  back to the Engine as fixes.
+- **Benchmark acceptance (closed 2026-12-08):** Benchmark M10 (Benchmark main
+  `c4c05fc`) vendored the v1 schemas and the v2 evidence schema byte-identical to
+  `7c7e9c5`. Its validator returned the labelled result on all 105 Engine fixture
+  cases (94 v1, 11 v2). It exported and verified a revision 2 external-producer
+  bundle for an MFLUX trial (no `job_id`) and a revision 2 Engine bundle with
+  `producer.job_id`. A one-byte change was rejected as `integrity_failed`. No
+  Engine defect was found. The measurement lease is adopted by the Benchmark's
+  Engine adapter; its first real use is the G8a build-versus-build run.
 - **Candidate:** `58f393ed81b0f8b70b2a19ae9892f730ea9a4b14`.
 - **Claude review of `3a896f0`:** the follow-up puts the required job ID
   in the revision 2 Engine producer case. External producers identify
