@@ -13,12 +13,11 @@ Feasibility gates G0–G3, research handoffs R1–R2 and development milestones 
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
 one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
-No milestone is open. Milestones G7a–G8c and R3 below were approved by the
-user on 2026-12-08 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
+Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown").
 
-**Next action:** start G7a (and R3 in parallel) on the user's go-ahead; GPU sessions
-need the user's confirmation.
+**Next action:** Claude reviews the R3 research candidate for sanitization. The
+user decides whether to freeze its bars before G8b. G7a proceeds independently.
 
 ## How milestones run
 
@@ -174,7 +173,15 @@ G3a acceptance for both models (open item 4).
 
 ### R3 — Quantization reference bars (research, can run in parallel with G7a/G8a)
 
-- **Status:** todo · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Status:** review · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Candidate:** `e76c593` · [quantization profiles](docs/specs/quantization.md) ·
+  [measured deviations and proposed bars](docs/validation/R3-quantization-bars.md).
+- **Checks:** model tier on the reference M5 Pro for both models and both low-bit
+  modes on all three G3a fixtures. Pure and Metal synthetic affine probes,
+  exact fixture-input and repeat checks, image validity and prompt review, and
+  independent metric spot checks passed. The paired Diffusers/MLX reference
+  covers the measured profiles and fixtures. G8 owns Engine and MFLUX
+  performance verification.
 - **Outcome:** proposed per-stage bars for 8-bit and 4-bit modes of both models, set
   before any Engine quantized candidate is measured (verification strategy §3, MOD-005).
 - **Do:** sanitized description of candidate schemes (group size, scale/zero-point,

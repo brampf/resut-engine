@@ -784,3 +784,55 @@ the change. Schema 5 has SHA-256
 | `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
 | `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
 | `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |
+
+## 2026-12-08 — R3 quantization research session
+
+- **Session ID.** `r3-quantization-research-2026-12-08`.
+- **Role and base.** RESEARCHER / SPECIFIER for R3, on
+  `r/r3-quantization-bars` from `2165041`. Scope is reference measurement,
+  specification and sanitized handoff under GOV-001/002.
+- **Repository inputs read.** AGENTS.md, README, PLAN, GOV-001/002 and
+  MOD-005, the clean-room process and prior session records, the model
+  and asset specifications, G3a verification, the verification strategy,
+  frozen schema 5, and the G3 reference observer and metric tooling.
+  The G3a manifest and archived BF16 captures supplied the source
+  initial samples and baseline comparisons. Earlier research-side G3a
+  replay notes and R2 probe notes were consulted for the capture context.
+- **External inputs read or executed.** Published Apple MLX 0.32.5
+  affine and quantized matmul documentation, WWDC25's MLX overview,
+  MFLUX model and common reference documentation including release
+  `0.24.0` (`8a7fd0a486635f670ef90e02efe1c051ed3f133c`) and its PyPI
+  receipt. The installed Diffusers 0.43.0, Transformers 5.26.0, PyTorch
+  2.15.0 and MLX 0.32.5 libraries were exercised through their callable
+  interfaces from the read-only local reference environments. The local
+  Hugging Face snapshots were the G3a revisions listed in the findings.
+  All 11 active checkpoint weight files matched their recorded SHA-256
+  hashes. No dependencies or weights were acquired.
+- **Execution boundary and exposure.** The user confirmed unsandboxed
+  GPU access on 2026-12-08. Every model or Metal probe command held the
+  shared GPU lock pathname. A pathname turnover put one Z-Image BF16
+  repeat and a concurrent G7a check on different lock inodes. R3 stopped
+  its process, excluded that capture and required the held inode to match
+  the current pathname for the replacement and remaining runs. Research
+  instrumentation and raw captures remained under `research/r3/`. G7a's checkout and build outputs and the
+  Benchmark environments and stores were left unmodified. No Engine
+  product code was written for R3. No accidental restricted exposure or
+  cross-role transfer was observed. Public target documentation was
+  intentionally consulted in this research role.
+- **Retained evidence.** The checksum inventory covers 387 local
+  files totaling 3,182,928,586 bytes (2.96 GiB). It includes 90 matrix
+  tensor and PNG pairs, three separate preflight pairs, six
+  excluded overlap tensor files, synthetic CPU and Metal probes, run
+  receipts, scripts, review sheets and derived metrics. Source checkpoint
+  weights remain in the existing Hugging Face cache.
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| G3a manifest | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| `docs/specs/checkpoint-assets.json` | `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26` |
+| `docs/validation/tolerances.toml` (schema 5) | `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a` |
+| `tools/oracle/reference.py` | `3814695d40cea5bcdf6ebb0684cbc9e60a8a36dbf3b999abf403afba97541705` |
+| `tools/oracle/summarize.py` | `e94bb34e644b9ea45261b742fd3b0a59b1f84776859e668379fbbb55205655cc` |
+| `docs/specs/quantization.md` | `3e96f09f400dcbcf5dec162c7dd034131ab9bd6230b0e0cc152f0da5e84b69f3` |
+| `docs/validation/R3-quantization-bars.md` | `fd3531a38ea41a749ec010a10ba9f485a0d3de45a6bc952aac0a36ac5d79fd0c` |
+| Local retained evidence inventory | `7a9f44f93c8c668c7b1e24c35cb77ce222e2e93ac1568a61e0832a01cdc29717` |
