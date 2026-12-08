@@ -160,18 +160,24 @@ G3a acceptance for both models (open item 4).
 
 ### G8a — BF16 memory reduction (evidence-driven)
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **Status:** in progress · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **D3 thresholds (declared before candidate measurements):** FLUX.2 Klein at
+  512×512 and 4 steps through `resut` and `resutd`: daemon lifetime maximum
+  physical footprint ≤11.1 GiB and warm median ≤3.468 s (3.40 s × 1.02).
+  Z-Image at 512×512 and its default steps: daemon peak at or below its
+  measured baseline on `7c7e9c5`, with warm median within 2% of that baseline.
+  Both models must pass all frozen G3a schema 5 bars without numerical change.
 - **Outcome:** the D3 memory target met without speed regression or numerical change
   beyond frozen bars.
-- **Do:** measure the Z-Image baseline with the Benchmark first; profile where the
+- **Do:** measure both baselines through the Engine daemon and CLI first; profile where the
   Klein peak comes from (resident text encoder during denoising, VAE workspace,
   allocator cache, intermediate lifetimes); change one hypothesis at a time (e.g.
   component residency per stage, earlier release of intermediates, chunked VAE
   decode where it is exact); recalibrate the admission planner from the new measured
   peaks (open item 5) while keeping refusal before allocation; fold in the optional
   rotary-angle alignment (open item 3) only if the G3a re-run is happening anyway.
-- **Acceptance:** Benchmark build-versus-build verdict against the previous `main`
-  with predeclared thresholds; G3a acceptance for both models with all frozen bars;
+- **Acceptance:** Engine baseline and candidate measurements with the predeclared
+  thresholds; reviewer-owned Benchmark build-versus-build verdict; G3a acceptance for both models with all frozen bars;
   measured peaks never above the admission estimate (release blocker 4); daemon and
   CLI suites.
 - **Stop:** a frozen bar fails → evidence and `needs-user`; a speed/memory trade-off
