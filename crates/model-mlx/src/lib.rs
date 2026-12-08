@@ -1,6 +1,8 @@
 //! MLX primitives and model blocks shared by the pinned inference profiles.
 #![deny(unsafe_code)]
 
+#[allow(unsafe_code)]
+mod mapped;
 pub mod ops;
 #[allow(unsafe_code)]
 mod png;

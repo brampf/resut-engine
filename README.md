@@ -106,6 +106,9 @@ request. The daemon keeps the other resident model when its full weights
 and the requested peak fit together, or unloads it before allocating
 for the next job. If the requested job exceeds the budget on its own,
 the daemon refuses admission before creating a job.
+Klein maps the sealed BF16 text-encoder weights read-only from the verified
+store. The admission planner still charges the full weight bytes.
+[File-backed weight decision](docs/adr/0016-klein-file-backed-weights.md).
 Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
 plan. Zero means no square is admissible. The `width` and `height` ranges

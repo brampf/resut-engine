@@ -8,4 +8,10 @@ publish.workspace = true
 [dependencies]
 half = "2"
 resut-contracts = { path = "../contracts" }
+resut-model-store = { path = "../model-store" }
 mlx-rs = { version = "=0.34.0", default-features = false, features = ["accelerate", "metal"] }
+mlx-sys = { version = "=0.7.0", default-features = false, features = ["accelerate", "metal"] }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

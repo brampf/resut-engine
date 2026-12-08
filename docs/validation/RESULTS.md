@@ -35,6 +35,41 @@ in the cold request for both models. Byte counters are exact.
 
 The Benchmark build-versus-build comparison belongs to the reviewer.
 
+### Peak attribution and trials
+
+Temporary probes logged MLX active bytes, interval peak and cache after
+the cold load and each evaluated text, denoiser, scheduler, VAE and PNG
+boundary. The probe reset the counter between intervals and reproduced
+the baseline PNG. These interval counters are diagnostic.
+
+| Phase | Maximum MLX interval peak (bytes) | Maximum end active (bytes) |
+| --- | ---: | ---: |
+| Weight load | 14,078,506,566 | 14,078,506,566 |
+| Text encoder | 14,294,384,208 | 14,094,497,350 |
+| Denoiser | 14,956,045,910 | 14,103,959,120 |
+| Scheduler | 14,089,254,474 | 14,089,254,474 |
+| VAE | 16,462,658,390 | 14,155,845,958 |
+| PNG | 14,088,730,198 | 14,078,768,710 |
+
+Klein materialized about 5.80 GiB of text weights, 7.22 GiB of denoiser
+weights and 0.09 GiB of VAE weights. The 2.22 GiB above the cold weight
+allocation peaked inside VAE decode. Denoising and PNG conversion
+released their large intermediates by their stage boundaries. Removing
+all VAE workspace would still leave 13.11 GiB of anonymous weights.
+
+| Hypothesis | Observed result | Decision |
+| --- | --- | --- |
+| Disable the allocator cache | Klein peak 15,532,763,960 bytes (14.47 GiB). Cold 13.91 s, warm median 3.24 s. End cache zero, MLX peak and PNG hash unchanged. | Reverted. The footprint exceeds D3. |
+| Map the text encoder's weights from the existing files | A synthetic 128 MiB Metal buffer used a read-only mapping. Touching the pages and creating the buffer increased process footprint by 81,016 bytes, and copying through Metal increased it by 50,430,096 bytes over the starting footprint. The pinned MLX managed-array constructor separately reused the mapped pointer and read an offset view on the GPU. | Proceeded to Klein mapping, leaving the cache at 512 MiB. |
+| Map Klein text weights with a prototype loader | Peak 9,896,795,000 bytes (9.22 GiB). Cold 13.91 s, warm median 3.34 s. All six PNG hashes matched the baseline. MLX load and job peaks rose by 2,310,592 bytes from the page prefixes. | Kept the storage approach with the store's checked header parser and read-only shard handles. |
+
+The integrated loader initially stopped the G3a harness before numerical
+evaluation because the harness passed a store path containing parent
+components. The harness now resolves the repository root before creating
+that path. The mapped view introduces a weight-loading operation, so both
+frozen suites and admission peaks are re-run. Rotary alignment stays outside
+the candidate to isolate the weight representation change.
+
 ## G7a store, evidence and lease interfaces
 
 Candidate `4e5b936cdf01190ea965b2e3e583f39ec414e480` ran on the

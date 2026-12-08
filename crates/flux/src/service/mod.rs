@@ -17,7 +17,9 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
 pub fn activation_bytes(width: u64, height: u64) -> u64 {
     // Includes non-weight model load work and a margin over the reference Mac
     // activation peaks. The allocator cache is budgeted separately.
-    (1 << 30) + 10_000 * width * height
+    // Reserve the page prefixes of 298 mapped text tensors (2,310,592 bytes
+    // observed, fewer than 5 MiB even at one 16 KiB page per tensor).
+    (1 << 30) + (5 << 20) + 10_000 * width * height
 }
 
 pub fn load(root: &std::path::Path, checkpoint: impl FnMut() -> Result<()>) -> Result<Pipeline> {

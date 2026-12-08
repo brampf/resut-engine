@@ -1,12 +1,26 @@
 use std::{collections::HashMap, path::Path};
 
 use mlx_rs::{Array, Device, Dtype, fast, nn, ops::concatenate, with_device};
+use resut_model_store::Bf16Shard;
 
 use crate::{Result, invalid};
 
 pub struct Weights(HashMap<String, Array>);
 
 impl Weights {
+    pub fn load_mapped_bf16(shards: &[Bf16Shard]) -> Result<Self> {
+        let mut weights = HashMap::new();
+        for shard in shards {
+            for range in shard.tensors() {
+                let tensor = crate::mapped::tensor(shard.file(), range)?;
+                if weights.insert(range.name.clone(), tensor).is_some() {
+                    return Err(invalid(format!("duplicate coefficient {}", range.name)));
+                }
+            }
+        }
+        Ok(Self(weights))
+    }
+
     pub fn load(root: &Path, assets: &[&str], roles: &str, dtype: Dtype) -> Result<Self> {
         let mut weights = HashMap::new();
         for asset in assets {

@@ -5,8 +5,8 @@ use std::{
 };
 
 use resut_contracts::{
-    Command, Conversion, Count, ErrorCode, Identifier, IpcResponse, ModelManifest, ModelState,
-    ModelSummary, Page, Positive, Quantization, Reply, Revision1,
+    Command, ComponentRole, Conversion, Count, ErrorCode, Identifier, IpcResponse, ModelManifest,
+    ModelState, ModelSummary, Page, Positive, Quantization, Reply, Revision1,
     json::{decode_object, decode_object_value},
 };
 
@@ -558,6 +558,31 @@ fn write_manifest(stage: &Directory, manifest: &ModelManifest) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+/// Open the BF16 encoder shards in a caller-verified Klein conversion.
+/// Returns None for a private writable conversion, which uses buffered reads.
+/// The caller must protect mapped weights from store mutation while in use.
+pub fn open_klein_text_weights(root: &Path) -> Result<Option<Vec<safetensors::Bf16Shard>>> {
+    let missing = || Failure::new(ErrorCode::NotFound, "Klein conversion is missing");
+    let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
+    root.require_private()?;
+    let models = root.private_child("models")?;
+    let entry = open_entry(models.as_ref(), &crate::catalog::FLUX)?.ok_or_else(missing)?;
+    let converted = entry.private_child("converted")?.ok_or_else(missing)?;
+    let catalog = Catalog::pinned(&crate::catalog::FLUX);
+    let mut shards = Vec::new();
+    for asset in catalog
+        .assets
+        .iter()
+        .filter(|asset| asset.role == ComponentRole::TextEncoder && !asset.tensors.is_empty())
+    {
+        let Some(shard) = safetensors::Bf16Shard::open(converted.read(&asset.path)?, asset)? else {
+            return Ok(None);
+        };
+        shards.push(shard);
+    }
+    Ok(Some(shards))
+}
 
 /// Holds a shared lease against mutations for a daemon epoch. Inspection reads
 /// metadata; load verification and use of the immutable files share the lease.
