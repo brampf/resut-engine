@@ -17,9 +17,10 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3 and G8a are done and merged.
 
-**Next action:** start G7b (instrumentation build variants) on the user's go-ahead.
-G7a, R3 and G8a are done. Before G8b the user freezes (or
-revises) the R3 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
+**Next action:** user decision on the G7b overhead stop. Minimal Z-Image
+exceeded the predeclared warm-time threshold in the Engine development run.
+G7a, R3 and G8a are done. Before G8b the user freezes (or revises) the R3
+proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
 
@@ -227,13 +228,32 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** in progress · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Status:** needs-user · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
 - **Overhead thresholds (predeclared):** relative to G8a main (`bba0e28`),
   Minimal and Standard may increase warm median public CLI time and daemon
   lifetime peak physical footprint by at most 2% each, for each pinned 512²
   pear workload at its default step count. Observable and Research use the
   same 2% time and footprint thresholds as informational comparisons.
   The reviewer owns the authoritative paired Benchmark measurements.
+- **Stop evidence:** on candidate `813f962`, the Minimal Z-Image 512² warm
+  median was 7.19 s versus 6.95 s on G8a main `bba0e28` (+3.45%, ceiling
+  7.089 s). Its peak footprint was 22,214,933,768 bytes (+0.04%). Klein was
+  2.93 s versus 2.99 s (−2.01%), with a peak of 9,807,993,696 bytes (−0.06%).
+  Both Minimal PNG hashes matched their baseline on every trial. This was
+  a sequential Engine development run. The authoritative paired Benchmark
+  verdict is pending. See [measurements and receipts](docs/validation/RESULTS.md#g7b--instrumentation-build-variants-and-telemetry).
+- **Checks:** candidate `813f962` passed fmt, Clippy for each feature set,
+  workspace tests, all four clean release builds and Minimal dependency
+  and symbol inspection. The opt-in daemon observability fixture passed
+  in Minimal, Observable and Research, including a saturated Research
+  terminal event. Earlier implementation `beaabe6` passed all five
+  README GPU commands and matched all 573 G8a G3a rows. The complete GPU
+  rerun on `813f962` and the remaining overhead and PNG comparisons stopped
+  at the Minimal measurement.
+- **Handoff:** the [README](README.md#observability) gives the four exact
+  build commands. [ADR 0017](docs/adr/0017-observability-builds.md) records
+  the cumulative Cargo features, runtime sampling and unavailable profiling
+  data. Review awaits the user's decision on the threshold breach.
 - **Outcome:** Minimal, Standard, Observable and Research builds from one commit; the
   minimal build carries no project instrumentation.
 - **Do:** compile-time removable collectors (OBS-001); runtime toggles and bounded
