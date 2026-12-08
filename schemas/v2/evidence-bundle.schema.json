@@ -10,9 +10,6 @@
     "environment": {
       "$ref": "#/$defs/Environment"
     },
-    "job_id": {
-      "$ref": "#/$defs/Identifier"
-    },
     "measurements": {
       "type": "array",
       "items": {
@@ -35,15 +32,19 @@
       "$ref": "#/$defs/ProducerIdentity"
     },
     "run_id": {
+      "description": "Exporter's identifier for the measurement run grouping trials, for either producer kind.",
       "$ref": "#/$defs/Identifier"
     },
     "suite": {
+      "description": "Identifier of the workload and metric definitions used by the run, for either producer kind.",
       "$ref": "#/$defs/Identifier"
     },
     "suite_revision": {
+      "description": "Revision of the named suite definition used for this trial, for either producer kind.",
       "$ref": "#/$defs/Identifier"
     },
     "trial_id": {
+      "description": "Exporter's identifier for one measured trial within the run, for either producer kind.",
       "$ref": "#/$defs/Identifier"
     }
   },
@@ -52,7 +53,6 @@
     "bundle_revision",
     "run_id",
     "trial_id",
-    "job_id",
     "suite",
     "suite_revision",
     "model",
@@ -527,10 +527,15 @@
     "ProducerIdentity": {
       "oneOf": [
         {
+          "description": "An Engine trial records the job returned by the daemon.",
           "type": "object",
           "properties": {
             "build": {
               "$ref": "#/$defs/BuildIdentity"
+            },
+            "job_id": {
+              "description": "Engine job ID returned by the daemon for the measured generation.",
+              "$ref": "#/$defs/Identifier"
             },
             "kind": {
               "type": "string",
@@ -544,10 +549,12 @@
           "required": [
             "kind",
             "provider",
-            "build"
+            "build",
+            "job_id"
           ]
         },
         {
+          "description": "An external trial uses the exporter's run and trial IDs and omits job_id.",
           "type": "object",
           "properties": {
             "digests": {

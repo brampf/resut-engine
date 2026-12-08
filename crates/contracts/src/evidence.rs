@@ -56,10 +56,13 @@ pub struct EvidenceBundle {
 #[serde(deny_unknown_fields)]
 pub struct EvidenceBundleV2 {
     pub bundle_revision: crate::Revision2,
+    /// Exporter's identifier for the measurement run grouping trials, for either producer kind.
     pub run_id: Identifier,
+    /// Exporter's identifier for one measured trial within the run, for either producer kind.
     pub trial_id: Identifier,
-    pub job_id: Identifier,
+    /// Identifier of the workload and metric definitions used by the run, for either producer kind.
     pub suite: Identifier,
+    /// Revision of the named suite definition used for this trial, for either producer kind.
     pub suite_revision: Identifier,
     pub model: ModelId,
     pub model_revision: GitHash,
@@ -73,10 +76,14 @@ pub struct EvidenceBundleV2 {
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields, tag = "kind", rename_all = "snake_case")]
 pub enum ProducerIdentity {
+    /// An Engine trial records the job returned by the daemon.
     Engine {
         provider: Identifier,
         build: BuildIdentity,
+        /// Engine job ID returned by the daemon for the measured generation.
+        job_id: Identifier,
     },
+    /// An external trial uses the exporter's run and trial IDs and omits job_id.
     External {
         provider: Identifier,
         version: Message,

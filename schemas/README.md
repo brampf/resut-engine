@@ -32,11 +32,19 @@ Select the evidence schema using `bundle_revision` before decoding the
 manifest. [Revision 1](v1/evidence-bundle.schema.json) retains the
 original mandatory Engine identity and its [fixtures](fixtures/evidence-bundle.json).
 [Revision 2](v2/evidence-bundle.schema.json) uses the mandatory `producer`
-object. Its `kind: "engine"` case contains `provider` and the standard
-`build` identity, which carries the Engine version. Its `kind: "external"`
-case contains `provider`, `version` and an optional map of SHA-256
-`digests`. Name digests for the identified item, such as `binary` or
-`package`. Report unrecognized revisions as unsupported.
+object. The Engine case contains `provider`, the standard `build`
+identity and the required `producer.job_id` returned by the Engine daemon.
+The external case contains `provider`, `version` and an optional map of
+SHA-256 `digests`. Omit `job_id` for external bundles. Name digests for
+the identified item, such as `binary` or `package`. Report unrecognized
+revisions as unsupported.
+
+For both producer kinds, the exporter assigns `run_id` to the measurement
+run and `trial_id` to one measured attempt within that run. `suite`
+identifies the workload and metric definitions, and `suite_revision`
+identifies the revision used for the trial. The run and trial IDs identify
+external trials. An Engine trial also links to the daemon's job through
+`producer.job_id`. Revision 1 carries that Engine job ID at the root.
 
 The [revision 2 conformance fixtures](../tests/fixtures/contracts/evidence/revision-2.json)
 contain accepted Engine and external manifests and rejected forms of each.
@@ -44,10 +52,8 @@ Validate each `instance` and compare the result to `valid`. The accepted
 instances also work with the same `outputs/notes.txt` artifact as
 revision 1.
 
-The revision 1 capability and daemon-status documents include G7a's
-optional `admissible_max_square` and `measurement_lease` response fields.
-Consumers that validate with the earlier closed response schemas should
-refresh those schemas to accept these fields.
+Refresh revision 1 schema copies for G7a's optional `admissible_max_square`
+and `measurement_lease` fields and the `measurement_lock` IPC command.
 
 - [CLI and socket protocol](../docs/adr/0001-local-ipc-and-cli.md)
 - [Local paths and permissions](../docs/adr/0002-paths-and-permissions.md)

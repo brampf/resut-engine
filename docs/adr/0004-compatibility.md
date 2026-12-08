@@ -39,3 +39,8 @@ Compatibility tables and a changelog accompany contract changes. Evidence
 readers dispatch from the declared revision and reject unrecognized revisions
 as unsupported before interpreting their body. Revisions are discriminators
 inside one Engine release.
+
+For the unpublished G7a contracts, the user approved the optional
+`admissible_max_square` and `measurement_lease` fields and the
+`measurement_lock` command within revision 1 on 2026-12-08.
+Clients refresh their schema copies.
