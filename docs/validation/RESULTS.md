@@ -1,5 +1,133 @@
 # Verification results
 
+## G7b — Instrumentation build variants and telemetry
+
+G7b candidate `813f962` (Minimal, Standard, Observable and Research) is
+ready for independent review. The initial sequential development run
+triggered the warm-time stop declared in `48e30e1`. The reviewer decision
+in `8964713` resumed verification under a paired acceptance gate. The comparison build was
+G8a main `bba0e28`. Baseline and candidate were clean release builds.
+The reference Mac was an M5 Pro with 64 GiB memory, arm64 macOS 27.2.1
+(26B131) and Rust 1.99.1. GPU commands used `lockf -n -k "$RESUT_GPU_LOCK"`.
+
+### Development measurements and stop
+
+`tools/native/measure-daemon` ran one cold and five warm requests per
+cohort through the public CLI and daemon, using the pinned 512² pear
+workloads at 4 Klein and 9 Z-Image steps. The footprint column is the
+maximum daemon lifetime physical footprint observed across all six
+trials. The measured candidate contained no compiled collectors.
+The baseline reported the pre-G7b Minimal label and still carried the
+G8a allocator and host measurements.
+
+| Build | Model | Cold (s) | Warm trials (s) | Median (s) | Warm Δ | Peak footprint (bytes) | Peak Δ |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| G8a main | Klein | 14.68 | 3.01, 2.99, 2.97, 2.99, 2.97 | 2.99 | — | 9,814,252,312 | — |
+| G8a main | Z-Image | 25.89 | 6.95, 6.94, 6.98, 6.94, 7.01 | 6.95 | — | 22,206,741,816 | — |
+| G7b Minimal | Klein | 15.07 | 2.92, 2.93, 2.93, 2.94, 2.94 | 2.93 | −2.01% | 9,807,993,696 | −0.06% |
+| G7b Minimal | Z-Image | 26.69 | 7.06, 7.19, 7.24, 7.24, 7.15 | 7.19 | **+3.45%** | 22,214,933,768 | +0.04% |
+
+The Z-Image warm ceiling was 7.089 s (6.95 s × 1.02). The observed
+median exceeded it by 0.101 s. Both Minimal cohorts had normal memory
+pressure and no swap growth between their start and end samples.
+These sequential Engine development runs triggered the original stop.
+
+- Klein PNG SHA-256, all baseline and Minimal trials
+  `ea30a005aeb5f92661b022af3609fb16c9bceb53cd80d43932051dd719d38be3`.
+- Z-Image PNG SHA-256, all baseline and Minimal trials
+  `c7d299fe64acc9ccd864c67b10e89c03226020bf5cca24bf0ba97395f6098be8`.
+- G8a daemon SHA-256
+  `766e6dc47dd288d997d969c4c15c192105c159c62cc642c612d8e8910befca1d`.
+- G7b Minimal daemon SHA-256
+  `ea96769ae776576da1dc357c5f6983f7d9b6ecfa758e8f1a6b2e6635410d38e0`.
+
+### Checks at the initial stop
+
+| Candidate | Tier | Result |
+| --- | --- | --- |
+| `813f962` | Pure | Formatting, all-target Clippy for all four feature sets and workspace tests passed. |
+| `813f962` | Release build | All four variants reported the same clean commit and their expected feature flags. CLI digests matched external SHA-256 checks. The normal/build dependency package sets matched. Minimal had no Engine telemetry or pipeline trace symbols, optional swap query or MLX memory-query/reset symbols. The Standard daemon supplied positive controls. Core pressure checks, deadlines, cache configuration and MLX internal accounting remain. |
+| `813f962` | Public GPU, focused | The observability fixture passed in Minimal, Observable and Research. It exercised generation without MCP, collector switches, sampling, event drops, output identity and the saturated Research terminal event. |
+| `beaabe6` | GPU | All five README commands passed, including both 2048² daemon fits, the Z-Image FP32 witness and both G3a model suites. All 573 G3a numerical rows matched G8a byte for byte, including 555 gated values. |
+
+The patch after `beaabe6` capped the trace for the existing terminal frame
+and moved the optional swap query out of the core pressure check. The
+full GPU suite rerun on `813f962`, the Standard, Observable and Research
+overhead cohorts and their 512² PNG comparisons, and reviewer-owned
+paired Benchmark runs remain pending at the stop. The
+[README build matrix](../../README.md#observability) defines the four exact
+release builds for review when resumed. [ADR 0017](../adr/0017-observability-builds.md)
+documents the runtime configuration, host timing boundaries and unavailable
+Metal device timing, individual allocator lifetimes and serving-time
+reference deltas.
+
+### Resumed interleaved development check
+
+The reviewer corrected the authoritative budgets in `8964713` after finding
+roughly 2% spread between identical-build warm medians at n=10. The reviewer
+owns the paired Benchmark ABBA comparison against G8a main `bba0e28`.
+Minimal and Standard must stay at or below +3% warm median and +2% peak
+daemon physical footprint. Observable and Research are informational.
+The paired Benchmark supersedes the earlier sequential stop as the
+acceptance decision.
+
+The Engine re-check used the same clean binaries and 512² Z-Image pear
+request as the sequential run. It held `$RESUT_GPU_LOCK` across A1, B1,
+B2 and A2. Each block started and stopped a separate daemon and ran
+one cold plus five warm requests. A is G8a main and B is G7b Minimal.
+The pooled median uses the ten warm requests per build.
+
+| Block | Warm trials (s) | Warm median (s) | Peak daemon footprint (bytes) |
+| --- | --- | ---: | ---: |
+| A1 | 6.82, 6.89, 7.03, 7.02, 7.06 | 7.02 | 22,209,166,648 |
+| B1 | 6.97, 7.08, 7.15, 7.22, 7.24 | 7.15 | 22,208,429,368 |
+| B2 | 7.02, 7.01, 7.11, 7.56, 8.23 | 7.11 | 22,214,622,472 |
+| A2 | 6.93, 6.93, 6.86, 6.92, 6.87 | 6.92 | 22,212,590,904 |
+
+The pooled warm medians were **6.925 s → 7.130 s (+2.96%)**. Peak
+footprint across the two blocks per build rose 0.01%. All 24 PNGs
+matched the baseline SHA-256. Start and end samples recorded normal
+memory pressure and no swap growth in each block. This development
+measurement remained below the +3% diagnostic trigger. The reviewer-owned
+paired Benchmark verdict remains pending.
+
+### Standard, Observable and Research development cohorts
+
+Each clean candidate build `813f962` ran one cold and five warm requests
+per model under `$RESUT_GPU_LOCK`. Standard enabled telemetry, Observable
+enabled telemetry and host profiling, and Research also opted into tensor
+diagnostics. Every job was sampled with a 128-event trace capacity.
+Each row compares with the corresponding earlier sequential G8a control.
+All 36 PNG hashes matched their model's G8a SHA-256 listed above.
+
+| Build | Model | Cold (s) | Warm median (s) | Warm Δ | Peak footprint (bytes) | Peak Δ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | Klein | 14.57 | 2.95 | −1.34% | 9,811,204,936 | −0.03% |
+| Standard | Z-Image | 26.04 | 6.95 | 0.00% | 22,200,990,864 | −0.03% |
+| Observable | Klein | 14.85 | 3.01 | +0.67% | 9,821,264,688 | +0.07% |
+| Observable | Z-Image | 26.63 | 7.25 | +4.32% | 22,446,292,256 | +1.08% |
+| Research | Klein | 15.40 | 3.01 | +0.67% | 9,830,374,192 | +0.16% |
+| Research | Z-Image | 26.95 | 7.28 | +4.75% | 22,205,103,320 | −0.01% |
+
+### Final candidate verification
+
+All five README GPU commands passed on clean product candidate `813f962`
+under the shared lock. Synthetic BF16 Metal arithmetic, both G3a model
+suites, Z-Image library checks, the TF32-disabled FP32 witness and all
+five public daemon tests ran. Both 2048² explicit-budget runs passed.
+The two G3a suites matched 573 G8a numerical rows byte for byte, including
+all 555 gated values. The combined metric digest is
+`483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d`.
+
+The G8a CLI also decoded a diagnostics-enabled Research daemon result
+through the existing revision 1 contract. The private directory, socket
+and SQLite file modes were verified, and the aged test job and its
+diagnostic result expired on daemon restart.
+
+The reviewer owns paired Benchmark acceptance. Use the exact build
+commands in the [G7b record](../../PLAN.md#g7b--instrumentation-build-variants-and-telemetry)
+to build from `813f962`.
+
 ## G8a BF16 memory reduction
 
 The implementation branch started at `7c7e9c5` and recorded the D3

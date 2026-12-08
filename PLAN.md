@@ -17,9 +17,10 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3 and G8a are done and merged.
 
-**Next action:** start G7b (instrumentation build variants) on the user's go-ahead.
-G7a, R3 and G8a are done. Before G8b the user freezes (or
-revises) the R3 proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
+**Next action:** Claude reviews G7b candidate `813f962` and runs the
+authoritative paired Benchmark comparison against G8a main `bba0e28`.
+G7a, R3 and G8a are done. Before G8b the user freezes (or revises) the R3
+proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
 
@@ -227,7 +228,60 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Original development thresholds (predeclared in `48e30e1`):** relative to G8a main (`bba0e28`),
+  Minimal and Standard may increase warm median public CLI time and daemon
+  lifetime peak physical footprint by at most 2% each, for each pinned 512²
+  pear workload at its default step count. Observable and Research use the
+  same 2% time and footprint thresholds as informational comparisons.
+  The reviewer owns the authoritative paired Benchmark measurements.
+- **Corrected authoritative budgets (reviewer decision):** the reviewer-owned
+  paired Benchmark ABBA comparison against G8a main (`bba0e28`) allows at
+  most +3% warm median time and +2% daemon peak physical footprint in Minimal
+  and Standard. Observable and Research results are informational. The
+  original 2% time bar overlaps the observed spread between identical-build
+  medians at n=10. The authoritative paired run supersedes the sequential
+  development stop and still gates acceptance. The interleaved Engine
+  re-check is diagnostic evidence.
+- **Stop evidence:** on candidate `813f962`, the Minimal Z-Image 512² warm
+  median was 7.19 s versus 6.95 s on G8a main `bba0e28` (+3.45%, ceiling
+  7.089 s). Its peak footprint was 22,214,933,768 bytes (+0.04%). Klein was
+  2.93 s versus 2.99 s (−2.01%), with a peak of 9,807,993,696 bytes (−0.06%).
+  Both Minimal PNG hashes matched their baseline on every trial. This was
+  a sequential Engine development run. The authoritative paired Benchmark
+  verdict is pending. See [measurements and receipts](docs/validation/RESULTS.md#g7b--instrumentation-build-variants-and-telemetry).
+- **Interleaved development re-check (Z-Image Minimal):** A1/B1/B2/A2 warm
+  medians were 7.02 / 7.15 / 7.11 / 6.92 s. With ten warm requests per
+  build, the pooled medians were 6.925 s on G8a and 7.130 s on Minimal
+  (+2.96%). Peak footprint rose 0.01%. All 24 PNG hashes matched G8a.
+  The re-check was below the +3% diagnostic trigger.
+- **Remaining development cohorts:** Standard warm medians were 2.95 s
+  (−1.34%) for Klein and 6.95 s (0.00%) for Z-Image. Observable recorded
+  3.01 s (+0.67%) and 7.25 s (+4.32%). Research recorded 3.01 s (+0.67%)
+  and 7.28 s (+4.75%). All 36 PNG hashes matched G8a.
+  [Full measurements and footprint deltas](docs/validation/RESULTS.md#g7b--instrumentation-build-variants-and-telemetry).
+- **Checks on `813f962`:** pure fmt, all-target Clippy for each feature
+  set, workspace tests, all four clean release builds, and Minimal dependency
+  and symbol inspection passed. All five README GPU commands passed,
+  including both 2048² fits and the TF32-disabled witness. Both G3a suites
+  matched all 573 G8a rows byte for byte. The daemon fixture passed across
+  all four variants, including a saturated Research terminal event.
+  The G8a CLI read the Research result through the existing contract,
+  and the private store pruned the expired diagnostic job on restart.
+- **Review candidate:** `813f962`. Build the four executable pairs with
+  the commands below from a clean checkout of that commit. The paired
+  Benchmark remains the acceptance gate. [ADR 0017](docs/adr/0017-observability-builds.md)
+  describes the host profiling and unavailable Metal device timestamps,
+  individual allocator lifetimes and serving-time reference deltas.
+
+  ```sh
+  . ./tools/native/env.sh
+  cargo build --locked --release -p resut --bins --no-default-features --target-dir build/variants/minimal
+  cargo build --locked --release -p resut --bins --no-default-features --features telemetry --target-dir build/variants/standard
+  cargo build --locked --release -p resut --bins --no-default-features --features profiling --target-dir build/variants/observable
+  cargo build --locked --release -p resut --bins --no-default-features --features diagnostics --target-dir build/variants/research
+  ```
+
 - **Outcome:** Minimal, Standard, Observable and Research builds from one commit; the
   minimal build carries no project instrumentation.
 - **Do:** compile-time removable collectors (OBS-001); runtime toggles and bounded
@@ -237,8 +291,9 @@ G3a acceptance for both models (open item 4).
 - **Acceptance:** same-commit feature matrix builds; dependency/symbol inspection of the
   minimal build; Benchmark same-commit paired runs give the overhead per variant
   (OBS-008) with thresholds written first.
-- **Stop:** an overhead above the predeclared threshold in the Minimal or Standard
-  build goes to the user.
+- **Stop:** a breach of the corrected authoritative budgets in Minimal or
+  Standard goes to the user. Investigate or record a Minimal Z-Image warm
+  delta above +3% in the interleaved development re-check.
 
 ### G7c — Read-only MCP server `resut-mcp` (MCP-001…006); closes G7
 

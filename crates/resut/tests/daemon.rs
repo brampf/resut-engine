@@ -74,6 +74,11 @@ impl Fixture {
             .env("RESUT_WAITING_JOBS", "2")
             .env("RESUT_CONNECTIONS", self.connections.to_string())
             .env_remove("RESUT_MEMORY_BUDGET_BYTES")
+            .env_remove("RESUT_TELEMETRY")
+            .env_remove("RESUT_PROFILING")
+            .env_remove("RESUT_DIAGNOSTICS")
+            .env_remove("RESUT_TRACE_CAPACITY")
+            .env_remove("RESUT_TRACE_EVERY")
             .env(
                 "RESUT_MODEL_STORE_ROOT",
                 self.model_store
@@ -343,6 +348,20 @@ fn live_transport_and_endpoint_lifecycle() {
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
     assert_eq!(identity["binary_sha256"], sha);
+    let (variant, features): (&str, &[&str]) = if cfg!(feature = "diagnostics") {
+        ("research", &["telemetry", "profiling", "diagnostics"])
+    } else if cfg!(feature = "profiling") {
+        ("observable", &["telemetry", "profiling"])
+    } else if cfg!(feature = "telemetry") {
+        ("standard", &["telemetry"])
+    } else {
+        ("minimal", &[])
+    };
+    assert_eq!(identity["variant"], variant);
+    assert_eq!(identity["features"], json!(features));
+    for key in ["variant", "features"] {
+        assert_eq!(identity[key], hello["capabilities"]["engine"][key]);
+    }
     assert_eq!(
         identity["git_commit"],
         hello["capabilities"]["engine"]["git_commit"]
@@ -1231,4 +1250,144 @@ fn public_2048(workload: &str, budget: u64) {
     valid_png(&fixture, &result, 2048);
     fixture.stop();
     host_memory("After 2048 job and daemon stop");
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
+fn public_observability_variants() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let fixture = Fixture::new(true);
+    let pear = fixture.request("observed.json", json!({"steps":1}), 256, 256);
+    fixture.start();
+    let default = fixture.wait(&fixture.detach(&pear), 0);
+    fixture.stop();
+    let hash = &default["outcome"]["outputs"][0]["sha256"];
+    assert!(hash.is_string());
+
+    if !cfg!(feature = "telemetry") {
+        assert!(default["outcome"].get("measurements").is_none());
+        return;
+    }
+    for stage in [
+        "queue",
+        "run",
+        "model_load",
+        "text_encoder",
+        "denoising_step_01",
+        "vae",
+        "pixels",
+        "png",
+    ] {
+        let timing = default["outcome"]["measurements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["metric"] == "stage_duration_ns" && m["stage"] == stage)
+            .unwrap();
+        assert_eq!(timing["unit"], "nanoseconds");
+        assert_eq!(timing["observation"]["method"]["clock"], "host_monotonic");
+        assert!(timing["observation"]["value"].as_f64().unwrap() > 0.0);
+    }
+    let measurements = default["outcome"]["measurements"].as_array().unwrap();
+    assert!(
+        measurements
+            .iter()
+            .all(|m| m["source"] != "mlx_tensor_metadata")
+    );
+    assert_eq!(metric(&default, "collector_dropped_events"), 0.0);
+    assert_eq!(metric(&default, "collector_failures"), 0.0);
+    if cfg!(feature = "profiling") {
+        assert!(
+            measurements
+                .iter()
+                .any(|m| m["metric"] == "operation_elapsed_ns")
+        );
+        assert!(
+            measurements
+                .iter()
+                .any(|m| m["metric"] == "residency_no_other_model")
+        );
+        assert!(
+            measurements
+                .iter()
+                .any(|m| m["metric"] == "kernel_device_duration_ns"
+                    && m["observation"]["availability"] == "unavailable")
+        );
+    }
+
+    let start = fixture
+        .cli(&["start", "--json"])
+        .env("RESUT_TRACE_CAPACITY", "1")
+        .env("RESUT_TRACE_EVERY", "2")
+        .output()
+        .unwrap();
+    expect_status(&start, 0, &["start"]);
+    let sampled = fixture.wait(&fixture.detach(&pear), 0);
+    let skipped = fixture.wait(&fixture.detach(&pear), 0);
+    assert!(metric(&sampled, "collector_dropped_events") > 0.0);
+    assert!(skipped["outcome"].get("measurements").is_none());
+    fixture.stop();
+
+    let start = fixture
+        .cli(&["start", "--json"])
+        .env("RESUT_TELEMETRY", "0")
+        .env("RESUT_PROFILING", "0")
+        .env(
+            "RESUT_DIAGNOSTICS",
+            if cfg!(feature = "diagnostics") {
+                "1"
+            } else {
+                "0"
+            },
+        )
+        .output()
+        .unwrap();
+    expect_status(&start, 0, &["start"]);
+    let toggled = fixture.wait(&fixture.detach(&pear), 0);
+    if cfg!(feature = "diagnostics") {
+        let saturated = fixture.request("saturated.json", json!({"steps":20}), 256, 256);
+        let events = fixture.output(
+            &[
+                "generate",
+                "--request",
+                saturated.to_str().unwrap(),
+                "--events",
+                "jsonl",
+            ],
+            0,
+        );
+        let terminal = events
+            .stdout
+            .split(|byte| *byte == b'\n')
+            .rfind(|line| !line.is_empty())
+            .unwrap();
+        let terminal: Value = serde_json::from_slice(terminal).unwrap();
+        check(&terminal, "job-event");
+        let result = &terminal["event"]["result"];
+        assert!(metric(result, "collector_dropped_events") > 0.0);
+        assert_eq!(result["outcome"]["state"], "succeeded");
+        let measurements = toggled["outcome"]["measurements"].as_array().unwrap();
+        assert!(
+            measurements
+                .iter()
+                .any(|m| m["metric"] == "tensor_dimension_0")
+        );
+        assert!(measurements.iter().any(
+            |m| m["metric"] == "tensor_mean" && m["observation"]["availability"] == "measured"
+        ));
+        assert!(measurements.iter().any(
+            |m| m["metric"] == "tensor_reference_delta" && m["observation"]["value"].is_null()
+        ));
+        assert!(
+            measurements.iter().all(
+                |m| m["metric"] != "stage_duration_ns" && m["metric"] != "operation_elapsed_ns"
+            )
+        );
+    } else {
+        assert!(toggled["outcome"].get("measurements").is_none());
+    }
+    fixture.stop();
+    for result in [sampled, skipped, toggled] {
+        assert_eq!(&result["outcome"]["outputs"][0]["sha256"], hash);
+    }
 }

@@ -8,9 +8,7 @@ use resut_z_image::service as z_image;
 
 pub(super) use resut_model_mlx::{
     Result,
-    service::{
-        CACHE_BYTES, allocator_measurements, allocator_peak, clear_cache, configure, reset_peak,
-    },
+    service::{CACHE_BYTES, clear_cache, configure},
 };
 
 #[derive(Clone, Copy)]
@@ -56,7 +54,10 @@ enum Pipeline {
 #[derive(Default)]
 pub(super) struct Resident {
     pipeline: Option<Pipeline>,
+    #[cfg(feature = "telemetry")]
     pub loads: u64,
+    #[cfg(feature = "profiling")]
+    pub loaded_at: Option<std::time::Instant>,
 }
 
 impl Resident {
@@ -78,7 +79,6 @@ impl Resident {
             Model::ZImage => Pipeline::ZImage(z_image::load(root, checkpoint)?),
         };
         self.pipeline = Some(pipeline);
-        self.loads += 1;
         Ok(())
     }
 
@@ -87,14 +87,25 @@ impl Resident {
         request: &GenerationRequest,
         settings: &EffectiveSettings,
         checkpoint: impl FnMut(ProgressUpdate<'static>) -> Result<()>,
+        #[cfg(feature = "telemetry")] trace: Option<&mut resut_model_mlx::telemetry::Trace>,
     ) -> Result<Vec<u8>> {
         match self.pipeline.as_ref() {
-            Some(Pipeline::Flux(pipeline)) => {
-                flux::generate(pipeline, request, settings, checkpoint)
-            }
-            Some(Pipeline::ZImage(pipeline)) => {
-                z_image::generate(pipeline, request, settings, checkpoint)
-            }
+            Some(Pipeline::Flux(pipeline)) => flux::generate(
+                pipeline,
+                request,
+                settings,
+                checkpoint,
+                #[cfg(feature = "telemetry")]
+                trace,
+            ),
+            Some(Pipeline::ZImage(pipeline)) => z_image::generate(
+                pipeline,
+                request,
+                settings,
+                checkpoint,
+                #[cfg(feature = "telemetry")]
+                trace,
+            ),
             None => Err(io::Error::other("requested model is not resident").into()),
         }
     }
