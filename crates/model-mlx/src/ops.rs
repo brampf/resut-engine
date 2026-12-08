@@ -7,6 +7,10 @@ use crate::{Result, invalid};
 pub struct Weights(HashMap<String, Array>);
 
 impl Weights {
+    pub fn from_named_arrays(tensors: HashMap<String, Array>) -> Self {
+        Self(tensors)
+    }
+
     pub fn load(root: &Path, assets: &[&str], roles: &str, dtype: Dtype) -> Result<Self> {
         let mut weights = HashMap::new();
         for asset in assets {

@@ -12,6 +12,8 @@ pub use resut_model_mlx::Result;
 use resut_model_mlx::invalid;
 
 mod denoiser;
+#[allow(unsafe_code)]
+mod mapped;
 mod text;
 mod vae;
 
@@ -20,6 +22,10 @@ use ops::Weights;
 use std::path::Path;
 
 const ROLES: &str = include_str!("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv");
+const TEXT_ASSETS: &[&str] = &[
+    "text_encoder/model-00001-of-00002.safetensors",
+    "text_encoder/model-00002-of-00002.safetensors",
+];
 
 pub use denoiser::DenoiserInput;
 
@@ -60,17 +66,14 @@ impl Pipeline {
     pub fn from_verified_store(root: &Path) -> Result<Self> {
         let entry = resut_model_store::pinned_entry_path(root);
         let converted = entry.join("converted");
+        let tokenizer = PromptTokenizer::load(&entry.join("original/tokenizer/tokenizer.json"))?;
+        let text = match resut_model_store::open_klein_text_weights(root)? {
+            Some(shards) => mapped::load(&shards)?,
+            None => Weights::load(&converted, TEXT_ASSETS, ROLES, Dtype::Bfloat16)?,
+        };
         Ok(Self {
-            tokenizer: PromptTokenizer::load(&entry.join("original/tokenizer/tokenizer.json"))?,
-            text: Weights::load(
-                &converted,
-                &[
-                    "text_encoder/model-00001-of-00002.safetensors",
-                    "text_encoder/model-00002-of-00002.safetensors",
-                ],
-                ROLES,
-                Dtype::Bfloat16,
-            )?,
+            tokenizer,
+            text,
             transformer: Weights::load(
                 &converted,
                 &["transformer/diffusion_pytorch_model.safetensors"],

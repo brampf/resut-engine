@@ -1,0 +1,161 @@
+//! Map sealed BF16 tensors as MLX views of read-only file pages.
+use std::{
+    collections::HashMap,
+    ffi::c_void,
+    fs::File,
+    io,
+    os::fd::AsRawFd,
+    ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use mlx_rs::{Array, Device, with_device};
+use resut_model_store::{Bf16Shard, Bf16TensorRange};
+
+use crate::{Result, invalid, ops::Weights};
+
+pub(crate) fn load(shards: &[Bf16Shard]) -> Result<Weights> {
+    let mut weights = HashMap::new();
+    for shard in shards {
+        for range in shard.tensors() {
+            let tensor = tensor(shard.file(), range)?;
+            if weights.insert(range.name.clone(), tensor).is_some() {
+                return Err(invalid(format!("duplicate coefficient {}", range.name)));
+            }
+        }
+    }
+    Ok(Weights::from_named_arrays(weights))
+}
+
+fn tensor(file: &File, range: &Bf16TensorRange) -> Result<Array> {
+    with_device(Device::cpu(), || map_tensor(file, range))
+}
+
+fn map_tensor(file: &File, range: &Bf16TensorRange) -> Result<Array> {
+    // SAFETY: sysconf has no pointer arguments.
+    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })?;
+    if page == 0 {
+        return Err(invalid("system page size is zero"));
+    }
+    let skip = range.start % page;
+    let offset = libc::off_t::try_from(range.start - skip)?;
+    let len = usize::try_from(range.len + skip)?;
+    let base_shape = [i32::try_from(len / 2)?];
+    let mut stride = 1_i64;
+    let mut strides = vec![0; range.shape.len()];
+    for (&dim, axis_stride) in range.shape.iter().zip(&mut strides).rev() {
+        *axis_stride = stride;
+        stride *= i64::from(dim);
+    }
+
+    // SAFETY: the sealed shard is open read-only, offset is page-aligned,
+    // and its validated header bounds the mapping within the file.
+    let address = unsafe {
+        libc::mmap(
+            ptr::null_mut(),
+            len,
+            libc::PROT_READ,
+            libc::MAP_PRIVATE,
+            file.as_raw_fd(),
+            offset,
+        )
+    };
+    if address == libc::MAP_FAILED {
+        return Err(io::Error::last_os_error().into());
+    }
+    let released = Arc::new(AtomicBool::new(false));
+    let payload = Box::into_raw(Box::new(Mapping {
+        address,
+        len,
+        released: Arc::clone(&released),
+    }))
+    .cast::<c_void>();
+
+    // SAFETY: the page-aligned base covers base_shape BF16 elements.
+    // MLX owns payload after successful construction and invokes release
+    // after the last array or view using the mapping is released.
+    let handle = unsafe {
+        mlx_sys::mlx_array_new_data_managed_payload(
+            address,
+            base_shape.as_ptr(),
+            1,
+            mlx_sys::mlx_dtype__MLX_BFLOAT16,
+            payload,
+            Some(release),
+        )
+    };
+    if handle.ctx.is_null() {
+        if !released.load(Ordering::Acquire) {
+            // SAFETY: no handle retained the payload on this failure.
+            unsafe { release(payload) };
+        }
+        return Err(invalid("MLX could not map the BF16 weight"));
+    }
+    // SAFETY: handle is a valid, independently owned MLX array handle.
+    let base = unsafe { Array::from_ptr(handle) };
+    Ok(base.as_strided(
+        range.shape.as_slice(),
+        strides.as_slice(),
+        (skip / 2) as usize,
+    )?)
+}
+
+struct Mapping {
+    address: *mut c_void,
+    len: usize,
+    released: Arc<AtomicBool>,
+}
+
+unsafe extern "C" fn release(payload: *mut c_void) {
+    // SAFETY: MLX passes back the unique boxed payload. The mapping remains
+    // valid until this callback, including while any lazy views hold it.
+    let mapping = unsafe { Box::from_raw(payload.cast::<Mapping>()) };
+    mapping.released.store(true, Ordering::Release);
+    // SAFETY: this is the original mmap address and length, released once.
+    unsafe { libc::munmap(mapping.address, mapping.len) };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Seek, SeekFrom, Write};
+
+    use super::*;
+
+    #[test]
+    fn bf16_view_preserves_bits_and_lives_past_the_shard_handle() {
+        // SAFETY: sysconf has no pointer arguments.
+        let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap();
+        let start = page + 18;
+        let bits = [0x3f80_u16, 0x8000, 0x0001, 0xc010];
+        let mut shard = tempfile::NamedTempFile::new().unwrap();
+        shard.as_file_mut().seek(SeekFrom::Start(start)).unwrap();
+        for value in bits {
+            shard.as_file_mut().write_all(&value.to_le_bytes()).unwrap();
+        }
+        let read_only = File::open(shard.path()).unwrap();
+        let view = tensor(
+            &read_only,
+            &Bf16TensorRange {
+                name: "weights".into(),
+                shape: vec![2, 2],
+                start,
+                len: 8,
+            },
+        )
+        .unwrap();
+        drop(read_only);
+        drop(shard);
+        assert_eq!(view.shape(), &[2, 2]);
+        assert_eq!(
+            view.try_as_slice::<half::bf16>()
+                .unwrap()
+                .iter()
+                .map(|value| value.to_bits())
+                .collect::<Vec<_>>(),
+            bits,
+        );
+    }
+}

@@ -24,7 +24,7 @@ From the checkout root, prepare the documented [native environment](#development
 and build the two sibling executables. Use a single local store containing
 both imported and converted bundles. The reference checkout's verified
 store is `build/g6a-model-store`. Omit the override to use the default store.
-On the shared reference Mac, hold `lockf "$RESUT_GPU_LOCK"`
+On the shared reference Mac, hold `lockf -n -k "$RESUT_GPU_LOCK"`
 around the entire generation sequence, including daemon stop.
 
 ```sh
@@ -64,6 +64,28 @@ blocking `generate` with `/usr/bin/time -p` for elapsed CLI time and sample
 the `resutd` process separately for system memory. The result's MLX
 high-water mark measures the allocator inside that daemon.
 
+For the G8a 512×512 measurements, first load the native build environment.
+Build and run each revision from the checkout root using the same build
+configuration, verified model store, and shared GPU lock.
+
+```sh
+. ./tools/native/env.sh
+cargo build --locked --release -p resut
+lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon z-image
+lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon klein
+```
+
+Each invocation starts a fresh daemon with the default admission budget.
+It runs the pear fixture once cold and five times warm, at four steps for
+Klein and the default nine steps for Z-Image. The JSON lines report blocking CLI
+wall time in seconds, the output PNG hash, the daemon lifetime maximum
+physical footprint, and the separate job-scoped MLX allocator counters.
+Use the median of the five warm times. The cold footprint includes startup
+and loading. Later footprint readings are cumulative across jobs in the
+same daemon. The footprint probe queries Darwin's
+`ri_lifetime_max_phys_footprint` for the process serving the isolated socket.
+The `-k` flag preserves the shared lock file after release. Without it, lock ordering and inode identity are not guaranteed. The `-n` flag requires an existing lock file.
+
 `generate --detach --json` returns the job ID immediately.
 `job list --json`, `job status ID --json`, `job wait ID --json` and
 `job cancel ID --json` work across CLI processes. Use `--events jsonl` on
@@ -84,6 +106,9 @@ request. The daemon keeps the other resident model when its full weights
 and the requested peak fit together, or unloads it before allocating
 for the next job. If the requested job exceeds the budget on its own,
 the daemon refuses admission before creating a job.
+Klein maps the sealed BF16 text-encoder weights read-only from the verified
+store. The admission planner still charges the full weight bytes.
+[File-backed weight decision](docs/adr/0016-klein-file-backed-weights.md).
 Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
 plan. Zero means no square is admissible. The `width` and `height` ranges
@@ -216,12 +241,12 @@ including its manifest and original BF16 and FP32 tensors.
 
 ```sh
 export RESUT_GPU_TESTS=1
-resut_gpu_lock="${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
-lockf "$resut_gpu_lock" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
-lockf "$resut_gpu_lock" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
-lockf "$resut_gpu_lock" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
-lockf "$resut_gpu_lock" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
-lockf "$resut_gpu_lock" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
+: "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
+lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
 ```
 
 ## License

@@ -37,3 +37,8 @@
   Jobs can run while a measurement lease is held.
 - Added `admissible_max_square` to live model capabilities, computed
   by the memory admission planner.
+- Added a reference Mac measurement procedure for BF16 generation through
+  the CLI, including daemon lifetime peak footprint and job MLX counters.
+- Mapped the sealed FLUX.2 Klein BF16 text-encoder weights read-only to reduce
+  daemon physical footprint while preserving full admission accounting.
+  Reduced the shared allocator cache allowance to 384 MiB.

@@ -877,3 +877,62 @@ updated handoff has these hashes.
 | --- | --- |
 | `schemas/v2/evidence-bundle.schema.json` | `8d47a7dd41e77cd5ad85d39a235625bf04c7dcfdf23266c9274fb409b210e000` |
 | `tests/fixtures/contracts/evidence/revision-2.json` | `21ff3a511183838ff073c2e3e1d964b7c4cbd0e6121163f2eb5c59b33c521df5` |
+
+## 2026-12-08 — G8a implementation session
+
+- **Session ID.** `g8a-implementation-2026-12-08`.
+- **Role and scope.** IMPLEMENTATION for G8a on `m/g8a-memory` from
+  `7c7e9c5`. The user authorized unsandboxed access for Metal work under
+  `$RESUT_GPU_LOCK`. The shared file was absent, so GPU work is pending.
+- **Inputs.** User assignment, AGENTS.md, README, PLAN, relevant Engine
+  requirements and ADRs, Engine code and tests, project/Rust/Cargo skills,
+  the two Engine pear request fixtures, the frozen G3a tolerance file and
+  manifest checksums, local macOS command manuals and compiler diagnostics.
+  The retained model store roots were checked for presence.
+- **Boundary and exposure.** The model stores and G3a handoff remained
+  read-only. There were no model downloads or opens of restricted
+  workspaces, other checkouts or third-party source. No accidental
+  restricted exposure was observed.
+- **Outgoing handoff.** The measurement procedure and synthetic verification
+  are recorded in [RESULTS](../validation/RESULTS.md#g8a-bf16-memory-reduction).
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| Frozen `docs/validation/tolerances.toml` | `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| `tests/fixtures/g5c/pear.json` | `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` |
+| `tests/fixtures/g6c/pear-z-image.json` | `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a` |
+| `tools/native/measure-daemon` | `1643e9950c3a81464afb62a91ccc5c3bf78c7e6acf7f54aeb14a9ff4ea0df64c` |
+| `tools/native/daemon-footprint.c` | `9a1d601630d642935f93d6dcf59f2153193b6248a17144f2197fc5fe051fccc9` |
+
+### Resumed implementation
+
+The coordinator reported restoration of the shared lock. Acquisition used
+`lockf -n -k` for the daemon measurements, synthetic GPU probes and opt-in
+tests. The lock inode matched before and after the measurements and suite.
+The baseline was a clean build of `7c7e9c5`. The checked candidate was
+`03e7353d6767e10903f182877faf2a9dce62e9ca`.
+
+Additional inputs included the sealed converted shards in both retained
+stores, the approved G3a stage and reference tensors from
+`artifacts/g3a/`, local generated MLX API documentation, macOS SDK API
+declarations, and the Engine's baseline and experiment measurements.
+An API search returned unrelated source-result previews. No source pages
+were opened and the previews did not inform the code. The implementation
+used the documented APIs and synthetic Metal and MLX probes. The stores
+stayed read-only and no research workspace or other checkout was used.
+
+Small raw receipts, numerical comparisons and test records are retained
+in ignored `artifacts/g8a/`. The baseline and candidate G3a metric rows
+have the same digest.
+
+| Outgoing handoff | SHA-256 |
+| --- | --- |
+| `tools/native/measure-daemon` after the lock fix | `da54b973f296d1497e70a7b5bd6dbf9314b0115167e654566bb7bf7281f3c797` |
+| `crates/flux/src/mapped.rs` | `84bc283ae460a84b094f6e00ec0ea4bdec89aa076ee685198a12a30831d499ca` |
+| `artifacts/g8a/baseline-klein.jsonl` | `7073c45b18850e9bd5996a2f9fc950f0ab4ecbbf094e57d0a6a8cb64eece98eb` |
+| `artifacts/g8a/baseline-z-image.jsonl` | `6fcc9e5c55f2e8e2cf3309f57cb2ff5018ba0fcfdac8872bf9be2fed6387a4b2` |
+| `artifacts/g8a/candidate-klein.jsonl` | `bf249f40d49ec05952fa008f8f527c292876f9fcb537fcd87be7ac44eb12fd93` |
+| `artifacts/g8a/candidate-z-image.jsonl` | `48acbc77c4f857c332b99bcc720b3fd6b453917335d59399ca6770b18ef5d272` |
+| `artifacts/g8a/g3a-{baseline,candidate}.metrics` | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
+| `artifacts/g8a/daemon.log` | `81d28559a166c05d15e9ba29f90aa4ed61311d558a8619afd395b62fb56e1199` |

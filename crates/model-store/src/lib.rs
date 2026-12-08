@@ -15,7 +15,8 @@ use resut_contracts::{
 
 pub const MODEL: &str = catalog::FLUX.model;
 pub const REVISION: &str = catalog::FLUX.revision;
-pub use store::ReadLease;
+pub use safetensors::{Bf16Shard, Bf16TensorRange};
+pub use store::{ReadLease, open_klein_text_weights};
 
 type Result<T> = std::result::Result<T, Failure>;
 

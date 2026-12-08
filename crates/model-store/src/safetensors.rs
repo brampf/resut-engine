@@ -4,6 +4,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, Read, Write},
+    os::unix::fs::PermissionsExt,
 };
 
 use resut_contracts::{DType, Sha256, json::decode_object};
@@ -222,6 +223,65 @@ impl Header {
         let aligned = (8 + json.len()).next_multiple_of(64);
         json.resize(aligned - 8, b' ');
         json
+    }
+}
+
+/// A read-only shard opened from the sealed store and checked against its catalog.
+pub struct Bf16Shard {
+    file: File,
+    tensors: Vec<Bf16TensorRange>,
+}
+
+pub struct Bf16TensorRange {
+    pub name: String,
+    pub shape: Vec<i32>,
+    pub start: u64,
+    pub len: u64,
+}
+
+impl Bf16Shard {
+    pub(crate) fn open(mut file: File, asset: &Asset) -> Result<Option<Self>> {
+        let metadata = file
+            .metadata()
+            .map_err(|error| asset_error(&asset.path, error))?;
+        if metadata.permissions().mode() & 0o7777 != 0o400 {
+            return Ok(None);
+        }
+        let header = Header::read(&mut file, metadata.len(), asset, true)?;
+        let payload = 8 + header.json.len() as u64;
+        let tensors = header
+            .tensors
+            .into_iter()
+            .map(|tensor| {
+                let start = payload + tensor.header.data_offsets[0];
+                if tensor.header.dtype != StoredDType::Bf16 || !start.is_multiple_of(2) {
+                    return Err(Failure::integrity(&asset.path, "invalid mapped BF16 range"));
+                }
+                let len = tensor.bytes();
+                let shape = tensor
+                    .header
+                    .shape
+                    .into_iter()
+                    .map(i32::try_from)
+                    .collect::<std::result::Result<_, _>>()
+                    .map_err(|error| Failure::integrity(&asset.path, error))?;
+                Ok(Bf16TensorRange {
+                    name: tensor.name,
+                    shape,
+                    start,
+                    len,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(Some(Self { file, tensors }))
+    }
+
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+
+    pub fn tensors(&self) -> &[Bf16TensorRange] {
+        &self.tensors
     }
 }
 

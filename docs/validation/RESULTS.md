@@ -1,5 +1,166 @@
 # Verification results
 
+## G8a BF16 memory reduction
+
+The implementation branch started at `7c7e9c5` and recorded the D3
+thresholds in `1ed1e86`. The [measurement procedure](../../README.md#generate-the-pear-workload-through-the-cli)
+is in `c64c559`. It samples the daemon lifetime physical footprint and
+the job's MLX counters separately. The cohort has one cold job and five
+warm jobs on the reference Mac (M5 Pro, 64 GiB, arm64 macOS 27.2.1
+build 26B131, Rust 1.99.1).
+
+| Tier | Command or check | Result |
+| --- | --- | --- |
+| Build | `. ./tools/native/env.sh`, `cargo build --locked --release -p resut` | Passed on `7c7e9c5` product code. |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed on the same product code. |
+| Measurement tooling | `sh -n tools/native/measure-daemon`, strict C17 compiler checks, mock CLI and local synthetic Unix peer | Passed. The mock produced a build row and six trial rows and exercised Darwin's lifetime footprint query. |
+| GPU baseline | `lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon MODEL build/g8a-baseline` | Both cohorts completed after restoration of the shared lock. The lock identity stayed constant. |
+
+### Baseline on `7c7e9c5`
+
+Built from a clean detached checkout with the release command above. Copied
+the siblings `resut` and `resutd` into `build/g8a-baseline` and switched
+back to the milestone branch to run the measurement script. Both receipts
+reported `7c7e9c5` and `dirty=false`. Each cohort returned the same PNG SHA-256
+on all six requests. The physical-footprint high-water mark was reached
+in the cold request for both models. Byte counters are exact.
+
+| Model, workload | Cold time (s) | Warm times (s) | Median (s) | Lifetime footprint (bytes) | MLX load peak / job peak (bytes) | MLX end active / cache (bytes) | Estimated peak (bytes) |
+| --- | ---: | --- | ---: | ---: | --- | --- | ---: |
+| Z-Image, 512², 9 steps | 27.39 | 7.81, 7.60, 7.61, 7.66, 7.65 | 7.65 | 22,509,894,896 | 20,252,043,398 / 22,628,068,758 | 20,252,043,398 / 536,870,912 | 25,557,913,030 |
+| Klein, 512², 4 steps | 14.17 | 3.32, 3.52, 3.36, 3.41, 3.54 | 3.41 | 16,341,363,752 | 14,078,506,566 / 16,462,658,390 | 14,078,506,566 / 536,870,912 | 18,310,629,830 |
+
+- Z-Image pear PNG SHA-256 `c7d299fe64acc9ccd864c67b10e89c03226020bf5cca24bf0ba97395f6098be8`.
+- Klein pear PNG SHA-256 `ea30a005aeb5f92661b022af3609fb16c9bceb53cd80d43932051dd719d38be3`.
+
+The Benchmark build-versus-build comparison belongs to the reviewer.
+
+### Peak attribution and trials
+
+Temporary probes logged MLX active bytes, interval peak and cache after
+the cold load and each evaluated text, denoiser, scheduler, VAE and PNG
+boundary. The probe reset the counter between intervals and reproduced
+the baseline PNG. These interval counters are diagnostic.
+
+| Phase | Maximum MLX interval peak (bytes) | Maximum end active (bytes) |
+| --- | ---: | ---: |
+| Weight load | 14,078,506,566 | 14,078,506,566 |
+| Text encoder | 14,294,384,208 | 14,094,497,350 |
+| Denoiser | 14,956,045,910 | 14,103,959,120 |
+| Scheduler | 14,089,254,474 | 14,089,254,474 |
+| VAE | 16,462,658,390 | 14,155,845,958 |
+| PNG | 14,088,730,198 | 14,078,768,710 |
+
+Klein materialized about 5.80 GiB of text weights, 7.22 GiB of denoiser
+weights and 0.09 GiB of VAE weights. The 2.22 GiB above the cold weight
+allocation peaked inside VAE decode. Denoising and PNG conversion
+released their large intermediates by their stage boundaries. Removing
+all VAE workspace would still leave 13.11 GiB of anonymous weights.
+
+| Hypothesis | Observed result | Decision |
+| --- | --- | --- |
+| Disable the allocator cache | Klein peak 15,532,763,960 bytes (14.47 GiB). Cold 13.91 s, warm median 3.24 s. End cache zero, MLX peak and PNG hash unchanged. | Reverted. The footprint exceeds D3. |
+| Map the text encoder's weights from the existing files | A synthetic 128 MiB Metal buffer used a read-only mapping. Touching the pages and creating the buffer increased process footprint by 81,016 bytes, and copying through Metal increased it by 50,430,096 bytes over the starting footprint. The pinned MLX managed-array constructor separately reused the mapped pointer and read an offset view on the GPU. | Proceeded to Klein mapping, leaving the cache at 512 MiB. |
+| Map Klein text weights with a prototype loader | Peak 9,896,795,000 bytes (9.22 GiB). Cold 13.91 s, warm median 3.34 s. All six PNG hashes matched the baseline. MLX load and job peaks rose by 2,310,592 bytes from the page prefixes. | Kept the storage approach with the store's checked header parser and read-only shard handles. |
+
+The integrated loader initially stopped the G3a harness before numerical
+evaluation because the harness passed a store path containing parent
+components. The harness now resolves the repository root before creating
+that path. The mapped view introduces a weight-loading operation, so both
+frozen suites and admission peaks are re-run. Rotary alignment stays outside
+the candidate to isolate the weight representation change.
+
+The clean mapped build `779d4d8` with the original 512 MiB cache reached
+10,113,457,040 bytes (9.42 GiB) and 3.17 s warm median for Klein. Z-Image's
+PNG and MLX counters were unchanged, and its 7.53 s median met the timing
+bar. Its daemon lifetime peak of 22,518,447,392 bytes exceeded the strict
+Z-Image baseline by 8,552,496 bytes. That build was insufficient for D3.
+The workspace boundary check also caught a store dependency in the shared
+MLX crate. The mapped loader now lives in the Klein adapter, preserving the
+shared crate's model and store independence.
+
+The final trial keeps the mapped weights and lowers the shared cache cap
+by 128 MiB to 384 MiB. It meets both models' footprint and timing targets
+and preserves the default-budget admissible-size boundaries.
+
+### Candidate `03e7353`
+
+The release build reported `dirty=false` for both cohorts. The test machine
+used Xcode 27.2 (27B52) and the existing MLX 0.32.2 via mlx-rs 0.34.0.
+Cold time covers the first generation after starting a new daemon, with the
+OS page cache in its ordinary state. The lifetime peak includes all six jobs.
+End active, cache, job peak and estimate were constant within each cohort.
+Every PNG hash matched
+that model's baseline.
+
+| Model | Cold time (s) | Warm times (s) | Warm median (s) | Cold footprint (bytes) | Lifetime footprint (bytes) | MLX load peak / job peak (bytes) | MLX end active / cache (bytes) | Estimated peak (bytes) |
+| --- | ---: | --- | ---: | ---: | ---: | --- | --- | ---: |
+| Z-Image | 25.72 | 6.84, 6.85, 6.96, 7.11, 7.12 | 6.96 | 22,206,332,168 | 22,218,226,976 | 20,252,043,398 / 22,628,068,758 | 20,252,043,398 / 273,940,624 | 25,423,695,302 |
+| Klein | 14.57 | 2.91, 2.88, 2.87, 2.89, 2.94 | 2.89 | 9,797,557,136 | 9,805,061,032 | 14,080,817,158 / 16,464,968,982 | 14,080,817,158 / 281,804,944 | 18,181,654,982 |
+
+Klein lifetime footprint fell 40.0%, from 15.22 to 9.13 GiB, below the
+11.1 GiB ceiling. Its warm median fell from 3.41 to 2.89 s,
+below the 3.468 s ceiling. Z-Image fell from 20.96 to 20.69 GiB and
+from 7.65 to 6.96 s. For both cohorts every measured MLX peak and
+lifetime footprint fit within the admission estimate.
+
+| Tier | Command or check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 45 passed and 12 opt-ins were ignored. The mapped BF16 regression exercised an unaligned file offset and an array that outlives the source file handle. |
+| Synthetic GPU | README FLUX `--test gpu` opt-in | Metal BF16 matmul and Euler passed. |
+| Model GPU | README FLUX and Z-Image `--test model` opt-in | Both schema 5 acceptances, FLUX store smoke and metric sanity test passed. The two G3a logs matched `7c7e9c5` byte for byte across 573 numerical rows, including 555 gated values. |
+| Model GPU diagnostics | README Z-Image `--lib` opt-in and separate `MLX_ENABLE_TF32=0` FP32 witness | Both default-setting diagnostics, the pure position check and the TF32-disabled FP32 replay passed. |
+| Public model and lifecycle | README release `--test daemon public_` opt-in | All four passed, including admission refusal, single and dual residency, queueing, cancellation, crash recovery and both 2048² jobs. |
+
+The gated rows are 135 trajectory and 120 teacher-forced checks for
+Klein and 150 trajectory and 150 teacher-forced checks for Z-Image.
+The remaining rows are 15 non-gating denoiser metrics and three decoder
+input diagnostics. Exact input checks passed in both builds. The schema
+5 tolerance file retained its recorded SHA-256.
+
+Selected MLX high-water marks from the public daemon suite show the
+admission envelope with the 384 MiB cache allowance and Klein's 5 MiB
+mapping-prefix reserve. Every measurement in the suite was below its
+estimate.
+
+| Model and size | Measured MLX peak (bytes) | Admission estimate (bytes) |
+| --- | ---: | ---: |
+| Klein 256² | 14,990,542,370 | 16,215,574,982 |
+| Klein 256² with Z-Image retained | 35,242,585,768 | 36,467,693,452 |
+| Z-Image 256² with Klein retained | 35,234,754,216 | 37,536,192,396 |
+| Klein 1024² | 23,374,086,432 | 26,045,974,982 |
+| Klein 1536² | 34,955,952,416 | 39,153,174,982 |
+| Z-Image 1536² | 41,115,906,464 | 46,395,215,302 |
+| Klein 2048², 56 GiB budget | 51,211,714,848 | 57,503,254,982 |
+| Z-Image 2048², 61 GiB budget | 57,368,916,384 | 64,745,295,302 |
+
+Default-budget capability maxima stayed at 1888² for Klein and 1680²
+for Z-Image. A Z-Image 1696² request was refused before queueing or
+allocation with a 51,566,415,302-byte solo estimate against a
+51,539,607,552-byte budget. Observed system memory pressure was normal
+at the public suite's check-ins.
+
+For review, build each clean revision in the Engine checkout from the
+pinned native environment. Copy each executable pair before switching
+revisions so the matching `resutd` remains next to its CLI.
+
+```sh
+git switch --detach 7c7e9c5
+. ./tools/native/env.sh
+cargo build --locked --release -p resut
+mkdir -p build/g8a-baseline
+cp build/target/release/resut build/target/release/resutd build/g8a-baseline/
+git switch --detach 03e7353
+. ./tools/native/env.sh
+cargo build --locked --release -p resut
+mkdir -p build/g8a-candidate
+cp build/target/release/resut build/target/release/resutd build/g8a-candidate/
+```
+
+The process-footprint and timing results apply to the pinned 512² pear
+workloads on this reference Mac. The reviewer owns independent Benchmark
+build-versus-build verification.
+
 ## G7a store, evidence and lease interfaces
 
 Candidate `4e5b936cdf01190ea965b2e3e583f39ec414e480` ran on the

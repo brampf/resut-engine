@@ -1,0 +1,62 @@
+#!/bin/sh
+# Run from the checkout root under lockf -n -k "$RESUT_GPU_LOCK".
+set -eu
+
+case "${1:-}" in
+    klein) fixture=tests/fixtures/g5c/pear.json ;;
+    z-image) fixture=tests/fixtures/g6c/pear-z-image.json ;;
+    *) printf 'usage: sh tools/native/measure-daemon {klein|z-image} [bin-dir]\n' >&2; exit 2 ;;
+esac
+bins=${2:-build/target/release}
+cli="$bins/resut"
+test -x "$cli"
+test -x "$bins/resutd"
+test -d build/g6a-model-store
+
+run=$(mktemp -d "$PWD/build/g8a.XXXXXX")
+export RESUT_DATA_ROOT="$run/data" RESUT_RUNTIME_ROOT="$run/run"
+export RESUT_MODEL_STORE_ROOT="$PWD/build/g6a-model-store"
+unset RESUT_MEMORY_BUDGET_BYTES
+
+cleanup() {
+    status=$?
+    trap - EXIT
+    if ! "$cli" stop --json > "$run/stop.json"; then
+        printf 'Daemon stop failed. Run evidence is at %s\n' "$run" >&2
+        exit 1
+    fi
+    if [ "$status" -ne 0 ] && [ -f "$run/data/daemon.log" ]; then
+        cat "$run/data/daemon.log" >&2
+    fi
+    rm -rf -- "$run"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+clang -std=c17 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror \
+    tools/native/daemon-footprint.c -o "$run/footprint"
+jq '.width = 512 | .height = 512' "$fixture" > "$run/request.json"
+"$cli" start --json > "$run/start.json"
+jq -ce --arg model "$1" '.engine | {model: $model, engine: .}' "$run/start.json"
+
+for trial in cold warm1 warm2 warm3 warm4 warm5; do
+    /usr/bin/time -p -o "$run/time" \
+        "$cli" generate --request "$run/request.json" --json > "$run/result.json"
+    peak=$("$run/footprint" "$RESUT_RUNTIME_ROOT/s")
+    jq -ce --arg trial "$trial" --argjson wall_s "$(awk '$1 == "real" {print $2}' "$run/time")" \
+        --argjson footprint "$peak" '
+        .outcome | {
+            trial: $trial,
+            wall_s: $wall_s,
+            lifetime_max_phys_footprint_bytes: $footprint,
+            output_sha256: (.outputs[0].sha256 // error("missing successful output")),
+            measurements: (
+                .measurements
+                | map(select((.metric | startswith("mlx_")) or .metric == "estimated_peak_bytes"))
+                | map({key: .metric, value: .observation.value})
+                | from_entries
+            )
+        }' "$run/result.json"
+done
