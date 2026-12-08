@@ -13,11 +13,12 @@ Feasibility gates G0–G3, research handoffs R1–R2 and development milestones 
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
 one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
-No milestone is open. The next milestones are **proposed** below (G7a–G8c, R3) and
-wait for the user's approval.
+No milestone is open. Milestones G7a–G8c and R3 below were approved by the
+user on 2026-12-08 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
+D3 "≤ MFLUX, no slowdown").
 
-**Next action:** the user approves, amends or rejects the proposal and decides D1–D3.
-Nothing starts before that.
+**Next action:** start G7a (and R3 in parallel) on the user's go-ahead; GPU sessions
+need the user's confirmation.
 
 ## How milestones run
 
@@ -56,7 +57,7 @@ transformer with the all-FP32 run as witness (G3a); `tolerances.toml` schema 4
 user-approved amendments; G6 closed on the user's acceptance of the TF32-disabled
 FP32 residual (R2).
 
-## Proposed milestones G7–G8 (pending user approval, 2026-12-08)
+## Milestones G7–G8 (approved by the user 2026-12-08)
 
 Requirement phases 6–7 (§15): observability, MCP and the published evidence schema
 (G7), then validated quantization and evidence-driven optimization (G8). Release
@@ -73,22 +74,22 @@ previous `main` build as baseline and the candidate as treatment, and attach the
 `compare` verdicts. Any change to kernels, MLX version or op order also re-runs the
 G3a acceptance for both models (open item 4).
 
-### Decisions requested with this plan
+### Decisions (user, 2026-12-08)
 
-- **D1 — 2048 capability versus budget (open item 2, needed before Studio planning).**
+- **D1 — 2048 capability versus budget — decided: add admissible max.**
   *Recommendation:* keep each model's static maximum in capabilities (what the model
   supports) and add an additive field with the largest square size admissible under
   the daemon's current budget and residency, computed by the admission planner.
   Clients then see both and no request is advertised that is always refused.
   Alternatives: lower the advertised maximum to the default-budget limit, or leave
   capabilities unchanged and let clients handle `resource_refused`. Implemented in G7a.
-- **D2 — Order: memory optimization before MCP.** §15 puts MCP (G7) before
+- **D2 — Order: memory optimization before MCP — decided: G7a → G8a → G7b → G7c (approved with the plan).** §15 puts MCP (G7) before
   optimization (G8), and the optimization loop names MCP as the evidence channel.
   The Benchmark already measures the public CLI externally, and memory is the clear
   first target (Engine about 15 GiB vs MFLUX 11.1 GiB at Klein 512² 4 steps, while
   fastest at 3.40 s vs 4.30 s). *Recommendation:* run G8a right after G7a, then G7b/G7c.
   Alternative: strict §15 order (G7a → G7b → G7c → G8a).
-- **D3 — Memory target for G8a (OD-08: targets approved before optimization).**
+- **D3 — Memory target for G8a (OD-08) — decided: ≤ MFLUX, no slowdown.**
   *Recommendation:* Klein 512² 4-step daemon peak footprint at or below MFLUX's
   11.1 GiB, with warm median time not worse than the noise floor (2%) against the
   current 3.40 s, and every frozen G3a bar still passing. The same no-regression
@@ -96,7 +97,7 @@ G3a acceptance for both models (open item 4).
 
 ### G7a — Store, evidence and lease interfaces (Benchmark follow-ups)
 
-- **Status:** proposed · **Role:** Codex implementation session · **Branch:** `m/g7a-interfaces`
+- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7a-interfaces`
 - **Outcome:** smaller store footprint, faster offline listing, and the two Engine-side
   interfaces the Benchmark is waiting for.
 - **Do:**
@@ -123,7 +124,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8a — BF16 memory reduction (evidence-driven)
 
-- **Status:** proposed · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
+- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g8a-memory`
 - **Outcome:** the D3 memory target met without speed regression or numerical change
   beyond frozen bars.
 - **Do:** measure the Z-Image baseline with the Benchmark first; profile where the
@@ -142,7 +143,7 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** proposed · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
 - **Outcome:** Minimal, Standard, Observable and Research builds from one commit; the
   minimal build carries no project instrumentation.
 - **Do:** compile-time removable collectors (OBS-001); runtime toggles and bounded
@@ -157,7 +158,7 @@ G3a acceptance for both models (open item 4).
 
 ### G7c — Read-only MCP server `resut-mcp` (MCP-001…006); closes G7
 
-- **Status:** proposed · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
 - **Outcome:** a separately launched, read-only local MCP process that exposes Engine
   evidence and authorized external bundles.
 - **Do:** pinned MCP protocol revision (REF-16); list/inspect runs, stages and metrics
@@ -173,7 +174,7 @@ G3a acceptance for both models (open item 4).
 
 ### R3 — Quantization reference bars (research, can run in parallel with G7a/G8a)
 
-- **Status:** proposed · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Status:** todo · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
 - **Outcome:** proposed per-stage bars for 8-bit and 4-bit modes of both models, set
   before any Engine quantized candidate is measured (verification strategy §3, MOD-005).
 - **Do:** sanitized description of candidate schemes (group size, scale/zero-point,
@@ -186,7 +187,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** proposed · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
+- **Status:** todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
