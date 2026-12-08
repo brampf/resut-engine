@@ -145,3 +145,26 @@ pub(crate) fn write(
         limit,
     )
 }
+
+/// Lease connections stay open without sending another request. A byte or
+/// write-side close ends the ownership, as does the optional deadline.
+pub(crate) fn wait_for_close(stream: &UnixStream, deadline: Option<Instant>) -> io::Result<()> {
+    match (Timed {
+        stream,
+        deadline,
+        started: true,
+    })
+    .read(&mut [0; 1])
+    {
+        Ok(_) => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}

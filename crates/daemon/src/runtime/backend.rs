@@ -40,10 +40,10 @@ impl Model {
         }
     }
 
-    pub fn activation_bytes(self, settings: &EffectiveSettings) -> u64 {
+    pub fn activation_bytes(self, width: u64, height: u64) -> u64 {
         match self {
-            Self::Flux => flux::activation_bytes(settings),
-            Self::ZImage => z_image::activation_bytes(settings),
+            Self::Flux => flux::activation_bytes(width, height),
+            Self::ZImage => z_image::activation_bytes(width, height),
         }
     }
 }

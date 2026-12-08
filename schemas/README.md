@@ -11,7 +11,7 @@ resolution or Engine imports are needed.
 | Commands and structured errors | [IPC request](v1/ipc-request.schema.json), [IPC response](v1/ipc-response.schema.json), [structured error](v1/structured-error.schema.json) |
 | Generation | [Request](v1/generation-request.schema.json), [submission](v1/job-submission.schema.json), [result](v1/generation-result.schema.json), [event](v1/job-event.schema.json) |
 | State and persistence | [Job snapshot](v1/job-snapshot.schema.json), [job transition](v1/job-transition.schema.json), [model manifest](v1/model-manifest.schema.json), [model transition](v1/model-transition.schema.json), [daemon status](v1/daemon-status.schema.json), [daemon transition](v1/daemon-transition.schema.json) |
-| External evidence | [Evidence bundle](v1/evidence-bundle.schema.json) |
+| External evidence | [Evidence bundle revision 1](v1/evidence-bundle.schema.json) |
 
 Each [fixture file](fixtures/) contains an array of cases for its matching
 schema. Validate each case's `instance` and compare against `valid`.
@@ -26,6 +26,29 @@ the `external-measurements` instance to `bundle.json` and pair it with the
 match the example. Other artifact metadata in the fixtures exercises
 document conformance.
 
+## External evidence
+
+Select the evidence schema using `bundle_revision` before decoding the
+manifest. [Revision 1](v1/evidence-bundle.schema.json) retains the
+original mandatory Engine identity and its [fixtures](fixtures/evidence-bundle.json).
+[Revision 2](v2/evidence-bundle.schema.json) uses the mandatory `producer`
+object. Its `kind: "engine"` case contains `provider` and the standard
+`build` identity, which carries the Engine version. Its `kind: "external"`
+case contains `provider`, `version` and an optional map of SHA-256
+`digests`. Name digests for the identified item, such as `binary` or
+`package`. Report unrecognized revisions as unsupported.
+
+The [revision 2 conformance fixtures](../tests/fixtures/contracts/evidence/revision-2.json)
+contain accepted Engine and external manifests and rejected forms of each.
+Validate each `instance` and compare the result to `valid`. The accepted
+instances also work with the same `outputs/notes.txt` artifact as
+revision 1.
+
+The revision 1 capability and daemon-status documents include G7a's
+optional `admissible_max_square` and `measurement_lease` response fields.
+Consumers that validate with the earlier closed response schemas should
+refresh those schemas to accept these fields.
+
 - [CLI and socket protocol](../docs/adr/0001-local-ipc-and-cli.md)
 - [Local paths and permissions](../docs/adr/0002-paths-and-permissions.md)
 - [Resource limits and deadlines](../docs/adr/0003-runtime-limits.md)
@@ -39,5 +62,6 @@ Rust types and regenerate into the applicable revision directory:
 
 ```sh
 cargo run --locked -p resut-contracts --features schema --example export_schemas -- schemas/v1
+cargo run --locked -p resut-contracts --features schema --example export_schemas -- schemas/v2 2
 cargo test --locked -p resut-contracts
 ```

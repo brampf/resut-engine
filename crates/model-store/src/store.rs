@@ -1,5 +1,6 @@
 use std::{
-    io::{Read, Write},
+    fs::File,
+    io::{self, Read, Write},
     path::Path,
 };
 
@@ -12,8 +13,9 @@ use resut_contracts::{
 use crate::{
     Failure, Result,
     catalog::{BUNDLES, Bundle, Catalog, FORMAT},
-    files::{Deadline, Directory, Source, asset_error},
+    files::{Deadline, Directory, Source, asset_error, clone_unavailable},
     safetensors,
+    verification::{self, Cache},
 };
 
 const MANIFEST: &str = "manifest.json";
@@ -21,10 +23,17 @@ const PENDING_IMPORT: &str = "pending-import";
 const PENDING_CONVERSION: &str = "pending-conversion";
 const PENDING_REMOVE: &str = "pending-remove";
 
-pub(crate) fn execute(root: &Path, catalogs: &[Catalog], command: Command) -> Result<IpcResponse> {
+pub(crate) fn execute(
+    root: &Path,
+    catalogs: &[Catalog],
+    command: Command,
+    cache: Option<&Cache<'_>>,
+) -> Result<IpcResponse> {
     let deadline = Deadline::start();
     let (model, revision) = match &command {
-        Command::ModelList { page } => return list(root, catalogs, page, deadline).map(response),
+        Command::ModelList { page } => {
+            return list(root, catalogs, page, deadline, cache).map(response);
+        }
         Command::ModelInspect { model, revision }
         | Command::ModelImport {
             model, revision, ..
@@ -85,7 +94,8 @@ pub(crate) fn execute(root: &Path, catalogs: &[Catalog], command: Command) -> Re
     let expected = catalog.manifest();
     let reply = match command {
         Command::ModelInspect { .. } => {
-            let (model, manifest) = inspect(entry.as_ref(), catalog, expected, deadline, true)?;
+            let (model, manifest) =
+                inspect_offline(entry.as_ref(), catalog, expected, deadline, cache)?;
             model_reply(model, Some(manifest))
         }
         Command::ModelImport { directory, .. } => {
@@ -146,7 +156,13 @@ fn response(reply: Reply) -> IpcResponse {
     }
 }
 
-fn list(root: &Path, catalogs: &[Catalog], page: &Page, deadline: Deadline) -> Result<Reply> {
+fn list(
+    root: &Path,
+    catalogs: &[Catalog],
+    page: &Page,
+    deadline: Deadline,
+    cache: Option<&Cache<'_>>,
+) -> Result<Reply> {
     let invalid_page = || {
         Failure::new(
             ErrorCode::InvalidInput,
@@ -176,7 +192,8 @@ fn list(root: &Path, catalogs: &[Catalog], page: &Page, deadline: Deadline) -> R
     let mut models = Vec::with_capacity(end - start);
     for catalog in &catalogs[start..end] {
         let entry = open_entry(models_dir.as_ref(), catalog.bundle)?;
-        let (model, _) = inspect(entry.as_ref(), catalog, catalog.manifest(), deadline, true)?;
+        let (model, _) =
+            inspect_offline(entry.as_ref(), catalog, catalog.manifest(), deadline, cache)?;
         models.push(model);
     }
     let next_cursor = (end < catalogs.len())
@@ -194,6 +211,40 @@ fn open_entry(models: Option<&Directory>, bundle: &Bundle) -> Result<Option<Dire
         return pipeline.private_child(bundle.revision);
     }
     Ok(None)
+}
+
+fn inspect_offline(
+    entry: Option<&Directory>,
+    catalog: &Catalog,
+    expected: ModelManifest,
+    deadline: Deadline,
+    cache: Option<&Cache<'_>>,
+) -> Result<(ModelSummary, ModelManifest)> {
+    if let Some(entry) = entry
+        && let Some(cache) = cache
+        && let Some(mut receipt) = cache.open(catalog.bundle.pipeline)
+    {
+        let current = read_verified(entry, catalog, &expected, deadline, false)?;
+        let before = verification::fingerprint(entry, &current)?;
+        if !cache.rehash && verification::matches(&mut receipt, &before) {
+            return Ok((summary(&current, true), current));
+        }
+
+        // An explicitly retried verification must supersede the old receipt
+        // even when hashing fails.
+        let _ = receipt.set_len(0);
+        let verified = read_verified(entry, catalog, &expected, deadline, true)?;
+        let after = verification::fingerprint(entry, &verified)?;
+        if before != after {
+            return Err(Failure::integrity(
+                MANIFEST,
+                "store changed during verification",
+            ));
+        }
+        verification::record(&mut receipt, &after);
+        return Ok((summary(&verified, true), verified));
+    }
+    inspect(entry, catalog, expected, deadline, true)
 }
 
 fn inspect(
@@ -266,13 +317,45 @@ fn import(
         |stage| {
             let original = stage.ensure_private_child("original")?;
             for (asset, mut input) in catalog.assets.iter().zip(inputs) {
-                let (parent, output) = original.create_asset(&asset.path)?;
-                safetensors::import(&mut input, &output, asset, catalog, deadline)?;
-                parent.seal(&output, &asset.path)?;
+                let (parent, name) = original.asset_parent(&asset.path)?;
+                stage_original(
+                    &parent,
+                    name,
+                    &mut input,
+                    asset,
+                    catalog,
+                    deadline,
+                    Directory::clone_asset,
+                )?;
             }
             write_manifest(stage, expected)
         },
     )
+}
+
+fn stage_original(
+    parent: &Directory,
+    name: &str,
+    input: &mut File,
+    asset: &crate::catalog::Asset,
+    catalog: &Catalog,
+    deadline: Deadline,
+    clone: impl FnOnce(&Directory, &File, &str) -> io::Result<File>,
+) -> Result<()> {
+    let output = match clone(parent, input, name) {
+        Ok(mut cloned) => {
+            safetensors::require_size(&cloned, &asset.path, asset.bytes)?;
+            safetensors::import(&mut cloned, io::sink(), asset, catalog, deadline)?;
+            cloned
+        }
+        Err(error) if clone_unavailable(&error) => {
+            let output = parent.create(name)?;
+            safetensors::import(input, &output, asset, catalog, deadline)?;
+            output
+        }
+        Err(error) => return Err(Failure::io(&format!("clone {}", asset.path), error)),
+    };
+    parent.seal(&output, &asset.path)
 }
 
 fn convert(

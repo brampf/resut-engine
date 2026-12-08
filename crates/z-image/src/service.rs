@@ -14,10 +14,10 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     scheduler: "z_image_euler",
 };
 
-pub fn activation_bytes(settings: &EffectiveSettings) -> u64 {
+pub fn activation_bytes(width: u64, height: u64) -> u64 {
     // The reference Mac envelope uses a per-area term and a fixed reserve
     // for caption work, token alignment, and model load overhead.
-    (2 << 30) + 10_000 * settings.width.get() * settings.height.get()
+    (2 << 30) + 10_000 * width * height
 }
 
 pub fn load(root: &std::path::Path, checkpoint: impl FnMut() -> Result<()>) -> Result<Pipeline> {

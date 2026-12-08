@@ -16,8 +16,14 @@ The source is an explicitly supplied local directory. Plain bundles contain
 regular files. For the pinned Hugging Face snapshot layout, the importer
 recognizes exact revision-to-blob and blob-to-Xet link targets from the
 receipt. It opens the corresponding pinned basename beneath separate
-directory descriptors with no-follow semantics. Original payloads are copied
-to independent files and sealed with mode 0400.
+directory descriptors with no-follow semantics. Import attempts
+`fclonefileat` using the open source descriptor and private destination
+directory. APFS clones share blocks copy-on-write and have independent
+inodes. Cross-volume or unsupported clones fall back to streaming a byte
+copy. The importer validates the pinned index and headers, verifies SHA-256
+on both paths, and seals and syncs each original with mode 0400 before
+publication. Source writes and unlinking leave the committed originals
+intact.
 
 ## Store and publication
 
@@ -44,7 +50,8 @@ The store reserves one original bundle and one conversion per revision.
 A retry verifies committed files or reclaims the old stage before writing
 a replacement. `store_bytes` sums committed asset file lengths. Directory
 blocks, manifests and uncommitted stages are outside that count. Artifacts
-occupy approximately 28 GiB for this revision. A kernel write can fail
+account for about 28 GiB of logical lengths for this revision. Physical
+allocation depends on shared APFS blocks. A kernel write can fail
 when space runs out. The corresponding stage remains unpublished.
 Durability measures include file and directory fsync. AT-06 exercises
 process interruption.
@@ -80,8 +87,14 @@ schema. Failures use the revision 1 structured error and exit codes.
 List contains the pinned catalog entry even when the store is empty.
 Inspect shows expected assets, size and license before acquisition. A
 committed import alone has state `absent` and positive `store_bytes`.
-Only a verified conversion is `available`. List and inspect rehash
-committed assets and report a structured error on corruption.
+Only a verified conversion is `available`. Offline list and inspect read
+and validate the manifests on each invocation. A private receipt in the
+Engine data root binds a complete successful verification to the manifest
+and the open files' device, inode, length, nanosecond mtime and ctime, and
+mode. An identity change triggers full verification for the entry.
+`--rehash` always performs full SHA-256 verification. A missing, busy or
+unreadable receipt also falls back to full verification. The daemon
+verifies the entire committed entry before a cold load.
 Repeated import verifies the explicitly selected source and the committed
 store, and repeated conversion verifies and reuses the committed conversion.
 Removal is idempotent and reports the resulting absent state.

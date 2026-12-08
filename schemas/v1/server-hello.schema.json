@@ -344,6 +344,16 @@
     "ModelCapability": {
       "type": "object",
       "properties": {
+        "admissible_max_square": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Count"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "guidance": {
           "anyOf": [
             {

@@ -6,6 +6,7 @@ mod sqlite;
 mod store;
 
 use std::{
+    fs::File,
     io,
     os::unix::net::UnixStream,
     path::Path,
@@ -67,9 +68,40 @@ impl ModelEntry {
 struct State {
     jobs: Jobs,
     phase: DaemonState,
+    lease: Option<LifecycleLease>,
     models: [ModelState; 2],
     stop: bool,
     fatal: bool,
+}
+
+struct LifecycleLease {
+    owner: Arc<()>,
+    measurement: Option<HeldMeasurement>,
+}
+
+struct HeldMeasurement {
+    status: MeasurementLease,
+    expiry: Instant,
+    _guard: File,
+}
+
+impl State {
+    fn expire_lease(&mut self) {
+        if self
+            .lease
+            .as_ref()
+            .and_then(|lease| lease.measurement.as_ref())
+            .is_some_and(|measurement| Instant::now() >= measurement.expiry)
+        {
+            self.lease = None;
+        }
+    }
+
+    fn maintenance_locked(&self) -> bool {
+        self.lease
+            .as_ref()
+            .is_some_and(|lease| lease.measurement.is_none())
+    }
 }
 
 struct Runtime {
@@ -119,7 +151,9 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         interfaces: InterfaceSupport {
             cli: vec![InterfaceRevision::new(1).unwrap()],
             ipc: vec![InterfaceRevision::new(1).unwrap()],
-            evidence_bundle: vec![InterfaceRevision::new(1).unwrap()],
+            evidence_bundle: [1, 2]
+                .map(|revision| InterfaceRevision::new(revision).unwrap())
+                .into(),
             mcp_tools: vec![],
         },
         models: Model::ALL
@@ -132,6 +166,7 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         state: Mutex::new(State {
             jobs: Jobs::new(store),
             phase: DaemonState::Ready,
+            lease: None,
             models: model_states,
             stop: false,
             fatal: false,
@@ -199,6 +234,7 @@ fn accept(listener: &std::os::unix::net::UnixListener, runtime: &Arc<Runtime>) -
             if state.phase == DaemonState::Stopping {
                 break;
             }
+            state.expire_lease();
             state.jobs.expire_queued(QUEUE_TIMEOUT_MS)?;
         }
         match listener.accept() {
@@ -294,8 +330,19 @@ impl Runtime {
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.config.capabilities.clone();
         let state = self.state.lock().unwrap();
-        for (capability, state) in capabilities.models.iter_mut().zip(state.models) {
-            capability.state = state;
+        for (capability, model) in capabilities.models.iter_mut().zip(Model::ALL) {
+            capability.state = state.models[model as usize];
+            let (min, max, multiple) = model.profile().dimensions;
+            let largest = if self.config.models[model as usize].weights.is_some() {
+                (min.div_ceil(multiple)..=max / multiple)
+                    .rev()
+                    .map(|units| units * multiple)
+                    .find(|&side| self.plan(&state, model, side, side).is_ok())
+                    .unwrap_or_default()
+            } else {
+                0
+            };
+            capability.admissible_max_square = Some(count(largest));
         }
         capabilities
     }
@@ -315,7 +362,7 @@ impl Runtime {
             })
     }
 
-    fn plan(&self, state: &State, model: Model, settings: &EffectiveSettings) -> Api<MemoryPlan> {
+    fn plan(&self, state: &State, model: Model, width: u64, height: u64) -> Api<MemoryPlan> {
         let requested = self.config.models[model as usize].weights.ok_or_else(|| {
             Box::new(failure(
                 ErrorCode::Unavailable,
@@ -335,7 +382,7 @@ impl Runtime {
             requested,
             other_weights,
             state.models[model as usize] == ModelState::Resident,
-            model.activation_bytes(settings),
+            model.activation_bytes(width, height),
             backend::CACHE_BYTES,
             self.config.budget,
         )
@@ -347,7 +394,12 @@ impl Runtime {
             engine: self.config.capabilities.engine.clone(),
             active_job: state.jobs.active.clone(),
             waiting_jobs: count(state.jobs.waiting() as u64),
-            maintenance_locked: false,
+            maintenance_locked: state.maintenance_locked(),
+            measurement_lease: state
+                .lease
+                .as_ref()
+                .and_then(|lease| lease.measurement.as_ref())
+                .map(|measurement| measurement.status.clone()),
         }
     }
 
@@ -384,8 +436,28 @@ impl Runtime {
         result
     }
 
+    fn hold_lease(&self, socket: &UnixStream, session: LeaseSession) -> io::Result<()> {
+        let result = send(
+            socket,
+            Reply::Daemon {
+                status: session.status,
+            },
+        )
+        .and_then(|()| wire::wait_for_close(socket, session.expiry));
+        let mut state = self.state.lock().unwrap();
+        if state
+            .lease
+            .as_ref()
+            .is_some_and(|lease| Arc::ptr_eq(&lease.owner, &session.owner))
+        {
+            state.lease = None;
+        }
+        result
+    }
+
     fn execute(&self, command: Command) -> Api<Action> {
         let mut state = self.state.lock().unwrap();
+        state.expire_lease();
         let reply = match command {
             Command::Status {} | Command::MaintenanceHealth {} | Command::MaintenanceStatus {} => {
                 Reply::Daemon {
@@ -395,7 +467,81 @@ impl Runtime {
             Command::Hardware {} => Reply::Hardware {
                 environment: self.config.hardware.clone(),
             },
+            Command::MaintenanceLock {} | Command::MeasurementLock { .. } => {
+                if state.lease.is_some() || state.stop {
+                    return Err(lifecycle_busy(
+                        "a lifecycle lease or shutdown is in progress",
+                    ));
+                }
+                let measurement = if let Command::MeasurementLock {
+                    holder,
+                    ttl_seconds,
+                } = command
+                {
+                    if state.phase != DaemonState::Ready {
+                        return Err(lifecycle_busy("daemon is draining"));
+                    }
+                    let guard = Endpoint::from_env()
+                        .and_then(|endpoint| endpoint.measurement_guard(true))
+                        .map_err(|error| {
+                            if error.kind() == io::ErrorKind::WouldBlock {
+                                lifecycle_busy("model store maintenance is in progress")
+                            } else {
+                                Box::new(failure(ErrorCode::ExecutionFailed, &error.to_string()))
+                            }
+                        })?;
+                    let ttl = ttl_seconds.get();
+                    let acquired = crate::now();
+                    Some(HeldMeasurement {
+                        status: MeasurementLease {
+                            holder,
+                            acquired_unix_ms: acquired,
+                            expires_unix_ms: count(acquired.get() + ttl * 1000),
+                        },
+                        expiry: Instant::now() + Duration::from_secs(ttl),
+                        _guard: guard,
+                    })
+                } else {
+                    if state.jobs.active.is_some() || state.jobs.waiting() > 0 {
+                        return Err(lifecycle_busy(
+                            "activation deferred while jobs are active or queued",
+                        ));
+                    }
+                    None
+                };
+                let expiry = measurement.as_ref().map(|lease| lease.expiry);
+                let owner = Arc::new(());
+                state.lease = Some(LifecycleLease {
+                    owner: owner.clone(),
+                    measurement,
+                });
+                return Ok(Action::Lease(Box::new(LeaseSession {
+                    owner,
+                    expiry,
+                    status: self.status(&state),
+                })));
+            }
+            Command::MaintenanceDrain {} | Command::MaintenanceResume {} => {
+                if state.lease.is_some() || state.stop {
+                    return Err(lifecycle_busy(
+                        "maintenance deferred while a lifecycle lease or shutdown is in progress",
+                    ));
+                }
+                state.phase = if matches!(command, Command::MaintenanceDrain {}) {
+                    DaemonState::Draining
+                } else {
+                    DaemonState::Ready
+                };
+                Reply::Daemon {
+                    status: self.status(&state),
+                }
+            }
             Command::Stop {} => {
+                if state.lease.is_some() {
+                    return Err(lifecycle_busy(
+                        "stop deferred while a lifecycle lease is held",
+                    ));
+                }
                 state.stop = true;
                 if state.phase == DaemonState::Ready {
                     state.phase = DaemonState::Draining;
@@ -423,11 +569,10 @@ impl Runtime {
                 }
             }
             Command::Generate { request, delivery } => {
-                if state.phase != DaemonState::Ready {
-                    return Err(Box::new(failure(
-                        ErrorCode::Unavailable,
-                        "daemon is draining",
-                    )));
+                if state.phase != DaemonState::Ready || state.maintenance_locked() {
+                    return Err(lifecycle_busy(
+                        "generation deferred while draining or under an idle maintenance lease",
+                    ));
                 }
                 let model =
                     self.model(&request.model, &request.revision)
@@ -436,7 +581,7 @@ impl Runtime {
                             error
                         })?;
                 let settings = model.profile().settings(&request)?;
-                let plan = self.plan(&state, model, &settings)?;
+                let plan = self.plan(&state, model, settings.width.get(), settings.height.get())?;
                 host::check_pressure()
                     .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?;
                 let limit = self.config.capabilities.limits.waiting_jobs.get();
@@ -521,8 +666,21 @@ impl Runtime {
     }
 }
 
+fn lifecycle_busy(message: &str) -> Box<StructuredError> {
+    let mut error = failure(ErrorCode::Unavailable, message);
+    error.retryable = true;
+    Box::new(error)
+}
+
+struct LeaseSession {
+    owner: Arc<()>,
+    expiry: Option<Instant>,
+    status: DaemonStatus,
+}
+
 enum Action {
     Reply(Box<Reply>),
+    Lease(Box<LeaseSession>),
     Watch(Watch, bool),
 }
 
@@ -604,6 +762,7 @@ fn connection(socket: &UnixStream, runtime: &Runtime, accepted: Instant) -> io::
         };
     match runtime.execute(request.command) {
         Ok(Action::Reply(reply)) => send(socket, *reply),
+        Ok(Action::Lease(session)) => runtime.hold_lease(socket, *session),
         Ok(Action::Watch(watch, events)) => runtime.watch(socket, watch, events),
         Err(error) => send(socket, Reply::Error { error: *error }),
     }
@@ -631,7 +790,7 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
             .effective_settings
             .as_deref()
             .expect("active job settings");
-        let plan = match runtime.plan(&state, model, settings) {
+        let plan = match runtime.plan(&state, model, settings.width.get(), settings.height.get()) {
             Ok(plan) => plan,
             Err(error) => {
                 let outcome = failed(

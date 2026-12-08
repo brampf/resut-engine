@@ -4,18 +4,23 @@ use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 
 use crate::{
     BuildIdentity, Capabilities, ClientHello, DaemonStatus, DaemonTransition, EvidenceBundle,
-    GenerationRequest, GenerationResult, IpcRequest, IpcResponse, JobEvent, JobSnapshot,
-    JobSubmission, JobTransition, ModelManifest, ModelTransition, ServerHello, StructuredError,
+    EvidenceBundleV2, GenerationRequest, GenerationResult, IpcRequest, IpcResponse, JobEvent,
+    JobSnapshot, JobSubmission, JobTransition, ModelManifest, ModelTransition, ServerHello,
+    StructuredError,
 };
 
 fn root<T: JsonSchema>(name: &str) -> (&str, Schema) {
+    revised_root::<T>(1, name)
+}
+
+fn revised_root<T: JsonSchema>(revision: u8, name: &str) -> (&str, Schema) {
     let mut schema = SchemaSettings::draft2020_12()
         .for_deserialize()
         .into_generator()
         .into_root_schema_for::<T>();
     schema.insert(
         "$id".into(),
-        format!("urn:de.brampf.resut.engine:schema:v1:{name}").into(),
+        format!("urn:de.brampf.resut.engine:schema:v{revision}:{name}").into(),
     );
     (name, schema)
 }
@@ -41,6 +46,19 @@ pub fn documents() -> Vec<(&'static str, Schema)> {
         root::<ServerHello>("server-hello"),
         root::<StructuredError>("structured-error"),
     ]
+}
+
+pub fn evidence_v2() -> (&'static str, Schema) {
+    revised_root::<EvidenceBundleV2>(2, "evidence-bundle")
+}
+
+#[test]
+fn published_evidence_v2_matches_type() {
+    let (_, schema) = evidence_v2();
+    assert_eq!(
+        include_str!("../../../schemas/v2/evidence-bundle.schema.json"),
+        format!("{}\n", serde_json::to_string_pretty(&schema).unwrap()),
+    );
 }
 
 #[test]

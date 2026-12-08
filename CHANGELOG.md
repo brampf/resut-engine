@@ -26,3 +26,14 @@
   requests select the model revision, and the daemon budgets combined
   residency or unloads the other model before allocation. Job results
   include the residency plan and current and peak allocator counters.
+- Added APFS copy-on-write imports with byte-copy fallback, retaining the
+  store's SHA-256 checks and private sealed originals. Offline discovery
+  reuses verification receipts and supports an explicit `--rehash`.
+- Added evidence bundle revision 2 with Engine and external producer
+  identities. Revision 1 remains supported. Both revisions have schemas
+  and conformance fixtures.
+- Added a connection-owned measurement lease with a TTL, visible in
+  daemon status, and the idle maintenance lease for activation clients.
+  Jobs can run while a measurement lease is held.
+- Added `admissible_max_square` to live model capabilities, computed
+  by the memory admission planner.

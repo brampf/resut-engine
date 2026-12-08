@@ -16,7 +16,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use resut_contracts::framing::{read_frame, write_frame};
+use resut_contracts::{
+    ErrorCode,
+    framing::{read_frame, write_frame},
+};
 use serde_json::{Value, json};
 
 const MODEL: &str = resut_model_store::MODEL;
@@ -184,6 +187,39 @@ impl Fixture {
             }
             assert_eq!(state, "queued");
             assert!(Instant::now() < deadline, "job never started");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn hold_lease(&self, args: &[&str]) -> (Child, Value) {
+        let mut holder = self.cli(args).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(holder.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let status: Value = serde_json::from_str(&line).unwrap();
+        check(&status, "daemon-status");
+        (holder, status)
+    }
+
+    fn lifecycle_deferred(&self, args: &[&str]) {
+        let status = self.json(
+            args,
+            i32::from(ErrorCode::Unavailable.exit_code()),
+            "structured-error",
+        );
+        assert_eq!(status["code"], "unavailable");
+        assert_eq!(status["retryable"], true);
+    }
+
+    fn lease_released(&self) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let status = self.json(&["status", "--json"], 0, "daemon-status");
+            if status["measurement_lease"].is_null() && status["maintenance_locked"] == false {
+                return;
+            }
+            assert!(Instant::now() < deadline, "lease remained held: {status}");
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -473,6 +509,95 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
     println!(
         "{size}×{size} cold={cold} mlx_peak_bytes={measured_bytes:.0} estimated_peak_bytes={estimated_bytes:.0} model_load_peak_bytes={load_bytes:?}"
     );
+}
+
+#[test]
+fn measurement_and_maintenance_leases_defer_competitors_and_release() {
+    let fixture = Fixture::new(false);
+    fixture.start();
+    let (mut owner, granted) = fixture.hold_lease(&[
+        "measurement",
+        "lock",
+        "external-session",
+        "--ttl-seconds",
+        "30",
+        "--json",
+    ]);
+    let lease = &granted["measurement_lease"];
+    assert_eq!(lease["holder"], "external-session");
+    assert_eq!(
+        lease["expires_unix_ms"].as_u64().unwrap() - lease["acquired_unix_ms"].as_u64().unwrap(),
+        30_000
+    );
+    assert_eq!(granted["maintenance_locked"], false);
+    assert_eq!(
+        fixture.json(&["status", "--json"], 0, "daemon-status")["measurement_lease"],
+        *lease
+    );
+    fixture.lifecycle_deferred(&["maintenance", "lock", "--json"]);
+    fixture.lifecycle_deferred(&["maintenance", "drain", "--json"]);
+    fixture.lifecycle_deferred(&["stop", "--json"]);
+    fixture.lifecycle_deferred(&[
+        "measurement",
+        "lock",
+        "other",
+        "--ttl-seconds",
+        "30",
+        "--json",
+    ]);
+    let other_store = fixture.path("other-store");
+    let remove = [
+        "model",
+        "remove",
+        MODEL,
+        "--revision",
+        REVISION,
+        "--store-root",
+        other_store.to_str().unwrap(),
+        "--json",
+    ];
+    fixture.lifecycle_deferred(&remove);
+    assert!(!other_store.exists());
+
+    owner.kill().unwrap();
+    assert!(!owner.wait().unwrap().success());
+    fixture.lease_released();
+    fixture.json(&remove, 0, "ipc-response");
+
+    let (mut expiring, _) = fixture.hold_lease(&[
+        "measurement",
+        "lock",
+        "expiring",
+        "--ttl-seconds",
+        "1",
+        "--json",
+    ]);
+    assert!(expiring.wait().unwrap().success());
+    fixture.lease_released();
+
+    let (mut activation, status) = fixture.hold_lease(&["maintenance", "lock", "--json"]);
+    assert_eq!(status["maintenance_locked"], true);
+    assert!(status["measurement_lease"].is_null());
+    fixture.lifecycle_deferred(&[
+        "measurement",
+        "lock",
+        "external-session",
+        "--ttl-seconds",
+        "30",
+        "--json",
+    ]);
+    let workload = fixture.request("work.json", json!({}), 256, 256);
+    fixture.lifecycle_deferred(&[
+        "generate",
+        "--request",
+        workload.to_str().unwrap(),
+        "--detach",
+        "--json",
+    ]);
+    activation.kill().unwrap();
+    activation.wait().unwrap();
+    fixture.lease_released();
+    fixture.stop();
 }
 
 #[test]
@@ -845,6 +970,9 @@ fn public_two_model_daemon_acceptance() {
     fixture.start();
 
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
+    assert_eq!(capabilities["interfaces"]["evidence_bundle"], json!([1, 2]));
+    assert_eq!(capabilities["models"][0]["admissible_max_square"], 1888);
+    assert_eq!(capabilities["models"][1]["admissible_max_square"], 1680);
     let z_capability = &capabilities["models"][1];
     assert_eq!(z_capability["model"], Z_MODEL);
     assert_eq!(z_capability["revision"], Z_REVISION);
@@ -871,6 +999,14 @@ fn public_two_model_daemon_acceptance() {
     );
     assert_eq!(page["reply"]["models"][0]["model"], Z_MODEL);
 
+    let (mut measurement, lease_status) = fixture.hold_lease(&[
+        "measurement",
+        "lock",
+        "two-models",
+        "--ttl-seconds",
+        "120",
+        "--json",
+    ]);
     let first = fixture.detach(&flux);
     fixture.active(&first);
     let second = fixture.detach(&z);
@@ -887,12 +1023,24 @@ fn public_two_model_daemon_acceptance() {
     assert_eq!(jobs[1]["state"], "queued");
     assert_eq!(jobs[2]["state"], "queued");
     let status = fixture.json(&["status", "--json"], 0, "daemon-status");
+    assert_eq!(
+        status["measurement_lease"],
+        lease_status["measurement_lease"]
+    );
+    fixture.lifecycle_deferred(&["maintenance", "lock", "--json"]);
     assert_eq!(status["active_job"], first);
     assert_eq!(status["waiting_jobs"], 2);
 
     let first = fixture.wait(&first, 0);
     let second = fixture.wait(&second, 0);
     let third = fixture.wait(&third, 0);
+    assert_eq!(
+        fixture.json(&["status", "--json"], 0, "daemon-status")["measurement_lease"],
+        lease_status["measurement_lease"],
+    );
+    measurement.kill().unwrap();
+    measurement.wait().unwrap();
+    fixture.lease_released();
     check_allocator_peak(&first, 256, true);
     check_allocator_peak(&second, 256, true);
     check_allocator_peak(&third, 256, false);
@@ -925,7 +1073,7 @@ fn public_two_model_daemon_acceptance() {
         second["outcome"]["outputs"][0]["sha256"]
     );
 
-    let too_large = resized(&fixture, &z, "refuse.json", 2048);
+    let too_large = resized(&fixture, &z, "refuse.json", 1696);
     let error = fixture.json(
         &[
             "generate",
@@ -1026,6 +1174,15 @@ fn public_2048(workload: &str, budget: u64) {
     host_memory(&format!("Before 2048 job at budget {budget}"));
     fixture.start();
     let pear = repo().join(workload);
+    let workload = serde_json::from_slice::<Value>(&fs::read(&pear).unwrap()).unwrap();
+    let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
+    let model = capabilities["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["model"] == workload["model"])
+        .unwrap();
+    assert_eq!(model["admissible_max_square"], 2048);
     let large = resized(&fixture, &pear, "large.json", 2048);
     let result = fixture.generate(&large);
     check_allocator_peak(&result, 2048, true);

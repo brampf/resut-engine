@@ -784,3 +784,32 @@ the change. Schema 5 has SHA-256
 | `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
 | `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
 | `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |
+
+## 2026-12-08 — G7a implementation session
+
+- **Session ID.** `g7a-implementation-2026-12-08`.
+- **Role and scope.** IMPLEMENTATION for G7a on `m/g7a-interfaces` from
+  `2165041872819dec4096d865f02276aeadfc2063`. The user authorized
+  unsandboxed access for Metal work. GPU commands use the shared GPU lock.
+- **Inputs.** User assignment, AGENTS.md, README, PLAN, relevant requirements
+  and ADRs, Engine code and tests, project/Rust/Cargo skills, G6a/G5a model
+  stores and captured CLI receipts, R2 findings and the earlier Engine FP32
+  replay log, the sanitized G3a inputs below, macOS `clonefile(2)`
+  documentation and installed compiler diagnostics.
+- **Boundary and exposure.** The model stores were read-only inputs. There
+  were no model downloads or opens of the research workspace, protected
+  worktrees, Benchmark repository or target reference source. An API web
+  search unexpectedly returned unrelated crate source-result previews. No
+  source pages were opened and no returned snippets were used in the code.
+- **Outgoing handoff.** Engine-owned schema and synthetic fixtures below.
+  See [PLAN](../../PLAN.md) and [RESULTS](../validation/RESULTS.md#g7a-store-evidence-and-lease-interfaces)
+  for verification and independent acceptance status.
+
+| Handoff | SHA-256 |
+| --- | --- |
+| Frozen `docs/validation/tolerances.toml` | `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a` |
+| Received `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| Received `tests/fixtures/reference/flux2-klein-4b.json` | `139e76e99d2e383565cc1825380ce8792f5ad50f550b2c0a8af6830e1183adb4` |
+| Received `tests/fixtures/reference/z-image-turbo.json` | `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838` |
+| Outgoing `schemas/v2/evidence-bundle.schema.json` | `754d7ac522106e2a60166994b96d739027de0421614f4605a7ca4378fe78b046` |
+| Outgoing `tests/fixtures/contracts/evidence/revision-2.json` | `c2b13bd750fb54c8c5022a8b72d3d30642fa6170daa89d2ce2897c632b31b39b` |

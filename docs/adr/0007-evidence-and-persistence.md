@@ -26,7 +26,11 @@ pruned. Physical crash recovery and disk-full behavior are runtime tests.
 
 An exchange bundle is an immutable directory with a root `bundle.json` and
 the files listed in its `outputs`. The manifest identifies a specific
-suite revision, run, trial and job, model revision, build and environment.
+suite revision, run, trial and job, model revision, producer and environment.
+Revision 1 records the Engine build in `engine`. Revision 2 records a
+tagged `producer` with the original build identity for the Engine or a
+provider name, version and available identity digests for other providers.
+Each revision has its own schema. See the [published schemas and fixtures](../../schemas/README.md#external-evidence).
 Each output contains a logical ID, media type, size and lowercase SHA-256
 of the file's exact bytes. Paths use portable ASCII slash-separated segments
 with no leading or trailing dots in a segment, maximum 240 characters,

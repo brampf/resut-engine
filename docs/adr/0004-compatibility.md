@@ -5,6 +5,7 @@ Requirements API-004, MCP-005, DAT-003, REL-002/003.
 | Engine series | CLI machine contract | IPC | External evidence | MCP tool contract |
 | --- | --- | --- | --- | --- |
 | 0.1.x foundation | 1 | 1 | 1 | 1 for builds that expose MCP tools |
+| G7a candidate | 1 | 1 | 1, 2 | — |
 
 This table identifies the G4 contract baseline. Effective support comes from
 the running build's capability advertisement. This milestone has no

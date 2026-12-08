@@ -1,4 +1,5 @@
 use std::{
+    fs::File,
     io,
     net::Shutdown,
     os::{unix::net::UnixStream, unix::process::CommandExt},
@@ -104,7 +105,7 @@ impl Connection {
         })?)
     }
 
-    pub fn send(&self, command: Command) -> Result<()> {
+    fn send_open(&self, command: Command) -> Result<()> {
         let request = IpcRequest {
             ipc_revision: Revision1::V1,
             command,
@@ -115,7 +116,11 @@ impl Connection {
             REQUEST_BYTES,
             wire::after(FRAME_TIMEOUT_MS),
         )
-        .map_err(transport)?;
+        .map_err(transport)
+    }
+
+    pub fn send(&self, command: Command) -> Result<()> {
+        self.send_open(command)?;
         match self.socket.shutdown(Shutdown::Write) {
             // A fast reply may be buffered even after the peer has closed.
             Err(error)
@@ -160,6 +165,7 @@ fn stopped() -> Result<DaemonStatus> {
         active_job: None,
         waiting_jobs: count(0),
         maintenance_locked: false,
+        measurement_lease: None,
     })
 }
 
@@ -252,4 +258,54 @@ pub fn operation(command: Command) -> Result<IpcResponse> {
     Ok(response(
         connection.receive(RESPONSE_BYTES, Some(RPC_TIMEOUT_MS))?,
     ))
+}
+
+/// Holds the socket open for a lifecycle lease until dropped or expired.
+pub struct Lease {
+    connection: Connection,
+    pub status: DaemonStatus,
+}
+
+impl Lease {
+    pub fn acquire(command: Command) -> Result<Self> {
+        if !matches!(
+            command,
+            Command::MaintenanceLock {} | Command::MeasurementLock { .. }
+        ) {
+            return Err(error(
+                ErrorCode::InvalidInput,
+                "expected a lifecycle lease command",
+            ));
+        }
+        let connection = Connection::connect()?;
+        connection.send_open(command)?;
+        let status = daemon_reply(connection.receive(RESPONSE_BYTES, Some(RPC_TIMEOUT_MS))?)?;
+        Ok(Self { connection, status })
+    }
+
+    pub fn wait(self) -> Result<()> {
+        wire::wait_for_close(&self.connection.socket, None).map_err(transport)
+    }
+}
+
+/// Coordinate offline CLI mutations with an active measurement, including
+/// mutations of stores other than the one the daemon has opened.
+pub fn model_mutation_guard() -> Result<File> {
+    let endpoint = Endpoint::from_env().map_err(transport)?;
+    endpoint.measurement_guard(false).map_err(|failure| {
+        if failure.kind() == io::ErrorKind::WouldBlock {
+            let mut denied = error(
+                ErrorCode::Unavailable,
+                "store maintenance deferred while a measurement lease is held",
+            );
+            denied.retryable = true;
+            denied
+        } else {
+            transport(failure)
+        }
+    })
+}
+
+pub fn verification_cache_root() -> io::Result<std::path::PathBuf> {
+    crate::local::data_root()
 }

@@ -111,6 +111,7 @@ impl Fixture {
                 revision: GitHash::new(self.catalog.bundle.revision.into()).unwrap(),
                 directory: AbsolutePath::new(self.source.to_str().unwrap().into()).unwrap(),
             },
+            None,
         )
     }
 
@@ -122,6 +123,7 @@ impl Fixture {
                 ModelId::new(self.catalog.bundle.model.into()).unwrap(),
                 GitHash::new(self.catalog.bundle.revision.into()).unwrap(),
             ),
+            None,
         )
     }
 
@@ -142,6 +144,7 @@ impl Fixture {
                     cursor: None,
                 },
             },
+            None,
         )
     }
 }
@@ -458,4 +461,146 @@ fn source_links_are_confined_to_pinned_cache_objects() {
     fs::remove_file(&blob).unwrap();
     symlink(format!("../../blobs/ab/{xet}"), &blob).unwrap();
     fixture.import().unwrap();
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn cloned_original_survives_source_write_and_unlink() {
+    let fixture = Fixture::new();
+    let source = fixture.source.join(SHARD);
+    let imported = fixture.import().unwrap();
+    let stored = fixture.entry().join("original").join(SHARD);
+    let metadata = fs::metadata(&stored).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    assert_ne!(metadata.ino(), fs::metadata(&source).unwrap().ino());
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o400);
+    assert_eq!(metadata.nlink(), 1);
+    fs::write(&source, vec![0; wire(HEADER).len()]).unwrap();
+    fs::remove_file(&source).unwrap();
+    assert_eq!(fs::read(&stored).unwrap(), wire(HEADER));
+    assert_eq!(
+        fixture
+            .command(|model, revision| Command::ModelInspect { model, revision })
+            .unwrap(),
+        imported,
+    );
+
+    // Exercise the real clone syscall directly so an unexpected byte-copy
+    // fallback cannot make the APFS part of the fixture pass.
+    let directory = Directory::absolute(fixture.root.parent().unwrap(), false)
+        .unwrap()
+        .unwrap();
+    directory
+        .clone_asset(&File::open(&stored).unwrap(), "clone-probe")
+        .unwrap();
+}
+
+#[test]
+fn cross_volume_fallback_copies_verifies_and_seals() {
+    let fixture = Fixture::new();
+    let directory = Directory::absolute(fixture.root.parent().unwrap(), false)
+        .unwrap()
+        .unwrap();
+    let mut source = File::open(fixture.source.join(SHARD)).unwrap();
+    let asset = &fixture.catalog.assets[0];
+    stage_original(
+        &directory,
+        "copied",
+        &mut source,
+        asset,
+        &fixture.catalog,
+        Deadline::start(),
+        |_, _, _| Err(rustix::io::Errno::XDEV.into()),
+    )
+    .unwrap();
+    let copied = fixture._temp.path().join("copied");
+    assert_eq!(fs::read(&copied).unwrap(), wire(HEADER));
+    assert_eq!(
+        fs::metadata(&copied).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+
+    let mut corrupted = wire(HEADER);
+    *corrupted.last_mut().unwrap() ^= 1;
+    fs::write(fixture.source.join(SHARD), corrupted).unwrap();
+    let mut source = File::open(fixture.source.join(SHARD)).unwrap();
+    assert_integrity(
+        stage_original(
+            &directory,
+            "corrupt",
+            &mut source,
+            asset,
+            &fixture.catalog,
+            Deadline::start(),
+            |_, _, _| Err(rustix::io::Errno::NOTSUP.into()),
+        )
+        .unwrap_err(),
+        SHARD,
+        "SHA-256",
+    );
+}
+
+#[test]
+fn offline_verification_rehashes_on_identity_change_and_on_demand() {
+    let fixture = Fixture::new();
+    fixture.import().unwrap();
+    let cache_root = fixture.root.with_file_name("data");
+    let cache = Cache {
+        root: &cache_root,
+        store: &fixture.root,
+        rehash: false,
+    };
+    let inspect = |cache: &Cache<'_>| {
+        execute(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelInspect {
+                model: ModelId::new(fixture.catalog.bundle.model.into()).unwrap(),
+                revision: resut_contracts::GitHash::new(fixture.catalog.bundle.revision.into())
+                    .unwrap(),
+            },
+            Some(cache),
+        )
+    };
+    let original = inspect(&cache).unwrap();
+    let pipeline = fixture.catalog.bundle.pipeline;
+    let mut prior = [0; 32];
+    cache
+        .open(pipeline)
+        .unwrap()
+        .read_exact(&mut prior)
+        .unwrap();
+    assert_eq!(inspect(&cache).unwrap(), original);
+
+    let stored = fixture.entry().join("original").join(SHARD);
+    let replacement = stored.with_extension("replacement");
+    fs::write(&replacement, wire(HEADER)).unwrap();
+    fs::set_permissions(&replacement, fs::Permissions::from_mode(0o400)).unwrap();
+    fs::rename(&replacement, &stored).unwrap();
+    assert_eq!(inspect(&cache).unwrap(), original);
+    assert!(!verification::matches(
+        &mut cache.open(pipeline).unwrap(),
+        &prior
+    ));
+
+    fs::set_permissions(&stored, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut corrupt = wire(HEADER);
+    *corrupt.last_mut().unwrap() ^= 1;
+    fs::write(&stored, corrupt).unwrap();
+    fs::set_permissions(&stored, fs::Permissions::from_mode(0o400)).unwrap();
+    assert_integrity(inspect(&cache).unwrap_err(), SHARD, "SHA-256");
+
+    // Seed a matching receipt to prove that --rehash bypasses even a hit.
+    let entry = Directory::absolute(&fixture.entry(), false)
+        .unwrap()
+        .unwrap();
+    let forged = verification::fingerprint(&entry, &fixture.catalog.manifest()).unwrap();
+    verification::record(&mut cache.open(pipeline).unwrap(), &forged);
+    assert!(inspect(&cache).is_ok());
+    let full = Cache {
+        rehash: true,
+        ..cache
+    };
+    assert_integrity(inspect(&full).unwrap_err(), SHARD, "SHA-256");
+    assert_integrity(inspect(&cache).unwrap_err(), SHARD, "SHA-256");
 }

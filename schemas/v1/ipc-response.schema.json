@@ -253,6 +253,16 @@
         "maintenance_locked": {
           "type": "boolean"
         },
+        "measurement_lease": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeasurementLease"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "state": {
           "$ref": "#/$defs/DaemonState"
         },
@@ -1043,6 +1053,26 @@
         "unit",
         "source",
         "observation"
+      ]
+    },
+    "MeasurementLease": {
+      "type": "object",
+      "properties": {
+        "acquired_unix_ms": {
+          "$ref": "#/$defs/Count"
+        },
+        "expires_unix_ms": {
+          "$ref": "#/$defs/Count"
+        },
+        "holder": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "holder",
+        "acquired_unix_ms",
+        "expires_unix_ms"
       ]
     },
     "MeasurementMethod": {

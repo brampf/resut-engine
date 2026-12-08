@@ -16,8 +16,9 @@ use resut_contracts::{
 
 const USAGE: &str = "\
 Usage:
-  resut model list [--limit N] [--cursor CURSOR] [--store-root PATH] [--json]
-  resut model inspect|convert|remove MODEL --revision SHA [--store-root PATH] [--json]
+  resut model list [--limit N] [--cursor CURSOR] [--store-root PATH] [--rehash] [--json]
+  resut model inspect MODEL --revision SHA [--store-root PATH] [--rehash] [--json]
+  resut model convert|remove MODEL --revision SHA [--store-root PATH] [--json]
   resut model import MODEL --revision SHA --directory PATH [--store-root PATH] [--json]
 ";
 
@@ -44,21 +45,7 @@ fn main() -> ExitCode {
     }
     let result = parse(&args)
         .map_err(|message| Box::new(error(ErrorCode::InvalidInput, message)))
-        .and_then(|(command, root)| {
-            if !args.iter().any(|arg| arg == "--store-root")
-                && matches!(
-                    command,
-                    Command::ModelList { .. } | Command::ModelInspect { .. }
-                )
-                && resut_daemon::client::status()
-                    .is_ok_and(|status| status.state != resut_contracts::DaemonState::Stopped)
-            {
-                resut_daemon::client::operation(command)
-            } else {
-                resut_model_store::execute(&root, command)
-                    .map_err(|failure| Box::new(failure.structured()))
-            }
-        });
+        .and_then(run_model);
 
     match result {
         Ok(response) => {
@@ -88,6 +75,43 @@ fn main() -> ExitCode {
     }
 }
 
+struct ModelOperation {
+    command: Command,
+    root: PathBuf,
+    explicit_root: bool,
+    rehash: bool,
+}
+
+fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcResponse> {
+    use resut_daemon::client;
+    let ModelOperation {
+        command,
+        root,
+        explicit_root,
+        rehash,
+    } = operation;
+    let result = if matches!(
+        command,
+        Command::ModelList { .. } | Command::ModelInspect { .. }
+    ) {
+        if !rehash
+            && !explicit_root
+            && client::status()
+                .is_ok_and(|status| status.state != resut_contracts::DaemonState::Stopped)
+        {
+            return client::operation(command);
+        }
+        match client::verification_cache_root() {
+            Ok(cache) => resut_model_store::execute_cached(&root, command, &cache, rehash),
+            Err(_) => resut_model_store::execute(&root, command),
+        }
+    } else {
+        let _guard = client::model_mutation_guard()?;
+        resut_model_store::execute(&root, command)
+    };
+    result.map_err(|failure| Box::new(failure.structured()))
+}
+
 fn error(code: ErrorCode, message: &'static str) -> StructuredError {
     StructuredError {
         error_revision: Revision1::V1,
@@ -98,7 +122,7 @@ fn error(code: ErrorCode, message: &'static str) -> StructuredError {
     }
 }
 
-fn parse(args: &[std::ffi::OsString]) -> Result<(Command, PathBuf), &'static str> {
+fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
     let mut args = args
         .iter()
         .map(|arg| arg.to_str().ok_or("arguments must be UTF-8"));
@@ -118,9 +142,14 @@ fn parse(args: &[std::ffi::OsString]) -> Result<(Command, PathBuf), &'static str
     let mut limit = None;
     let mut cursor = None;
     let mut json = false;
+    let mut rehash = false;
     while let Some(flag) = args.next().transpose()? {
         if flag == "--json" && !json {
             json = true;
+            continue;
+        }
+        if flag == "--rehash" && !rehash && matches!(operation, "list" | "inspect") {
+            rehash = true;
             continue;
         }
         let destination = match flag {
@@ -172,6 +201,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<(Command, PathBuf), &'static str
             },
         }
     };
+    let explicit_root = store_root.is_some();
     let root = match store_root {
         Some(path) => PathBuf::from(path),
         None if env::var_os("RESUT_MODEL_STORE_ROOT").is_some() => {
@@ -187,7 +217,12 @@ fn parse(args: &[std::ffi::OsString]) -> Result<(Command, PathBuf), &'static str
             resut_model_store::default_root(Path::new(&home))
         }
     };
-    Ok((command, root))
+    Ok(ModelOperation {
+        command,
+        root,
+        explicit_root,
+        rehash,
+    })
 }
 
 fn write_json(document: &impl serde::Serialize) -> io::Result<()> {

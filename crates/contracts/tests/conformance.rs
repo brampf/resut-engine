@@ -194,3 +194,46 @@ fn evidence_dispatch_recognizes_future_versions_before_decoding() {
         Err(EvidenceDecodeError::SizeLimitExceeded)
     ));
 }
+
+#[test]
+fn evidence_revision_2_conforms_and_dispatches() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let schema: Value = read_json(&repo.join("schemas/v2/evidence-bundle.schema.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let fixtures: Vec<Fixture> =
+        read_json(&repo.join("tests/fixtures/contracts/evidence/revision-2.json"));
+    for fixture in fixtures {
+        let wire = serde_json::to_vec(&fixture.instance).unwrap();
+        let validation = validator.validate(&fixture.instance);
+        assert_eq!(
+            validation.is_ok(),
+            fixture.valid,
+            "{}: {validation:?}",
+            fixture.label
+        );
+        match EvidenceDocument::from_json(&wire) {
+            Ok(EvidenceDocument::V2(parsed)) if fixture.valid => {
+                let serialized = serde_json::to_value(&parsed).unwrap();
+                validator.validate(&serialized).unwrap();
+                let wire = serde_json::to_vec(&serialized).unwrap();
+                assert_eq!(
+                    EvidenceDocument::from_json(&wire).unwrap(),
+                    EvidenceDocument::V2(parsed)
+                );
+            }
+            Err(EvidenceDecodeError::InvalidInput(_)) if !fixture.valid => {}
+            other => panic!("{}: {other:?}", fixture.label),
+        }
+    }
+
+    let legacy: Vec<Fixture> = read_json(&repo.join("schemas/fixtures/evidence-bundle.json"));
+    let legacy = serde_json::to_vec(&legacy[0].instance).unwrap();
+    assert!(matches!(
+        EvidenceDocument::from_json(&legacy),
+        Ok(EvidenceDocument::V1(_))
+    ));
+    assert!(matches!(
+        EvidenceDocument::from_json(br#"{"bundle_revision":3,"future":true}"#),
+        Err(EvidenceDecodeError::UnsupportedRevision(3)),
+    ));
+}

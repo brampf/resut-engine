@@ -431,6 +431,27 @@
         {
           "type": "object",
           "properties": {
+            "holder": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "op": {
+              "type": "string",
+              "const": "measurement_lock"
+            },
+            "ttl_seconds": {
+              "$ref": "#/$defs/MeasurementTtl"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "holder",
+            "ttl_seconds"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": {
               "type": "string",
               "const": "metrics"
@@ -634,6 +655,11 @@
       "maxLength": 128,
       "minLength": 1,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "MeasurementTtl": {
+      "type": "integer",
+      "maximum": 3600,
+      "minimum": 1
     },
     "ModelId": {
       "type": "string",

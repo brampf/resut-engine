@@ -20,6 +20,16 @@
     "maintenance_locked": {
       "type": "boolean"
     },
+    "measurement_lease": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MeasurementLease"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "state": {
       "$ref": "#/$defs/DaemonState"
     },
@@ -137,6 +147,26 @@
       "maxLength": 128,
       "minLength": 1,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "MeasurementLease": {
+      "type": "object",
+      "properties": {
+        "acquired_unix_ms": {
+          "$ref": "#/$defs/Count"
+        },
+        "expires_unix_ms": {
+          "$ref": "#/$defs/Count"
+        },
+        "holder": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "holder",
+        "acquired_unix_ms",
+        "expires_unix_ms"
+      ]
     },
     "Message": {
       "type": "string",
