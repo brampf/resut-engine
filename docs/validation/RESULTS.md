@@ -1,5 +1,86 @@
 # Verification results
 
+## G7a store, evidence and lease interfaces
+
+Candidate `4e5b936cdf01190ea965b2e3e583f39ec414e480` ran on the
+reference Apple M5 Pro with 64 GiB, arm64 macOS 27.2.1 (26B131), Xcode
+27.2 (27B52), Rust 1.99.1 and MLX 0.32.2 via mlx-rs 0.34.0. All model
+and Metal runs used `RESUT_GPU_TESTS=1` and held the shared GPU lock.
+The G5a and G6a stores and the G3a handoff were read-only inputs.
+
+| Tier | Command or check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 44 tests passed and 12 opt-ins were ignored. |
+| Store receipts | `cargo test --locked -p resut --test model_cli -- --include-ignored` with `RESUT_G5A_EVIDENCE` and `RESUT_G6A_EVIDENCE` | All six passed, including validation of both retained import and conversion receipts. |
+| Synthetic GPU | `cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture` | Metal BF16 matmul and Euler passed. |
+| Model numerical | `cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1` | FLUX store smoke and both G3a acceptances passed. |
+| Model diagnostics | `cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1` | Both diagnostics ran at default MLX settings. The isolated TF32-disabled FP32 replay is recorded below. |
+| Public model and lifecycle | `cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1` | All four passed, including the measurement lease during FLUX and Z-Image generation and both explicit-budget 2048² runs. |
+
+The small synthetic store fixtures exercised a real same-volume APFS clone
+and injected cross-volume and unsupported clone failures to test byte
+copy and digest rejection. They checked 0400 sealing and proved that
+rewriting and unlinking the source leaves the stored payload intact.
+The receipt fixtures checked a same-length corruption, inode replacement,
+and a forced rehash despite a matching receipt. The pure lifecycle
+fixture observed retryable deferral of activation, drain, stop and
+alternate-store mutation, then checked holder crash and monotonic TTL
+expiry. The one-connection regression reproduced a refusal on the initial
+commit and passed after the measurement holder took a separate slot.
+The release fixture observed the lease with one request running and two
+queued, and after all three had completed.
+
+The release CLI reported the candidate commit with `dirty=false`.
+`/usr/bin/time -p resut model list --json --store-root "$PWD/build/g6a-model-store"`
+took 30.37 s with an empty receipt cache. The three warm invocations took
+0.26 s, 0.01 s and 0.02 s, respectively. `--rehash` took 30.10 s and
+produced identical JSON. A warm
+Z-Image inspection took 0.01 s. The receipt cache was in a separate
+temporary data root. The verified store's lock inode, times and mode
+matched before and after the probes.
+
+Under the default 48 GiB budget, capabilities reported
+`admissible_max_square` of 1888 for FLUX and 1680 for Z-Image, with
+static model limits of 2048 for both. The next Z-Image multiple (1696)
+was refused through generation admission. Both 2048² requests were
+admitted and generated valid PNGs at the explicit 56 GiB and 61 GiB
+budgets respectively.
+
+### G3a numerical replay
+
+FLUX passed 135 trajectory and 120 teacher-forced gates. Z-Image passed
+the exact checks, 150 trajectory and 150 teacher-forced gates and reported
+15 non-gating diagnostics. All 555 logged gating metric lines matched the
+G6c replay at the recorded precision, including the three borderline
+observations. The freeze remains schema 5 with SHA-256
+`34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`.
+
+### FP32 witness with TF32 disabled
+
+A fresh process replayed Z-Image's first FP32 denoiser evaluation from the
+original shards against the G3a FP32 inputs and output. It ran under the
+GPU lock with `MLX_ENABLE_TF32=0` using
+`cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture`.
+Peak MLX allocation was 26,104,930,596 bytes. The paired default replay left
+`MLX_ENABLE_TF32` unset. This diagnostic is outside the frozen BF16 gates.
+
+| Case | Default RMSE | TF32-off RMSE | TF32-off cosine distance | TF32-off max absolute error |
+| --- | ---: | ---: | ---: | ---: |
+| pear | 2.03607755894021e-3 | 9.51303329389720e-6 | 1.40607525622727e-11 | 9.50098037719727e-5 |
+| boat | 2.35049650331051e-3 | 3.35549736546004e-6 | 2.03426164802067e-12 | 4.48673963546753e-5 |
+| pitcher | 5.53400073673629e-3 | 1.91238459244674e-5 | 5.89660542615889e-11 | 3.15353274345398e-4 |
+
+### Evidence bundle compatibility
+
+The Engine-owned revision 2 fixtures passed both the Rust decoder and an
+independent JSON Schema Draft 2020-12 validator. They cover Engine and
+non-Engine identities, missing or conflicting producer fields and invalid
+digests. Revision 1 remains valid and the multi-revision decoder reports
+future revisions as unsupported. The conformance corpus and schemas are
+linked from the [public schema documentation](../../schemas/README.md#external-evidence).
+The separately produced and validated Benchmark fixture remains a
+cross-project acceptance item.
+
 ## G6c two-model daemon serving
 
 Candidate `4c4840388811f654f353570347775fae0fb02196`. The reference host was

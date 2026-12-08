@@ -13,12 +13,12 @@ Feasibility gates G0–G3, research handoffs R1–R2 and development milestones 
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
 one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
-No milestone is open. Milestones G7a–G8c and R3 below were approved by the
-user on 2026-12-08 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
-D3 "≤ MFLUX, no slowdown").
+Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
+(plan "Approve", D1 "Add admissible max", D2 memory before MCP,
+D3 "≤ MFLUX, no slowdown"). The G7a Engine candidate is in review.
 
-**Next action:** start G7a (and R3 in parallel) on the user's go-ahead; GPU sessions
-need the user's confirmation.
+**Next action:** Claude reviews G7a candidate `4e5b936`. The separately
+produced and validated Benchmark fixture is still required for G7a acceptance.
 
 ## How milestones run
 
@@ -97,7 +97,20 @@ G3a acceptance for both models (open item 4).
 
 ### G7a — Store, evidence and lease interfaces (Benchmark follow-ups)
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7a-interfaces`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7a-interfaces`
+- **Candidate:** `4e5b936cdf01190ea965b2e3e583f39ec414e480`.
+- **Checks:** pure fmt and all-target Clippy passed, with 44 workspace tests
+  passing. Both retained store receipts passed. Reference Mac opt-ins
+  passed synthetic Metal, both G3a model suites, FLUX store smoke, both
+  default diagnostics, the isolated TF32-off replay, and all four release
+  daemon tests. All 555 frozen G3a gate lines matched the G6c replay. Warm
+  offline list took 0.01–0.26 s on the read-only G6a store. See
+  [G7a results](docs/validation/RESULTS.md#g7a-store-evidence-and-lease-interfaces).
+- **Known limits:** cross-volume fallback was exercised through a synthetic
+  error fixture. Offline verification requires a full rehash on a cold
+  cache, mismatch or explicit `--rehash`. Engine-owned external bundle
+  fixtures passed both validators. G7a acceptance still requires the
+  separately produced and validated Benchmark fixture.
 - **Outcome:** smaller store footprint, faster offline listing, and the two Engine-side
   interfaces the Benchmark is waiting for.
 - **Do:**
@@ -210,13 +223,10 @@ validation. Release (G9/G10), P1 features and Studio are planned later.
 
 Carried from G6 (schedule when the next milestones are planned):
 
-1. Run the Engine's FP32 witness diagnostic with TF32 disabled (`MLX_ENABLE_TF32=0`)
-   and record the setting with the results (R2).
-2. 2048 capability versus budget: capabilities advertise 2048, but the default
-   48 GiB budget always refuses it; successful 2048 runs needed explicit 56 GiB
-   (FLUX) and 61 GiB (Z-Image) budgets on the 64 GiB reference Mac. Decide before
-   Studio planning whether capabilities report the largest size admissible under
-   the current budget, or clients handle the refusal.
+1. Resolved in G7a. The FP32 witness replay ran with
+   `MLX_ENABLE_TF32=0` and recorded the setting and measurements in RESULTS.
+2. Resolved by D1 and G7a. Capabilities report the planner's
+   `admissible_max_square` alongside the static dimension limits.
 3. Optional: align the Engine's rotary angle rounding with the spec'd FP64→FP32
    angle construction (R2: cosine-lane RMSE ≤1.5e-7; not the cause of the gap).
 
@@ -229,22 +239,17 @@ Still-open review follow-ups and limits (details in the linked records):
    its bar); FLUX 1024² admission margin is about 3% (G5b, G5c, G6b).
 5. The admission planner stays conservative (G5c: 1536² estimate 48 GB vs 35 GB
    measured); calibrate when larger sizes matter (G5c, G6c).
-6. Offline `resut model list`/`inspect` rehash every entry (29 s for both models);
-   the daemon caches, so this affects only the CLI's offline path (G5a, G6a).
+6. Resolved in G7a. Offline list and inspect reuse verified receipts while
+   file identity matches. A full rehash remains available on demand.
 7. Seed-to-noise parity with the reference is not demonstrated; G3a replays
    serialized noise. Public seed repeatability is bit-exact (G5b, G5c).
 8. Physical memory-pressure and disk-full stress are untested (G5c, G6c). The
    host-wide swap increase during the combined AT-02 replay is recorded as a
    Benchmark finding (G6c).
-9. Store import duplicates the Hugging Face cache (user-approved 2026-12-07; schedule
-   with the next Engine milestones). The importer copies original payloads into the
-   store (ADR 0009: copied to independent files, sealed with mode 0400), about 42 GB
-   for the two pinned models. Use an APFS clone (`clonefile`) when source and store
-   share a volume, falling back to a byte copy otherwise. Keep sealing, SHA-256
-   verification and MOD-006 immutability; a clone is copy-on-write, so later changes
-   to or deletion of the cache file never alter the store copy. When implemented,
-   record it in ADR 0009/0013 and add a test proving that a changed or removed source
-   leaves the store intact.
+9. Resolved in G7a. New imports clone original payloads on APFS when
+   supported, with a byte-copy fallback. The clone and fallback fixtures
+   verify sealing and source independence. ADRs 0009 and 0013 record the
+   shared import behavior.
 
 ## Retained local inputs (ignored, not in Git)
 
