@@ -16,8 +16,8 @@ one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown").
 
-**Next action:** Claude reviews the R3 research candidate for sanitization. The
-user decides whether to freeze its bars before G8b. G7a proceeds independently.
+**Next action:** G7a is in review (correction round). R3 is merged with its bars
+proposed; the user decides whether to freeze them (new tolerance schema) before G8b.
 
 ## How milestones run
 
@@ -173,7 +173,11 @@ G3a acceptance for both models (open item 4).
 
 ### R3 — Quantization reference bars (research, can run in parallel with G7a/G8a)
 
-- **Status:** review · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Status:** done (bars proposed, not frozen) · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Review:** Claude sanitization review passed 2026-12-08: prose, shapes, packing
+  facts from public MLX documentation and black-box probes, measured tables; no code,
+  pseudocode or source pointers. Merged as the R3 merge commit. Open: the user freezes
+  (or revises) the proposed bars before G8b.
 - **Candidate:** `e76c593` · [quantization profiles](docs/specs/quantization.md) ·
   [measured deviations and proposed bars](docs/validation/R3-quantization-bars.md).
 - **Checks:** model tier on the reference M5 Pro for both models and both low-bit
