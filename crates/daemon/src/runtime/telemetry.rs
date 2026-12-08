@@ -40,7 +40,8 @@ impl Config {
                 diagnostics: toggle("RESUT_DIAGNOSTICS", false)?,
             },
             every: setting("RESUT_TRACE_EVERY", 1, 1_000_000)?,
-            capacity: setting("RESUT_TRACE_CAPACITY", 512, 2048)? as usize,
+            // Keep the entire successful result inside the 64 KiB event frame.
+            capacity: setting("RESUT_TRACE_CAPACITY", 128, 128)? as usize,
         })
     }
 

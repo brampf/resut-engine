@@ -230,7 +230,7 @@ daemon to change them. A switch only applies when its collector was compiled in.
 | `RESUT_PROFILING=0\|1` | `1` in Observable and Research | Host operation spans, residency decisions and observable model residence |
 | `RESUT_DIAGNOSTICS=0\|1` | `0` in Research | Tensor dimensions, dtype and bounded aggregate statistics |
 | `RESUT_TRACE_EVERY` | `1` | Sample the first and then every Nth dispatch, up to 1,000,000 |
-| `RESUT_TRACE_CAPACITY` | `512` | Retain up to N events per trace, with a maximum of 2,048 |
+| `RESUT_TRACE_CAPACITY` | `128` | Retain up to N events per trace, with a maximum of 128 to fit the terminal event |
 
 Inspect successful sampled jobs with `resut job wait <job-id> --json`.
 The existing outcome `measurements` array links observations to the

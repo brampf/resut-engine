@@ -1344,8 +1344,28 @@ fn public_observability_variants() {
         .unwrap();
     expect_status(&start, 0, &["start"]);
     let toggled = fixture.wait(&fixture.detach(&pear), 0);
-    fixture.stop();
     if cfg!(feature = "diagnostics") {
+        let saturated = fixture.request("saturated.json", json!({"steps":20}), 256, 256);
+        let events = fixture.output(
+            &[
+                "generate",
+                "--request",
+                saturated.to_str().unwrap(),
+                "--events",
+                "jsonl",
+            ],
+            0,
+        );
+        let terminal = events
+            .stdout
+            .split(|byte| *byte == b'\n')
+            .rfind(|line| !line.is_empty())
+            .unwrap();
+        let terminal: Value = serde_json::from_slice(terminal).unwrap();
+        check(&terminal, "job-event");
+        let result = &terminal["event"]["result"];
+        assert!(metric(result, "collector_dropped_events") > 0.0);
+        assert_eq!(result["outcome"]["state"], "succeeded");
         let measurements = toggled["outcome"]["measurements"].as_array().unwrap();
         assert!(
             measurements
@@ -1366,6 +1386,7 @@ fn public_observability_variants() {
     } else {
         assert!(toggled["outcome"].get("measurements").is_none());
     }
+    fixture.stop();
     for result in [sampled, skipped, toggled] {
         assert_eq!(&result["outcome"]["outputs"][0]["sha256"], hash);
     }

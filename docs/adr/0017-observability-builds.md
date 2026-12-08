@@ -17,7 +17,8 @@ The daemon reads the collector settings at startup. Sampling is deterministic
 over dispatched jobs, starts with the first dispatch, and restarts with each
 daemon. A sampled job has one capped event list. New events are discarded once
 the list is full. The fixed-size drop and failure counters are appended even
-when the list is full. Legacy Standard memory and cache counters are another
+when the list is full. Cap the event list at 128 entries to fit the complete
+result in the existing 64 KiB terminal event frame. Legacy Standard memory and cache counters are another
 fixed-size group. Collector read failures produce unavailable values and
 leave generation running.
 
