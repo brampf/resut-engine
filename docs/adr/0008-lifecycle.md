@@ -80,9 +80,11 @@ command has `holder` and `ttl_seconds` fields. On grant the server sends
 a `daemon` reply with current status. Keep both sides of that connection
 open without sending more frames. Closing the client write side releases
 the lease. The server closes the connection when the lease expires.
-A lease consumes one normal connection slot. Installation clients sharing
-the endpoint must acquire the idle lease before changing an installation
-and defer if acquisition fails.
+An idle maintenance lease consumes one normal connection slot. After the
+measurement lease is granted, its socket is counted separately so the
+ordinary connection limit still applies to jobs and status requests.
+Installation clients sharing the endpoint must acquire the idle lease
+before changing an installation and defer if acquisition fails.
 
 `stop` drains, transitions to stopping once idle, then releases resources.
 Stop never kills a busy daemon, including after a deadline. An unexpected

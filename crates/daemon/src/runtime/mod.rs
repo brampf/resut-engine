@@ -291,8 +291,8 @@ fn accept(listener: &std::os::unix::net::UnixListener, runtime: &Arc<Runtime>) -
                 }
                 let runtime = Arc::clone(runtime);
                 thread::spawn(move || {
-                    let _slot = Slot(&runtime.connections);
-                    if let Err(error) = connection(&socket, &runtime, started)
+                    let slot = Slot(&runtime.connections);
+                    if let Err(error) = connection(&socket, &runtime, started, slot)
                         && !matches!(
                             error.kind(),
                             io::ErrorKind::BrokenPipe
@@ -711,7 +711,12 @@ fn decode_error(error: io::Error) -> Reply {
     }
 }
 
-fn connection(socket: &UnixStream, runtime: &Runtime, accepted: Instant) -> io::Result<()> {
+fn connection(
+    socket: &UnixStream,
+    runtime: &Runtime,
+    accepted: Instant,
+    slot: Slot<'_>,
+) -> io::Result<()> {
     let deadline = accepted + Duration::from_millis(HANDSHAKE_TIMEOUT_MS);
     let client: ClientHello = match wire::read(socket, CLIENT_HELLO_BYTES, Some(deadline)) {
         Ok(hello) => hello,
@@ -762,7 +767,14 @@ fn connection(socket: &UnixStream, runtime: &Runtime, accepted: Instant) -> io::
         };
     match runtime.execute(request.command) {
         Ok(Action::Reply(reply)) => send(socket, *reply),
-        Ok(Action::Lease(session)) => runtime.hold_lease(socket, *session),
+        Ok(Action::Lease(session)) => {
+            if session.expiry.is_some() {
+                // A granted measurement lease owns the single lease slot.
+                // Keep the entire ordinary connection budget available to jobs.
+                drop(slot);
+            }
+            runtime.hold_lease(socket, *session)
+        }
         Ok(Action::Watch(watch, events)) => runtime.watch(socket, watch, events),
         Err(error) => send(socket, Reply::Error { error: *error }),
     }

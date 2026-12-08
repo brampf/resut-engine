@@ -39,6 +39,7 @@ struct Fixture {
     temp: tempfile::TempDir,
     model_store: Option<PathBuf>,
     budget: Option<u64>,
+    connections: u64,
 }
 
 impl Fixture {
@@ -53,6 +54,7 @@ impl Fixture {
             temp,
             model_store: model.then(|| repo().join("build/g5a-model-store")),
             budget: None,
+            connections: 8,
         }
     }
 
@@ -70,7 +72,7 @@ impl Fixture {
             .env("RESUT_RUNTIME_ROOT", self.path("r"))
             .env("RESUT_DATA_ROOT", self.path("data"))
             .env("RESUT_WAITING_JOBS", "2")
-            .env("RESUT_CONNECTIONS", "8")
+            .env("RESUT_CONNECTIONS", self.connections.to_string())
             .env_remove("RESUT_MEMORY_BUDGET_BYTES")
             .env(
                 "RESUT_MODEL_STORE_ROOT",
@@ -596,6 +598,46 @@ fn measurement_and_maintenance_leases_defer_competitors_and_release() {
     ]);
     activation.kill().unwrap();
     activation.wait().unwrap();
+    fixture.lease_released();
+    fixture.stop();
+}
+
+#[test]
+fn measurement_preserves_the_only_job_connection() {
+    let mut fixture = Fixture::new(false);
+    fixture.connections = 1;
+    fixture.start();
+    let (mut owner, _) = fixture.hold_lease(&[
+        "measurement",
+        "lock",
+        "single-slot",
+        "--ttl-seconds",
+        "30",
+        "--json",
+    ]);
+    let status = fixture.json(&["status", "--json"], 0, "daemon-status");
+    assert_eq!(status["measurement_lease"]["holder"], "single-slot");
+    let workload = fixture.request("work.json", json!({}), 256, 256);
+    let response = fixture.json(
+        &[
+            "generate",
+            "--request",
+            workload.to_str().unwrap(),
+            "--detach",
+            "--json",
+        ],
+        i32::from(ErrorCode::Unavailable.exit_code()),
+        "structured-error",
+    );
+    assert_eq!(response["code"], "unavailable");
+    assert!(
+        response["message"]
+            .as_str()
+            .unwrap()
+            .contains("import and convert")
+    );
+    owner.kill().unwrap();
+    owner.wait().unwrap();
     fixture.lease_released();
     fixture.stop();
 }
