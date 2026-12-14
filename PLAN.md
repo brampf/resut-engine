@@ -15,12 +15,12 @@ Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines throug
 one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
-D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a and G7b are done and merged.
+D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
+G7 is closed.
 
-**Next action:** Claude reviews G7c candidate `f1c789e` and performs the
-[MCP-006 exercise](README.md#read-only-mcp-evidence). Before G8b the user
-freezes (or revises) the R3 proposed bars. G7a's Benchmark acceptance is
-closed (Benchmark M10).
+**Next action:** the user freezes (or revises) the R3 proposed bars; then G8b
+(8-bit quantization) starts on the user's go-ahead. G7a's Benchmark acceptance
+is closed (Benchmark M10).
 
 ## How milestones run
 
@@ -338,7 +338,45 @@ G3a acceptance for both models (open item 4).
 
 ### G7c — Read-only MCP server `resut-mcp` (MCP-001…006); closes G7
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Status:** done (merged 2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Claude review (2026-12-14):** approved, no blocking findings; closes G7.
+  Merge `b269f63`. The server is a separate stdio process pinned to MCP
+  2025-11-25 with five read-only tools. It has no daemon, socket, database or model-store access,
+  and neither the CLI nor the daemon depends on it. Roots open component by component
+  with no-follow and stay bound to their directory handle. Entry IDs and
+  bundle paths use the contract patterns, which cannot start with a dot, so
+  `..` is impossible. Artifact integrity is checked by length and SHA-256. No
+  file bytes are returned. The dependencies were already in the lockfile.
+  Reviewer checks on `58e8ee8` (code identical to `f1c789e`): fmt, Clippy with
+  defaults and `--no-default-features`, and the 53 workspace tests passed. The
+  implementer's GPU, lifecycle and OBS-008 results are reused. Idle overhead
+  was +0.16% time and +0.004% footprint, and active overhead −0.46% and −0.17%.
+- **MCP-006 reviewer exercise (MCP alone, daemon stopped):** a stdio client
+  paged `list_runs` over the engine snapshot root and the three Benchmark roots
+  and ran `inspect_run`, `list_metrics` and `list_artifacts` on all 84 trials.
+  It grouped them by producer build commit. Klein run `07dbb63b…`, from
+  `4bc95a1` to `0c9cf48`, warm medians: daemon physical footprint
+  14.91 → 9.03 GiB, daemon RSS 13.29 → 7.49 GiB, warm time 3.248 → 2.957 s.
+  MLX allocator peak (15.33 GiB) and active bytes (13.11 GiB) were unchanged.
+  Z-Image run `ecf82595…`: footprint 20.64 → 20.61 GiB, with MLX counters
+  unchanged and warm time 7.598 → 6.926 s. G7b control run `276c0526…`
+  reproduced the `0c9cf48` Klein levels (9.07 GiB, 3.013 s). Every artifact
+  verified with one PNG digest per model. **Supported hypothesis:** the Klein
+  saving is outside MLX allocations. After G8a the footprint is about 4 GiB
+  below the allocator's active bytes, consistent with clean file-backed
+  mappings of the text-encoder weights. The Z-Image speedup has no memory
+  counterpart, so it needs a separate explanation, for example the lower cache cap.
+  **Follow-up experiment:** repeat the Klein warm cohort for `0c9cf48`
+  under induced memory pressure and record page-ins and warm time. The recorded
+  settings are 512², 4 steps, seed 42, suite `7e2315de…` and model revision `e7b7dc27…`.
+  This tests whether evicted mapped pages cost re-reads.
+  **Evidence gaps reported by MCP:** bundle revisions 1 and 2 carry no request,
+  cold/warm label or trial order (`inputs.availability: partial`). For Minimal
+  builds without MLX counters, model-cold and warm trials can only be told
+  apart by wall time. Engine evidence needs an explicit snapshot export.
+- **Optional follow-ups (not blocking):** a bundle revision 3 with phase and
+  request fields would remove the main MCP-006 gaps. A CLI subcommand for the
+  snapshot export would replace the README shell recipe.
 - **Candidate:** `f1c789e7f1f8bcf8bf77feab15b1ab1a490aca73`.
 - **Pure tier:** fmt, workspace all-target Clippy with defaults and
   `--no-default-features`, and the workspace tests passed (53 tests).
