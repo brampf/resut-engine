@@ -12,15 +12,16 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
-one local daemon and CLI, within the frozen BF16 tolerances.
+one local daemon and CLI, within the frozen BF16 tolerances, and since G8b an
+explicit 8-bit mode for both models from a separate store (schema 7 bars).
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
-D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
-G7 is closed.
+D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
+merged; G7 is closed.
 
-**Next action:** independent review of G8b candidate `fb8b7cd`, including
-the Benchmark ABBA comparison to main and the comparison to MFLUX.
-G8c is pending.
+**Next action:** the Benchmark adds quantized workloads (Benchmark M12) so the
+G8b 8-bit-versus-BF16 and versus-MFLUX verdicts can run; those verdicts are a
+condition for closing G8. Before G8c starts, the user decides the R3 4-bit bars.
 
 ## How milestones run
 
@@ -470,7 +471,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b review, G8c todo · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
+- **Status:** G8b done (merged 2026-12-14), G8c todo · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
@@ -544,6 +545,44 @@ G3a acceptance for both models (open item 4).
   measurements are sequential and use the pinned models and reference
   hardware. Formal Benchmark ABBA and MFLUX verdicts remain with the
   reviewer. [Production results](docs/validation/RESULTS.md#g8b--production-8-bit-quantization).
+- **Claude review (2026-12-14): approved and merged.** No blocking findings.
+  The store packs exactly the R3 selection (100 Klein and 270 Z-Image
+  matrices, asserted by test) as `mlx-affine-q8` revision 1 and verifies
+  recipe, source hash, roster, shapes and payload hashes on read; one
+  conversion per store root, so reference and 8-bit campaigns use separate
+  roots and daemon epochs. The daemon advertises `optimized`/`u8` only for an
+  8-bit entry, rejects the other mode with `unsupported_capability` (no
+  fallback) and charges the smaller verified shard bytes in admission. The
+  reviewer independently recomputed all 57 schema 7 amendments from the
+  investigation measurements (1.25×, upward to four significant figures) and
+  confirmed no other tolerance value changed. Pure tier re-run on the
+  candidate: fmt, Clippy with and without default features, 56 workspace
+  tests passed. GPU tiers reused from the implementation session.
+- **Benchmark BF16 no-regression (reviewer, reference Mac, Standard builds
+  built by the reviewer from `cdf3a94` and the candidate, BF16 store,
+  thresholds committed first as Benchmark `318810a`: warm time ≤ +3%,
+  daemon footprint ≤ +2%):**
+
+  | Run | Warm median | Upper bound | Daemon footprint | Verdict |
+  | --- | ---: | ---: | ---: | --- |
+  | Klein, first run | +13.1% | 1.236 | +0.2% | regressed |
+  | Klein, replication | −1.3% | 1.012 | −0.1% | within budget |
+  | Z-Image | −2.3% | 1.006 | −0.2% | within budget (interval crosses the faster bound only) |
+
+  The first Klein run's excess comes entirely from one candidate block
+  (warm 3.86–4.53 s against 2.94–3.46 s in every other block) with no host
+  violation recorded; the unchanged replication passed. The BF16 path's only
+  runtime change is a map lookup per linear. Recorded as an unexplained
+  transient; both runs are kept.
+- **Not yet covered (scope decision, user 2026-12-14, "Run BF16, merge, add
+  M12"):** the Benchmark only accepts BF16 workloads, so the formal
+  8-bit-versus-BF16 and versus-MFLUX 8-bit verdicts wait for Benchmark M12
+  (quantized workloads) and are a condition for closing G8. Until then the
+  8-bit trade-offs rest on the implementation session's sequential cohorts:
+  warm time +10.1% (Klein) and +9.2% (Z-Image) against lower memory.
+- **Optional follow-ups:** investigate the 8-bit warm slowdown (dequantizing
+  matmul at 512²) once MFLUX's 8-bit numbers exist; the investigation's R3
+  caption question stays open under the clean-room handoff.
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).
