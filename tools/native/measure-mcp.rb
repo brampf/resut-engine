@@ -89,13 +89,18 @@ def run_generation(cli, request, footprint, expected_png)
   elapsed = monotonic - started
   result = JSON.parse(response)
   peak = Integer(command(footprint, File.join(ENV.fetch("RESUT_RUNTIME_ROOT"), "s")))
+  engine = result.fetch("engine")
+  unless engine.fetch("variant") == "observable" && engine.fetch("features").sort == %w[profiling telemetry] &&
+      !engine.fetch("dirty")
+    raise "expected a clean Observable build with telemetry and profiling"
+  end
   outcome = result.fetch("outcome")
   png = outcome.fetch("outputs").fetch(0).fetch("sha256")
   raise "PNG differs from the accepted G7b workload" unless png == expected_png
 
   {
     job_id: result.fetch("job_id"), wall_ns: elapsed, daemon_peak_bytes: peak,
-    png_sha256: png, engine: result.fetch("engine"), measurements: outcome.fetch("measurements")
+    png_sha256: png, engine: engine, measurements: outcome.fetch("measurements")
   }
 end
 
@@ -138,7 +143,7 @@ def measure_block(base, block, mode, cli, mcp, request, footprint, expected_png)
             job = lock.synchronize { latest }
             args = {root: "engine", entry: job}
             run = client.tool("inspect_run", args)
-            metrics = client.tool("list_metrics", args.merge(stage: "denoising"))
+            metrics = client.tool("list_metrics", args.merge(stage: "denoising_step_01"))
             raise "uncorrelated MCP result" unless run.fetch("job_id") == job && metrics.fetch("entry") == job
             raise "stage measurements unavailable" if metrics.fetch("measurements").empty?
 
@@ -271,7 +276,11 @@ cli = File.join(bins, "resut")
 mcp = File.join(bins, "resut-mcp")
 ENV["RESUT_MODEL_STORE_ROOT"] = File.realpath("build/g6a-model-store")
 ENV.delete("RESUT_MEMORY_BUDGET_BYTES")
-ENV.delete_if { |key, _value| key.start_with?("RESUT_TRACE_", "RESUT_DIAGNOSTICS") }
+ENV["RESUT_TELEMETRY"] = "1"
+ENV["RESUT_PROFILING"] = "1"
+ENV["RESUT_DIAGNOSTICS"] = "0"
+ENV["RESUT_TRACE_EVERY"] = "1"
+ENV["RESUT_TRACE_CAPACITY"] = "128"
 footprint = File.join(base, "footprint")
 command("clang", "-std=c17", "-D_DARWIN_C_SOURCE", "-Wall", "-Wextra", "-Werror",
   "tools/native/daemon-footprint.c", "-o", footprint)
@@ -281,7 +290,7 @@ File.write(request, JSON.generate(payload))
 receipt(File.join(base, "build.jsonl"), {
   cli_sha256: Digest::SHA256.file(cli).hexdigest,
   mcp_sha256: Digest::SHA256.file(mcp).hexdigest,
-  daemon: JSON.parse(command(File.join(bins, "resutd"), "--version", "--json"))
+  daemon_sha256: Digest::SHA256.file(File.join(bins, "resutd")).hexdigest
 })
 [:idle, :active].each do |mode|
   control, treatment = [], []
