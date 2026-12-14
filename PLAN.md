@@ -22,8 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** E2 (release contract, for Studio S3) is in progress; Claude reviews it when
-it reaches review. Studio S1 and S2 are done. G9 hardware validation and G10 release follow later. Optional follow-ups recorded in the G8
+**Next action:** E2 (release contract, for Studio S3) needs a full pure-tier run
+in a native session where MLX can initialize Metal. Claude reviews after
+the acceptance checks pass. Studio S1 and S2 are done. G9 hardware validation
+and G10 release follow later. Optional follow-ups recorded in the G8
 records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
 Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
 
@@ -687,7 +689,7 @@ G3a acceptance for both models (open item 4).
 
 ### E2 — Release contract: package, signed manifest, fixtures, install layout (for Studio S3)
 
-- **Status:** in-progress (started 2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · sandboxed, no GPU
+- **Status:** blocked (full pure tier) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · **Baseline:** `e2cc529` · **Candidate:** `51a1a3c`
 - **Why:** Studio S3 (verify an offered Engine package before installing it) and
   S4 (managed install) need a frozen, published release contract. None exists yet
   (ADR 0004: no installable binary release). This is the contract half of G9/G10;
@@ -732,6 +734,23 @@ G3a acceptance for both models (open item 4).
   extracted `resut --version --json` matches the manifest identity. Schema
   fixtures validate. The full pure tier passes (fmt, both Clippy configurations,
   workspace tests). No GPU needed.
+- **Candidate checks (2026-12-15):** Formatting, both all-target Clippy
+  configurations, schema conformance, and all 26 release verification cases
+  passed. The documented OpenSSL 3.6.3 checks agreed with the labels, and
+  CryptoKit agreed on all 25 supplied signatures. All four native arm64
+  variant archives verified with the fixture pin. Two Standard package
+  runs produced byte-identical outputs. The extracted Standard CLI
+  identity and the daemon digest matched the signed manifest. The Standard
+  archive SHA-256 is
+  `0e35fdb4a669c513c66e45286ab388ad0a7e8c02c74255b0f2e3a592cfc6c02d`.
+- **Pure-tier blocker:** The workspace suite ran with the GPU opt-in unset.
+  At the candidate, 59 tests passed, five failed and 21 were ignored. The
+  same five pre-existing MLX tests failed at the baseline in this sandbox.
+  The affected targets are the FLUX library, FLUX exact and model tests,
+  and Z-Image exact tests. MLX reported that no Metal device was available.
+  The documented full pure-tier check remains outstanding before review.
+  No opt-in GPU or model tier ran. Production trust and publishing remain
+  with G10.
 - **Stop:** a non-additive change to published contracts, or any need for a real key,
   CI secret, GitHub Release or Developer ID, goes to the user.
 
