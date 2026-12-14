@@ -18,9 +18,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
 G7 is closed.
 
-**Next action:** the user freezes (or revises) the R3 proposed bars; then G8b
-(8-bit quantization) starts on the user's go-ahead. G7a's Benchmark acceptance
-is closed (Benchmark M10).
+**Next action:** G8b (8-bit quantization) is in progress. The user froze the R3
+8-bit bars on 2026-12-14; the 4-bit bars are decided before G8c starts. G7a's
+Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
 
@@ -440,7 +440,12 @@ G3a acceptance for both models (open item 4).
 
 ### R3 — Quantization reference bars (research, can run in parallel with G7a/G8a)
 
-- **Status:** done (bars proposed, not frozen) · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Status:** done (8-bit bars frozen, 4-bit bars proposed) · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Decision (2026-12-14, decision owner: the user):** "Freeze 8-bit". The 8-bit
+  bars for both models in the R3 document are frozen exactly as proposed (ceilings,
+  diagnostic stages and the image review protocol). G8b encodes them as tolerance
+  schema 6 without changing any value. The 4-bit bars stay proposed and are decided
+  before G8c starts, informed by G8b's measured Engine drift.
 - **Review:** Claude sanitization review passed 2026-12-08: prose, shapes, packing
   facts from public MLX documentation and black-box probes, measured tables; no code,
   pseudocode or source pointers. Merged as the R3 merge commit. Open: the user freezes
@@ -465,7 +470,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
+- **Status:** G8b in-progress (started 2026-12-14 from `88bd2e1`), G8c todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
