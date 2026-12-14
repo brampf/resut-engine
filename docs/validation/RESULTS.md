@@ -1,5 +1,65 @@
 # Verification results
 
+## G7c — Read-only MCP server
+
+Candidate `f1c789e7f1f8bcf8bf77feab15b1ab1a490aca73` is ready for independent
+review. The Engine uses [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25)
+over stdio. The [MCP ADR](../adr/0018-read-only-mcp.md) records the exposed
+tools, authorization boundary, evidence shape and dependency choice.
+The reference Mac was an M5 Pro with 64 GiB memory, arm64 macOS 27.2.1
+and Rust 1.99.1. GPU commands ran under `lockf -n -k "$RESUT_GPU_LOCK"`.
+
+| Tier | Check | Result |
+| --- | --- | --- |
+| Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` with defaults and with `--no-default-features`, and `cargo test --locked --workspace` | Passed. The workspace ran 53 tests, including 6 MCP tests and the existing schema conformance checks. No published Rust contract or schema changed. |
+| Pure, stdio | Launch and negotiate, list five read-only tools, check both bundle revisions and unknown versions, reject malformed fixtures, traversal, symlink and hard-link escapes and arbitrary arguments | Passed. Long pages continued without dropping entries. Missing remained unavailable with null value and measured zero remained numeric. A concurrent writer replaced terminal job snapshots while the reader verified complete metric sets. |
+| Reference GPU | All five [README opt-in commands](../../README.md#development-checks) | Passed, including synthetic Metal, both G3a acceptance suites, Z-Image library checks, TF32-off FP32 replay and all five release daemon tests. The 573 G3a rows, including 555 gated values, matched the accepted G8a/G7b ledger byte for byte. Both models' serving PNG digests matched G7b. |
+| Reference GPU, OBS-002 | Minimal and Observable generation without MCP and process kill during a job | The Minimal binary pair ran from a directory without `resut-mcp`. The no-MCP Observable controls passed. Job `job-0418daf9902a932cea807a4a0eaa3386` was observed running before MCP received SIGKILL and completed with the expected PNG. |
+| Daemon stopped, MCP-001/005 | Read Engine and independent Benchmark evidence over stdio | An MCP client listed the five read tools, inspected the completed kill-test job, listed all 84 external trial manifests, read a measurement from one trial in each root and verified that trial's output SHA-256. |
+
+The three external receipts use trial ID `2` in runs
+`07dbb63b689ced4fb8471f720a19d0d3` (G8a Klein),
+`ecf8259560938fb32114fff5e9a8d60a` (G8a Z-Image) and
+`276c052610db3a27ac9ac5ddd7f8b659` (G7b Klein Minimal). They establish
+compatibility with independent revision 2 exports. The MCP-006
+investigation is assigned to Claude using the
+[reviewer instructions](../../README.md#read-only-mcp-evidence).
+
+### OBS-008 paired measurement
+
+The thresholds were committed in `a3bac0b` before measurement. The
+[external harness](../../tools/native/measure-mcp.rb) timed the public
+`resut generate` call with a monotonic clock and sampled the daemon's
+Darwin lifetime peak physical footprint after each trial. Each ABBA
+comparison used a fresh daemon per block, one cold and five warm requests
+per block, and ten warm observations per arm. Every arm used the same
+clean Observable release with telemetry and profiling enabled and the
+512² BF16 Klein pear request (4 steps, seed 42). The external harness
+isolates MCP overhead with the same binary and uses the existing
+Benchmark exports for interoperability.
+
+| Arm | Warm median control → treatment (s) | Time Δ | Median daemon lifetime peak control → treatment (bytes) | Footprint Δ | Gate |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Idle MCP | 2.91118 → 2.91589 | +0.16% | 9,812,040,580 → 9,812,433,784 | +0.0040% | Within ±2% on both metrics |
+| Active MCP | 3.00540 → 2.99150 | −0.46% | 9,818,471,276 → 9,801,800,568 | −0.17% | Within +3% time and +2% footprint |
+
+The active client completed 279 cycles over 30.417814 s, or 9.17
+cycles per second against a target of 10. Each cycle read run context
+and the recorded first denoising step of the most recent committed
+snapshot. All 48 cohort PNGs, the Minimal smoke PNG and the kill-test
+PNG matched the G7b 512² Klein digest
+`ea30a005aeb5f92661b022af3609fb16c9bceb53cd80d43932051dd719d38be3`.
+The G3a numerical ledger SHA-256 was
+`483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d`.
+
+These point estimates cover the pinned workload and query cadence.
+Engine jobs require a terminal CLI snapshot export. External evidence
+revisions 1 and 2 do not define full request parameters, trial order or
+cohort labels. MCP reports missing observations and withholds private
+request content. Raw checks and measurements are retained in ignored
+`build/g7c-checks/` and `build/g7c-accept/`. The stopped-daemon Engine
+snapshot for the review is retained in `build/g7c-accept/kill/evidence/`.
+
 ## G7b — Instrumentation build variants and telemetry
 
 G7b candidate `813f962` (Minimal, Standard, Observable and Research) is
