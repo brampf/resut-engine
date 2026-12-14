@@ -15,12 +15,11 @@ Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines throug
 one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
-D3 "≤ MFLUX, no slowdown"). G7a, R3 and G8a are done and merged.
+D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a and G7b are done and merged.
 
-**Next action:** Claude reviews G7b candidate `813f962` and runs the
-authoritative paired Benchmark comparison against G8a main `bba0e28`.
-G7a, R3 and G8a are done. Before G8b the user freezes (or revises) the R3
-proposed bars. G7a's Benchmark acceptance is closed (Benchmark M10).
+**Next action:** start G7c (read-only MCP server) on the user's go-ahead.
+Before G8b the user freezes (or revises) the R3 proposed bars. G7a's
+Benchmark acceptance is closed (Benchmark M10).
 
 ## How milestones run
 
@@ -228,7 +227,48 @@ G3a acceptance for both models (open item 4).
 
 ### G7b — Instrumentation build variants and telemetry (OBS-001…009)
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Status:** done (merged 2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/g7b-observability`
+- **Claude review (2026-12-14):** approved, no blocking findings. Candidate
+  `813f962`, merge candidate `ad68996` (same code; the records after it only
+  touch docs). Minimal compiles out every collector, and the model pipelines
+  are unchanged apart from `cfg`-gated trace calls. Standard keeps the G8a
+  per-job counters (MLX allocator, admission plan, pressure and swap, model
+  loads) and adds bounded stage timings with drop and failure counts.
+  Reviewer checks on `ad68996`: fmt, all-target Clippy for Minimal and
+  Research, and the workspace tests passed. The GPU suite results on
+  `813f962` recorded below are reused.
+- **Paired Benchmark acceptance (2026-12-14, user-confirmed, real tier,
+  ABBA, 2 rounds, keep-awake, GPU lock):** Benchmark thresholds
+  `suites/thresholds/engine-g7b-overhead.toml`, committed before measurement.
+  Baseline is the G8a release build `0c9cf48`, which has the same code as `bba0e28`.
+  Medians are baseline → candidate, with the upper bound of the bootstrap
+  ratio interval in brackets:
+
+  | Variant | Model | Warm median (s) | Daemon peak footprint |
+  | --- | --- | --- | --- |
+  | Minimal | Klein | 3.013 → 2.999, −0.5% [1.015] | −0.0% [1.006] |
+  | Standard | Klein | 2.996 → 3.036, +1.3% [1.030] | +0.1% [1.010] |
+  | Minimal | Z-Image | 7.174 → 6.938, −3.3% [0.986] | +0.1% [1.004] |
+  | Standard | Z-Image | 7.140 → 6.931, −2.9% [1.007] | +0.0% [1.004] |
+
+  In every gating row, the warm-time upper bound is within +3% and the footprint upper bound within +2%: **gate met**.
+  The Z-Image warm rows read `inconclusive` only because the interval
+  crosses the *lower* (faster) budget bound. Minimal reports no MLX
+  allocator counters by design, so its `mlx_peak_bytes` rows are
+  `inconclusive` without samples. Informational Observable and Research runs
+  stayed within +3% warm time and +0.4% daemon footprint for both models.
+  Their CLI client footprint grew about 350 KB (+4–10% of 3.5 MB), which is not
+  part of the gate. All 28 outputs per run, baseline and candidate,
+  matched one PNG hash per model. The first attempt at the four gating runs
+  was refused before any block (an active wallpaper process) and was rerun
+  unchanged. The earlier sequential and interleaved development deltas
+  (+3.45% / +2.96% Minimal Z-Image) were not reproduced under pairing.
+  Evidence: Benchmark `build/g7b/` (ignored), run IDs `276c0526…`, `eb3818cc…`,
+  `a21b9aac…`, `4f7b6f65…`.
+- **Optional follow-ups (not blocking):** with `RESUT_TRACE_EVERY` above 1,
+  unsampled jobs report no measurements at all, including the G8a standard
+  counters; document this, or keep the fixed counters on every job.
+  `RESUT_TRACE_CAPACITY` accepts only 128, so it is effectively a constant.
 - **Original development thresholds (predeclared in `48e30e1`):** relative to G8a main (`bba0e28`),
   Minimal and Standard may increase warm median public CLI time and daemon
   lifetime peak physical footprint by at most 2% each, for each pinned 512²
