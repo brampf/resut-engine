@@ -689,7 +689,7 @@ G3a acceptance for both models (open item 4).
 
 ### E2 — Release contract: package, signed manifest, fixtures, install layout (for Studio S3)
 
-- **Status:** blocked (full pure tier) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · **Baseline:** `e2cc529` · **Candidate:** `51a1a3c`
+- **Status:** done (merged 2026-12-15) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · **Baseline:** `e2cc529` · **Candidate:** `51a1a3c`
 - **Why:** Studio S3 (verify an offered Engine package before installing it) and
   S4 (managed install) need a frozen, published release contract. None exists yet
   (ADR 0004: no installable binary release). This is the contract half of G9/G10;
@@ -751,6 +751,29 @@ G3a acceptance for both models (open item 4).
   The documented full pure-tier check remains outstanding before review.
   No opt-in GPU or model tier ran. Production trust and publishing remain
   with G10.
+- **Pure-tier blocker resolved:** the five MLX test failures came from a missing
+  Xcode Metal Toolchain component after the macOS 27.3 update, not from the
+  sandbox. The user approved installing it (`xcodebuild -downloadComponent
+  MetalToolchain`, 2026-12-15).
+- **Claude review (2026-12-15): approved and merged**, no blocking findings. The
+  verifier checks the strict Ed25519 signature over the exact bytes before parsing,
+  refuses the published fixture keys in release mode, then checks identity,
+  platform, OS, version range, revisions, variant, freshness, downgrade and replay,
+  and finally size and SHA-256, without extracting or executing anything. New
+  dependencies are `ed25519-dalek` (std only), `base64` and `semver`. Reviewer
+  checks on the candidate tip `133fb94`: fmt, both all-target Clippy configurations
+  and `cargo test --workspace` (64 passed, GPU opt-in unset); the 26 fixture cases
+  matched their labels with the documented OpenSSL 3 commands; a locally packaged,
+  fixture-signed Standard archive verified, its extracted `resut --version --json`
+  matched the signed version, commit, variant and clean state, and the same package
+  was rejected in release mode (`InvalidKey`).
+- **Follow-ups for G10 (non-blocking):** manifests are valid for at most 30 days, so
+  installable published versions need freshly signed offers (ADR 0021 hands this to
+  G10). Manual verification needs OpenSSL 3, which macOS does not ship (LibreSSL lacks
+  Ed25519); add a verification path that needs no extra install (for example a
+  documented Swift/CryptoKit check) to satisfy "no package manager is mandatory"
+  (REL-016). Codex built its OpenSSL from the `openssl-src` crate under `build/` and
+  recorded this in provenance.
 - **Stop:** a non-additive change to published contracts, or any need for a real key,
   CI secret, GitHub Release or Developer ID, goes to the user.
 
