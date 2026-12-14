@@ -19,9 +19,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
 merged; G7 is closed.
 
-**Next action:** the Benchmark adds quantized workloads (Benchmark M12) so the
-G8b 8-bit-versus-BF16 and versus-MFLUX verdicts can run; those verdicts are a
-condition for closing G8. Before G8c starts, the user decides the R3 4-bit bars.
+**Next action:** the user decides the R3 4-bit bars; then G8c (4-bit) starts on
+the user's go-ahead. The G8b 8-bit comparisons ran with Benchmark M12
+(report-only by the user's decision).
 
 ## How milestones run
 
@@ -574,13 +574,23 @@ G3a acceptance for both models (open item 4).
   violation recorded; the unchanged replication passed. The BF16 path's only
   runtime change is a map lookup per linear. Recorded as an unexplained
   transient; both runs are kept.
-- **Not yet covered (scope decision, user 2026-12-14, "Run BF16, merge, add
-  M12"):** the Benchmark only accepts BF16 workloads, so the formal
-  8-bit-versus-BF16 and versus-MFLUX 8-bit verdicts wait for Benchmark M12
-  (quantized workloads) and are a condition for closing G8. Until then the
-  8-bit trade-offs rest on the implementation session's sequential cohorts:
-  warm time +10.1% (Klein) and +9.2% (Z-Image) against lower memory.
-- **Optional follow-ups:** investigate the 8-bit warm slowdown (dequantizing
+- **Benchmark 8-bit comparisons (reviewer, Benchmark M12 merged, Engine
+  `main` `75953cb`, 2026-12-14; the user decided "Report only, no gate", so
+  they do not gate G8, and confirmed the Z-Image runs):**
+
+  | Comparison | Warm time | Model-cold time | Peak memory |
+  | --- | --- | --- | --- |
+  | Klein BF16 → 8-bit | +5.2% (3.03 → 3.18 s) | −5.7% | daemon −36% (9.75 → 6.21 GiB) |
+  | Z-Image BF16 → 8-bit | +2.8% (interval 0.90–1.14) | −2.9% | daemon −26% (22.16 → 16.42 GiB) |
+  | Klein, Engine 8-bit vs MFLUX 8-bit | 3.43 s warm vs 5.05 s full MFLUX run | 14.30 s model-cold vs 5.05 s | 6.38 vs 13.01 GiB lifetime max |
+  | Z-Image, Engine 8-bit vs MFLUX 8-bit | 7.79 s warm vs 12.71 s | 24.89 s model-cold vs 12.71 s | 16.46 vs 29.89 GiB lifetime max |
+
+  MFLUX's 8-bit mode quantizes more components than the Engine's
+  denoiser-only profile. Details: Benchmark PLAN M12.
+- **Optional follow-ups:** Engine cold start: a complete MFLUX invocation
+  (process start, model load, on-load quantization, generation) is 2–3× faster
+  than the Engine's first 8-bit generation after a model load (measured for 8-bit only);
+  investigate the model-load path. Investigate the 8-bit warm slowdown (dequantizing
   matmul at 512²) once MFLUX's 8-bit numbers exist; the investigation's R3
   caption question stays open under the clean-room handoff.
 - **Do:** conversion into new store entries recording group size, scheme, packing,
