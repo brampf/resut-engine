@@ -29,6 +29,7 @@ struct LocalPolicy {
     ipc: RevisionRange,
     discovery: RevisionRange,
     allow_prerelease: bool,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     high_water: Option<Installed>,
 }
 
@@ -152,5 +153,26 @@ fn main() -> ExitCode {
             eprintln!("resut-release: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_policy_requires_an_explicit_checkpoint() {
+        let mut policy = serde_json::json!({
+            "variant": "standard",
+            "version_min": "0.1.0",
+            "version_before": "0.2.0",
+            "cli": {"min": 1, "max": 1},
+            "ipc": {"min": 1, "max": 1},
+            "discovery": {"min": 1, "max": 1},
+            "allow_prerelease": false
+        });
+        assert!(decode_object::<LocalPolicy>(&serde_json::to_vec(&policy).unwrap()).is_err());
+        policy["high_water"] = serde_json::Value::Null;
+        assert!(decode_object::<LocalPolicy>(&serde_json::to_vec(&policy).unwrap()).is_ok());
     }
 }
