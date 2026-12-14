@@ -470,10 +470,18 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b in-progress (started 2026-12-14 from `88bd2e1`), G8c todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
+- **Status:** G8b in-progress (started 2026-12-14 from `cdf3a94`), G8c todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
+- **Thresholds declared before measurement:** all schema 6 8-bit gates and
+  the R3 image protocol, with the BF16 G3a gates and PNG hashes preserved.
+  At 512×512 with the default step count (Klein 4, Z-Image 9), the
+  resource target is lower converted store bytes and lower daemon peak
+  physical footprint than BF16. Treat warm-time differences within 2%
+  as measurement noise and report larger differences, model-cold time
+  and MLX peak bytes as trade-offs. The independent reviewer owns the
+  Benchmark ABBA comparison to main and the comparison to MFLUX.
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).
