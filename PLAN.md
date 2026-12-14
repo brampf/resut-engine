@@ -19,9 +19,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
 merged; G7 is closed.
 
-**Next action:** the user decides the R3 4-bit bars; then G8c (4-bit) starts on
-the user's go-ahead. The G8b 8-bit comparisons ran with Benchmark M12
-(report-only by the user's decision).
+**Next action:** G8c (4-bit) is in progress. The user decided the 4-bit gate on
+2026-12-14 (fixed inputs and images gate; free-running stages diagnostic). The
+G8b 8-bit comparisons ran with Benchmark M12 (report-only by the user's decision).
 
 ## How milestones run
 
@@ -441,12 +441,22 @@ G3a acceptance for both models (open item 4).
 
 ### R3 — Quantization reference bars (research, can run in parallel with G7a/G8a)
 
-- **Status:** done (8-bit bars frozen, 4-bit bars proposed) · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
+- **Status:** done (8-bit bars frozen; 4-bit fixed-input bars frozen, 4-bit free-running stages diagnostic) · **Role:** Codex research session · **Branch:** `r/r3-quantization-bars`
 - **Decision (2026-12-14, decision owner: the user):** "Freeze 8-bit". The 8-bit
   bars for both models in the R3 document are frozen exactly as proposed (ceilings,
   diagnostic stages and the image review protocol). G8b encodes them as tolerance
   schema 6 without changing any value. The 4-bit bars stay proposed and are decided
   before G8c starts, informed by G8b's measured Engine drift.
+- **Decision (2026-12-14, decision owner: the user):** "Gate on fixed inputs and
+  images". For 4-bit, the pooled fixed-input ceilings of both models in the R3
+  document and the R3 image review protocol are frozen exactly as proposed and
+  gate G8c. The 4-bit free-running per-fixture ceilings are recorded as
+  diagnostics and do not gate. Basis: in G8b the R3 free-running ceilings did not
+  transfer to the Engine's conditioning (53 of 57 exceedances were free-running,
+  up to 3.3×), while the fixed-input ceilings, which isolate the per-step
+  quantization error, held to within 1.31×; several 4-bit free-running ceilings
+  exceed 1.0 relative L₂ and barely constrain. A fixed-input exceedance stops
+  G8c (needs-user).
 - **Review:** Claude sanitization review passed 2026-12-08: prose, shapes, packing
   facts from public MLX documentation and black-box probes, measured tables; no code,
   pseudocode or source pointers. Merged as the R3 merge commit. Open: the user freezes
@@ -471,7 +481,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b done (merged 2026-12-14), G8c todo · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
+- **Status:** G8b done (merged 2026-12-14), G8c in-progress (started 2026-12-14 from `0dd3998`) · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).

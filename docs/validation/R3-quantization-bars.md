@@ -1,10 +1,12 @@
 # R3 quantization reference bars
 
-**8-bit frozen, 4-bit proposed.** These measurements support the [R3 affine weight
+**8-bit frozen; 4-bit fixed-input frozen.** These measurements support the [R3 affine weight
 profiles](../specs/quantization.md). The decision to freeze bars belongs
 to the user. On 2026-12-14 the user froze the 8-bit bars for both models
-exactly as proposed below; the 4-bit bars remain proposed until a decision
-before G8c. Schema 5 remains in force for the BF16 milestones.
+exactly as proposed below (later amended for the Engine in tolerance
+schema 7). For 4-bit the user froze the pooled fixed-input ceilings and the
+image review protocol as gates and designated the 4-bit free-running
+per-fixture ceilings as diagnostics. Schema 5 remains in force for the BF16 milestones.
 
 ## Reference and scope
 
