@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** Claude reviews the E3 artifact export candidate. Studio resumed
-on 2026-12-14; G9 hardware validation and release planning follow later. Optional follow-ups recorded in the G8
+**Next action:** Studio S1 resumes its real-Engine check with E3 merged. G9 hardware
+validation and release planning follow later. Optional follow-ups recorded in the G8
 records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
 Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
 
@@ -687,7 +687,7 @@ G3a acceptance for both models (open item 4).
 
 ### E3 — Implement the published artifact export (for Studio S1)
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/e3-artifact-export` · **Baseline:** `8b6179d` · **Candidate:** `5c59be8`
+- **Status:** done (merged 2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/e3-artifact-export` · **Baseline:** `8b6179d` · **Candidate:** `5c59be8`
 - **Why:** the Engine publishes `artifact_export` (IPC request schema, ADR 0001
   "Artifact inspect/export take an artifact ID, with `--directory` for export",
   ADR 0002 export rules), but at the baseline the CLI had no
@@ -725,6 +725,16 @@ G3a acceptance for both models (open item 4).
 - **Limits:** Filesystem verification covered local APFS. The foreign
   ownership case used an injected expected UID. Crash and disk-full
   stress remain outside E3 coverage.
+- **Claude review (2026-12-14): approved and merged.** No blocking findings.
+  The destination is opened component by component from `/` without following
+  symlinks, owned by the peer-authenticated UID, written through a private 0700
+  staging directory (inherited ACLs refused), synced, re-verified and published
+  with a no-replace rename; schemas stay at revision 1 and only fixtures were
+  added; `tempfile` is a dev-dependency only. The reviewer re-ran the pure tier
+  (fmt, both Clippy configurations, 62 tests) and probed a real daemon:
+  unknown artifacts return `not_found`, relative and root paths `invalid_input`.
+  Consequence to note for clients: any symlinked component is refused, so
+  `/tmp/...` (a symlink on macOS) fails with `export_destination_symlink`.
 - **Stop:** a non-additive contract change goes to the user.
 
 ### Not scheduled here
