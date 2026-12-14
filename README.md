@@ -17,8 +17,6 @@ The internal `resut-flux` and `resut-z-image` crates run the pinned BF16
 pipelines from verified local conversions and explicit initial samples.
 Z-Image-Turbo uses FP32 NCHW noise and the fixed guidance-zero path.
 Pipeline verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
-8-bit generation is unavailable. The G8b probe exceeded the frozen
-free-running bars on Klein's boat fixture.
 
 ## Generate the pear workload through the CLI
 
@@ -259,6 +257,53 @@ originals and conversion for the specified revision from the Engine store. Add
 [FLUX store and conversion](docs/adr/0009-offline-flux-model-store.md),
 [Z-Image-Turbo catalog and conversion](docs/adr/0013-z-image-model-store.md).
 
+### 8-bit conversion and generation
+
+The 8-bit profile packs eligible denoiser matrices into groupwise affine
+weights and keeps the text encoder, VAE and scheduler at their reference
+precision. Each model revision has one conversion in a given store.
+Use a separate root for 8-bit so the BF16 store remains available for
+reference runs. The import can use each pinned local snapshot or the
+verified `original/` directory from an existing Engine entry.
+
+```sh
+. ./tools/native/env.sh
+cargo build --locked --release -p resut --bins
+resut_cli="$PWD/build/target/release/resut"
+store="$PWD/build/g8b-model-store"
+
+convert_q8() {
+    model=$1 pipeline=$2 revision=$3 source=$4
+    "$resut_cli" model import "$model" --revision "$revision" --store-root "$store" \
+        --directory "$PWD/build/$source/models/$pipeline/$revision/original" --json
+    lockf -k "$RESUT_GPU_LOCK" "$resut_cli" model convert "$model" \
+        --revision "$revision" --store-root "$store" --q8 --json
+}
+convert_q8 black-forest-labs/FLUX.2-klein-4B flux2-klein-4b \
+    e7b7dc27f91deacad38e78976d1f2b499d76a294 g5a-model-store
+convert_q8 Tongyi-MAI/Z-Image-Turbo z-image-turbo \
+    f332072aa78be7aecdf3ee76d5c247082da564a6 g6a-model-store
+```
+
+Start the daemon with `RESUT_MODEL_STORE_ROOT` pointing to the chosen
+store. For an 8-bit entry, `resut capabilities --json` reports
+`profiles: ["optimized"]`, `precision: ["u8"]` and the admissible square
+size for that entry's actual resident weight bytes. Set both
+`"profile": "optimized"` and `"parameters": {"precision": "u8"}` in the
+generation request, retaining the workload's other parameters. Success
+reports `affine_q8` in effective optimizations. A request specifying
+the other mode returns `unsupported_capability`. To switch conversions
+of a model, stop the daemon and start a new epoch with the other store.
+
+For reviewer comparisons, build the previous main and the candidate
+as separate release binary pairs using the same build command and
+native inputs. Use the BF16 store with the baseline. Use the 8-bit
+store with the candidate and keep the original workload prompt, seed,
+dimensions and steps. For a same-build BF16 control, run the candidate
+with the BF16 store and the original reference request. Run the measurement
+cohorts under the GPU lock, including daemon start and stop.
+[8-bit format and qualification](docs/adr/0019-8-bit-qualification.md).
+
 ## Documents
 
 - Requirements: [docs/requirements/Resut_Engine_Requirements.md](docs/requirements/Resut_Engine_Requirements.md)
@@ -336,6 +381,7 @@ target directory before running the checks.
 export CARGO_TARGET_DIR="$PWD/build/clean-target" CMAKE_BUILD_PARALLEL_LEVEL=6
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
 cargo test --locked --workspace
 ```
 
@@ -350,11 +396,14 @@ uses no weights. The model tests read the retained stores at
 `build/g5a-model-store` and `build/g6a-model-store`. Full acceptance also
 requires the approved G3a handoff for both models under `artifacts/g3a/`,
 including its manifest and original BF16 and FP32 tensors.
+Prepare the separate `build/g8b-model-store` using the 8-bit conversion
+commands above for paired model and serving checks.
 
 ```sh
 export RESUT_GPU_TESTS=1
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib q8_affine_matches_r3_probe -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture

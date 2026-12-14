@@ -1,7 +1,10 @@
 //! Assembly of the two pinned model adapters. The worker owns these handles.
 use std::{io, path::Path};
 
-use resut_contracts::{EffectiveSettings, GenerationRequest, ModelCapability, ModelState};
+use resut_contracts::{
+    EffectiveSettings, GenerationRequest, GitHash, IpcResponse, ModelCapability, ModelId,
+    ModelState,
+};
 use resut_flux::service as flux;
 use resut_model_mlx::service::{ProgressUpdate, ReferenceProfile};
 use resut_z_image::service as z_image;
@@ -10,6 +13,14 @@ pub(super) use resut_model_mlx::{
     Result,
     service::{CACHE_BYTES, clear_cache, configure},
 };
+
+pub fn convert_q8(
+    root: &Path,
+    model: ModelId,
+    revision: GitHash,
+) -> std::result::Result<IpcResponse, resut_model_store::Failure> {
+    resut_model_store::convert_q8(root, model, revision, resut_model_mlx::q8::pack_matrix)
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Model {
@@ -27,8 +38,8 @@ impl Model {
         }
     }
 
-    pub fn capability(self, state: ModelState) -> ModelCapability {
-        self.profile().capability(state)
+    pub fn capability(self, state: ModelState, packed: bool) -> ModelCapability {
+        self.profile().capability(state, packed)
     }
 
     pub fn other(self) -> Self {
@@ -72,11 +83,12 @@ impl Resident {
         &mut self,
         model: Model,
         root: &Path,
+        packed: bool,
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<()> {
         let pipeline = match model {
-            Model::Flux => Pipeline::Flux(flux::load(root, checkpoint)?),
-            Model::ZImage => Pipeline::ZImage(z_image::load(root, checkpoint)?),
+            Model::Flux => Pipeline::Flux(flux::load(root, packed, checkpoint)?),
+            Model::ZImage => Pipeline::ZImage(z_image::load(root, packed, checkpoint)?),
         };
         self.pipeline = Some(pipeline);
         Ok(())

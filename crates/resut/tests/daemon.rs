@@ -1391,3 +1391,78 @@ fn public_observability_variants() {
         assert_eq!(&result["outcome"]["outputs"][0]["sha256"], hash);
     }
 }
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and prepare the G8b quantized store"]
+fn public_q8_daemon_acceptance() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let root = repo().join("build/g8b-model-store");
+    assert!(root.is_dir(), "missing converted G8b store");
+    let mut fixture = Fixture::new(false);
+    fixture.model_store = Some(root);
+    fixture.budget = Some(20 << 30);
+    fixture.start();
+    let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
+    let modes = capabilities["models"].as_array().unwrap();
+    assert_eq!(modes.len(), 2);
+    for mode in modes {
+        assert_eq!(mode["precision"], json!(["u8"]));
+        assert_eq!(mode["profiles"], json!(["optimized"]));
+        assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
+    }
+    for (index, request) in [
+        "tests/fixtures/g5c/pear.json",
+        "tests/fixtures/g6c/pear-z-image.json",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = repo().join(request);
+        let rejected = fixture.json(
+            &["generate", "--request", path.to_str().unwrap(), "--json"],
+            3,
+            "structured-error",
+        );
+        assert_eq!(rejected["code"], "unsupported_capability");
+
+        let path_q8 = fixture.path(&format!("q8-{index}.json"));
+        let mut document: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        document["profile"] = json!("optimized");
+        document["parameters"]["precision"] = json!("u8");
+        fs::write(&path_q8, serde_json::to_vec(&document).unwrap()).unwrap();
+        let result = fixture.generate(&path_q8);
+        let outcome = &result["outcome"];
+        assert_eq!(outcome["state"], "succeeded");
+        let effective = &outcome["effective_settings"];
+        assert_eq!(effective["profile"], "optimized");
+        assert_eq!(effective["optimizations"]["affine_q8"], true);
+        let precision = effective["precision"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["component"] == "denoiser")
+            .unwrap();
+        assert_eq!(precision["weights"], "u8");
+        assert_eq!(precision["arithmetic"], "bf16");
+        assert_eq!(outcome["outputs"][0]["image"]["width"], document["width"]);
+        assert_eq!(
+            fixture.generate(&path_q8)["outcome"]["outputs"][0]["sha256"],
+            outcome["outputs"][0]["sha256"]
+        );
+
+        let admitted = modes[index]["admissible_max_square"].as_u64().unwrap();
+        let max = modes[index]["width"]["max"].as_u64().unwrap();
+        assert!(admitted < max);
+        document["width"] = json!(max);
+        document["height"] = json!(max);
+        fs::write(&path_q8, serde_json::to_vec(&document).unwrap()).unwrap();
+        let refused = fixture.json(
+            &["generate", "--request", path_q8.to_str().unwrap(), "--json"],
+            7,
+            "structured-error",
+        );
+        assert_eq!(refused["code"], "resource_refused");
+        assert_eq!(refused["context"]["limit"], 20u64 << 30);
+    }
+    fixture.stop();
+}

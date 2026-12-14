@@ -53,7 +53,7 @@ static Z_IMAGE: Bundle = Bundle {
 
 pub(crate) const BUNDLES: &[&Bundle] = &[&FLUX, &Z_IMAGE];
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Asset {
     pub path: String,
@@ -66,6 +66,7 @@ pub(crate) struct Asset {
     pub tensors: BTreeMap<String, TensorSpec>,
 }
 
+#[derive(Clone)]
 pub(crate) struct TensorSpec {
     pub tensor: Tensor,
     pub active: bool,

@@ -14,7 +14,7 @@ use crate::{
     Failure, Result,
     catalog::{BUNDLES, Bundle, Catalog, FORMAT},
     files::{Deadline, Directory, Source, asset_error, clone_unavailable},
-    safetensors,
+    q8, safetensors,
     verification::{self, Cache},
 };
 
@@ -28,6 +28,16 @@ pub(crate) fn execute(
     catalogs: &[Catalog],
     command: Command,
     cache: Option<&Cache<'_>>,
+) -> Result<IpcResponse> {
+    execute_with_packer(root, catalogs, command, cache, None)
+}
+
+pub(crate) fn execute_with_packer(
+    root: &Path,
+    catalogs: &[Catalog],
+    command: Command,
+    cache: Option<&Cache<'_>>,
+    packer: Option<q8::Packer>,
 ) -> Result<IpcResponse> {
     let deadline = Deadline::start();
     let (model, revision) = match &command {
@@ -128,9 +138,20 @@ pub(crate) fn execute(
         Command::ModelConvert { .. } => {
             let entry = entry.ok_or_else(|| Failure::new(ErrorCode::NotFound, "original bundle is missing; use resut model import with the pinned local snapshot"))?;
             let manifest = if entry.private_child("converted")?.is_some() {
-                read_verified(&entry, catalog, &expected, deadline, true)?
+                let manifest = read_verified(&entry, catalog, &expected, deadline, true)?;
+                let is_q8 = manifest
+                    .conversion
+                    .as_ref()
+                    .is_some_and(|c| c.format.as_str() == q8::FORMAT);
+                if is_q8 != packer.is_some() {
+                    return Err(Failure::new(
+                        ErrorCode::UnsupportedCapability,
+                        "entry already has a different conversion mode; select a separate store root",
+                    ));
+                }
+                manifest
             } else {
-                convert(&entry, catalog, expected, deadline)?
+                convert(&entry, catalog, expected, deadline, packer)?
             };
             model_reply(summary(&manifest, true), Some(manifest))
         }
@@ -363,6 +384,7 @@ fn convert(
     catalog: &Catalog,
     mut manifest: ModelManifest,
     deadline: Deadline,
+    packer: Option<q8::Packer>,
 ) -> Result<ModelManifest> {
     validate_original_manifest(entry, &manifest)?;
     let original = original_dir(entry)?;
@@ -373,9 +395,16 @@ fn convert(
             let mut input = original.read(&asset.path)?;
             if asset.has_active_tensors() {
                 let (parent, output) = stage.create_asset(&asset.path)?;
-                let (size, hash) = safetensors::convert(&mut input, &output, asset, deadline)?;
+                let (size, hash) = safetensors::convert(
+                    &mut input,
+                    &output,
+                    asset,
+                    deadline,
+                    packer.map(|pack| (catalog.bundle, pack)),
+                )?;
                 parent.seal(&output, &asset.path)?;
-                files.push(asset.converted_file(size, hash));
+                let layout = packer.and_then(|_| q8::layout(catalog.bundle, asset));
+                files.push(layout.as_ref().unwrap_or(asset).converted_file(size, hash));
             } else {
                 safetensors::verify(
                     &mut input,
@@ -387,18 +416,31 @@ fn convert(
                 )?;
             }
         }
-        manifest.conversion = Some(conversion(catalog.bundle, files));
+        manifest.conversion = Some(conversion(catalog, files, packer.is_some()));
         write_manifest(stage, &manifest)
     })?;
     Ok(manifest)
 }
 
-fn conversion(bundle: &Bundle, files: Vec<resut_contracts::ModelFile>) -> Conversion {
+fn conversion(
+    catalog: &Catalog,
+    files: Vec<resut_contracts::ModelFile>,
+    packed: bool,
+) -> Conversion {
     Conversion {
-        format: Identifier::new(FORMAT.into()).unwrap(),
-        revision: Positive::new(bundle.conversion_revision).unwrap(),
+        format: Identifier::new(if packed { q8::FORMAT } else { FORMAT }.into()).unwrap(),
+        revision: Positive::new(if packed {
+            q8::REVISION
+        } else {
+            catalog.bundle.conversion_revision
+        })
+        .unwrap(),
         files,
-        quantization: Quantization::None {},
+        quantization: if packed {
+            q8::manifest(catalog)
+        } else {
+            Quantization::None {}
+        },
     }
 }
 
@@ -451,6 +493,29 @@ fn read_verified(
         .conversion
         .as_ref()
         .ok_or_else(|| Failure::integrity("converted/manifest.json", "missing conversion"))?;
+    let packed = match saved.format.as_str() {
+        FORMAT => false,
+        q8::FORMAT => true,
+        _ => {
+            return Err(Failure::integrity(
+                "converted/manifest.json",
+                "unknown conversion format",
+            ));
+        }
+    };
+    let mut verified_conversion = conversion(catalog, Vec::new(), packed);
+    if saved.revision != verified_conversion.revision {
+        return Err(Failure::integrity(
+            "converted/manifest.json",
+            "conversion revision mismatch",
+        ));
+    }
+    if saved.quantization != verified_conversion.quantization {
+        return Err(Failure::integrity(
+            "converted/manifest.json",
+            "quantization recipe or source hash mismatch",
+        ));
+    }
     let assets: Vec<_> = catalog
         .assets
         .iter()
@@ -462,7 +527,7 @@ fn read_verified(
             "incorrect number of converted shards",
         ));
     }
-    let mut expected_files = Vec::with_capacity(assets.len());
+    verified_conversion.files.reserve(assets.len());
     for (asset, file) in assets.into_iter().zip(&saved.files) {
         let size = file.size_bytes.get();
         if size == 0 || size > asset.bytes + 1024 * 1024 {
@@ -471,7 +536,13 @@ fn read_verified(
                 format!("unexpected size for {}", asset.path),
             ));
         }
-        let expected_file = asset.converted_file(size, file.sha256.clone());
+        let layout = if packed {
+            q8::layout(catalog.bundle, asset)
+        } else {
+            None
+        };
+        let converted = layout.as_ref().unwrap_or(asset);
+        let expected_file = converted.converted_file(size, file.sha256.clone());
         if file != &expected_file {
             return Err(Failure::integrity(
                 "converted/manifest.json",
@@ -485,16 +556,16 @@ fn read_verified(
                 expected_file.path.as_str(),
                 size,
                 &file.sha256,
-                Some(asset),
+                Some(converted),
                 deadline,
             )?;
         } else {
             safetensors::require_size(&input, expected_file.path.as_str(), size)?;
         }
-        expected_files.push(expected_file);
+        verified_conversion.files.push(expected_file);
     }
     let mut full_expected = expected.clone();
-    full_expected.conversion = Some(conversion(catalog.bundle, expected_files));
+    full_expected.conversion = Some(verified_conversion);
     if manifest != full_expected {
         return Err(Failure::integrity(
             "converted/manifest.json",

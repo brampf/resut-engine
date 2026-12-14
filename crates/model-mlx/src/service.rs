@@ -16,7 +16,7 @@ pub struct ReferenceProfile {
 }
 
 impl ReferenceProfile {
-    pub fn capability(&self, state: ModelState) -> ModelCapability {
+    pub fn capability(&self, state: ModelState, packed: bool) -> ModelCapability {
         let (min, max, multiple) = self.dimensions;
         let size = DimensionLimit {
             min: positive(min),
@@ -28,8 +28,12 @@ impl ReferenceProfile {
             revision: GitHash::new(self.revision.into()).unwrap(),
             state,
             tasks: vec![Task::TextToImage],
-            profiles: vec![Profile::Reference],
-            precision: vec![DType::Bf16],
+            profiles: vec![if packed {
+                Profile::Optimized
+            } else {
+                Profile::Reference
+            }],
+            precision: vec![if packed { DType::U8 } else { DType::Bf16 }],
             schedulers: vec![id(self.scheduler)],
             optimizations: vec![],
             width: size,
@@ -49,6 +53,7 @@ impl ReferenceProfile {
     pub fn settings(
         &self,
         request: &GenerationRequest,
+        packed: bool,
     ) -> std::result::Result<EffectiveSettings, Box<StructuredError>> {
         let invalid = |field, code, text: &str| {
             Box::new(StructuredError {
@@ -67,13 +72,25 @@ impl ReferenceProfile {
                 "/model",
                 request.model.as_str() == self.model && request.revision.as_str() == self.revision,
             ),
-            ("/profile", request.profile == Profile::Reference),
+            (
+                "/profile",
+                request.profile
+                    == if packed {
+                        Profile::Optimized
+                    } else {
+                        Profile::Reference
+                    },
+            ),
             (
                 "/parameters/precision",
-                request
-                    .parameters
-                    .precision
-                    .is_none_or(|value| value == DType::Bf16),
+                if packed {
+                    request.parameters.precision == Some(DType::U8)
+                } else {
+                    request
+                        .parameters
+                        .precision
+                        .is_none_or(|value| value == DType::Bf16)
+                },
             ),
             (
                 "/parameters/scheduler",
@@ -100,7 +117,7 @@ impl ReferenceProfile {
                 return Err(invalid(
                     field,
                     ErrorCode::UnsupportedCapability,
-                    "requested setting is unavailable in this reference profile; see resut capabilities",
+                    "requested setting is unavailable in the configured model profile; see resut capabilities",
                 ));
             }
         }
@@ -133,7 +150,11 @@ impl ReferenceProfile {
         .into_iter()
         .map(|(component, arithmetic)| ComponentPrecision {
             component: id(component),
-            weights: DType::Bf16,
+            weights: if packed && component == "denoiser" {
+                DType::U8
+            } else {
+                DType::Bf16
+            },
             arithmetic,
             accumulator: DType::F32,
         })
@@ -150,7 +171,11 @@ impl ReferenceProfile {
             scheduler: id(self.scheduler),
             hardware_path: id("apple_metal_mlx"),
             precision,
-            optimizations: Default::default(),
+            optimizations: if packed {
+                [(id("affine_q8"), true)].into()
+            } else {
+                Default::default()
+            },
         })
     }
 }

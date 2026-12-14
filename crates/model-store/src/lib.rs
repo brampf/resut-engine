@@ -3,6 +3,7 @@
 
 mod catalog;
 mod files;
+mod q8;
 mod safetensors;
 mod store;
 mod verification;
@@ -15,6 +16,7 @@ use resut_contracts::{
 
 pub const MODEL: &str = catalog::FLUX.model;
 pub const REVISION: &str = catalog::FLUX.revision;
+pub use q8::Packer;
 pub use safetensors::{Bf16Shard, Bf16TensorRange};
 pub use store::{ReadLease, open_klein_text_weights};
 
@@ -115,6 +117,22 @@ pub fn pinned_entry_path(root: &Path) -> PathBuf {
 /// outside this crate. The caller supplies the per-user data root.
 pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
     store::execute(root, &catalogs(), command, None)
+}
+
+/// Convert an imported bundle using the pinned R3 packer under the store lock.
+pub fn convert_q8(
+    root: &Path,
+    model: resut_contracts::ModelId,
+    revision: resut_contracts::GitHash,
+    packer: Packer,
+) -> Result<IpcResponse> {
+    store::execute_with_packer(
+        root,
+        &catalogs(),
+        Command::ModelConvert { model, revision },
+        None,
+        Some(packer),
+    )
 }
 
 /// Use a private, separate cache for offline list and inspect. Cache access
