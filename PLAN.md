@@ -23,7 +23,7 @@ without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
 **Next action:** E2 (release contract, for Studio S3) is in progress; Claude reviews it when
-user asks. Studio S1 and S2 are done. G9 hardware validation and G10 release follow later. Optional follow-ups recorded in the G8
+it reaches review. Studio S1 and S2 are done. G9 hardware validation and G10 release follow later. Optional follow-ups recorded in the G8
 records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
 Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
 
