@@ -46,8 +46,11 @@ requested dimensions and exact samples against the finite, normalized,
 nonconstant RGB tensors. All six BF16 image digests matched the paired
 G8b controls. The randomized [blind index](../../build/g8c-blind-review/index.json)
 contains prompt, dimensions, image filename and SHA-256. The mode key
-is stored separately. Independent visual review and the reviewer’s
-Benchmark comparisons are pending.
+is stored separately. The independent reviewer passed all six
+BF16/4-bit pairs against R3 steps 2–3. The boat and pear pairs were
+practically identical. Both 4-bit pitcher images changed composition,
+retained every prompt element and showed no artifacts. The review was
+partially blinded because the reviewer knew several BF16 hashes from G8b.
 Raw conversion, acceptance and measurement receipts are in
 `build/g8c-checks/`.
 
@@ -255,9 +258,10 @@ reproducing all 750 metric values and 12 paired image digests. Both BF16
 | Klein | `03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097` |
 | Z-Image | `288d8b89411af7fbe2e81a3ded4ffda7ed6f5b00ee8360012c4fe05e15a6f3d5` |
 
-The release public daemon suite passed seven checks, including explicit
-4-bit generation and repeatability for both models, no advertised
-precision in default 4-bit epochs, precision mismatch rejection,
+The release public daemon suite for `ead823a` passed seven checks,
+including explicit 4-bit generation and repeatability for both models,
+suppression of discovery in default 4-bit epochs before image review,
+precision mismatch rejection,
 packed-weight admission and oversize refusal. The BF16 checks covered
 both 2048² runs and observability. The pure tier passed formatting,
 all-target Clippy with and without default features, and all 57
@@ -265,6 +269,12 @@ workspace tests. The store tests exercised both packed layouts,
 idempotent conversion, mode mismatch, incorrect recipe, corrupt
 payload and missing shard errors. Revision 1 schemas add the `u4`
 value for explicit 4-bit requests and matching discovery and results.
+
+After independent image review passed, `e059a23` removed the review
+switch. Both release packed-mode daemon tests passed on the reference
+Mac under the shared GPU lock. A standard 4-bit epoch advertised
+`optimized` / `u4` and generated repeatable PNGs for both models. It
+rejected reference and 8-bit requests and refused oversized jobs.
 
 ### Same-build daemon measurements
 
@@ -299,8 +309,10 @@ With the default reference Mac budget and an empty epoch, the largest
 admissible square increased from 1888 to 1984 to 2016 for Klein and
 from 1680 to 1856 to 1936 for Z-Image across BF16, 8-bit and 4-bit.
 The static maximum remains 2048. These are sequential measurements on
-one reference host. Independent Benchmark ABBA and MFLUX comparisons
-remain part of review. The clean Standard pairs are under
+one reference host. The reviewer’s BF16 and 8-bit Benchmark
+no-regression runs comparing main with `ead823a` were within budget.
+The reviewer owns the detailed Benchmark record. The clean Standard
+pairs used for the initial review are under
 `build/g8c-baseline-bin/` and `build/g8c-candidate-bin/`.
 [Reviewer instructions](../../README.md#4-bit-conversion-and-reviewer-runs).
 

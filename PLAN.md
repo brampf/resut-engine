@@ -19,9 +19,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
 merged; G7 is closed.
 
-**Next action:** Claude reviews G8c candidate `ead823a`, including the
-R3 blind image handoff and Benchmark comparisons. The 4-bit fixed-input
-gates and automated image checks passed. G8 remains open for review.
+**Next action:** Claude reviews G8c candidate `e059a23`, which enables
+4-bit serving after the R3 image review passed. G8 remains open for
+review.
 
 ## How milestones run
 
@@ -614,15 +614,15 @@ G3a acceptance for both models (open item 4).
 
 ### G8c — 4-bit quantization (MOD-005); close G8
 
-- **Status:** review · **Role:** Implementation · **Branch:** `m/g8c-q4` · **Baseline:** `57636f3` · **Candidate:** `ead823a`
+- **Status:** review · **Role:** Implementation · **Branch:** `m/g8c-q4` · **Baseline:** `57636f3` · **Candidate:** `e059a23`
 - **Frozen gate:** schema 8 at `1089f08` preserves schema 7 and applies
   the R3 pooled fixed-input checks and image protocol. Free-running
   results are diagnostic. The resource target at 512² is lower store
   bytes and daemon footprint than BF16. The established 2% warm-time
   noise floor applies to the reported trade-offs.
-- **Checks:** pure tier passed formatting, both all-target Clippy
-  configurations and 57 workspace tests. The reference Mac passed the
-  README Metal and model tiers. All 255 fixed-input gates and 12 R3
+- **Qualification checks (`ead823a`):** pure tier passed formatting,
+  both all-target Clippy configurations and 57 workspace tests. The
+  reference Mac passed the README Metal and model tiers. All 255 fixed-input gates and 12 R3
   step 1 image checks passed. Maximum fixed-input ratios were 0.9080×
   for Klein and 0.8280× for Z-Image. All 255 free-running diagnostic
   ratios stayed within their numeric ceilings. The BF16 G3a ledger,
@@ -634,16 +634,20 @@ G3a acceptance for both models (open item 4).
   | Klein, 4 steps | 13.11 → 9.90 → 8.18 | 9.13 → 5.93 → 4.20 | 15.33 → 12.12 → 10.41 | 14.28 → 13.88 → 12.40 | 2.90 → 3.11 → 2.91 |
   | Z-Image, 9 steps | 18.86 → 13.50 → 10.64 | 20.69 → 15.34 → 12.47 | 21.07 → 15.72 → 12.86 | 26.03 → 24.56 → 23.02 | 7.00 → 7.68 → 7.25 |
 
-- **Reviewer:** use the clean Standard release pairs in
-  `build/g8c-baseline-bin/` and `build/g8c-candidate-bin/` with the
-  [reviewer commands](README.md#4-bit-conversion-and-reviewer-runs).
-  Judge the randomized [blind index](build/g8c-blind-review/index.json)
-  under the R3 image protocol. The mode key is separate. The 4-bit
-  serving capability is limited to explicit review epochs until that
-  gate passes. Local measurements cover the pinned models and fixtures
-  on the reference Mac. Formal Benchmark ABBA and MFLUX comparisons
-  remain with the reviewer.
+- **Independent review of `ead823a`:** no blocking findings. The
+  reviewer confirmed schema 8 preserves every schema 7 value and
+  transcribes the R3 4-bit tables exactly. The contract change is
+  additive. All six BF16/4-bit image pairs passed R3 steps 2–3. The
+  review was partially blinded because the reviewer recognized several
+  BF16 hashes from G8b. Benchmark BF16 and 8-bit no-regression runs
+  were within budget. The reviewer owns the detailed Benchmark record
+  and the 4-bit Benchmark and MFLUX comparisons.
   [Full numerical, image and serving evidence](docs/validation/RESULTS.md#g8c--production-4-bit-qualification).
+- **Follow-up checks (`e059a23`):** pure tier passed formatting, both
+  all-target Clippy configurations and 57 workspace tests. The reference
+  Mac passed the release 4-bit and 8-bit public daemon tests under the
+  GPU lock. The 4-bit store now advertises and serves `optimized` /
+  `u4` in a standard daemon epoch.
 
 ### Not scheduled here
 
