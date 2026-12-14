@@ -271,6 +271,7 @@ verified `original/` directory from an existing Engine entry.
 cargo build --locked --release -p resut --bins
 resut_cli="$PWD/build/target/release/resut"
 store="$PWD/build/g8b-model-store"
+: "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 
 convert_q8() {
     model=$1 pipeline=$2 revision=$3 source=$4
@@ -404,7 +405,8 @@ export RESUT_GPU_TESTS=1
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib q8_affine_matches_r3_probe -- --include-ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1 --skip r3_q8_paired_acceptance
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut-flux -p resut-z-image --test model r3_q8_paired_acceptance -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1

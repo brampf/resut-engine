@@ -1,5 +1,114 @@
 # Verification results
 
+## G8b — Production 8-bit quantization
+
+The user approved “Amend exceeded bars” on 2026-12-14. Commit
+`69fb176` records schema 7 and amends only the 57 exceeded 8-bit
+ceilings. The test checks the amendment against the archived
+measurements and verifies the unchanged entries against R3. Comparing
+the BF16 portions of schemas 6 and 7 confirmed byte equality apart
+from the schema version and added decision comment. These ceilings are
+regression guards for the Engine's packed representation.
+
+The candidate uses one verified conversion per model revision per
+store root. The CLI writes the packed representation in a separate
+store and the daemon exposes the explicit installed profile. The
+admission plan charges the installed shards' exact logical bytes.
+[Conversion, serving and verification details](../adr/0019-8-bit-qualification.md).
+
+| Model | BF16 converted bytes | 8-bit converted bytes | BF16 total store bytes | 8-bit total store bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Klein | 14,078,577,094 | 10,628,134,086 | 30,058,708,839 | 26,608,265,831 |
+| Z-Image | 20,252,118,470 | 14,494,015,110 | 53,100,424,003 | 47,342,320,643 |
+
+Store sizes sum verified assets and exclude manifest and directory
+overhead. APFS clones can share original blocks. The converted payload
+saving was 24.5% for Klein and 28.4% for Z-Image.
+
+### Numerical and serving checks
+
+The reference M5 Pro ran the GPU suite under `lockf -k "$RESUT_GPU_LOCK"`.
+Both independent BF16 G3a tests passed. Their 573 ledger rows
+matched the previous replay byte for byte
+(SHA-256 `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d`).
+
+The release paired model suite passed all 510 schema 7 comparisons
+across the six fixtures, using the production loader and fully verified
+store. All 750 observed metric values were identical to the investigation
+probe. The R3 step 1 test decoded and checked all 12 RGB8 images against
+their normalized tensors. All 12 image hashes matched the previously
+reviewed pairs. All pairs passed R3 steps 2 and 3 in blind review.
+Both Z-Image pitcher images showed soft window light.
+The local production image bytes and per-stage ledger are in ignored
+`build/g8b-production-images/` and `build/g8b-production/gpu-q8-models.log`.
+
+The release public daemon suite passed all six tests, including
+reference PNG regression, both opt-in 2048² BF16 loads, 8-bit generation
+and repeatability for both models, precision mismatch rejection and
+admission refusal. The BF16 serving PNG SHA-256 digests at 256² matched
+the prior release tests.
+
+| Model | BF16 CLI PNG SHA-256 at 256² |
+| --- | --- |
+| Klein | `03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097` |
+| Z-Image | `288d8b89411af7fbe2e81a3ded4ffda7ed6f5b00ee8360012c4fe05e15a6f3d5` |
+
+With the default reference Mac budget and an empty daemon epoch,
+capabilities reported a largest admissible square of 1888 → 1984
+for Klein and 1680 → 1856 for Z-Image when switching from BF16 to
+8-bit. The static model maximum remains 2048. The 8-bit CLI test also
+generated both models under an explicit 20 GiB budget and refused
+oversize jobs before admission.
+
+### Same-build daemon measurements
+
+The clean Standard binary pair from `fb8b7cd` ran both modes at
+512×512 through the public CLI and daemon. Four fresh daemon epochs
+each ran one model-cold job and five resident jobs. The cold wall
+time includes store verification and weight loading. Warm time is the
+median of the five resident CLI runs. The daemon footprint is Darwin's
+lifetime high-water mark over each epoch. MLX peaks are allocator
+high-water counters, reported here for the cold job and the largest
+resident job. The admission column gives the estimate for the workload.
+Each mode reproduced its own PNG across all six trials. Both BF16
+512² digests also matched the retained G8a serving results.
+
+| Workload | Mode | Cold (s) | Warm median (s) | Daemon peak bytes | MLX cold / warm peak bytes | Estimated peak bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Klein, 4 steps | BF16 | 14.76 | 2.88 | 9815284648 | 16464968982 / 16464968982 | 18181654982 |
+| Klein, 4 steps | 8-bit | 13.45 | 3.17 | 6353850808 | 13014498582 / 13014498582 | 14731211974 |
+| Z-Image, 9 steps | BF16 | 25.68 | 6.83 | 22202334496 | 22628068758 / 22628068758 | 25423695302 |
+| Z-Image, 9 steps | 8-bit | 24.46 | 7.46 | 16453102848 | 16874335638 / 16874335638 | 19665591942 |
+
+Both 8-bit profiles met the lower-store-size and lower-daemon-footprint
+targets. Klein's footprint fell by 35.3% and its MLX peak by 21.0%.
+Z-Image's footprint fell by 25.9% and its MLX peak by 25.4%. Cold
+time fell by 8.9% and 4.8% respectively. Warm median time rose by
+10.1% for Klein and 9.2% for Z-Image, beyond the declared 2% noise
+floor. Each measured peak was below its admission estimate.
+
+These are sequential Engine measurements on the reference Mac.
+The independent reviewer owns the formal Benchmark ABBA comparison
+against main and the comparison against the MFLUX 8-bit mode. The clean
+Standard pairs for baseline `cdf3a94` and candidate `fb8b7cd` are
+under `build/g8b-baseline-bin/` and `build/g8b-candidate-bin/`.
+[Client selection and build commands](../../README.md#8-bit-conversion-and-generation).
+
+### Verification tiers
+
+- Pure tier passed formatting, both all-target Clippy variants and
+  all 56 workspace tests. Store tests checked the packed tensor layout,
+  conversion retry and mismatched, corrupt and missing quantized data.
+  Published contract schemas were byte-identical.
+- Reference Mac GPU tier passed every README opt-in command, including
+  synthetic Metal and affine probes, both BF16 G3a suites, both release
+  8-bit comparisons, the Z-Image library and TF32-disabled FP32 witness
+  checks, and all six release daemon checks.
+- Validation covers the pinned checkpoints and three reference prompts
+  per model. The daemon advertises the installed precision for each
+  model and uses the configured store for its serving epoch. Paired
+  Benchmark speed and footprint verdicts remain pending independent review.
+
 ## G8b — 8-bit qualification stopped
 
 The user froze the R3 8-bit ceilings on 2026-12-14. Commit
@@ -137,8 +246,8 @@ dimensions for all six pairs. The mode key is separate at
 `build/g8b-checks/image-key.json`. The eight added images await
 independent visual review.
 
-8-bit remains unavailable. Schema 6, the public mode and store format
-are unchanged. No persistent quantized conversion or performance
+At the investigation stop, 8-bit stayed unavailable and schema 6
+was still frozen. No persistent quantized conversion or performance
 comparison was part of this investigation.
 
 ### Complete exceedances and measurements

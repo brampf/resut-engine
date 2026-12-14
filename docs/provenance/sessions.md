@@ -1131,3 +1131,43 @@ on each line.
 | CPython 3.13.18 standalone archive | `137a78fae17e63f1e099bb4efb721bcdd71325ad56bb2d548611a641e794f26f` |
 | MLX 0.32.5 macOS 27 arm64 wheel | `5d7269c4472c5c784a979e0a9cbf7fa15727c959cf5dde279aa9cb999e80134b` |
 | MLX Metal 0.32.5 macOS 27 arm64 wheel | `4dc95a2960b5431ceb8f6a1bd7621449c09b71c43a4b864c92dbbf7ec8e01570` |
+
+### G8b production continuation, 2026-12-14
+
+- **Role and authorization.** Same implementation role on `m/g8b-q8`
+  from `d9a47ba`. The user approved “Amend exceeded bars” and retained
+  authorization for unsandboxed Metal. The amendment commit is
+  `69fb176` and the production candidate is `fb8b7cd`.
+- **Inputs.** The previous implementation and investigation evidence,
+  the user's review report and decision, Engine project guidance, the
+  sanitized R3 profile and G3a handoff, role tables, manifests, the two
+  verified read-only BF16 stores and the prior serving PNG receipts.
+  Production reused the pinned native and Cargo dependencies.
+- **Access.** All model and Metal commands held `$RESUT_GPU_LOCK` with
+  `lockf -k`. Conversion imported the original assets into separate
+  ignored `build/g8b-model-store/`. The G3a handoff and retained
+  stores were read-only. No models were downloaded and no research
+  workspace, other worktree, Benchmark repository or third-party
+  implementation source was opened.
+- **Disposition.** The production release model suite passed schema 7
+  and reproduced every investigation observation and PNG digest.
+  Independent BF16 verification reproduced the prior ledger byte for
+  byte. [Verification and measurement details](../validation/RESULTS.md#g8b--production-8-bit-quantization).
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| Frozen schema 7 | `af155ce73a5287c9f23fbc28635f08f4f8d076da1aa35d5d5c24b401b292e03a` |
+| Klein conversion reply | `58aaac7907354ab9c76a6f842398b147087fbb50d7e34e4005d62d5d9452e92e` |
+| Z-Image conversion reply | `ea070e843ea441a383eba4ac50fc12124ea40a2fdfc229c481602f8c46933143` |
+| BF16 G3a replay ledger | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
+| Production paired model log | `ef96407dbacdfd6efaacbd3f0ad3a43104e9c926c398f561faf9f7ab73278418` |
+| Comparison against investigation | `db6e457805a5370e7e9c330127571881c0c06e0bee97b53e8e82a2bd2159d8bf` |
+| Candidate Standard CLI | `94c131621405767277585e951aa4ae7c4e9c4b885352df2fc15124d7aa0f763b` |
+| Candidate Standard daemon | `216539ebfb6e388f6584ca051c31ce024f28c7def0f13718286f1e08d1e39ebe` |
+| Release daemon GPU suite | `8c746df3436def5beabbe741cbeed5d01cb52011a4eb363a1442fa9263143540` |
+| Same-build Klein BF16 cohort | `bf74cae3b46e71c1d2dfda35a6952b5b8733a591ecbc96254ea645cce5b249a8` |
+| Same-build Klein 8-bit cohort | `e6b2f878db00f9fff808a5d2c6950c68c374cf3ebbefa540a12f2e2b34367e97` |
+| Same-build Z-Image BF16 cohort | `8bd67766a7753cd6c262c739603b5b86f68f83e9c8571e985f70acb48d00cd23` |
+| Same-build Z-Image 8-bit cohort | `6a52ceac83a2bc87d1094c0e2b01824074396109c6992a72beeb7ef006eb90e6` |
+| Main baseline Standard CLI | `8ac58562901621ccee4badd798047ca65296cc2f3eac8091b8dc28d5f2cc09c3` |
+| Main baseline Standard daemon | `25c9a637692e93cd5dffe321834ee8dff119971ce65a469c0636cb4b75a2866f` |

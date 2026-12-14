@@ -18,9 +18,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
 G7 is closed.
 
-**Next action:** G8b production implementation and schema 7 replay are in
-progress. The user approved amending the 57 exceeded 8-bit ceilings.
-8-bit remains unavailable in the baseline build. G8c is pending.
+**Next action:** independent review of G8b candidate `fb8b7cd`, including
+the Benchmark ABBA comparison to main and the comparison to MFLUX.
+G8c is pending.
 
 ## How milestones run
 
@@ -470,7 +470,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b in-progress, G8c todo · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
+- **Status:** G8b review, G8c todo · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
@@ -521,6 +521,29 @@ G3a acceptance for both models (open item 4).
   regression guards for the Engine's 8-bit representation. All other
   schema 6 values, diagnostic designations and the R3 image protocol
   retain their freeze.
+- **Production verification:** pure formatting, all-target Clippy with
+  and without default features, and all 56 workspace tests passed.
+  The reference Mac passed every README opt-in command. Both BF16 G3a
+  suites reproduced the 573-row ledger and both models' serving PNG
+  digests matched prior runs. All 510 schema 7 comparisons passed,
+  with all 750 observed metrics and 12 byte-validated PNGs identical
+  to the reviewed investigation. Both 8-bit modes passed the public
+  daemon tests, including no fallback and packed-weight admission.
+- **Standard 512² cohorts, BF16 → 8-bit:** each mode had one model-cold
+  and five resident runs. Both memory targets were met. Warm median
+  increases exceeded the 2% noise floor.
+
+  | Model | Converted store (GiB) | Daemon peak (GiB) | MLX peak (GiB) | Cold (s) | Warm median (s) |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Klein, 4 steps | 13.11 → 9.90 | 9.14 → 5.92 | 15.33 → 12.12 | 14.76 → 13.45 | 2.88 → 3.17 (+10.1%) |
+  | Z-Image, 9 steps | 18.86 → 13.50 | 20.68 → 15.32 | 21.07 → 15.72 | 25.68 → 24.46 | 6.83 → 7.46 (+9.2%) |
+
+- **Review handoff and limits:** the clean Standard binary pairs are in
+  `build/g8b-baseline-bin/` and `build/g8b-candidate-bin/`. A daemon
+  epoch uses one store, with one mode per model revision. Local
+  measurements are sequential and use the pinned models and reference
+  hardware. Formal Benchmark ABBA and MFLUX verdicts remain with the
+  reviewer. [Production results](docs/validation/RESULTS.md#g8b--production-8-bit-quantization).
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).

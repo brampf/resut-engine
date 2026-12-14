@@ -7,7 +7,7 @@ to verify both free-running and fixed-input metrics. It writes the
 captured, byte-validated PNGs below ignored `build/g8b-blind-review/`.
 
 To reproduce the recorded result on the reference Mac, use a clean
-Engine checkout of the G8b branch with the local native toolchain,
+Engine checkout at `d9a47ba` with the local native toolchain,
 retained BF16 stores and approved G3a handoff. The paired test is
 expected to fail on boat.
 
