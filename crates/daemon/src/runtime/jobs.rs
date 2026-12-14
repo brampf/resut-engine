@@ -104,6 +104,19 @@ impl Jobs {
             })
     }
 
+    pub fn open_artifact(&self, id: &Identifier) -> Api<(Artifact, std::fs::File)> {
+        let mut error = match self.store.open_artifact(id) {
+            Ok(Some(source)) => return Ok(source),
+            Ok(None) => failure(ErrorCode::NotFound, "unknown or expired artifact ID"),
+            Err(_) => failure(
+                ErrorCode::IntegrityFailed,
+                "cannot open the indexed artifact",
+            ),
+        };
+        error.context.resource = Some(id.clone());
+        Err(Box::new(error))
+    }
+
     fn get(&self, job_id: &Identifier) -> Api<Record> {
         self.store
             .get(job_id)

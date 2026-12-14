@@ -44,3 +44,34 @@ Default exchange bundles omit prompt and diagnostics contents, credentials and
 absolute private paths. Error context carries field pointers and logical IDs.
 A shell metacharacter in an otherwise authorized path is literal. Filesystem
 authorization and process behavior will be exercised when their callers exist.
+
+## Artifact export authorization (E3)
+
+For `artifact_export`, the absolute `directory` in the request configures
+one output root for that request. The daemon opens each component from
+the filesystem root with directory and no-follow flags, rejects dot
+components and checks the final directory descriptor's UID against the
+effective UID established by socket authentication. The directory must
+already exist. The daemon uses the verified descriptor for all writes,
+even if the original pathname is renamed during the operation.
+
+The daemon opens the PNG through the committed artifact index and checks
+its recorded size and SHA-256. It copies into an exclusively created
+mode 0600 file in a private staging directory on the destination
+filesystem. A staging directory with an inherited ACL is refused. The
+daemon syncs the file and verifies its size and SHA-256 by reading it back
+before publishing it with a descriptor-relative, no-replace rename.
+The destination filesystem must support that operation. The daemon
+syncs the destination directory after publication. A crash before
+publication can leave a hidden staging directory. A failure syncing the
+destination or a lost reply after publication can leave a complete file.
+A retry always refuses an existing target.
+
+The revision 1 reply is `artifact_export` with the original artifact
+metadata and a `path` relative to the supplied directory, named
+`<artifact-id>.png` for current managed PNG artifacts. Errors use the
+published codes. Destination errors carry `context.field` set to
+`/command/directory` and the stable reason in `context.resource`.
+Unknown or corrupt artifact errors carry the artifact ID as the resource.
+An existing target is `invalid_input` with resource `export_target_exists`.
+The request, reply and error schemas stay at revision 1.

@@ -48,9 +48,8 @@ z_pear="$PWD/tests/fixtures/g6c/pear-z-image.json"
 
 The blocking generation command returns a terminal result. Its output
 entry provides the PNG's SHA-256, byte length, dimensions and artifact ID.
-The file is at `$RESUT_DATA_ROOT/objects/<artifact-id>.png`.
-`resut artifact inspect ID --json` verifies the referenced file while the
-daemon is running. Managed output and job records survive a clean stop.
+`resut artifact inspect ID --json` verifies the referenced artifact while
+the daemon is running. Managed output and job records survive a clean stop.
 The result reports the measured MLX allocator high-water mark as
 `mlx_peak_bytes`, including model load on a cold job. The result also
 reports end-of-job active and cached bytes and the admission estimate.
@@ -122,6 +121,44 @@ explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
 default limits of 16 waiting jobs and 32 connections.
 [Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).
 [Two-model residency, memory and seed decision](docs/adr/0015-two-model-serving.md).
+
+## Export a generated artifact
+
+With the daemon running, use the artifact ID from the generation result
+and an existing destination directory.
+
+```sh
+mkdir -p "$PWD/exports"
+resut artifact export "$artifact_id" --directory "$PWD/exports" --json
+```
+
+The daemon authorizes the directory for this request if it is owned by the
+authenticated calling user and every component of the absolute path can be
+opened without following symlinks. Use a physical path such as the output
+of `pwd -P` if a directory is normally reached through a symlink.
+The daemon verifies the source and staged copy against the recorded byte
+length and SHA-256, then publishes the PNG atomically without overwriting
+any existing target. The JSON response contains `reply.kind` set to
+`artifact_export`, `reply.artifact` with the original metadata and
+`reply.path` with the relative filename `<artifact-id>.png`.
+
+| Condition | Error code | Exit | `context.resource` |
+| --- | --- | --- | --- |
+| Unknown or expired artifact | `not_found` | 4 | Artifact ID |
+| Destination missing | `not_found` | 4 | `export_destination_missing` |
+| Destination component is a file or other non-directory | `unsafe_path` | 2 | `export_destination_not_directory` |
+| Destination contains a symlink | `unsafe_path` | 2 | `export_destination_symlink` |
+| Destination contains a dot component | `unsafe_path` | 2 | `export_destination_traversal` |
+| Destination component is too long | `unsafe_path` | 2 | `export_destination_invalid` |
+| Destination directory belongs to another user | `permission_denied` | 4 | `export_destination_not_owned` |
+| Destination cannot be accessed or written | `permission_denied` | 4 | `export_destination_not_writable` |
+| Staging directory cannot be kept private, including an inherited ACL | `permission_denied` | 4 | `export_staging_not_private` |
+| Target already exists | `invalid_input` | 2 | `export_target_exists` |
+| Source unreadable or source/copy fails size or SHA-256 verification | `integrity_failed` | 5 | Artifact ID |
+| Other destination I/O failure | `execution_failed` | 5 | `export_destination_io` |
+| Daemon unavailable | `unavailable` | 4 | |
+
+[Artifact export authorization and publication](docs/adr/0002-paths-and-permissions.md#artifact-export-authorization-e3).
 
 ## External measurements and evidence
 
