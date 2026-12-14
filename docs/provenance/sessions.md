@@ -1087,3 +1087,47 @@ on each line.
 | `build/g8b-checks/q8-paired.log` | `bb71a071cc9033de22ea6045f3a8eb37b7ecb914a1f6583573b39a2ad8f22e4f` |
 | `build/g8b-blind-review/index.json` | `7f6467472c062f3c7dee8f91adc8243ec48c332eb8a6e6062d17dcc91a688b00` |
 | `build/g8b-checks/image-key.json` | `709a1a9aec93e2c26f4c306a1f55818dc2af8b53b82c24a5e6e99a8ee021bb89` |
+
+### G8b bounded continuation, 2026-12-14
+
+- **Role and authorization.** Same implementation role on `m/g8b-q8`
+  from `fce02df`. The user approved “Yes, investigate” for the frozen
+  stop and authorized the same unsandboxed Metal session.
+- **Inputs.** The previous Engine probe, G3a handoff and retained
+  read-only stores, role tables, quantization contract, schema 6, the
+  sanitized R3 measurements and the user's report of Claude's blind
+  review. The analysis used the MLX public affine operations. R3 raw
+  captions and activations remained outside this session's inputs.
+- **Access.** All model and Metal commands held `$RESUT_GPU_LOCK` with
+  `lockf -k`. The version check used checksum-verified public MLX and
+  MLX Metal 0.32.5 binary wheels and an isolated standalone CPython
+  3.13.18 runtime under ignored `build/g8b-investigation/`. It exercised
+  public APIs as a black-box check. The session opened no third-party
+  source files, other worktree, Benchmark repository or research
+  workspace. No model was downloaded and no project dependency was
+  added.
+- **Disposition.** Complete paired model matrix, two fresh processes
+  for each Klein repeat case and a 100-layer cross-version comparison.
+  Retained raw captures (5.5 GiB) and receipts under ignored
+  `build/g8b-investigation/`. The updated randomized index and separate
+  key remain in their original locations. 8-bit remains unavailable.
+  [Measurements](../validation/RESULTS.md#g8b--8-bit-qualification-stopped).
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| Frozen tolerance file | `d81f1bc6e1cac33ae1e3991e3ebabac5728bb7152b1efdfef91d6f172600c3fb` |
+| Investigation probe diff | `29d24d5bb13d521620278d7badb04209cc2d3eb33bbded86e0de85bac61c67f8` |
+| Full matrix log | `77dd939a75ed27423de7f646d2c5b2991a04029141475d14092af022d11dd52b` |
+| Matrix TSV | `8f8ebfdf6024120d82ce9c951fa045a80d95ab3e31c836b78333f02c31e82a37` |
+| Exceedance TSV | `5184be8b7f28e3f76790bc1e7fd45d96056f965b668d9a0f90377b4e86756a17` |
+| Boat first-step localization log | `26e74c08a6570f389e3201ba5c71c56c2ac105737c905bc70c63ece9ab455336` |
+| Boat capture checksum inventory | `a2a1170c965bcc6a529a222f28653a95274c9f944c03e2c06ef4625eeb5b0ca5` |
+| Cross-version check script | `89b81a570610f4b7e71c7289d4d0db0ca2f628831b6815aa29f4df7594e7b570` |
+| Cross-version per-layer log | `59dd626f8ddd36a2f9b77e9bcc4aaf9798f5c4076f61dbd7d90e56b94b037ae8` |
+| Klein boat repeat receipt, both runs | `cc090503584771d1918a3ed1d21d4b7166ff66a747f7a67b56986c5fa6ee6eed` |
+| Klein pitcher repeat receipt, both runs | `4843a72c5bee317cf5369b316151d32c24a401112276391442569d4e3df0187d` |
+| Updated randomized PNG index | `bded0e031243570367a32f5e6aba4535d573013b52fc5bcf6b2becbc5605d273` |
+| Updated mode key | `2061aa19d2492bea18e74e8786e4c27322c8cbe503c0bcfabe6a6d29edf9534c` |
+| CPython 3.13.18 standalone archive | `137a78fae17e63f1e099bb4efb721bcdd71325ad56bb2d548611a641e794f26f` |
+| MLX 0.32.5 macOS 27 arm64 wheel | `5d7269c4472c5c784a979e0a9cbf7fa15727c959cf5dde279aa9cb999e80134b` |
+| MLX Metal 0.32.5 macOS 27 arm64 wheel | `4dc95a2960b5431ceb8f6a1bd7621449c09b71c43a4b864c92dbbf7ec8e01570` |

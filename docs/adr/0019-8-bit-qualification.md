@@ -19,4 +19,11 @@ Klein exceeded the frozen free-running ceilings on boat. Keep the
 probe isolated in [drafts/g8b](../../drafts/g8b), retain BF16 as the
 serving precision and leave the conversion, admission and capability
 decisions pending a user decision on G8b.
+
+The bounded follow-up found byte-identical packing on MLX 0.32.2 and
+0.32.5 for all 100 Klein matrices and bit-identical output on their
+captured first-step boat inputs. The host affine reconstruction also
+matched the sampled outputs with BF16 rounding. Caption substitution
+established sensitivity to BF16 conditioning. The exact R3 caption
+contribution remains unresolved under the clean-room handoff.
 [Measured failure and checks](../validation/RESULTS.md#g8b--8-bit-qualification-stopped).

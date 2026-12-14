@@ -18,9 +18,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
 G7 is closed.
 
-**Next action:** The user decides how to proceed with G8b. The reference Mac
-probe exceeded the frozen schema 6 8-bit bars on Klein's boat fixture.
-8-bit remains unavailable. G8c is pending.
+**Next action:** The user decides how to proceed with G8b after the bounded
+investigation. The complete reference Mac matrix exceeded frozen schema 6
+8-bit bars on four fixtures. 8-bit remains unavailable. G8c is pending.
 
 ## How milestones run
 
@@ -491,11 +491,29 @@ G3a acceptance for both models (open item 4).
   the pooled fixed-input ceilings. At `denoiser_02` the maximum absolute
   error was `1.06640625` versus `0.3779`. Both captured Klein pairs passed
   automated PNG validity. [Full measurements and scope](docs/validation/RESULTS.md#g8b--8-bit-qualification-stopped).
-- **Disposition:** the branch retains the frozen transcription in
-  `0dd7339` and an isolated qualification probe. The public mode is
-  unavailable. The stop left Klein pitcher and all Z-Image 8-bit fixtures,
-  store conversion, daemon integration, serving PNG regression checks,
-  resource measurements, blind review and Benchmark acceptance pending.
+- **Reviewer findings:** the stop was correct, the schema 6 transcription
+  was exact and every BF16 value was preserved. The blind Klein pear and
+  boat pairs were practically indistinguishable and all four PNGs passed
+  R3 steps 2 and 3.
+- **User decision (2026-12-14, “Yes, investigate”):** complete the 8-bit
+  matrix and localize the boat stop under the existing freeze.
+- **Investigation (reference Mac, model and Metal tiers):** 57 of 510
+  gating comparisons exceeded their ceilings. Klein boat had 28
+  free-running misses, Klein pitcher 21 free-running and three fixed,
+  Z-Image pear four free-running, and Z-Image pitcher one fixed. The
+  largest margin was 3.3265× at Klein boat `denoiser_02` cosine distance.
+  Two fresh runs each of boat and pitcher reproduced the metrics, stage
+  tensor hashes and PNGs. All 12 PNGs passed automated validity.
+- **Localization:** MLX 0.32.2 and 0.32.5 matched the packed tensors and
+  every BF16 output word of all 100 first-step Klein boat linears on
+  the same captured activations. Replacing Engine conditioning with G3a
+  conditioning reduced two of the three first-step excesses below their
+  free-running ceilings. Cosine distance increased. The R3 BF16 caption
+  is outside the permitted handoff. No profile defect was observed.
+- **Disposition:** schema 6 remains frozen and 8-bit stays unavailable.
+  The new PNG pairs await blind review. Store conversion, daemon
+  integration, serving PNG regression, resource measurements and
+  Benchmark acceptance remain pending.
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).
