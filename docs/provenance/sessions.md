@@ -993,3 +993,52 @@ recorded digest. Cohort receipts remain under ignored `build/g7b/`.
 | `observable-z-image.jsonl` | `d13dd09a86153eb8fc64ba2e0e2486017a84d8fa6411bfcf82ddf81b12c9fe3e` |
 | `research-klein.jsonl` | `3c72ae3ac34157fdda6354a350639af96031954857067f28c89e80cd2820e359` |
 | `research-z-image.jsonl` | `4f7621b4445f760eb34fbc01bf07c4324c788342154dc4802bdb659aa3ba4174` |
+
+## G7c implementation session, 2026-12-14 UTC
+
+- **Role and scope.** Implementation and testing of MCP-001–006 and
+  OBS-002/008 on `m/g7c-mcp` from Engine main `22cd917`. Candidate
+  `f1c789e7f1f8bcf8bf77feab15b1ab1a490aca73`.
+- **Inputs.** User assignment, Engine project instructions, G7a/G7b
+  records, G7c and the Benchmark rule, requirements and REF-16, the
+  MCP 2025-11-25 transport, lifecycle and tools specification, Engine
+  Rust and toolchain files, evidence schemas and fixtures, ADRs 0002,
+  0006, 0007 and 0017, pinned pear request, frozen numerical handoff,
+  and retained G7b correctness receipts. Applied the project, Rust and
+  Cargo skills.
+- **Access boundary and exposure.** The user authorized unsandboxed Metal
+  verification for G7c on 2026-12-14. GPU work used the shared
+  `$RESUT_GPU_LOCK`. Retained model stores, G3a artifacts and the three
+  supplied Benchmark exports were read-only inputs. This session did
+  not read research material, third-party source, other worktrees or
+  the Benchmark repository. It did not download models. No restricted
+  exposure was observed.
+- **Disposition.** Candidate passed the pure, reference GPU and
+  stopped-daemon acceptance checks and the predeclared overhead gate.
+  See [G7c results](../validation/RESULTS.md#g7c--read-only-mcp-server).
+  MCP-006 analysis and milestone approval remain with Claude.
+
+Manifest cohort and trial-ledger hashes below cover the concatenated
+SHA-256 lines in filename order, with just the hex digest and newline
+on each line.
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| `schemas/v1/evidence-bundle.schema.json` | `5054ba072a8e6c227d80b66e163333b959b991aea6011358d1b420a6860585a8` |
+| `schemas/v2/evidence-bundle.schema.json` | `8d47a7dd41e77cd5ad85d39a235625bf04c7dcfdf23266c9274fb409b210e000` |
+| `schemas/fixtures/evidence-bundle.json` | `27d877c1dccbd31f9612753145b195dc3f73e65e3d22d1d30bbc2f0c315376e1` |
+| `tests/fixtures/contracts/evidence/revision-2.json` | `21ff3a511183838ff073c2e3e1d964b7c4cbd0e6121163f2eb5c59b33c521df5` |
+| `tests/fixtures/g5c/pear.json` | `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` |
+| `docs/validation/tolerances.toml` | `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| G7b Klein Minimal exported manifests | `7b7280c5840c691bbd479aacd9ffc200c9349eaf3928c7fcfeb1d05ee2205a6d` |
+| G8a Klein exported manifests | `8bd09a379de92ccd7c1fdc2979fe93952239e6a24dbafe00ee516747147b7393` |
+| G8a Z-Image exported manifests | `502c4c9d0487dcb0b459e6ec2ac0472b364c49053f8d2b6705a46318357ba605` |
+| G7c G3a numerical ledger | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
+| G7c MCP release executable | `7334d0a894544716d8e4b18e176a4a73baf86e57749f0d2f08cef249e2338184` |
+| Observable build receipt | `5b50fd6aaba68c70ad2ee5d8db629e9a77beef3859485ba5d4c8afafc0eae0fb` |
+| OBS-008 trial ledgers | `46549ee22387bf952f2c92217d40c5ada835124711d9d031aa074f03f103e687` |
+| OBS-008 comparison receipt | `84c41d1528a4720016ab9f1a9734c77e83fd42bb5c0d8a8ae302035fb2951f6c` |
+| MCP query load receipt | `186eb2991a06121542e9990f7e637b658eae401cf05358f4aa601b2ba33c8054` |
+| MCP process kill receipt | `5ba17a530302f8f37d7a6fcd6eba3ae87a363675dda8f2619b265cdd8730f2e7` |
+| Daemon-stopped MCP receipt | `9d7ee02c02329238b3b0165d298dc0f1b779e855cdba70a0eef2e105d0732429` |

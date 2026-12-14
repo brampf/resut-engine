@@ -17,9 +17,10 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a and G7b are done and merged.
 
-**Next action:** start G7c (read-only MCP server) on the user's go-ahead.
-Before G8b the user freezes (or revises) the R3 proposed bars. G7a's
-Benchmark acceptance is closed (Benchmark M10).
+**Next action:** Claude reviews G7c candidate `f1c789e` and performs the
+[MCP-006 exercise](README.md#read-only-mcp-evidence). Before G8b the user
+freezes (or revises) the R3 proposed bars. G7a's Benchmark acceptance is
+closed (Benchmark M10).
 
 ## How milestones run
 
@@ -337,7 +338,55 @@ G3a acceptance for both models (open item 4).
 
 ### G7c — Read-only MCP server `resut-mcp` (MCP-001…006); closes G7
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Candidate:** `f1c789e7f1f8bcf8bf77feab15b1ab1a490aca73`.
+- **Pure tier:** fmt, workspace all-target Clippy with defaults and
+  `--no-default-features`, and the workspace tests passed (53 tests).
+  Stdio tests covered both bundle revisions, unsupported versions,
+  rejected fixtures and path escapes, byte and item pagination, token
+  argument rejection, measured zero, and concurrent atomic snapshot writes.
+  Published contract types and schemas are unchanged.
+- **Reference GPU tier:** all five README opt-in commands passed under
+  `$RESUT_GPU_LOCK`, including both 2048² fits and the TF32-off witness.
+  All 573 G3a numerical rows and both public serving PNG checks
+  matched the prior accepted evidence. A Minimal build without an MCP
+  executable generated the expected 512² Klein PNG. An Observable job
+  completed with that same PNG after the separate MCP process was killed.
+- **OBS-008:** the clean Observable release passed both paired comparisons
+  (ABBA, 10 warm requests per arm). Idle warm median changed
+  2.91118 → 2.91589 s (+0.16%) and median daemon lifetime peak footprint
+  9,812,040,580 → 9,812,433,784 bytes (+0.0040%). Active warm median changed
+  3.00540 → 2.99150 s (−0.46%) and footprint
+  9,818,471,276 → 9,801,800,568 bytes (−0.17%). The active reader made
+  279 two-tool cycles at 9.17 cycles/s while jobs ran. All 48 cohort
+  PNG digests matched G7b.
+- **Daemon-stopped acceptance:** the stdio client discovered five read-only
+  tools, inspected a completed Engine snapshot, enumerated all 84 supplied
+  Benchmark trial manifests, and inspected one trial and verified its
+  output digest in each external root.
+- **Known limits:** Engine evidence requires an explicit terminal snapshot
+  export. Bundle revisions 1 and 2 can omit the exact request, trial order
+  and cohort labels. The overhead gate measured one workload and query
+  pattern. Claude owns the MCP-006 investigation and milestone approval.
+  [G7c results](docs/validation/RESULTS.md#g7c--read-only-mcp-server).
+- **Predeclared overhead thresholds (OBS-008):** on the reference Mac, use the
+  same clean Observable build, model store, and pinned 512² BF16 Klein pear
+  request (4 steps, seed 42) in every arm. Compare idle MCP and active MCP
+  independently with a no-MCP control using ABBA blocks, one cold request
+  and five timed warm public CLI requests per fresh daemon per block.
+  Active MCP must stay within +3% of pooled warm median wall time and +2%
+  of pooled daemon lifetime peak physical footprint. Idle signed deltas
+  must stay within ±2% warm time (the observed paired time noise floor)
+  and ±2% footprint (the measurement budget). Active querying continuously
+  reads the most recent committed Engine result and stage measurements
+  at 10 query cycles per second or as fast as the server responds if
+  slower. Report observed query counts/rate and include the shared lock,
+  build identities and output digests in the receipts. Use the paired
+  Benchmark exports as read-only compatibility inputs. The same-binary
+  MCP overhead arms use an Engine-owned external CLI harness because
+  this session is isolated from Benchmark.
+- **Stop:** any numerical or PNG change, non-additive public contract
+  change, or overhead above a predeclared threshold sets `needs-user`.
 - **Outcome:** a separately launched, read-only local MCP process that exposes Engine
   evidence and authorized external bundles.
 - **Do:** pinned MCP protocol revision (REF-16); list/inspect runs, stages and metrics

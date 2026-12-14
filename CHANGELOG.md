@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added `resut-mcp`, a standalone read-only stdio server for completed
+  Engine job snapshots and explicitly authorized revision 1 and 2
+  evidence bundles. Tools page runs, stages, measurements and verified
+  output metadata. Generation remains independent of the server.
+
 - Added revision 1 public CLI and IPC contracts, capability negotiation,
   job and model lifecycle contracts, and the portable external evidence
   bundle format. The schemas and labelled conformance fixtures can be used
