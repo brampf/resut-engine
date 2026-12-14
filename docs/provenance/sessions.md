@@ -1236,14 +1236,15 @@ on each line.
   client boundary.
 - **Access.** Metal checks use `lockf -k "$RESUT_GPU_LOCK"`. The
   retained model stores and approved G3a handoff are read-only inputs.
-  Tests use checkout-local temporary roots. No model downloads, research
-  workspace reads, other worktree reads, client repository reads or
-  third-party source exposure.
+  Tests use checkout-local temporary roots. A stale generated CMake
+  cache was repointed to the prepared pinned inputs before verification.
+  No model downloads, research workspace reads, other worktree reads,
+  client repository reads or third-party source exposure.
 - **Handoff.** The revision 1 schema files are identified below. The
   artifact authorization amendment and additive fixtures accompany the
   implementation. [E3 candidate and verification](../../PLAN.md#e3--implement-the-published-artifact-export-for-studio-s1).
 
-| Input | SHA-256 |
+| Input or handoff evidence | SHA-256 |
 | --- | --- |
 | IPC request schema | `0336c6b5de94f19cd895805ce0903ee2392192b8ad5ce7799638ceb99d07b2dc` |
 | IPC response schema | `b840f533171f257d70c017b64cd74218f18411ca167c0f32a40faf452261f2dc` |
@@ -1252,3 +1253,5 @@ on each line.
 | Klein pear request | `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` |
 | Z-Image pear request | `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a` |
 | Frozen tolerances | `943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3` |
+| Approved G3a manifest | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| E3 BF16 G3a replay ledger | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |

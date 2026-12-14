@@ -128,8 +128,8 @@ With the daemon running, use the artifact ID from the generation result
 and an existing destination directory.
 
 ```sh
-mkdir -p "$PWD/exports"
-resut artifact export "$artifact_id" --directory "$PWD/exports" --json
+mkdir -p "$PWD/build/exports"
+resut artifact export "$artifact_id" --directory "$PWD/build/exports" --json
 ```
 
 The daemon authorizes the directory for this request if it is owned by the
