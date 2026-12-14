@@ -20,7 +20,7 @@
 # are regression guards for the Engine's 8-bit representation. The bounded
 # investigation found the Engine's packed representation bit-identical to
 # the R3 MLX version and attributed the excess to BF16 conditioning sensitivity.
-schema_version = 7
+schema_version = 8
 status = "frozen"
 decision = "approved by the user 2026-12-06"
 witness_multiplier = 1.25
@@ -706,6 +706,104 @@ text_encoder = [0, 0, 0, 0, 0]
 denoiser_00 = [1.661, 0.09088, 0.001072, 0.06896, 0.06830]
 denoiser_04 = [1.631, 0.03330, 0.0002215, 0.03902, 0.03854]
 denoiser_07 = [0.4787, 0.01916, 6.765E-5, 0.02442, 0.02370]
+denoiser_08 = "diagnostic"
+scheduler_00 = [0, 0, 0, 0, 0]
+scheduler_04 = [0, 0, 0, 0, 0]
+scheduler_07 = [0, 0, 0, 0, 0]
+scheduler_08 = [0, 0, 0, 0, 0]
+vae_decode = [0, 0, 0, 0, 0]
+
+# R3 decision, 2026-12-14, decision owner: the user. "Gate on fixed inputs and images".
+# Pooled 4-bit fixed-input ceilings and the R3 image protocol gate G8c.
+# Per-fixture 4-bit free_running ceilings are diagnostic only.
+
+[quantized.q4.flux2-klein-4b.free_running.pear]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [2.071, 0.2317, 0.009125, 0.2064, 0.1966]
+denoiser_02 = [4.830, 0.5178, 0.07441, 0.6378, 0.6252]
+denoiser_03 = [4.756, 0.5443, 0.08259, 0.6716, 0.6665]
+scheduler_00 = [0.09278, 0.01069, 5.029E-5, 0.01796, 0.01581]
+scheduler_02 = [1.167, 0.1184, 0.008981, 0.2410, 0.2219]
+scheduler_03 = [4.473, 0.4871, 0.1120, 0.8067, 0.7903]
+vae_decode = [1.890, 0.2378, 0.06579, 0.4287, 0.4278]
+final_image = "diagnostic"
+
+[quantized.q4.flux2-klein-4b.free_running.boat]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [2.266, 0.2060, 0.008994, 0.3307, 0.2386]
+denoiser_02 = [3.614, 0.2850, 0.02513, 0.3771, 0.3652]
+denoiser_03 = [3.658, 0.3590, 0.03853, 0.5214, 0.5128]
+scheduler_00 = [0.1075, 0.009572, 3.934E-5, 0.01534, 0.01505]
+scheduler_02 = [0.8545, 0.06363, 0.002516, 0.1358, 0.1211]
+scheduler_03 = [3.440, 0.2968, 0.04383, 0.5151, 0.4888]
+vae_decode = [1.792, 0.1109, 0.02342, 0.2600, 0.2599]
+final_image = "diagnostic"
+
+[quantized.q4.flux2-klein-4b.free_running.pitcher]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [6.495, 0.6999, 0.1638, 1.043, 1.003]
+denoiser_02 = [7.735, 0.9812, 0.3078, 1.231, 1.203]
+denoiser_03 = [8.536, 1.057, 0.3423, 1.277, 1.266]
+scheduler_00 = [0.2149, 0.02300, 0.0002241, 0.04599, 0.04576]
+scheduler_02 = [1.612, 0.1924, 0.02022, 0.3532, 0.3481]
+scheduler_03 = [7.676, 0.9818, 0.4030, 1.436, 1.419]
+vae_decode = [2.393, 0.6079, 0.3650, 1.088, 1.086]
+final_image = "diagnostic"
+
+[quantized.q4.flux2-klein-4b.fixed_inputs]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [6.495, 0.6999, 0.1638, 1.043, 1.003]
+denoiser_02 = [3.459, 0.2472, 0.01933, 0.2924, 0.2907]
+denoiser_03 = [2.427, 0.1846, 0.01030, 0.3199, 0.2750]
+scheduler_00 = [0, 0, 0, 0, 0]
+scheduler_02 = [0, 0, 0, 0, 0]
+scheduler_03 = [0, 0, 0, 0, 0]
+vae_decode = [0, 0, 0, 0, 0]
+
+[quantized.q4.z-image-turbo.free_running.pear]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [3.584, 0.5755, 0.04192, 0.4769, 0.4729]
+denoiser_04 = [6.172, 0.9129, 0.1591, 0.7837, 0.7822]
+denoiser_07 = [6.309, 0.9868, 0.1917, 0.8169, 0.8151]
+denoiser_08 = "diagnostic"
+scheduler_00 = [0.1630, 0.02616, 0.0003012, 0.04961, 0.04940]
+scheduler_04 = [1.708, 0.2890, 0.05187, 0.5208, 0.5164]
+scheduler_07 = [5.725, 0.8709, 0.2024, 1.070, 1.066]
+scheduler_08 = [5.725, 0.8709, 0.2024, 1.070, 1.066]
+vae_decode = [2.369, 0.4827, 0.2021, 0.7739, 0.7715]
+final_image = "diagnostic"
+
+[quantized.q4.z-image-turbo.free_running.boat]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [1.839, 0.2060, 0.006025, 0.1549, 0.1545]
+denoiser_04 = [5.386, 0.5303, 0.05670, 0.6164, 0.6010]
+denoiser_07 = [4.698, 0.6086, 0.07904, 0.7157, 0.7123]
+denoiser_08 = "diagnostic"
+scheduler_00 = [0.08356, 0.009361, 3.878E-5, 0.01581, 0.01573]
+scheduler_04 = [1.052, 0.1215, 0.009694, 0.1993, 0.1950]
+scheduler_07 = [3.615, 0.4481, 0.06114, 0.9423, 0.9266]
+scheduler_08 = [3.615, 0.4481, 0.06114, 0.9423, 0.9266]
+vae_decode = [2.071, 0.2089, 0.04582, 0.4013, 0.3998]
+final_image = "diagnostic"
+
+[quantized.q4.z-image-turbo.free_running.pitcher]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [8.907, 0.7415, 0.07279, 0.5498, 0.5464]
+denoiser_04 = [7.862, 0.7715, 0.1237, 0.6656, 0.6634]
+denoiser_07 = [7.657, 0.8356, 0.1486, 0.7086, 0.7084]
+denoiser_08 = "diagnostic"
+scheduler_00 = [0.4049, 0.03371, 0.0005046, 0.05758, 0.05726]
+scheduler_04 = [2.498, 0.2486, 0.03801, 0.4188, 0.4161]
+scheduler_07 = [6.981, 0.7347, 0.1504, 0.7361, 0.7360]
+scheduler_08 = [6.981, 0.7347, 0.1504, 0.7361, 0.7360]
+vae_decode = [2.344, 0.3585, 0.1644, 0.7296, 0.7272]
+final_image = "diagnostic"
+
+[quantized.q4.z-image-turbo.fixed_inputs]
+text_encoder = [0, 0, 0, 0, 0]
+denoiser_00 = [8.907, 0.7415, 0.07279, 0.5498, 0.5464]
+denoiser_04 = [4.449, 0.2759, 0.01523, 0.2909, 0.2890]
+denoiser_07 = [1.583, 0.1323, 0.003210, 0.1608, 0.1568]
 denoiser_08 = "diagnostic"
 scheduler_00 = [0, 0, 0, 0, 0]
 scheduler_04 = [0, 0, 0, 0, 0]
