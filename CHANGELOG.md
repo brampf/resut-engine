@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recorded the user-frozen R3 8-bit ceilings in validation schema 6. The
+  Klein boat qualification exceeded the frozen free-running ceilings.
+  8-bit generation remains unavailable.
+
 - Added `resut-mcp`, a standalone read-only stdio server for completed
   Engine job snapshots and explicitly authorized revision 1 and 2
   evidence bundles. Tools page runs, stages, measurements and verified

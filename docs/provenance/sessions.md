@@ -1042,3 +1042,48 @@ on each line.
 | MCP query load receipt | `186eb2991a06121542e9990f7e637b658eae401cf05358f4aa601b2ba33c8054` |
 | MCP process kill receipt | `5ba17a530302f8f37d7a6fcd6eba3ae87a363675dda8f2619b265cdd8730f2e7` |
 | Daemon-stopped MCP receipt | `9d7ee02c02329238b3b0165d298dc0f1b779e855cdba70a0eef2e105d0732429` |
+
+## G8b implementation session, 2026-12-14 UTC
+
+- **Role and scope.** Implementation for G8b, MOD-002/005 and OD-04, on
+  `m/g8b-q8` from `cdf3a94`. Transcribed the user's frozen 8-bit
+  ceilings in `0dd7339`, declared measurement thresholds in
+  `cde18c8` and ran the in-memory qualification probe.
+- **Inputs.** User assignment, Engine project instructions, PLAN current
+  state, Benchmark rule, R3 freeze and G8b/G8c record, G8a/G7a/G7b
+  records, MOD-002/005, OD-04 and requirements §§2/15, Engine ADRs,
+  Rust and toolchain files, sanitized R3 quantization and R1 role
+  tables, G3a contract, fixture manifests, tensors and retained BF16
+  stores, and the G7c Engine numerical ledger. Consulted the public
+  MLX affine and packed matmul APIs and applied the project, Rust and
+  Cargo skills.
+- **Access and exposure.** The user authorized unsandboxed Metal
+  verification on 2026-12-14. Each Metal command used
+  `lockf -k "$RESUT_GPU_LOCK"`. Both retained stores and the G3a
+  handoff were read-only inputs. An API search returned incidental
+  unrelated snippets, and compiler diagnostics exposed public Rust
+  API declarations. No target implementation source, research
+  workspace, other worktree or Benchmark repository was opened. No
+  model download or dependency change was needed.
+- **Disposition.** BF16 G3a passed with an identical ledger. Klein
+  8-bit boat exceeded frozen free-running ceilings. G8b entered
+  needs-user and 8-bit remains unavailable.
+  [Results and images](../validation/RESULTS.md#g8b--8-bit-qualification-stopped).
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| `docs/specs/quantization.md` | `3e96f09f400dcbcf5dec162c7dd034131ab9bd6230b0e0cc152f0da5e84b69f3` |
+| Klein tensor-role table | `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb` |
+| Z-Image tensor-role table | `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538` |
+| `docs/validation/R3-quantization-bars.md` | `a4e56c4e72f56faf5feb9417d026ce9d6ad4857168c87e64f4f783bd4cc0aa70` |
+| `docs/validation/G3-reference.md` | `643c3139a7d8e7094c356ee8ba3247e2e24f1beb23a8db2b234a3f2b25d5e7e7` |
+| `docs/validation/tolerances.toml` | `d81f1bc6e1cac33ae1e3991e3ebabac5728bb7152b1efdfef91d6f172600c3fb` |
+| `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| Klein BF16 conversion manifest | `7f91bd0b12d4c1736a12b7bded97f258ae05de2014d23227ebb13ef4b2fed420` |
+| Z-Image BF16 conversion manifest | `a463f8a4aef18858cf390d828308a9affc9f6d4fc51a05c0d18cf5b99b3904d2` |
+| `drafts/g8b/qualification.patch` | `c39f033b9eeef71e2275cc766a06a5251d9e4af72a228901daaef41c962546d9` |
+| `build/g8b-checks/bf16-g3a.metrics` | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
+| `build/g8b-checks/q8-synthetic.log` | `9bf417689407e7b454dd2a6742db2ac94fbf8ef6a9fddb1ef7fe32eee7e449b4` |
+| `build/g8b-checks/q8-paired.log` | `bb71a071cc9033de22ea6045f3a8eb37b7ecb914a1f6583573b39a2ad8f22e4f` |
+| `build/g8b-blind-review/index.json` | `7f6467472c062f3c7dee8f91adc8243ec48c332eb8a6e6062d17dcc91a688b00` |
+| `build/g8b-checks/image-key.json` | `709a1a9aec93e2c26f4c306a1f55818dc2af8b53b82c24a5e6e99a8ee021bb89` |

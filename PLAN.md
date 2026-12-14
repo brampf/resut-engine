@@ -12,15 +12,15 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
-one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
+one local daemon and CLI, within the frozen BF16 tolerances.
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
 G7 is closed.
 
-**Next action:** G8b (8-bit quantization) is in progress. The user froze the R3
-8-bit bars on 2026-12-14; the 4-bit bars are decided before G8c starts. G7a's
-Benchmark acceptance is closed (Benchmark M10).
+**Next action:** The user decides how to proceed with G8b. The reference Mac
+probe exceeded the frozen schema 6 8-bit bars on Klein's boat fixture.
+8-bit remains unavailable. G8c is pending.
 
 ## How milestones run
 
@@ -470,7 +470,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b in-progress (started 2026-12-14 from `cdf3a94`), G8c todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
+- **Status:** G8b needs-user (stopped at the frozen numerical gate), G8c todo · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
@@ -482,6 +482,20 @@ G3a acceptance for both models (open item 4).
   as measurement noise and report larger differences, model-cold time
   and MLX peak bytes as trade-offs. The independent reviewer owns the
   Benchmark ABBA comparison to main and the comparison to MFLUX.
+- **Evidence (reference Mac, 2026-12-14):** schema 6 transcription test
+  passed in the pure tier. The synthetic Metal affine probe matched R3.
+  Model-tier BF16 G3a acceptance passed for both models with 573 ledger rows
+  byte-identical to G7c. Klein pear passed the paired 8-bit gates. Klein
+  boat exceeded 28 free-running ceilings, starting at `denoiser_00`
+  (cosine distance `9.50265284284102e-5` versus `7.882E-5`), and passed
+  the pooled fixed-input ceilings. At `denoiser_02` the maximum absolute
+  error was `1.06640625` versus `0.3779`. Both captured Klein pairs passed
+  automated PNG validity. [Full measurements and scope](docs/validation/RESULTS.md#g8b--8-bit-qualification-stopped).
+- **Disposition:** the branch retains the frozen transcription in
+  `0dd7339` and an isolated qualification probe. The public mode is
+  unavailable. The stop left Klein pitcher and all Z-Image 8-bit fixtures,
+  store conversion, daemon integration, serving PNG regression checks,
+  resource measurements, blind review and Benchmark acceptance pending.
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).

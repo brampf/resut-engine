@@ -1,5 +1,80 @@
 # Verification results
 
+## G8b — 8-bit qualification stopped
+
+The user froze the R3 8-bit ceilings on 2026-12-14. Commit
+`0dd7339` records all 78 ceiling and diagnostic entries in schema 6.
+The pure transcription test checks the exact decimal spellings against
+R3. The [qualification probe](../../drafts/g8b/README.md) ran on the
+reference M5 Pro, 64 GiB, macOS 27.2.1, with Rust 1.99.1 and the Engine's
+pinned MLX 0.32.2 via mlx-rs 0.34.0. All model and Metal commands held
+the shared `$RESUT_GPU_LOCK` with `lockf -k`.
+
+The synthetic Metal probe reproduced R3's packed word
+`0x92b7dbff`, BF16 scale `−0.0546875` and offset `7`, including exact
+reconstruction for the three constant groups. The Klein run packed the
+100 selected matrices, containing 3,680,501,760 weights, from the pinned
+BF16 store. Each pair used the same build, prompt, geometry, schedule and
+verified serialized noise. Fixed-input comparisons fed both modes the
+same G3a teacher-forced inputs.
+
+Both independent BF16 G3a suites passed. Their 573 ledger rows, including
+555 gated values, matched the G7c ledger byte for byte
+(SHA-256 `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d`).
+The paired Klein pear fixture passed all free-running and fixed-input
+ceilings. Klein boat passed all fixed-input ceilings and exceeded the
+following 28 free-running ceilings. Final RGB was diagnostic.
+
+| Stage | Metric | Observed | Frozen ceiling |
+| --- | --- | ---: | ---: |
+| denoiser_00 | cosine_distance | 9.50265284284102e-5 | 7.88200000000000e-5 |
+| denoiser_00 | max_channel_relative_l2 | 2.57744884994813e-2 | 2.41200000000000e-2 |
+| denoiser_00 | p99_channel_relative_l2 | 2.56523472512257e-2 | 2.28900000000000e-2 |
+| denoiser_02 | max_absolute | 1.06640625000000e0 | 3.77900000000000e-1 |
+| denoiser_02 | rmse | 6.17902358545788e-2 | 3.79800000000000e-2 |
+| denoiser_02 | cosine_distance | 1.47695361212163e-3 | 4.44000000000000e-4 |
+| denoiser_02 | max_channel_relative_l2 | 9.66942419210514e-2 | 4.83400000000000e-2 |
+| denoiser_02 | p99_channel_relative_l2 | 8.49967391345691e-2 | 4.67300000000000e-2 |
+| denoiser_03 | max_absolute | 9.29687500000000e-1 | 9.13100000000000e-1 |
+| denoiser_03 | rmse | 8.02049008567529e-2 | 5.65600000000000e-2 |
+| denoiser_03 | cosine_distance | 2.39265859291993e-3 | 9.48500000000000e-4 |
+| denoiser_03 | max_channel_relative_l2 | 1.29464152517424e-1 | 8.92100000000000e-2 |
+| denoiser_03 | p99_channel_relative_l2 | 1.16768580861793e-1 | 8.40000000000000e-2 |
+| scheduler_02 | max_absolute | 1.91406250000000e-1 | 7.32500000000000e-2 |
+| scheduler_02 | rmse | 1.25392837638977e-2 | 8.30700000000000e-3 |
+| scheduler_02 | cosine_distance | 1.22001718671827e-4 | 4.28300000000000e-5 |
+| scheduler_02 | max_channel_relative_l2 | 2.44202811855398e-2 | 1.37400000000000e-2 |
+| scheduler_02 | p99_channel_relative_l2 | 2.39435285909429e-2 | 1.34000000000000e-2 |
+| scheduler_03 | max_absolute | 7.92968750000000e-1 | 7.22700000000000e-1 |
+| scheduler_03 | rmse | 6.46319435965250e-2 | 4.40000000000000e-2 |
+| scheduler_03 | cosine_distance | 2.57334887831162e-3 | 9.53600000000000e-4 |
+| scheduler_03 | max_channel_relative_l2 | 1.31919011061862e-1 | 8.33600000000000e-2 |
+| scheduler_03 | p99_channel_relative_l2 | 1.21722621254728e-1 | 7.82600000000000e-2 |
+| vae_decode | max_absolute | 4.04296875000000e-1 | 3.03400000000000e-1 |
+| vae_decode | rmse | 1.41167499344470e-2 | 1.05600000000000e-2 |
+| vae_decode | cosine_distance | 4.80031291011485e-4 | 2.21500000000000e-4 |
+| vae_decode | max_channel_relative_l2 | 3.65195194494590e-2 | 2.73000000000000e-2 |
+| vae_decode | p99_channel_relative_l2 | 3.64103476875429e-2 | 2.72100000000000e-2 |
+
+Both pear and boat pairs passed R3 step 1. Each PNG decoded as RGB8 at
+the requested dimensions, and each decoded sample matched the rounded
+finite, nonconstant normalized tensor. The randomized index contains
+prompts, dimensions and hashes at `build/g8b-blind-review/index.json`.
+The mode key is held separately in `build/g8b-checks/image-key.json`.
+Visual review is pending.
+
+| Fixture | Prompt | Dimensions | PNG SHA-256, in hash order |
+| --- | --- | --- | --- |
+| pear | A green pear on a white ceramic plate, side view, soft daylight. | 256 × 256 | `6fb57e63ffb5a6fbb607b1f25fd7ae26870990498003b1acb8fa418b47f9c6d3` · `70aec235165dc12a78b5c561a8bd9a8bf146c23daa4580932b8b4fc4634c9f79` |
+| boat | A red paper boat on still water, with a reflection and a gray sky. | 320 × 256 | `9b53e40fbc6844ad676618af55550bd5e18949910f340381506e7d3e6ca7fe70` · `9d656d1467dac8c500fed5d94c8a8ab8975e3ce279baac04b5f47b397149f609` |
+
+The frozen gate stopped the work at Klein boat. Klein pitcher and the
+Z-Image 8-bit suite are pending. 8-bit remains unavailable. No
+persistent quantized entry was generated. Serving PNG regression,
+per-mode daemon admission, store size, daemon footprint, MLX peak,
+cold and warm latency, the full review suite and the independent
+Benchmark comparisons remain pending.
+
 ## G7c — Read-only MCP server
 
 Candidate `f1c789e7f1f8bcf8bf77feab15b1ab1a490aca73` is ready for independent

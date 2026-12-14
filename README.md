@@ -17,6 +17,8 @@ The internal `resut-flux` and `resut-z-image` crates run the pinned BF16
 pipelines from verified local conversions and explicit initial samples.
 Z-Image-Turbo uses FP32 NCHW noise and the fixed guidance-zero path.
 Pipeline verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
+8-bit generation is unavailable. The G8b probe exceeded the frozen
+free-running bars on Klein's boat fixture.
 
 ## Generate the pear workload through the CLI
 
