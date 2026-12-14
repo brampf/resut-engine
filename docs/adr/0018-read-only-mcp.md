@@ -8,7 +8,8 @@ with UTF-8 newline-delimited JSON-RPC 2.0, initialize/initialized, ping
 and the tools capability. It advertises only that revision. A client
 offered an unsupported revision can close stdin. The transport caps
 requests at 64 KiB including the newline and recovers at the next
-newline after a size violation. Standard output carries protocol messages
+newline after a size violation. The tools accept up to 128 calls per second
+per connection. Standard output carries protocol messages
 in server mode. EOF shuts down the connection.
 
 Use a small synchronous implementation for this fixed surface. The

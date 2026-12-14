@@ -34,6 +34,10 @@ const TOOLS: [(&str, &str, &[&str]); 5] = [
     ),
 ];
 
+pub fn known(name: &str) -> bool {
+    TOOLS.iter().any(|(tool, _, _)| *tool == name)
+}
+
 pub fn list() -> Value {
     let tools: Vec<_> = TOOLS
         .iter()

@@ -149,8 +149,8 @@ fn stdio_lifecycle_and_read_tools() {
         -32601
     );
     assert_eq!(
-        client.call("start_job", json!({}))["code"],
-        "invalid_arguments"
+        client.rpc("tools/call", json!({"name": "start_job", "arguments": {}}))["error"]["code"],
+        -32602,
     );
     writeln!(client.input, "{{\"jsonrpc\":\"2.0\",\"id\":1,\"id\":2}}").unwrap();
     assert_eq!(client.receive()["error"]["code"], -32600);
@@ -379,4 +379,32 @@ fn concurrent_queries_observe_only_complete_terminal_snapshots() {
         filtered["measurements"][0]["observation"]["value"].as_f64(),
         Some(200.0)
     );
+}
+
+#[test]
+fn metric_pages_obey_byte_limit_without_dropping_rows() {
+    let tmp = temp();
+    let mut bundle = fixtures(V1)[0]["instance"].clone();
+    let observations: Vec<_> = (0..15).map(|index| json!({
+        "metric": format!("missing_{index:02}"), "stage": "model_load", "unit": "bytes",
+        "source": "fixture",
+        "observation": {"availability": "unavailable", "value": null, "reason": "x".repeat(4096)},
+    })).collect();
+    bundle["measurements"] = json!(observations);
+    write_bundle(tmp.path(), "large", &bundle);
+    let mut client = Client::launch(&[("--bundle", "single", &tmp.path().join("large"))]);
+    client.initialize();
+    let mut args = json!({"root": "single", "entry": "bundle", "limit": 50});
+    let mut observed = Vec::new();
+    loop {
+        let page = client.call("list_metrics", args.clone());
+        assert!(page.to_string().len() <= 24 * 1024);
+        observed.extend(page["measurements"].as_array().unwrap().iter().cloned());
+        if page["next_cursor"].is_null() {
+            break;
+        }
+        assert_ne!(args["cursor"], page["next_cursor"]);
+        args["cursor"] = page["next_cursor"].clone();
+    }
+    assert_eq!(observed, observations);
 }

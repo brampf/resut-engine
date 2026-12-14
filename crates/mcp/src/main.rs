@@ -6,6 +6,7 @@ use std::{
     io::{self, BufRead, Write},
     path::Path,
     process::ExitCode,
+    time::{Duration, Instant},
 };
 
 use resut_contracts::Identifier;
@@ -22,6 +23,27 @@ enum Phase {
     New,
     Initializing,
     Ready,
+}
+
+struct ToolRate {
+    window: Instant,
+    calls: u16,
+}
+
+impl ToolRate {
+    const LIMIT: u16 = 128;
+
+    fn allow(&mut self, now: Instant) -> bool {
+        if now.duration_since(self.window) >= Duration::from_secs(1) {
+            self.window = now;
+            self.calls = 0;
+        }
+        if self.calls == Self::LIMIT {
+            return false;
+        }
+        self.calls += 1;
+        true
+    }
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
@@ -47,7 +69,7 @@ fn tool_result(result: Result<Value, Fault>) -> Value {
     })
 }
 
-fn dispatch(roots: &Roots, phase: &mut Phase, bytes: &[u8]) -> Option<Value> {
+fn dispatch(roots: &Roots, phase: &mut Phase, rate: &mut ToolRate, bytes: &[u8]) -> Option<Value> {
     let message: Value = match resut_contracts::json::decode_object(bytes) {
         Ok(message) => message,
         Err(_) => {
@@ -120,11 +142,17 @@ fn dispatch(roots: &Roots, phase: &mut Phase, bytes: &[u8]) -> Option<Value> {
             let Some(name) = params.and_then(|params| params["name"].as_str()) else {
                 return Some(invalid_params());
             };
-            tool_result(tools::call(
-                roots,
-                name,
-                params.and_then(|params| params.get("arguments")),
-            ))
+            let arguments = params.and_then(|params| params.get("arguments"));
+            if arguments.is_some_and(|arguments| !arguments.is_object()) {
+                return Some(invalid_params());
+            }
+            if !tools::known(name) {
+                return Some(error(id, -32602, "Unknown tool"));
+            }
+            if !rate.allow(Instant::now()) {
+                return Some(error(id, -32000, "Tool rate limit exceeded"));
+            }
+            tool_result(tools::call(roots, name, arguments))
         }
         _ => return Some(error(id, -32601, "Method not found")),
     };
@@ -133,6 +161,10 @@ fn dispatch(roots: &Roots, phase: &mut Phase, bytes: &[u8]) -> Option<Value> {
 
 fn serve(roots: &Roots, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
     let mut phase = Phase::default();
+    let mut rate = ToolRate {
+        window: Instant::now(),
+        calls: 0,
+    };
     let mut request = Vec::new();
     let mut oversized = false;
     loop {
@@ -156,7 +188,7 @@ fn serve(roots: &Roots, mut input: impl BufRead, mut output: impl Write) -> io::
         let reply = if oversized {
             Some(error(&Value::Null, -32600, "Message size limit exceeded"))
         } else {
-            dispatch(roots, &mut phase, &request)
+            dispatch(roots, &mut phase, &mut rate, &request)
         };
         request.clear();
         oversized = false;
@@ -221,5 +253,24 @@ fn main() -> ExitCode {
             eprintln!("resut-mcp could not complete stdio I/O.");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_budget_resets_after_a_second() {
+        let start = Instant::now();
+        let mut rate = ToolRate {
+            window: start,
+            calls: 0,
+        };
+        for _ in 0..ToolRate::LIMIT {
+            assert!(rate.allow(start));
+        }
+        assert!(!rate.allow(start + Duration::from_millis(999)));
+        assert!(rate.allow(start + Duration::from_secs(1)));
     }
 }
