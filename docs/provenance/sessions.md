@@ -1255,3 +1255,31 @@ on each line.
 | Frozen tolerances | `943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3` |
 | Approved G3a manifest | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
 | E3 BF16 G3a replay ledger | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
+
+### E2, 2026-12-14
+
+- **Role and authorization.** Implementation on `m/e2-release-contract` from
+  `e2cc529`. The user authorized local packaging, throwaway fixture-only
+  Ed25519 keys and a milestone branch push to the private origin.
+- **Inputs.** Engine guidance, PLAN current state and E2, the requirements in
+  the E2 assignment, ADRs 0001–0004, 0005, 0006, 0008 and 0017, README,
+  schemas and conformance fixtures, Engine implementation, native input
+  lock and prepared build outputs, crate metadata and tool documentation.
+- **Access.** Fetched Cargo dependencies. Built a local OpenSSL CLI from
+  the `openssl-src` crate for independent verification. Used Apple
+  CryptoKit to verify raw signatures from the pins. Did not read the
+  research workspace, other worktrees, client repositories or third-party
+  implementation source. No model downloads, GPU execution, real
+  signing keys or publication operations.
+- **Handoff.** The public metadata documents and labelled fixture index
+  below identify the release contract. The committed keys are synthetic
+  and intentionally untrusted. [E2 candidate and checks](../../PLAN.md#e2--release-contract-package-signed-manifest-fixtures-install-layout-for-studio-s3).
+
+| Input or handoff evidence | SHA-256 |
+| --- | --- |
+| Native input lock | `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06` |
+| Release manifest schema | `8eb11bfc0f7d006e7df063119f986ad95c364072c54d08c872586e50ead8f96f` |
+| Publisher pin schema | `c8821e3f882091765e3276ee84413c8d577e0792fd6e16428d88791cac4bef89` |
+| Signed fixture index | `8bfb92b13f361405bcc9fcd89ad1027f1d06e7bc1e99c0bbee100250c9bb3874` |
+| Stable fixture manifest bytes | `67c011533b41f915ed187a5ddcfb5feb0d26a02baf30d7ac461ce8b59b58efef` |
+| Stable fixture detached signature | `e654b5653d0b427b1a177537045a85641c3846e43459566b4787c32d97027c93` |

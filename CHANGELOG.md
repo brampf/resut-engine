@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added revision 1 release metadata and publisher pins, an offline Ed25519
+  verifier with signed acceptance fixtures, native arm64 fixture packaging,
+  and a managed install and rollback contract. CLI, IPC and discovery remain
+  compatible at revision 1.
+
 - Implemented the published revision 1 `resut artifact export` command
   and `artifact_export` IPC operation. The daemon verifies PNG integrity
   and publishes atomically to the caller's authorized directory with no

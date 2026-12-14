@@ -18,6 +18,228 @@ pipelines from verified local conversions and explicit initial samples.
 Z-Image-Turbo uses FP32 NCHW noise and the fixed guidance-zero path.
 Pipeline verification is tracked in [RESULTS.md](docs/validation/RESULTS.md).
 
+## Verify, install and update a release
+
+E2 stages local fixture packages. Production distribution starts after G10
+provisions publisher trust and approves publication. The official download
+source is [Engine GitHub Releases](https://github.com/brampf/resut-engine/releases).
+For a production install, obtain a trusted copy of the offline verifier and
+a production publisher pin through your existing authenticated trust
+channel. Use a private download directory on a supported arm64 Mac.
+Download the selected variant's archive, `release-manifest.json` and
+`release-manifest.sig` from the same official release. Use the exact asset
+basenames. Keep downloads private from verification through installation.
+
+### Verify the signature with OpenSSL
+
+Use OpenSSL 3 with Ed25519 support. The system LibreSSL on macOS may lack
+it. Set `OPENSSL` to the verified OpenSSL executable if it is named
+differently or outside your PATH. The pin below comes from your existing
+trust store. `pin` contains the key ID, key validity window and raw
+32-byte public key in padded base64. First verify the original manifest
+bytes and then verify the archive with the reference verifier before
+extracting anything.
+
+```sh
+set -eu
+: "${OPENSSL:=openssl}"
+pin=trusted-release-key.json
+manifest=release-manifest.json
+signature=release-manifest.sig
+pubder=publisher-ed25519.der
+
+# Wrap the pinned raw key in Ed25519 SubjectPublicKeyInfo for OpenSSL.
+key_b64=$(plutil -extract public_key_base64 raw -o - "$pin")
+{
+  printf '302a300506032b6570032100' | xxd -r -p
+  printf '%s' "$key_b64" | "$OPENSSL" base64 -d -A
+} > "$pubder"
+test "$(wc -c < "$pubder" | tr -d ' ')" = 44
+test "$(wc -c < "$signature" | tr -d ' ')" = 64
+"$OPENSSL" pkeyutl -verify -pubin -keyform DER -inkey "$pubder" \
+  -rawin -in "$manifest" -sigfile "$signature"
+```
+
+To run the same commands from the checkout root against the stable
+synthetic fixture, set the four input and output paths below in the
+preceding block. The test matrix runs the OpenSSL command and reference
+verifier on all labelled cases. A valid signature authenticates a
+document from the given pin. Compatibility, release identity, freshness
+and the archive's bytes are separate checks.
+
+```sh
+pin=schemas/fixtures/release/untrusted-primary.json
+manifest=schemas/fixtures/release/documents/valid-stable.json
+signature=schemas/fixtures/release/documents/valid-stable.sig
+mkdir -p build
+pubder=build/untrusted-fixture-ed25519.der
+
+cargo build --locked -p resut-release
+OPENSSL="${OPENSSL:-openssl}" tools/release/check-openssl
+```
+
+### Verify the selected archive
+
+Keep a local policy in the managed root as `release-policy.json`. This
+example is the initial policy for a user choosing Standard and supporting
+Engine 0.1.x with CLI, IPC and discovery revision 1.
+
+```json
+{
+  "variant": "standard",
+  "version_min": "0.1.0",
+  "version_before": "0.2.0",
+  "cli": {"min": 1, "max": 1},
+  "ipc": {"min": 1, "max": 1},
+  "discovery": {"min": 1, "max": 1},
+  "allow_prerelease": false,
+  "high_water": null
+}
+```
+
+Set `high_water` to `{"version":"X.Y.Z","sequence":N}` after a successful
+activation. Always use that saved policy for upgrades. Stable is the
+default. Set `allow_prerelease` to true only for an intentional prerelease
+installation compatible with the specified version interval. An offer
+must have a higher version and sequence than the checkpoint. Preserve
+the checkpoint across rollback and uninstall. Use the system clock and
+stop on any verification failure.
+
+```sh
+resut-release verify "$pin" "$manifest" "$signature" "$archive" "$policy" > verified.json
+```
+
+Set `archive` to the downloaded archive path and `policy` to your saved
+local policy. The verifier checks the signature, signed key ID, repository,
+product, host, revisions, version policy, filename, byte length and SHA-256.
+`verified.json` contains the authenticated manifest and selected archive
+entry. The signature authenticates publisher metadata. Gatekeeper enforces
+separate macOS code-signing and quarantine policy. Retain quarantine and use
+the supported macOS workflow. If execution is blocked, stop the
+installation and consult the release's support information.
+
+### Install and activate
+
+Use a clean shell for the managed endpoint and keep the same settings for
+every command in the transaction. Set `version` and `variant` from the
+verified result. Use a private staging directory under the same root as
+the version directories. Run each step only after the previous step succeeds.
+
+```sh
+umask 077
+root="$HOME/Library/Application Support/de.brampf.resut.engine"
+export RESUT_RUNTIME_ROOT="$(getconf DARWIN_USER_TEMP_DIR)de.brampf.resut.engine.managed"
+export RESUT_DATA_ROOT="$root"
+export RESUT_MODEL_STORE_ROOT="$root"
+mkdir -p "$root"
+mkdir "$root/activation"
+target="versions/$version/$variant"
+staging=$(mktemp -d "$root/.stage.XXXXXX")
+tar -xzf "$archive" -C "$staging"
+"$staging/bin/resut" --version --json
+shasum -a 256 "$staging/bin/resutd"
+```
+
+Use existing owned directories and inspect any existing `current` link.
+`mkdir "$root/activation"` is exclusive. A pre-existing transaction
+directory requires deferral or recovery. Compare the staged CLI identity
+with the selected `cli_build`, and the daemon and any MCP executable
+hashes with their signed digests. Check that the variant directory is
+absent. Create its parent and rename the complete staging directory into
+place within the same filesystem. Save the verified manifest and signature
+under `receipts/<SemVer>/<variant>/`, along with the exact selected archive
+entry. Repeat package verification under the transaction lock against the
+latest saved checkpoint if verification preceded acquisition.
+
+For an upgrade, use the direct old version's CLI path with the managed
+endpoint settings. Match `maintenance status --json` against the old
+verified receipt before sending lifecycle commands. Stop when a different
+daemon responds or a measurement lease is held. During this transaction
+pause cooperating managed launchers and close their MCP sessions.
+
+1. Run `"$old_cli" maintenance drain --json`. Poll
+   `"$old_cli" maintenance status --json` until `active_job` is null and
+   `waiting_jobs` is zero. Keep waiting or defer if work remains.
+2. Run `"$old_cli" maintenance lock --json` in another terminal with the
+   same endpoint settings. Keep the command running after the grant
+   reports `maintenance_locked: true`. Record the previous `current`
+   link and the intended target in `activation/previous` and
+   `activation/candidate`. A first installation records an empty
+   previous target and confirms the managed endpoint is stopped.
+3. For an upgrade, terminate and reap the old lock command while the
+   installer lock remains held and the old daemon stays drained. Run
+   `"$old_cli" stop --json` and confirm stopped. Stop defers while the
+   daemon lease is held. Switch the link with the two commands below.
+   Only the managed installer may change the link.
+4. Start `"$root/current/bin/resut" start --json`. Check
+   `--version --json`, `maintenance health --json` and `capabilities --json`
+   through that same CLI. Require a ready daemon matching the signed
+   version, commit, variant and daemon digest, and the advertised
+   interface revisions. Open new MCP sessions only after health passes.
+5. Atomically replace `release-policy.json` with its updated checkpoint
+   on that same filesystem, then remove the completed transaction files
+   and directory to unlock activation. The stable CLI is
+   `"$root/current/bin/resut"`. Use the same managed environment for
+   calls to it. Keep explicitly configured external CLI paths and their
+   endpoints outside managed activation.
+
+```sh
+ln -s "$target" "$root/activation/current.next"
+mv -fh "$root/activation/current.next" "$root/current"
+```
+
+### Roll back or uninstall
+
+On activation failure keep the installer lock. Confirm the responding
+daemon's identity, then drain and stop the verified failed version if
+present. Restore the recorded earlier relative link using the same
+atomic rename, then start and check health against the earlier receipt
+before unlocking. On first-install failure remove the failed
+`current` link once its daemon is stopped. If activation was interrupted,
+first establish that the transaction has no running owner. Use its saved
+targets, receipts and the authenticated status to complete recovery
+while cooperating launchers remain paused. Preserve the checkpoint from
+the last accepted release.
+
+For an explicit rollback, choose a retained verified installation
+with compatible data and settings. Check the installed hashes against
+its retained receipt and follow the same drain, lock, switch and health
+procedure. This local recovery operation keeps the higher release
+checkpoint. E2 makes no data migration. A future schema-changing release
+needs a documented reversible migration and qualified backup/restore
+procedure before crossing that boundary.
+
+For uninstall, acquire the same installer lock, drain and stop only the
+matching managed daemon, then remove the managed `current` link and the
+specific Engine version directories you intend to uninstall. Retain the
+release checkpoint, receipts, settings, model cache and evidence. Remove
+any user-added launcher or PATH entry pointing into the managed tree.
+Keep other installations and runtime endpoints outside this operation.
+
+### Build a local fixture package
+
+On native Apple Silicon, load the [prepared native build environment](#development-checks)
+in a clean checkout, then run one variant at a time. The command builds
+the binaries locally, stages them under `build/release/<variant>/`, and
+writes normalized archives, provenance, notices, checksums and a fixture
+manifest. Set `OPENSSL` for fixture signing. Each run requires an unused
+variant output directory. With the same toolchain, inputs and binary
+bytes, file order, modes, archive timestamp and gzip timestamp are fixed.
+
+```sh
+. ./tools/native/env.sh
+tools/release/package standard --fixture-sign
+```
+
+Omit `--fixture-sign` to emit an unsigned manifest. A signed local
+package is still a fixture. Use the untrusted pin and
+`resut-release verify ... --fixture --at 1800000001` with the initial
+policy above for its acceptance check. Its payload is distinct from the
+small text archives under `schemas/fixtures/release/`. See the [release
+and trust ADR](docs/adr/0021-release-manifest-and-trust.md) for the formats
+and rotation policy.
+
+
 ## Generate the pear workload through the CLI
 
 From the checkout root, prepare the documented [native environment](#development-checks)
