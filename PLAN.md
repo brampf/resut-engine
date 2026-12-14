@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** the user decides what comes next: G9 hardware validation and
-release planning, P1 features or Studio. Optional follow-ups recorded in the G8
+**Next action:** E3 (artifact export, for Studio S1) is in progress. Studio resumed
+on 2026-12-14; G9 hardware validation and release planning follow later. Optional follow-ups recorded in the G8
 records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
 Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
 
@@ -684,6 +684,31 @@ G3a acceptance for both models (open item 4).
   implementation session's sequential cohorts above. Benchmark follow-up: the
   recurring Klein first-run block anomaly and within-block warm drift suggest
   more rounds or cool-down between blocks.
+
+### E3 — Implement the published artifact export (for Studio S1)
+
+- **Status:** in-progress (started 2026-12-14 from `20fcaff`) · **Role:** Codex implementation session · **Branch:** `m/e3-artifact-export`
+- **Why:** the Engine publishes `artifact_export` (IPC request schema, ADR 0001
+  "Artifact inspect/export take an artifact ID, with `--directory` for export",
+  ADR 0002 export rules), but neither the CLI nor the daemon implements it: the
+  CLI has no `artifact export` command and the daemon answers
+  `unsupported_capability`. Studio S1 stopped at its E3 condition because it may
+  not read the private `objects/` store. Decision (user, 2026-12-14): implement it
+  as a small Engine milestone while S1 finishes its mock work.
+- **Do:** `resut artifact export ID --directory ABSOLUTE_DIR [--json]` and the
+  daemon operation, exactly per the published schema and ADR 0002: an explicitly
+  passed absolute directory owned by the calling user is an authorized export
+  destination; exclusive creation with no overwrite of existing files; verify the
+  artifact's recorded SHA-256 and size before and after copying; atomic write;
+  structured errors for unknown artifact, missing or non-directory destination,
+  permission, existing file and digest mismatch. Additive only; no schema changes
+  beyond what the published contract already defines (record any needed
+  clarification in an ADR).
+- **Acceptance:** pure-tier tests for parsing and every error; GPU tier: generate,
+  export into a temporary user directory, bytes and SHA-256 match the result,
+  repeat export refuses to overwrite; BF16 G3a and serving PNG digests unchanged;
+  README documents the command.
+- **Stop:** a non-additive contract change goes to the user.
 
 ### Not scheduled here
 
