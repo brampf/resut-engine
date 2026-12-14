@@ -22,7 +22,7 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** E2 (release contract, for Studio S3) is planned and starts when the
+**Next action:** E2 (release contract, for Studio S3) is in progress; Claude reviews it when
 user asks. Studio S1 and S2 are done. G9 hardware validation and G10 release follow later. Optional follow-ups recorded in the G8
 records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
 Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
@@ -687,7 +687,7 @@ G3a acceptance for both models (open item 4).
 
 ### E2 — Release contract: package, signed manifest, fixtures, install layout (for Studio S3)
 
-- **Status:** planned (2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · sandboxed, no GPU
+- **Status:** in-progress (started 2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · sandboxed, no GPU
 - **Why:** Studio S3 (verify an offered Engine package before installing it) and
   S4 (managed install) need a frozen, published release contract. None exists yet
   (ADR 0004: no installable binary release). This is the contract half of G9/G10;
