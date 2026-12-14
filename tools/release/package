@@ -1,0 +1,210 @@
+#!/usr/bin/env ruby
+# Run from the checkout root with the documented native build environment loaded.
+require 'digest'
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'tmpdir'
+require 'zlib'
+
+VARIANTS = {'minimal' => [], 'standard' => %w[telemetry],
+            'observable' => %w[telemetry profiling], 'research' => %w[telemetry profiling diagnostics]}.freeze
+TARGET = 'aarch64-apple-darwin'.freeze
+MINIMUM_OS = '27.0.0'.freeze
+
+def capture(*command)
+  output, status = Open3.capture2(*command)
+  abort "command failed: #{command.first}" unless status.success?
+  output
+end
+
+def sha(path)
+  Digest::SHA256.file(path).hexdigest
+end
+
+def write_json(path, value)
+  File.write(path, JSON.pretty_generate(value) + "\n")
+end
+
+def install(source, destination, mode = 0o644)
+  FileUtils.mkdir_p(File.dirname(destination))
+  FileUtils.install(source, destination, mode: mode)
+end
+
+def check_binary(path)
+  abort 'expected thin arm64 executable' unless capture('lipo', '-archs', path).strip == 'arm64'
+  linked = capture('otool', '-L', path).lines.drop(1).map(&:strip)
+  unless linked.all? { |line| line.start_with?('/usr/lib/', '/System/Library/') }
+    abort 'non-system dynamic library dependency'
+  end
+  minimum = capture('vtool', '-show-build', path)[/^\s*minos (\S+)$/, 1]
+  unless minimum && Gem::Version.new(minimum) <= Gem::Version.new(MINIMUM_OS)
+    abort 'binary deployment target exceeds the manifest minimum OS'
+  end
+end
+
+def notices(payload, selection, native)
+  packages = JSON.parse(capture('cargo', 'metadata', '--locked', '--offline',
+    '--filter-platform', TARGET, '--format-version', '1')).fetch('packages')
+  tree = capture('cargo', 'tree', '--locked', '--offline', '--target', TARGET,
+    '-e', 'normal,build', '--prefix', 'none', *selection)
+  included = tree.lines.map { |line| line.split.take(2).join(' ') }.uniq
+  rows = packages.select do |item|
+    item['source'] && included.include?("#{item.fetch('name')} v#{item.fetch('version')}")
+  end.sort_by { |item| [item.fetch('name'), item.fetch('version')] }.map do |item|
+    identifier = "#{item.fetch('name')}-#{item.fetch('version')}"
+    base = File.dirname(item.fetch('manifest_path'))
+    paths = Dir.glob(File.join(base, '{LICENSE,LICENCE,COPYING,NOTICE,COPYRIGHT}*'), File::FNM_CASEFOLD)
+    paths << File.join(base, item['license_file']) if item['license_file']
+    if identifier.start_with?('mlx-sys-')
+      # The crate vendors the pinned MLX C wrapper.
+      paths.concat(Dir.glob(File.join(base, 'src', '**', '{LICENSE,NOTICE}*')))
+    end
+    license = item['license'] || item['license_file']
+    abort "missing license declaration for #{identifier}" unless license
+    paths.uniq.sort.each do |path|
+      install(path, File.join(payload, 'licenses', identifier, path.delete_prefix("#{base}/"))) if File.file?(path)
+    end
+    "| #{identifier} | #{license} |"
+  end
+  {'mlx' => ['MIT', 'LICENSE'], 'fmt' => ['MIT', 'LICENSE'],
+   'json' => ['MIT', 'LICENSE.MIT'], 'gguflib' => ['MIT', 'LICENSE'],
+   'metal_cpp' => ['Apache-2.0', 'LICENSE.txt']}.each do |name, (license, file)|
+    install(File.join(native, name, file), File.join(payload, 'licenses', name, file))
+    rows << "| #{name} (native input lock) | #{license} |"
+  end
+  File.write(File.join(payload, 'THIRD_PARTY_NOTICES.md'), <<~TEXT)
+    # Third-party notices
+
+    Native dynamic system libraries are provided by macOS. This package includes
+    the Engine's MIT license and the license files supplied by the Rust and native
+    build inputs listed below. No model weights are distributed.
+
+    | Component | Declared license |
+    | --- | --- |
+    #{rows.join("\n")}
+  TEXT
+end
+
+def archive_tree(tree, archive, listing)
+  files = Dir.chdir(tree) { Dir.glob('**/*').select { |path| File.file?(path) }.sort }
+  files.each { |file| File.utime(0, 0, File.join(tree, file)) }
+  File.write(listing, files.join("\n") + "\n")
+  IO.popen([{'COPYFILE_DISABLE' => '1', 'LC_ALL' => 'C'}, '/usr/bin/tar',
+    '--format', 'ustar', '--no-mac-metadata', '--uid', '0', '--gid', '0',
+    '--uname', 'root', '--gname', 'wheel', '-cf', '-', '-C', tree, '-T', listing], 'rb') do |tar|
+    Zlib::GzipWriter.open(archive, Zlib::BEST_COMPRESSION) do |gzip|
+      # Ruby 2.6 treats a zero mtime as the current wall clock.
+      gzip.mtime = 1
+      IO.copy_stream(tar, gzip)
+    end
+  end
+  abort 'tar failed' unless $?.success?
+end
+
+variant, signing, extra = ARGV
+unless VARIANTS.key?(variant) && [nil, '--fixture-sign'].include?(signing) && extra.nil?
+  abort 'usage: tools/release/package minimal|standard|observable|research [--fixture-sign]'
+end
+abort 'run from the Engine checkout root' unless File.file?('tools/native/inputs.lock')
+abort 'load tools/native/env.sh first' unless ENV['CARGO_NET_OFFLINE'] == 'true' && ENV['CMAKE_TOOLCHAIN_FILE']
+abort 'requires native arm64 macOS' unless capture('uname', '-sm').strip == 'Darwin arm64'
+abort 'package a clean commit' unless capture('git', '--no-optional-locks', 'status', '--porcelain').empty?
+abort 'build must be a real directory' if File.symlink?('build') || File.symlink?('build/target')
+
+collector = VARIANTS.fetch(variant)
+mcp = %w[observable research].include?(variant)
+selection = %w[-p resut --no-default-features]
+selection += ['--features', collector.last] unless collector.empty?
+selection += %w[-p resut-mcp] if mcp
+native_lock = 'tools/native/inputs.lock'
+native = "build/native/#{sha(native_lock)}"
+output = 'build/release'
+abort 'release output must be a real directory' if File.symlink?(output)
+FileUtils.mkdir_p(output)
+final = File.join(output, variant)
+
+File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |lock|
+  abort 'another package build is running' unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+  abort "output already exists: #{final}" if File.exist?(final) || File.symlink?(final)
+  Dir.mktmpdir('package-', output) do |scratch|
+    payload = File.join(scratch, 'payload')
+    staged = File.join(scratch, 'output')
+    FileUtils.mkdir_p(staged)
+    build_records = capture('cargo', 'build', '--offline', '--locked', '--release',
+      '--target-dir', 'build/target', '--bins', '--message-format=json', *selection)
+      .lines.map { |line| JSON.parse(line) }
+    tools = mcp ? %w[resut resutd resut-mcp] : %w[resut resutd]
+    tools.each do |tool|
+      record = build_records.find do |entry|
+        entry['reason'] == 'compiler-artifact' && entry['executable'] &&
+          entry.fetch('target').fetch('name') == tool
+      end
+      source = record.fetch('executable')
+      check_binary(source)
+      install(source, File.join(payload, 'bin', tool), 0o755)
+    end
+    mlx = build_records.find do |entry|
+      entry['reason'] == 'build-script-executed' && entry.fetch('package_id').include?('#mlx-sys@')
+    end
+    install(File.join(mlx.fetch('out_dir'), 'build/lib/mlx.metallib'),
+            File.join(payload, 'bin/mlx.metallib'))
+
+    cli = JSON.parse(capture(File.join(payload, 'bin/resut'), '--version', '--json'))
+    commit = capture('git', 'rev-parse', 'HEAD').strip
+    build_matches = !cli.fetch('dirty') && cli.fetch('git_commit') == commit &&
+      cli.fetch('target') == TARGET && cli.fetch('profile') == 'release' &&
+      cli.fetch('variant') == variant && cli.fetch('features') == collector &&
+      cli.fetch('binary_sha256') == sha(File.join(payload, 'bin/resut'))
+    abort 'CLI build identity does not match the requested clean package' unless build_matches
+    version = cli.fetch('engine_version')
+    abort 'release version must omit SemVer build metadata' if version.include?('+')
+
+    capture('git', 'ls-files', '-z', 'schemas').split("\0").each do |file|
+      install(file, File.join(payload, file)) unless file.end_with?('.pem')
+    end
+    %w[LICENSE README.md CHANGELOG.md].each { |file| install(file, File.join(payload, file)) }
+    capture('git', 'ls-files', '-z', 'docs/adr').split("\0").each do |file|
+      install(file, File.join(payload, file))
+    end
+    notices(payload, selection, native)
+
+    daemon_sha = sha(File.join(payload, 'bin/resutd'))
+    mcp_sha = sha(File.join(payload, 'bin/resut-mcp')) if mcp
+    write_json(File.join(payload, 'build-provenance.json'), {
+      'origin' => 'local fixture packaging', 'workflow' => 'tools/release/package',
+      'version' => version, 'commit' => commit, 'minimum_os' => MINIMUM_OS,
+      'macos_sdk' => capture('xcrun', '-sdk', 'macosx', '--show-sdk-version').strip,
+      'native_inputs_sha256' => sha(native_lock), 'cargo_flags' => ['--locked', '--release', '--bins'] + selection,
+      'cli_build' => cli, 'resutd_sha256' => daemon_sha, 'resut_mcp_sha256' => mcp_sha,
+      'mlx_metallib_sha256' => sha(File.join(payload, 'bin/mlx.metallib'))
+    })
+    %w[THIRD_PARTY_NOTICES.md build-provenance.json].each do |file|
+      install(File.join(payload, file), File.join(staged, file))
+    end
+    name = "resut-engine-#{version}-macos-arm64-#{variant}.tar.gz"
+    archive = File.join(staged, name)
+    archive_tree(payload, archive, File.join(scratch, 'archive-files'))
+    digest = sha(archive)
+    File.write(File.join(staged, 'SHA256SUMS'), "#{digest}  #{name}\n")
+    manifest = File.join(staged, 'release-manifest.json')
+    write_json(manifest, {
+      'manifest_revision' => 1, 'purpose' => 'fixture', 'key_id' => 'untrusted-e2-primary',
+      'repository' => 'brampf/resut-engine', 'product' => 'resut-engine',
+      'version' => version, 'tag' => "v#{version}", 'commit' => commit,
+      'platform' => 'macos', 'architecture' => 'arm64', 'minimum_os' => MINIMUM_OS,
+      'cli_revision' => 1, 'ipc_revision' => 1, 'discovery_revision' => 1,
+      'prerelease' => version.include?('-'), 'sequence' => 1,
+      'issued_unix' => 1_800_000_000, 'expires_unix' => 1_801_000_000,
+      'archives' => [{ 'filename' => name, 'size' => File.size(archive), 'sha256' => digest,
+        'cli_build' => cli, 'daemon_sha256' => daemon_sha, 'mcp_sha256' => mcp_sha }]
+    })
+    if signing
+      capture(ENV.fetch('OPENSSL', 'openssl'), 'pkeyutl', '-sign', '-rawin',
+        '-inkey', 'schemas/fixtures/release/untrusted-primary.pem', '-in', manifest,
+        '-out', File.join(staged, 'release-manifest.sig'))
+    end
+    File.rename(staged, final)
+    puts final
+  end
+end

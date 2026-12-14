@@ -12,6 +12,7 @@ resolution or Engine imports are needed.
 | Generation | [Request](v1/generation-request.schema.json), [submission](v1/job-submission.schema.json), [result](v1/generation-result.schema.json), [event](v1/job-event.schema.json) |
 | State and persistence | [Job snapshot](v1/job-snapshot.schema.json), [job transition](v1/job-transition.schema.json), [model manifest](v1/model-manifest.schema.json), [model transition](v1/model-transition.schema.json), [daemon status](v1/daemon-status.schema.json), [daemon transition](v1/daemon-transition.schema.json) |
 | External evidence | [Evidence bundle revision 1](v1/evidence-bundle.schema.json) |
+| Releases | [Release manifest](v1/release-manifest.schema.json), [publisher pin](v1/release-key.schema.json) |
 
 Each [fixture file](fixtures/) contains an array of cases for its matching
 schema. Validate each case's `instance` and compare against `valid`.
@@ -62,6 +63,7 @@ and `measurement_lease` fields and the `measurement_lock` IPC command.
 - [Schema generation and conformance](../docs/adr/0006-schema-conformance.md)
 - [Portable artifacts, checksums and measurements](../docs/adr/0007-evidence-and-persistence.md)
 - [State machines and lifecycle](../docs/adr/0008-lifecycle.md)
+- [Release metadata and trust](../docs/adr/0021-release-manifest-and-trust.md) and [signed verification fixtures](fixtures/release/)
 
 To regenerate after an authorized contract change, update the defining
 Rust types and regenerate into the applicable revision directory:

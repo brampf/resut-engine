@@ -44,3 +44,11 @@ For the unpublished G7a contracts, the user approved the optional
 `admissible_max_square` and `measurement_lease` fields and the
 `measurement_lock` command within revision 1 on 2026-12-08.
 Clients refresh their schema copies.
+
+## Release metadata
+
+E2 adds release manifest revision 1 and publisher pin revision 1 alongside
+the existing revision 1 documents. Engine 0.1.x packages staged by E2
+advertise CLI 1, IPC 1 and discovery 1. See [the release contract](0021-release-manifest-and-trust.md)
+for independent verification, selection and the build matrix. Evidence
+and MCP interface revisions continue to come from their own contracts.

@@ -5,6 +5,7 @@ mod evidence;
 mod generation;
 mod interface;
 mod lifecycle;
+mod release;
 mod scalar;
 
 pub mod framing;
@@ -16,4 +17,5 @@ pub use evidence::*;
 pub use generation::*;
 pub use interface::*;
 pub use lifecycle::*;
+pub use release::*;
 pub use scalar::*;
