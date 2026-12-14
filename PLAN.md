@@ -12,16 +12,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
-one local daemon and CLI, within the frozen BF16 tolerances, and since G8b an
-explicit 8-bit mode for both models from a separate store (schema 7 bars).
+one local daemon and CLI, within the frozen BF16 tolerances, and since G8 explicit
+8-bit (G8b, schema 7) and 4-bit (G8c, schema 8) modes for both models, each from
+its own store.
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
-D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
-merged; G7 is closed.
+D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c, G8b and G8c are done and
+merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
+without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
+cohorts.
 
-**Next action:** G8b and G8c are merged; both quantized modes ship. The user
-decides whether G8 closes now or after Benchmark 4-bit workloads (and MFLUX
-4-bit comparisons) exist.
+**Next action:** the user decides what comes next: G9 hardware validation and
+release planning, P1 features or Studio. Optional follow-ups recorded in the G8
+records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
+Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
 
 ## How milestones run
 
@@ -613,6 +617,9 @@ G3a acceptance for both models (open item 4).
   to the user.
 
 ### G8c — 4-bit quantization (MOD-005); close G8
+
+- **G8 closed** by the user on 2026-12-14 ("Close G8 now"), with no 4-bit
+  Benchmark or MFLUX 4-bit comparison.
 
 - **Status:** done (merged 2026-12-14) · **Role:** Implementation · **Branch:** `m/g8c-q4` · **Baseline:** `57636f3` · **Candidate:** `e059a23`
 - **Frozen gate:** schema 8 at `1089f08` preserves schema 7 and applies
