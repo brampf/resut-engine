@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Implemented the published revision 1 `resut artifact export` command
+  and `artifact_export` IPC operation. The daemon verifies PNG integrity
+  and publishes atomically to the caller's authorized directory with no
+  overwrite.
+
 - Added 4-bit affine conversion for both pinned models and explicit
   `optimized` / `u4` generation when using a 4-bit store. Schema 8 adds
   fixed-input gates and free-running diagnostics. Both models passed

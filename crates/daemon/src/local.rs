@@ -19,7 +19,7 @@ use rustix::{
 };
 
 const NAMESPACE: &str = "de.brampf.resut.engine";
-const DIRECTORY: OFlags = OFlags::RDONLY
+pub(crate) const DIRECTORY: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);

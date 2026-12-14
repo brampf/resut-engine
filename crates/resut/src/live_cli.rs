@@ -15,6 +15,7 @@ const HELP: &str = "\
   resut job status|cancel ID [--json]
   resut job wait ID [--events jsonl] [--json]
   resut artifact inspect ID [--json]
+  resut artifact export ID --directory ABSOLUTE_DIR [--json]
   resut maintenance status|drain|resume|lock|health [--json]
   resut measurement lock HOLDER --ttl-seconds N [--json]
 ";
@@ -107,6 +108,14 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
         ["artifact", "inspect", id] => (
             Command::ArtifactInspect {
                 artifact_id: job_id(id)?,
+            },
+            None,
+        ),
+        ["artifact", "export", id, "--directory", directory] => (
+            Command::ArtifactExport {
+                artifact_id: job_id(id)?,
+                directory: AbsolutePath::new((*directory).into())
+                    .map_err(|_| invalid("--directory must be an absolute UTF-8 path"))?,
             },
             None,
         ),

@@ -21,6 +21,7 @@ use resut_contracts::{
     framing::{read_frame, write_frame},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 const MODEL: &str = resut_model_store::MODEL;
 const REVISION: &str = resut_model_store::REVISION;
@@ -460,6 +461,70 @@ fn live_transport_and_endpoint_lifecycle() {
             .is_symlink()
     );
     fs::remove_file(fixture.socket()).unwrap();
+}
+
+#[test]
+fn artifact_export_cli_errors() {
+    let fixture = Fixture::new(false);
+    let directory = fixture.temp.path().to_str().unwrap();
+    for args in [
+        vec!["artifact", "export", "--json"],
+        vec!["artifact", "export", "unknown", "--json"],
+        vec!["artifact", "export", "unknown", "--directory", "--json"],
+        vec![
+            "artifact",
+            "export",
+            "unknown",
+            "--directory",
+            "relative",
+            "--json",
+        ],
+        vec![
+            "artifact",
+            "export",
+            "../escape",
+            "--directory",
+            directory,
+            "--json",
+        ],
+        vec![
+            "artifact",
+            "export",
+            "unknown",
+            "--directory",
+            directory,
+            "--json",
+            "--json",
+        ],
+        vec![
+            "artifact",
+            "export",
+            "unknown",
+            "--directory",
+            directory,
+            "--extra",
+            "--json",
+        ],
+    ] {
+        let error = fixture.json(&args, 2, "structured-error");
+        assert_eq!(error["code"], "invalid_input");
+    }
+    let args = [
+        "artifact",
+        "export",
+        "unknown",
+        "--directory",
+        directory,
+        "--json",
+    ];
+    let error = fixture.json(&args[..args.len() - 1], 4, "structured-error");
+    assert_eq!(error["code"], "unavailable");
+    assert!(!fixture.socket().exists());
+    fixture.start();
+    let error = fixture.json(&args, 4, "structured-error");
+    assert_eq!(error["code"], "not_found");
+    assert_eq!(error["context"]["resource"], "unknown");
+    fixture.stop();
 }
 
 #[test]
@@ -1124,6 +1189,48 @@ fn public_two_model_daemon_acceptance() {
     );
     let flux_png = valid_png(&fixture, &first, 256);
     let z_png = valid_png(&fixture, &second, 256);
+    let artifact = &first["outcome"]["outputs"][0];
+    let artifact_id = artifact["id"].as_str().unwrap();
+    let directory = fixture.path("export");
+    fs::create_dir(&directory).unwrap();
+    let args = [
+        "artifact",
+        "export",
+        artifact_id,
+        "--directory",
+        directory.to_str().unwrap(),
+        "--json",
+    ];
+    let response = fixture.json(&args, 0, "ipc-response");
+    let filename = format!("{artifact_id}.png");
+    assert_eq!(
+        response["reply"],
+        json!({
+            "kind": "artifact_export", "artifact": artifact, "path": filename,
+        })
+    );
+    let exported_path = directory.join(filename);
+    let exported = fs::read(&exported_path).unwrap();
+    assert_eq!(exported, flux_png);
+    assert_eq!(
+        exported.len(),
+        artifact["size_bytes"].as_u64().unwrap() as usize
+    );
+    let exported_sha = sha256(&exported);
+    assert_eq!(exported_sha, artifact["sha256"].as_str().unwrap());
+    assert_eq!(
+        exported_sha,
+        "03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097"
+    );
+    assert_eq!(
+        sha256(&z_png),
+        "288d8b89411af7fbe2e81a3ded4ffda7ed6f5b00ee8360012c4fe05e15a6f3d5"
+    );
+    let error = fixture.json(&args, 2, "structured-error");
+    assert_eq!(error["code"], "invalid_input");
+    assert_eq!(error["context"]["resource"], "export_target_exists");
+    assert_eq!(fs::read(&exported_path).unwrap(), exported);
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
     assert_ne!(flux_png, z_png);
     let z_repeat = fixture.generate(&z);
     check_allocator_peak(&z_repeat, 256, false);
@@ -1213,6 +1320,13 @@ fn public_two_model_daemon_acceptance() {
     assert_eq!(valid_png(&fixture, &second, 256), z_png);
     fixture.stop();
     host_memory("After Z-Image serving runs and daemon stop");
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[test]

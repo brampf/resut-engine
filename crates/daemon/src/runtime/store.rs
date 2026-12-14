@@ -1,19 +1,20 @@
 use std::{
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     path::Path,
 };
 
 use resut_contracts::*;
 use rustix::fs::{self as at, AtFlags, Mode, OFlags};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256 as Hasher};
 
 use super::{
     admission::MemoryPlan,
     sqlite::{Db, quote},
 };
 use crate::{
-    count, digest, id,
+    count, digest, hex, id,
     local::{READ, directory, private_file},
     now,
 };
@@ -263,6 +264,14 @@ impl Store {
     }
 
     pub fn artifact(&self, artifact_id: &Identifier) -> io::Result<Option<Artifact>> {
+        let Some((artifact, mut file)) = self.open_artifact(artifact_id)? else {
+            return Ok(None);
+        };
+        verify(&mut file, &artifact)?;
+        Ok(Some(artifact))
+    }
+
+    pub fn open_artifact(&self, artifact_id: &Identifier) -> io::Result<Option<(Artifact, File)>> {
         let Some(record) = self
             .records(&format!(
                 "SELECT record FROM jobs WHERE artifact={} LIMIT 1",
@@ -275,8 +284,11 @@ impl Store {
         let artifact = record
             .artifact()
             .ok_or_else(|| io::Error::other("invalid artifact index"))?;
-        verify(&mut self.open_object(&filename(artifact_id))?, artifact)?;
-        Ok(Some(artifact.clone()))
+        if &artifact.id != artifact_id {
+            return Err(io::Error::other("invalid artifact index"));
+        }
+        let file = self.open_object(&filename(artifact_id))?;
+        Ok(Some((artifact.clone(), file)))
     }
 
     fn recover(&self) -> io::Result<()> {
@@ -384,16 +396,26 @@ impl Store {
     }
 }
 
-fn filename(id: &Identifier) -> String {
+pub(super) fn filename(id: &Identifier) -> String {
     format!("{}.png", id.as_str())
 }
 
-fn verify(file: &mut File, artifact: &Artifact) -> io::Result<()> {
-    let mut buffer = Vec::new();
-    if file.metadata()?.len() == artifact.size_bytes.get() {
-        file.take(artifact.size_bytes.get() + 1)
-            .read_to_end(&mut buffer)?;
-        if buffer.len() as u64 == artifact.size_bytes.get() && digest(&buffer) == artifact.sha256 {
+pub(super) fn verify(file: &mut File, artifact: &Artifact) -> io::Result<()> {
+    let size = artifact.size_bytes.get();
+    let metadata = file.metadata()?;
+    if metadata.is_file() && metadata.len() == size {
+        file.rewind()?;
+        let mut hash = Hasher::new();
+        let mut reader = file.take(size + 1);
+        let mut buffer = [0; 16 * 1024];
+        loop {
+            let bytes = reader.read(&mut buffer)?;
+            if bytes == 0 {
+                break;
+            }
+            hash.update(&buffer[..bytes]);
+        }
+        if reader.limit() == 1 && hex(&hash.finalize()) == artifact.sha256.as_str() {
             return Ok(());
         }
     }

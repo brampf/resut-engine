@@ -1,4 +1,5 @@
 mod admission;
+mod artifact_export;
 mod backend;
 mod host;
 mod jobs;
@@ -677,6 +678,15 @@ impl Runtime {
             Command::ArtifactInspect { artifact_id } => Reply::Artifact {
                 artifact: state.jobs.artifact(&artifact_id)?,
             },
+            Command::ArtifactExport {
+                artifact_id,
+                directory,
+            } => {
+                let (artifact, file) = state.jobs.open_artifact(&artifact_id)?;
+                // The open file survives pruning. Export I/O does not hold the job lock.
+                drop(state);
+                artifact_export::export(artifact, file, &directory)?
+            }
             _ => {
                 return Err(Box::new(failure(
                     ErrorCode::UnsupportedCapability,

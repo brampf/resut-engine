@@ -1220,3 +1220,38 @@ on each line.
 | Same-build z-image bf16 cohort | `8241f01df441d8d04c4a7e73c6061b0d2008b0357f004951b0103e696ddff421` |
 | Same-build z-image q8 cohort | `e5134f2172604a7de2286b7930a5348b7761f50e225bfca64320eb0cffdc0ef9` |
 | Same-build z-image q4 cohort | `54d0f42134994eba426c1ecc7db6ae19ec4b30cf25a90262740127d2334a4962` |
+
+### E3, 2026-12-14
+
+- **Role and authorization.** Implementation on `m/e3-artifact-export`
+  from `8b6179d`. The user authorized unsandboxed Metal acceptance and a
+  push of the milestone branch to the private origin.
+- **Inputs.** Engine project guidance, PLAN current state and E3,
+  ADRs 0001–0004, README CLI and verification sections, the API and data
+  requirements, the v1 IPC, artifact and error contracts with their
+  conformance fixtures, Engine implementation and tests, Darwin ACL API
+  documentation, and retained Engine verification inputs for the BF16
+  G3a and serving checks. The current Engine requirements contain no
+  UI-005 entry. API-005, API-006 and ARC-002 define the applicable public
+  client boundary.
+- **Access.** Metal checks use `lockf -k "$RESUT_GPU_LOCK"`. The
+  retained model stores and approved G3a handoff are read-only inputs.
+  Tests use checkout-local temporary roots. A stale generated CMake
+  cache was repointed to the prepared pinned inputs before verification.
+  No model downloads, research workspace reads, other worktree reads,
+  client repository reads or third-party source exposure.
+- **Handoff.** The revision 1 schema files are identified below. The
+  artifact authorization amendment and additive fixtures accompany the
+  implementation. [E3 candidate and verification](../../PLAN.md#e3--implement-the-published-artifact-export-for-studio-s1).
+
+| Input or handoff evidence | SHA-256 |
+| --- | --- |
+| IPC request schema | `0336c6b5de94f19cd895805ce0903ee2392192b8ad5ce7799638ceb99d07b2dc` |
+| IPC response schema | `b840f533171f257d70c017b64cd74218f18411ca167c0f32a40faf452261f2dc` |
+| Generation result schema | `23dd3af08ad701f6cadcd2775826f6ab4efa053091c1df03805329b70ac06835` |
+| Structured error schema | `225fc57eb00ddf1e6adbb13ec69baf0f3abbaba599872d54885cfe4c740c065c` |
+| Klein pear request | `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` |
+| Z-Image pear request | `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a` |
+| Frozen tolerances | `943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3` |
+| Approved G3a manifest | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| E3 BF16 G3a replay ledger | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
