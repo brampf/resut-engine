@@ -19,9 +19,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
 merged; G7 is closed.
 
-**Next action:** Claude reviews G8c candidate `e059a23`, which enables
-4-bit serving after the R3 image review passed. G8 remains open for
-review.
+**Next action:** G8b and G8c are merged; both quantized modes ship. The user
+decides whether G8 closes now or after Benchmark 4-bit workloads (and MFLUX
+4-bit comparisons) exist.
 
 ## How milestones run
 
@@ -614,7 +614,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8c — 4-bit quantization (MOD-005); close G8
 
-- **Status:** review · **Role:** Implementation · **Branch:** `m/g8c-q4` · **Baseline:** `57636f3` · **Candidate:** `e059a23`
+- **Status:** done (merged 2026-12-14) · **Role:** Implementation · **Branch:** `m/g8c-q4` · **Baseline:** `57636f3` · **Candidate:** `e059a23`
 - **Frozen gate:** schema 8 at `1089f08` preserves schema 7 and applies
   the R3 pooled fixed-input checks and image protocol. Free-running
   results are diagnostic. The resource target at 512² is lower store
@@ -648,6 +648,35 @@ G3a acceptance for both models (open item 4).
   Mac passed the release 4-bit and 8-bit public daemon tests under the
   GPU lock. The 4-bit store now advertises and serves `optimized` /
   `u4` in a standard daemon epoch.
+- **Claude review (2026-12-14): approved and merged.** No blocking findings.
+  The reviewer recomputed schema 8 against the R3 4-bit tables (all 78
+  entries exact, no schema 7 value changed), checked that `u4` is an additive
+  contract value and that 8-bit store tensor names are unchanged, re-ran the
+  pure tier on `ead823a` and on `e059a23`, and did the image review recorded
+  above. The `e059a23` follow-up only removes the pre-review serving gate.
+- **Benchmark BF16 and 8-bit no-regression (reviewer, Standard builds built by
+  the reviewer from `57636f3` and `a45ba93`, same store per pair, thresholds
+  committed first as Benchmark `dd966a3`: warm time ≤ +3%, daemon footprint
+  ≤ +2%):**
+
+  | Suite | Warm median | Upper bound | Daemon footprint | Verdict |
+  | --- | ---: | ---: | ---: | --- |
+  | Klein BF16, first run | +5.5% | 1.115 | −0.3% | inconclusive |
+  | Klein BF16, replication | −2.3% | 0.988 | +0.1% | within budget (faster bound only) |
+  | Klein 8-bit, first run | +2.5% | 1.078 | −1.0% | inconclusive |
+  | Klein 8-bit, replication | −0.4% | 1.016 | +0.3% | within budget (faster bound only) |
+  | Z-Image BF16 | −2.3% | 1.014 | −0.4% | within budget (faster bound only) |
+  | Z-Image 8-bit | −0.2% | 1.004 | +0.1% | within budget |
+
+  As in the first G8b Klein run, the BF16 excess sits in the candidate's
+  second block only; the first candidate block matched the baseline. The
+  8-bit runs show a steady rise within each block. Both first runs are kept;
+  the unchanged replications passed.
+- **Not covered:** the Benchmark admits BF16 and 8-bit only, so there are no
+  4-bit Benchmark or MFLUX 4-bit comparisons; the 4-bit trade-offs rest on the
+  implementation session's sequential cohorts above. Benchmark follow-up: the
+  recurring Klein first-run block anomaly and within-block warm drift suggest
+  more rounds or cool-down between blocks.
 
 ### Not scheduled here
 
