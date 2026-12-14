@@ -6,15 +6,15 @@ use std::{
 
 use resut_contracts::{
     Command, ComponentRole, Conversion, Count, ErrorCode, Identifier, IpcResponse, ModelManifest,
-    ModelState, ModelSummary, Page, Positive, Quantization, Reply, Revision1,
+    ModelState, ModelSummary, Page, Positive, Quantization, QuantizedBits, Reply, Revision1,
     json::{decode_object, decode_object_value},
 };
 
 use crate::{
-    Failure, Result,
+    Failure, Result, affine,
     catalog::{BUNDLES, Bundle, Catalog, FORMAT},
     files::{Deadline, Directory, Source, asset_error, clone_unavailable},
-    q8, safetensors,
+    safetensors,
     verification::{self, Cache},
 };
 
@@ -37,7 +37,7 @@ pub(crate) fn execute_with_packer(
     catalogs: &[Catalog],
     command: Command,
     cache: Option<&Cache<'_>>,
-    packer: Option<q8::Packer>,
+    packer: Option<(QuantizedBits, affine::Packer)>,
 ) -> Result<IpcResponse> {
     let deadline = Deadline::start();
     let (model, revision) = match &command {
@@ -139,11 +139,9 @@ pub(crate) fn execute_with_packer(
             let entry = entry.ok_or_else(|| Failure::new(ErrorCode::NotFound, "original bundle is missing; use resut model import with the pinned local snapshot"))?;
             let manifest = if entry.private_child("converted")?.is_some() {
                 let manifest = read_verified(&entry, catalog, &expected, deadline, true)?;
-                let is_q8 = manifest
-                    .conversion
-                    .as_ref()
-                    .is_some_and(|c| c.format.as_str() == q8::FORMAT);
-                if is_q8 != packer.is_some() {
+                let requested_format = packer.map_or(FORMAT, |(bits, _)| affine::format(bits));
+                let installed = manifest.conversion.as_ref().expect("verified conversion");
+                if installed.format.as_str() != requested_format {
                     return Err(Failure::new(
                         ErrorCode::UnsupportedCapability,
                         "entry already has a different conversion mode; select a separate store root",
@@ -384,7 +382,7 @@ fn convert(
     catalog: &Catalog,
     mut manifest: ModelManifest,
     deadline: Deadline,
-    packer: Option<q8::Packer>,
+    packer: Option<(QuantizedBits, affine::Packer)>,
 ) -> Result<ModelManifest> {
     validate_original_manifest(entry, &manifest)?;
     let original = original_dir(entry)?;
@@ -400,10 +398,11 @@ fn convert(
                     &output,
                     asset,
                     deadline,
-                    packer.map(|pack| (catalog.bundle, pack)),
+                    packer.map(|(bits, pack)| (catalog.bundle, bits, pack)),
                 )?;
                 parent.seal(&output, &asset.path)?;
-                let layout = packer.and_then(|_| q8::layout(catalog.bundle, asset));
+                let layout =
+                    packer.and_then(|(bits, _)| affine::layout(bits, catalog.bundle, asset));
                 files.push(layout.as_ref().unwrap_or(asset).converted_file(size, hash));
             } else {
                 safetensors::verify(
@@ -416,7 +415,7 @@ fn convert(
                 )?;
             }
         }
-        manifest.conversion = Some(conversion(catalog, files, packer.is_some()));
+        manifest.conversion = Some(conversion(catalog, files, packer.map(|(bits, _)| bits)));
         write_manifest(stage, &manifest)
     })?;
     Ok(manifest)
@@ -425,19 +424,19 @@ fn convert(
 fn conversion(
     catalog: &Catalog,
     files: Vec<resut_contracts::ModelFile>,
-    packed: bool,
+    packed: Option<QuantizedBits>,
 ) -> Conversion {
     Conversion {
-        format: Identifier::new(if packed { q8::FORMAT } else { FORMAT }.into()).unwrap(),
-        revision: Positive::new(if packed {
-            q8::REVISION
+        format: Identifier::new(packed.map_or(FORMAT, affine::format).into()).unwrap(),
+        revision: Positive::new(if packed.is_some() {
+            affine::REVISION
         } else {
             catalog.bundle.conversion_revision
         })
         .unwrap(),
         files,
-        quantization: if packed {
-            q8::manifest(catalog)
+        quantization: if let Some(bits) = packed {
+            affine::manifest(bits, catalog)
         } else {
             Quantization::None {}
         },
@@ -494,8 +493,9 @@ fn read_verified(
         .as_ref()
         .ok_or_else(|| Failure::integrity("converted/manifest.json", "missing conversion"))?;
     let packed = match saved.format.as_str() {
-        FORMAT => false,
-        q8::FORMAT => true,
+        FORMAT => None,
+        "mlx-affine-q8" => Some(QuantizedBits::Int8),
+        "mlx-affine-q4" => Some(QuantizedBits::Int4),
         _ => {
             return Err(Failure::integrity(
                 "converted/manifest.json",
@@ -536,8 +536,8 @@ fn read_verified(
                 format!("unexpected size for {}", asset.path),
             ));
         }
-        let layout = if packed {
-            q8::layout(catalog.bundle, asset)
+        let layout = if let Some(bits) = packed {
+            affine::layout(bits, catalog.bundle, asset)
         } else {
             None
         };

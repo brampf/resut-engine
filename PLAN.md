@@ -19,9 +19,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c and G8b are done and
 merged; G7 is closed.
 
-**Next action:** G8c (4-bit) is in progress. The user decided the 4-bit gate on
-2026-12-14 (fixed inputs and images gate; free-running stages diagnostic). The
-G8b 8-bit comparisons ran with Benchmark M12 (report-only by the user's decision).
+**Next action:** Claude reviews G8c candidate `e059a23`, which enables
+4-bit serving after the R3 image review passed. G8 remains open for
+review.
 
 ## How milestones run
 
@@ -481,7 +481,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b done (merged 2026-12-14), G8c in-progress (started 2026-12-14 from `0dd3998`) · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
+- **Status:** done (merged 2026-12-14) · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branch:** `m/g8b-q8` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
@@ -611,6 +611,43 @@ G3a acceptance for both models (open item 4).
   quantized modes with thresholds written first; BF16 G3a acceptance unchanged.
 - **Stop:** a mode that fails stays unavailable; whether to seek a scope decision goes
   to the user.
+
+### G8c — 4-bit quantization (MOD-005); close G8
+
+- **Status:** review · **Role:** Implementation · **Branch:** `m/g8c-q4` · **Baseline:** `57636f3` · **Candidate:** `e059a23`
+- **Frozen gate:** schema 8 at `1089f08` preserves schema 7 and applies
+  the R3 pooled fixed-input checks and image protocol. Free-running
+  results are diagnostic. The resource target at 512² is lower store
+  bytes and daemon footprint than BF16. The established 2% warm-time
+  noise floor applies to the reported trade-offs.
+- **Qualification checks (`ead823a`):** pure tier passed formatting,
+  both all-target Clippy configurations and 57 workspace tests. The
+  reference Mac passed the README Metal and model tiers. All 255 fixed-input gates and 12 R3
+  step 1 image checks passed. Maximum fixed-input ratios were 0.9080×
+  for Klein and 0.8280× for Z-Image. All 255 free-running diagnostic
+  ratios stayed within their numeric ceilings. The BF16 G3a ledger,
+  BF16 serving PNGs and schema 7 comparisons reproduced G8b.
+- **Same-build 512² Standard cohorts, BF16 → 8-bit → 4-bit:**
+
+  | Model | Converted store (GiB) | Daemon peak (GiB) | MLX peak (GiB) | Cold (s) | Warm median (s) |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Klein, 4 steps | 13.11 → 9.90 → 8.18 | 9.13 → 5.93 → 4.20 | 15.33 → 12.12 → 10.41 | 14.28 → 13.88 → 12.40 | 2.90 → 3.11 → 2.91 |
+  | Z-Image, 9 steps | 18.86 → 13.50 → 10.64 | 20.69 → 15.34 → 12.47 | 21.07 → 15.72 → 12.86 | 26.03 → 24.56 → 23.02 | 7.00 → 7.68 → 7.25 |
+
+- **Independent review of `ead823a`:** no blocking findings. The
+  reviewer confirmed schema 8 preserves every schema 7 value and
+  transcribes the R3 4-bit tables exactly. The contract change is
+  additive. All six BF16/4-bit image pairs passed R3 steps 2–3. The
+  review was partially blinded because the reviewer recognized several
+  BF16 hashes from G8b. Benchmark BF16 and 8-bit no-regression runs
+  were within budget. The reviewer owns the detailed Benchmark record
+  and the 4-bit Benchmark and MFLUX comparisons.
+  [Full numerical, image and serving evidence](docs/validation/RESULTS.md#g8c--production-4-bit-qualification).
+- **Follow-up checks (`e059a23`):** pure tier passed formatting, both
+  all-target Clippy configurations and 57 workspace tests. The reference
+  Mac passed the release 4-bit and 8-bit public daemon tests under the
+  GPU lock. The 4-bit store now advertises and serves `optimized` /
+  `u4` in a standard daemon epoch.
 
 ### Not scheduled here
 

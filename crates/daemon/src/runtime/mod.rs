@@ -31,7 +31,7 @@ use crate::{
 };
 use admission::{MemoryPlan, Residency};
 use backend::Model;
-pub use backend::convert_q8;
+pub use backend::convert_affine;
 use jobs::{Api, Jobs, Watch, failed};
 
 const POLL: Duration = Duration::from_millis(25);
@@ -49,22 +49,21 @@ struct ModelEntry {
     summary: ModelSummary,
     manifest: ModelManifest,
     weights: Option<u64>,
-    packed: bool,
+    packed: Option<QuantizedBits>,
 }
 
 impl ModelEntry {
     fn open(lease: &ReadLease, model: Model) -> backend::Result<Self> {
         let profile = model.profile();
         let (summary, manifest) = lease.inspect(profile.model, profile.revision, false)?;
-        let packed = manifest.conversion.as_ref().is_some_and(|conversion| {
-            matches!(
-                conversion.quantization,
-                Quantization::Grouped {
-                    bits: QuantizedBits::Int8,
-                    ..
-                }
-            )
-        });
+        let packed =
+            manifest
+                .conversion
+                .as_ref()
+                .and_then(|conversion| match conversion.quantization {
+                    Quantization::Grouped { bits, .. } => Some(bits),
+                    Quantization::None {} => None,
+                });
         let weights = manifest.conversion.as_ref().map(|conversion| {
             conversion
                 .files
@@ -175,7 +174,8 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         models: Model::ALL
             .into_iter()
             .map(|model| {
-                model.capability(model_states[model as usize], models[model as usize].packed)
+                let entry = &models[model as usize];
+                model.capability(model_states[model as usize], entry.packed)
             })
             .collect(),
         limits,
@@ -353,7 +353,8 @@ impl Runtime {
         for (capability, model) in capabilities.models.iter_mut().zip(Model::ALL) {
             capability.state = state.models[model as usize];
             let (min, max, multiple) = model.profile().dimensions;
-            let largest = if self.config.models[model as usize].weights.is_some() {
+            let entry = &self.config.models[model as usize];
+            let largest = if entry.weights.is_some() {
                 (min.div_ceil(multiple)..=max / multiple)
                     .rev()
                     .map(|units| units * multiple)
@@ -600,9 +601,8 @@ impl Runtime {
                             error.context.field = Some(crate::message("/model"));
                             error
                         })?;
-                let settings = model
-                    .profile()
-                    .settings(&request, self.config.models[model as usize].packed)?;
+                let entry = &self.config.models[model as usize];
+                let settings = model.profile().settings(&request, entry.packed)?;
                 let plan = self.plan(&state, model, settings.width.get(), settings.height.get())?;
                 host::check_pressure()
                     .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?;

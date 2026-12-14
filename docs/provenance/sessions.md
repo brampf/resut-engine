@@ -1171,3 +1171,52 @@ on each line.
 | Same-build Z-Image 8-bit cohort | `6a52ceac83a2bc87d1094c0e2b01824074396109c6992a72beeb7ef006eb90e6` |
 | Main baseline Standard CLI | `8ac58562901621ccee4badd798047ca65296cc2f3eac8091b8dc28d5f2cc09c3` |
 | Main baseline Standard daemon | `25c9a637692e93cd5dffe321834ee8dff119971ce65a469c0636cb4b75a2866f` |
+
+### G8c, 2026-12-14
+
+- **Role and authorization.** Implementation on `m/g8c-q4` from
+  `57636f3`. The user approved unsandboxed Metal and “Gate on fixed
+  inputs and images.” Schema 8 is `1089f08`. The implementation
+  candidate is `ead823a`.
+- **Inputs.** Engine project guidance, PLAN current state and R3/G8b
+  decisions and records, requirements MOD-002/005, OD-04 and §2/§15,
+  ADRs 0016/0017/0019, the sanitized R3 profile and ceiling tables,
+  the approved G3a manifest and fixture tensors, and the G8b
+  implementation logs, PNG digests and receipts. The session reused
+  the pinned native toolchain and Cargo dependencies.
+- **Access.** All Metal commands used `lockf -k "$RESUT_GPU_LOCK"`.
+  Conversion used pinned original assets from the retained Engine
+  stores and wrote a separate `build/g8c-model-store/`. The retained
+  BF16 and 8-bit stores and `artifacts/g3a/` were read-only inputs.
+  The first two cohort compiler invocations inherited the system
+  temporary directory. Later invocations used checkout-local temporary
+  storage. No model downloads, research workspace reads, other worktree reads,
+  Benchmark repository reads or third-party source exposure.
+- **Disposition.** [Production checks and measurements](../validation/RESULTS.md#g8c--production-4-bit-qualification).
+  The review index and key are separate. Independent R3 image review
+  and Benchmark comparisons remain with the milestone reviewer.
+
+| Input or handoff | SHA-256 |
+| --- | --- |
+| R3 affine quantization profile | `3e96f09f400dcbcf5dec162c7dd034131ab9bd6230b0e0cc152f0da5e84b69f3` |
+| R3 quantization bars | `2273896d1c7df404b90266a278b4e6bb76e28b290fe360d4c8837cdf4824f44c` |
+| Frozen schema 8 | `943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3` |
+| Approved G3a manifest | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
+| Klein 4-bit conversion reply | `7a07805e2eedc07622d254118b180721f3b468eeacac4ffed23de966cfd98583` |
+| Z-Image 4-bit conversion reply | `8b43ab6654adcf459e79dbfc0bc26cb059126a0b9652298c0a4e227c628bae5c` |
+| BF16 G3a replay ledger | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
+| 8-bit paired ledger and image receipts | `aba2a2bd8811c79d322e1ff7d3fe490fbf450084e227a28b7cb7576d57dcdc21` |
+| 4-bit paired model log | `480faa1ebd12c79fd537ec919fcd911f2175bea54af9e3211652dd2a18c16144` |
+| Randomized image index | `c107ffb71c5c9bd2d91632690357f30ab087fc18bf0c4d391c54df8579f9b73f` |
+| Separate mode key | `ed7dc6d5ebbc577edbf46e1eb1c7b8384f12d84df16d8bba6d083537be7144f7` |
+| Candidate Standard CLI | `4be21a2143976793820c1788d538c8f43412069acb794dc5f6e0f2dcaa33eacf` |
+| Candidate Standard daemon | `fe3df396606c6a29b024219e08e6b7e70d2aca62c74811e57a49768f5399873e` |
+| Baseline Standard CLI | `2d259e350d6778a0e188705aa718c32b3cd7eebfb14277bbed3c8ba01c11a671` |
+| Baseline Standard daemon | `5c7c4884661b1f5d01ee2fcb4f5224b0d7a45a79fefea259ee0a014c6b6a72a4` |
+| Release daemon GPU suite | `f138799e56c4ca07be1b70b2f7703bfe11fefceb435ef2111b256f2a1b454057` |
+| Same-build klein bf16 cohort | `dfe6e3ff2d6f643b30d56d9b743f5ec36c51ae19b9c8fc8d76a9f2c6a0e50276` |
+| Same-build klein q8 cohort | `91d8fcfc3c01a8aa408311a981c95c14a74d6d49bcbf19e92d71e6bf1112b413` |
+| Same-build klein q4 cohort | `d843d3605f25f779a63792d8c28369e44ead08664d6797304994ce9a43896e9f` |
+| Same-build z-image bf16 cohort | `8241f01df441d8d04c4a7e73c6061b0d2008b0357f004951b0103e696ddff421` |
+| Same-build z-image q8 cohort | `e5134f2172604a7de2286b7930a5348b7761f50e225bfca64320eb0cffdc0ef9` |
+| Same-build z-image q4 cohort | `54d0f42134994eba426c1ecc7db6ae19ec4b30cf25a90262740127d2334a4962` |

@@ -7,6 +7,8 @@ pub mod service;
 
 use std::path::{Path, PathBuf};
 
+use resut_contracts::QuantizedBits;
+
 use mlx_rs::{Array, Dtype, ops::clip};
 pub use resut_model_mlx::Result;
 use resut_model_mlx::{invalid, ops, ops::Weights};
@@ -67,14 +69,14 @@ impl Pipeline {
     /// Open the pinned G6a conversion in a caller-verified local store.
     /// The caller owns stream selection and residency.
     pub fn from_verified_store(root: &Path) -> Result<Self> {
-        Self::open(root, false)
+        Self::open(root, None)
     }
 
-    pub fn from_verified_q8_store(root: &Path) -> Result<Self> {
-        Self::open(root, true)
+    pub fn from_verified_affine_store(root: &Path, bits: QuantizedBits) -> Result<Self> {
+        Self::open(root, Some(bits))
     }
 
-    fn open(root: &Path, packed: bool) -> Result<Self> {
+    fn open(root: &Path, packed: Option<QuantizedBits>) -> Result<Self> {
         let entry = entry_path(root);
         let converted = entry.join("converted");
         let load = |assets: &[&str]| Weights::load(&converted, assets, ROLES, Dtype::Bfloat16);
@@ -84,8 +86,8 @@ impl Pipeline {
                 "text_encoder/model-00001-of-00003.safetensors",
                 "text_encoder/model-00002-of-00003.safetensors",
             ])?,
-            transformer: if packed {
-                Weights::load_q8(&converted, TRANSFORMER_SHARDS, ROLES)?
+            transformer: if let Some(bits) = packed {
+                Weights::load_affine(&converted, TRANSFORMER_SHARDS, ROLES, bits)?
             } else {
                 load(TRANSFORMER_SHARDS)?
             },

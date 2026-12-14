@@ -1,16 +1,17 @@
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const R3: &str = include_str!("../../../docs/validation/R3-quantization-bars.md");
 const TOLERANCES: &str = include_str!("../../../docs/validation/tolerances.toml");
 
-#[test]
-fn schema_seven_transcribes_r3_and_amends_only_the_recorded_exceedances() {
-    let frozen: toml::Value = toml::from_str(TOLERANCES).unwrap();
-    assert_eq!(frozen["schema_version"].as_integer(), Some(7));
+fn r3_ceilings(bits: u8) -> BTreeMap<String, String> {
     let mut expected = BTreeMap::new();
     for model in ["flux2-klein-4b", "z-image-turbo"] {
-        let section = R3.split_once(&format!("### {model}, 8-bit\n")).unwrap().1;
-        let section = section.split_once("\n### ").unwrap().0;
+        let section = R3
+            .split_once(&format!("### {model}, {bits}-bit\n"))
+            .unwrap()
+            .1;
+        let section = section.split("\n### ").next().unwrap();
         for line in section.lines().filter(|line| line.starts_with("| ")) {
             let cells: Vec<_> = line.trim_matches('|').split('|').map(str::trim).collect();
             let (scope, stage, ceiling) = match cells.as_slice() {
@@ -31,12 +32,68 @@ fn schema_seven_transcribes_r3_and_amends_only_the_recorded_exceedances() {
             };
             assert!(
                 expected
-                    .insert(format!("quantized.q8.{model}.{scope}.{stage}"), ceiling)
+                    .insert(
+                        format!("quantized.q{bits}.{model}.{scope}.{stage}"),
+                        ceiling
+                    )
                     .is_none()
             );
         }
     }
 
+    expected
+}
+
+fn transcribed_ceilings(bits: u8) -> BTreeMap<String, &'static str> {
+    let mut actual = BTreeMap::new();
+    let prefix = format!("quantized.q{bits}.");
+    let mut table = "";
+    for line in TOLERANCES.lines() {
+        if let Some(header) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
+            table = header;
+        } else if table.starts_with(&prefix)
+            && let Some((stage, ceiling)) = line.split_once(" = ")
+        {
+            assert!(actual.insert(format!("{table}.{stage}"), ceiling).is_none());
+        }
+    }
+    actual
+}
+
+#[test]
+fn schema_eight_preserves_schema_seven_and_transcribes_all_q4_ceilings() {
+    let frozen: toml::Value = toml::from_str(TOLERANCES).unwrap();
+    assert_eq!(frozen["schema_version"].as_integer(), Some(8));
+
+    // The complete schema 7 file, including comments and decimal spellings.
+    let previous = TOLERANCES
+        .split_once("\n# R3 decision, 2026-12-14, decision owner: the user. \"Gate on fixed inputs and images\".")
+        .unwrap()
+        .0
+        .replace("schema_version = 8", "schema_version = 7");
+    assert_eq!(
+        Sha256::digest(previous.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+        "af155ce73a5287c9f23fbc28635f08f4f8d076da1aa35d5d5c24b401b292e03a"
+    );
+
+    let expected = r3_ceilings(4);
+    let actual = transcribed_ceilings(4);
+    assert_eq!(expected.len(), 78);
+    assert_eq!(actual.len(), expected.len());
+    for (key, ceiling) in expected {
+        assert_eq!(actual[&key], ceiling, "{key}");
+    }
+}
+
+#[test]
+fn schema_seven_transcribes_r3_and_amends_only_the_recorded_exceedances() {
+    let expected = r3_ceilings(8);
     assert_eq!(expected.len(), 78);
     let results = include_str!("../../../docs/validation/RESULTS.md");
     let failures = results
@@ -95,20 +152,7 @@ fn schema_seven_transcribes_r3_and_amends_only_the_recorded_exceedances() {
     }
     assert_eq!(amendments.len(), 57);
 
-    let mut actual = BTreeMap::new();
-    let mut table = "";
-    for line in TOLERANCES.lines() {
-        if let Some(header) = line
-            .strip_prefix('[')
-            .and_then(|line| line.strip_suffix(']'))
-        {
-            table = header;
-        } else if table.starts_with("quantized.")
-            && let Some((stage, ceiling)) = line.split_once(" = ")
-        {
-            assert!(actual.insert(format!("{table}.{stage}"), ceiling).is_none());
-        }
-    }
+    let actual = transcribed_ceilings(8);
     assert_eq!(actual.len(), expected.len());
     for (key, original) in expected {
         let updated = actual[&key];

@@ -16,7 +16,7 @@ pub struct ReferenceProfile {
 }
 
 impl ReferenceProfile {
-    pub fn capability(&self, state: ModelState, packed: bool) -> ModelCapability {
+    pub fn capability(&self, state: ModelState, packed: Option<QuantizedBits>) -> ModelCapability {
         let (min, max, multiple) = self.dimensions;
         let size = DimensionLimit {
             min: positive(min),
@@ -28,12 +28,12 @@ impl ReferenceProfile {
             revision: GitHash::new(self.revision.into()).unwrap(),
             state,
             tasks: vec![Task::TextToImage],
-            profiles: vec![if packed {
+            profiles: vec![if packed.is_some() {
                 Profile::Optimized
             } else {
                 Profile::Reference
             }],
-            precision: vec![if packed { DType::U8 } else { DType::Bf16 }],
+            precision: vec![weight_precision(packed)],
             schedulers: vec![id(self.scheduler)],
             optimizations: vec![],
             width: size,
@@ -53,7 +53,7 @@ impl ReferenceProfile {
     pub fn settings(
         &self,
         request: &GenerationRequest,
-        packed: bool,
+        packed: Option<QuantizedBits>,
     ) -> std::result::Result<EffectiveSettings, Box<StructuredError>> {
         let invalid = |field, code, text: &str| {
             Box::new(StructuredError {
@@ -75,7 +75,7 @@ impl ReferenceProfile {
             (
                 "/profile",
                 request.profile
-                    == if packed {
+                    == if packed.is_some() {
                         Profile::Optimized
                     } else {
                         Profile::Reference
@@ -83,8 +83,8 @@ impl ReferenceProfile {
             ),
             (
                 "/parameters/precision",
-                if packed {
-                    request.parameters.precision == Some(DType::U8)
+                if packed.is_some() {
+                    request.parameters.precision == Some(weight_precision(packed))
                 } else {
                     request
                         .parameters
@@ -150,8 +150,8 @@ impl ReferenceProfile {
         .into_iter()
         .map(|(component, arithmetic)| ComponentPrecision {
             component: id(component),
-            weights: if packed && component == "denoiser" {
-                DType::U8
+            weights: if component == "denoiser" {
+                weight_precision(packed)
             } else {
                 DType::Bf16
             },
@@ -171,12 +171,20 @@ impl ReferenceProfile {
             scheduler: id(self.scheduler),
             hardware_path: id("apple_metal_mlx"),
             precision,
-            optimizations: if packed {
-                [(id("affine_q8"), true)].into()
+            optimizations: if let Some(bits) = packed {
+                [(id(&format!("affine_{}", bits.tag())), true)].into()
             } else {
                 Default::default()
             },
         })
+    }
+}
+
+fn weight_precision(packed: Option<QuantizedBits>) -> DType {
+    match packed {
+        None => DType::Bf16,
+        Some(QuantizedBits::Int8) => DType::U8,
+        Some(QuantizedBits::Int4) => DType::U4,
     }
 }
 

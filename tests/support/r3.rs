@@ -1,20 +1,41 @@
 use mlx_rs::Array;
+use resut_contracts::QuantizedBits;
 
 use super::reference::{METRICS, measure};
 
+pub fn milestone(bits: QuantizedBits) -> &'static str {
+    match bits {
+        QuantizedBits::Int4 => "G8c",
+        QuantizedBits::Int8 => "G8b",
+    }
+}
+
+pub struct Comparison<'a> {
+    pub bits: QuantizedBits,
+    pub label: &'a str,
+    pub ceiling: &'a toml::Value,
+    pub gated: bool,
+}
+
 pub fn compare(
-    label: &str,
+    comparison: Comparison<'_>,
     actual: &Array,
     target: &Array,
     axis: usize,
     floor: f64,
-    ceiling: &toml::Value,
     failures: &mut Vec<String>,
 ) {
+    let Comparison {
+        bits,
+        label,
+        ceiling,
+        gated,
+    } = comparison;
+    let milestone = milestone(bits);
     assert_eq!(actual.dtype(), target.dtype(), "{label} dtype");
     let observed = measure(actual, target, axis, floor);
     if ceiling.as_str() == Some("diagnostic") {
-        println!("G8b {label} diagnostic: {observed:?}");
+        println!("{milestone} {label} diagnostic: {observed:?}");
         return;
     }
     let ceiling = ceiling.as_array().unwrap();
@@ -24,8 +45,18 @@ pub fn compare(
             .as_float()
             .or_else(|| maximum.as_integer().map(|value| value as f64))
             .unwrap();
-        println!("G8b {label}/{metric}: {value:.14e} / {maximum:.14e}");
-        if value > maximum {
+        println!("{milestone} {label}/{metric}: {value:.14e} / {maximum:.14e}");
+        if !gated {
+            let ratio = if maximum > 0.0 {
+                format!("{:.14e}", value / maximum)
+            } else if value == 0.0 {
+                "exact".to_owned()
+            } else {
+                "inf".to_owned()
+            };
+            println!("{milestone} ratio {label}/{metric}: {ratio}");
+        }
+        if gated && value > maximum {
             failures.push(format!("{label}/{metric}: {value:.14e} > {maximum:.14e}"));
         }
     }
@@ -43,6 +74,7 @@ unsafe extern "C" {
 }
 
 pub fn image(
+    bits: QuantizedBits,
     directory: &std::path::Path,
     model: &str,
     name: &str,
@@ -120,7 +152,8 @@ pub fn image(
     fs::create_dir_all(directory).unwrap();
     fs::write(directory.join(format!("{hash}.png")), png).unwrap();
     println!(
-        "G8b image {}",
+        "{} image {}",
+        milestone(bits),
         serde_json::json!({"model": model, "fixture": name, "prompt": prompt, "mode": mode, "width": width, "height": height, "sha256": hash})
     );
 }

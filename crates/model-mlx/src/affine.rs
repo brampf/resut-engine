@@ -1,16 +1,18 @@
-//! MLX 0.32.2 groupwise affine 8-bit packing and matrix multiplication.
+//! MLX 0.32.2 groupwise affine low-bit packing and matrix multiplication.
 use half::bf16;
 use mlx_rs::{
     Array, Device, Dtype,
     ops::{QuantizeOptions, QuantizedMatmulOptions, quantize, quantized_matmul},
     with_device,
 };
+use resut_contracts::QuantizedBits;
 
 use crate::{Result, invalid, ops::check};
 
 const GROUP_SIZE: i32 = 64;
 
 pub(crate) struct Packed {
+    bits: QuantizedBits,
     codes: Array,
     scales: Array,
     offsets: Array,
@@ -18,40 +20,48 @@ pub(crate) struct Packed {
 
 impl Packed {
     pub fn from_shard(
+        bits: QuantizedBits,
         tensors: &std::collections::HashMap<String, Array>,
         name: &str,
         shape: &[i32],
     ) -> Result<Option<Self>> {
-        let codes_name = format!("{name}.q8_codes");
+        let key = |suffix: &str| format!("{name}.{}_{suffix}", bits.tag());
+        let codes_name = key("codes");
         let Some(codes) = tensors.get(&codes_name) else {
             return Ok(None);
         };
         let [rows, width] = *shape else {
-            return Err(invalid(format!("{name}: Q8 source must be a matrix")));
+            return Err(invalid(format!("{name}: packed source must be a matrix")));
         };
         let coefficient = |suffix: &str| {
-            let key = format!("{name}.{suffix}");
+            let key = key(suffix);
             tensors
                 .get(&key)
                 .cloned()
                 .ok_or_else(|| invalid(format!("missing packed coefficient {key}")))
         };
-        let scales = coefficient("q8_scales")?;
-        let offsets = coefficient("q8_offsets")?;
-        check(codes, &[rows, width / 4], Dtype::Uint32, &codes_name)?;
+        let scales = coefficient("scales")?;
+        let offsets = coefficient("offsets")?;
+        check(
+            codes,
+            &[rows, width / (32 / bits.bits())],
+            Dtype::Uint32,
+            &codes_name,
+        )?;
         check(
             &scales,
             &[rows, width / GROUP_SIZE],
             Dtype::Bfloat16,
-            &format!("{name}.q8_scales"),
+            &key("scales"),
         )?;
         check(
             &offsets,
             &[rows, width / GROUP_SIZE],
             Dtype::Bfloat16,
-            &format!("{name}.q8_offsets"),
+            &key("offsets"),
         )?;
         Ok(Some(Self {
+            bits,
             codes: codes.clone(),
             scales,
             offsets,
@@ -65,7 +75,7 @@ impl Packed {
 
     pub fn apply(&self, input: &Array) -> Result<Array> {
         if input.dtype() != Dtype::Bfloat16 {
-            return Err(invalid("Q8 linear expects BF16 activations"));
+            return Err(invalid("packed linear expects BF16 activations"));
         }
         Ok(quantized_matmul(
             input,
@@ -75,7 +85,7 @@ impl Packed {
             QuantizedMatmulOptions {
                 transpose: true,
                 group_size: Some(GROUP_SIZE),
-                bits: Some(8),
+                bits: Some(self.bits.bits()),
                 ..Default::default()
             },
         )?)
@@ -84,14 +94,18 @@ impl Packed {
 
 /// Convert one canonical little-endian BF16 matrix. The caller owns the
 /// store transaction and validates the three returned payload lengths.
-pub fn pack_matrix(bytes: &[u8], [rows, width]: [i32; 2]) -> Result<[Vec<u8>; 3]> {
+pub fn pack_matrix(
+    bits: QuantizedBits,
+    bytes: &[u8],
+    [rows, width]: [i32; 2],
+) -> Result<[Vec<u8>; 3]> {
     if rows <= 0
         || width <= 0
         || width % GROUP_SIZE != 0
         || bytes.len() != 2 * rows as usize * width as usize
     {
         return Err(invalid(
-            "Q8 conversion requires a BF16 matrix with width divisible by 64",
+            "packed conversion requires a BF16 matrix with width divisible by 64",
         ));
     }
     let input = bytes
@@ -106,18 +120,23 @@ pub fn pack_matrix(bytes: &[u8], [rows, width]: [i32; 2]) -> Result<[Vec<u8>; 3]
             &input,
             QuantizeOptions {
                 group_size: Some(GROUP_SIZE),
-                bits: Some(8),
+                bits: Some(bits.bits()),
                 ..Default::default()
             },
         )?;
         let offsets = offsets.ok_or_else(|| invalid("affine quantizer omitted offsets"))?;
-        check(&codes, &[rows, width / 4], Dtype::Uint32, "Q8 codes")?;
+        check(
+            &codes,
+            &[rows, width / (32 / bits.bits())],
+            Dtype::Uint32,
+            "packed codes",
+        )?;
         for weights in [&scales, &offsets] {
             check(
                 weights,
                 &[rows, width / GROUP_SIZE],
                 Dtype::Bfloat16,
-                "Q8 metadata",
+                "packed metadata",
             )?;
         }
         mlx_rs::transforms::eval([&codes, &scales, &offsets])?;
@@ -144,6 +163,16 @@ mod tests {
     #[test]
     #[ignore = "set RESUT_GPU_TESTS=1 and hold the shared Metal lock"]
     fn q8_affine_matches_r3_probe() {
+        check_r3_probe(QuantizedBits::Int8, 0x92b7_dbff, -0.0546875);
+    }
+
+    #[test]
+    #[ignore = "set RESUT_GPU_TESTS=1 and hold the shared Metal lock"]
+    fn q4_affine_matches_r3_probe() {
+        check_r3_probe(QuantizedBits::Int4, 0x0257_9bef, -0.875);
+    }
+
+    fn check_r3_probe(bits: QuantizedBits, word: u32, scale: f32) {
         assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
         let group = [-7.0_f32, -5.0, -3.0, -1.0, 1.0, 3.0, 5.0, 7.0].repeat(8);
         let source = |values: &[f32]| {
@@ -154,13 +183,13 @@ mod tests {
         };
         let metadata =
             |bytes: &[u8]| bf16::from_bits(u16::from_le_bytes(bytes.try_into().unwrap())).to_f32();
-        let [codes, scales, offsets] = pack_matrix(&source(&group), [1, 64]).unwrap();
-        assert_eq!(&codes[..4], &0x92b7_dbff_u32.to_le_bytes());
-        assert_eq!(metadata(&scales), -0.0546875);
+        let [codes, scales, offsets] = pack_matrix(bits, &source(&group), [1, 64]).unwrap();
+        assert_eq!(&codes[..4], &word.to_le_bytes());
+        assert_eq!(metadata(&scales), scale);
         assert_eq!(metadata(&offsets), 7.0);
         for value in [0.0, 2.0, -2.0] {
-            let [codes, _, offsets] = pack_matrix(&source(&[value; 64]), [1, 64]).unwrap();
-            assert_eq!(codes, [0; 64]);
+            let [codes, _, offsets] = pack_matrix(bits, &source(&[value; 64]), [1, 64]).unwrap();
+            assert_eq!(codes, vec![0; 8 * bits.bits() as usize]);
             assert_eq!(metadata(&offsets), value);
         }
     }
