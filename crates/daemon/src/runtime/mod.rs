@@ -50,11 +50,10 @@ struct ModelEntry {
     manifest: ModelManifest,
     weights: Option<u64>,
     packed: Option<QuantizedBits>,
-    awaiting_image_review: bool,
 }
 
 impl ModelEntry {
-    fn open(lease: &ReadLease, model: Model, q4_review: bool) -> backend::Result<Self> {
+    fn open(lease: &ReadLease, model: Model) -> backend::Result<Self> {
         let profile = model.profile();
         let (summary, manifest) = lease.inspect(profile.model, profile.revision, false)?;
         let packed =
@@ -77,7 +76,6 @@ impl ModelEntry {
             manifest,
             weights,
             packed,
-            awaiting_image_review: packed == Some(QuantizedBits::Int4) && !q4_review,
         })
     }
 }
@@ -139,8 +137,7 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let model_root =
         std::env::var_os("RESUT_MODEL_STORE_ROOT").map_or(root, std::path::PathBuf::from);
     let lease = ReadLease::open(&model_root)?;
-    let q4_review = std::env::var_os("RESUT_Q4_REVIEW").is_some_and(|value| value == "1");
-    let [first, second] = Model::ALL.map(|model| ModelEntry::open(&lease, model, q4_review));
+    let [first, second] = Model::ALL.map(|model| ModelEntry::open(&lease, model));
     let models = [first?, second?];
     let model_states = Model::ALL.map(|model| models[model as usize].summary.state);
     let hardware = host::environment()?;
@@ -178,12 +175,7 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .into_iter()
             .map(|model| {
                 let entry = &models[model as usize];
-                let mut capability = model.capability(model_states[model as usize], entry.packed);
-                if entry.awaiting_image_review {
-                    capability.profiles.clear();
-                    capability.precision.clear();
-                }
-                capability
+                model.capability(model_states[model as usize], entry.packed)
             })
             .collect(),
         limits,
@@ -362,7 +354,7 @@ impl Runtime {
             capability.state = state.models[model as usize];
             let (min, max, multiple) = model.profile().dimensions;
             let entry = &self.config.models[model as usize];
-            let largest = if entry.weights.is_some() && !entry.awaiting_image_review {
+            let largest = if entry.weights.is_some() {
                 (min.div_ceil(multiple)..=max / multiple)
                     .rev()
                     .map(|units| units * multiple)
@@ -610,12 +602,6 @@ impl Runtime {
                             error
                         })?;
                 let entry = &self.config.models[model as usize];
-                if entry.awaiting_image_review {
-                    return Err(Box::new(failure(
-                        ErrorCode::UnsupportedCapability,
-                        "4-bit serving is pending independent image review",
-                    )));
-                }
                 let settings = model.profile().settings(&request, entry.packed)?;
                 let plan = self.plan(&state, model, settings.width.get(), settings.height.get())?;
                 host::check_pressure()

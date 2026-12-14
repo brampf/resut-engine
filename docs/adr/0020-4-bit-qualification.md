@@ -25,8 +25,6 @@ No mode substitution occurs. Admission uses verified converted bytes and
 the existing workspace and cache reserves.
 
 Schema 8 freezes pooled fixed-input ceilings and the R3 image protocol.
-Free-running ceilings are diagnostics. The candidate requires
-`RESUT_Q4_REVIEW=1` for 4-bit capability discovery and generation in a
-review epoch. In a default epoch a 4-bit entry exposes no generation
-profile, precision or admissible size. This keeps 4-bit outside default
-serving until independent image review passes.
+Free-running ceilings are diagnostics. Both models passed the independent
+R3 image review. A daemon with a verified 4-bit entry advertises and
+serves `optimized` / `u4` through the same admission path as 8-bit.

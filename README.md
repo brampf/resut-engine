@@ -312,22 +312,18 @@ eight codes per word. Use the import commands above with
 `store="$PWD/build/g8c-model-store"` and replace `--q8` with `--q4`.
 Conversion uses Metal and holds `$RESUT_GPU_LOCK`.
 
-For the reviewer, the Standard binary pairs are in
-`build/g8c-baseline-bin/` and `build/g8c-candidate-bin/`. Select the
-candidate pair and start a fresh private daemon epoch with
-`RESUT_Q4_REVIEW=1` and `RESUT_MODEL_STORE_ROOT` pointing to the 4-bit store.
-Hold the shared GPU lock from daemon start through stop. Capabilities
+Start a fresh daemon epoch with `RESUT_MODEL_STORE_ROOT` pointing to the
+4-bit store. Hold the shared GPU lock from daemon start through stop. Capabilities
 report the installed `optimized` profile, `u4` precision and the
 admissible square size. Set the request profile to `optimized` and
 `parameters.precision` to `u4`. The result reports `affine_q4`.
-The review setting is required until independent image review passes.
 
 For paired comparisons, use the same prompt, seed, dimensions and steps
 in separate daemon epochs. Use the original reference request with the
 BF16 store and `optimized` / `u8` with the 8-bit store. Run Klein at
 512×512 and four steps and Z-Image at 512×512 and nine steps. The
 [qualification record](docs/validation/RESULTS.md#g8c--production-4-bit-qualification)
-has the numerical results and blind image handoff.
+has the numerical results and independent image review.
 [4-bit format and contract](docs/adr/0020-4-bit-qualification.md).
 
 ## Documents
