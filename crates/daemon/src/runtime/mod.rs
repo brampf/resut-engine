@@ -31,7 +31,7 @@ use crate::{
 };
 use admission::{MemoryPlan, Residency};
 use backend::Model;
-pub use backend::convert_q8;
+pub use backend::convert_affine;
 use jobs::{Api, Jobs, Watch, failed};
 
 const POLL: Duration = Duration::from_millis(25);
@@ -49,22 +49,22 @@ struct ModelEntry {
     summary: ModelSummary,
     manifest: ModelManifest,
     weights: Option<u64>,
-    packed: bool,
+    packed: Option<QuantizedBits>,
+    awaiting_image_review: bool,
 }
 
 impl ModelEntry {
-    fn open(lease: &ReadLease, model: Model) -> backend::Result<Self> {
+    fn open(lease: &ReadLease, model: Model, q4_review: bool) -> backend::Result<Self> {
         let profile = model.profile();
         let (summary, manifest) = lease.inspect(profile.model, profile.revision, false)?;
-        let packed = manifest.conversion.as_ref().is_some_and(|conversion| {
-            matches!(
-                conversion.quantization,
-                Quantization::Grouped {
-                    bits: QuantizedBits::Int8,
-                    ..
-                }
-            )
-        });
+        let packed =
+            manifest
+                .conversion
+                .as_ref()
+                .and_then(|conversion| match conversion.quantization {
+                    Quantization::Grouped { bits, .. } => Some(bits),
+                    Quantization::None {} => None,
+                });
         let weights = manifest.conversion.as_ref().map(|conversion| {
             conversion
                 .files
@@ -77,6 +77,7 @@ impl ModelEntry {
             manifest,
             weights,
             packed,
+            awaiting_image_review: packed == Some(QuantizedBits::Int4) && !q4_review,
         })
     }
 }
@@ -138,7 +139,8 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let model_root =
         std::env::var_os("RESUT_MODEL_STORE_ROOT").map_or(root, std::path::PathBuf::from);
     let lease = ReadLease::open(&model_root)?;
-    let [first, second] = Model::ALL.map(|model| ModelEntry::open(&lease, model));
+    let q4_review = std::env::var_os("RESUT_Q4_REVIEW").is_some_and(|value| value == "1");
+    let [first, second] = Model::ALL.map(|model| ModelEntry::open(&lease, model, q4_review));
     let models = [first?, second?];
     let model_states = Model::ALL.map(|model| models[model as usize].summary.state);
     let hardware = host::environment()?;
@@ -175,7 +177,13 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         models: Model::ALL
             .into_iter()
             .map(|model| {
-                model.capability(model_states[model as usize], models[model as usize].packed)
+                let entry = &models[model as usize];
+                let mut capability = model.capability(model_states[model as usize], entry.packed);
+                if entry.awaiting_image_review {
+                    capability.profiles.clear();
+                    capability.precision.clear();
+                }
+                capability
             })
             .collect(),
         limits,
@@ -353,7 +361,8 @@ impl Runtime {
         for (capability, model) in capabilities.models.iter_mut().zip(Model::ALL) {
             capability.state = state.models[model as usize];
             let (min, max, multiple) = model.profile().dimensions;
-            let largest = if self.config.models[model as usize].weights.is_some() {
+            let entry = &self.config.models[model as usize];
+            let largest = if entry.weights.is_some() && !entry.awaiting_image_review {
                 (min.div_ceil(multiple)..=max / multiple)
                     .rev()
                     .map(|units| units * multiple)
@@ -600,9 +609,14 @@ impl Runtime {
                             error.context.field = Some(crate::message("/model"));
                             error
                         })?;
-                let settings = model
-                    .profile()
-                    .settings(&request, self.config.models[model as usize].packed)?;
+                let entry = &self.config.models[model as usize];
+                if entry.awaiting_image_review {
+                    return Err(Box::new(failure(
+                        ErrorCode::UnsupportedCapability,
+                        "4-bit serving is pending independent image review",
+                    )));
+                }
+                let settings = model.profile().settings(&request, entry.packed)?;
                 let plan = self.plan(&state, model, settings.width.get(), settings.height.get())?;
                 host::check_pressure()
                     .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?;

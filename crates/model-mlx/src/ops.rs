@@ -2,11 +2,13 @@ use std::{collections::HashMap, path::Path};
 
 use mlx_rs::{Array, Device, Dtype, fast, nn, ops::concatenate, with_device};
 
+use resut_contracts::QuantizedBits;
+
 use crate::{Result, invalid};
 
 pub struct Weights {
     dense: HashMap<String, Array>,
-    packed: HashMap<String, crate::q8::Packed>,
+    packed: HashMap<String, crate::affine::Packed>,
 }
 
 impl Weights {
@@ -18,11 +20,16 @@ impl Weights {
     }
 
     pub fn load(root: &Path, assets: &[&str], roles: &str, dtype: Dtype) -> Result<Self> {
-        Self::load_shards(root, assets, roles, dtype, false)
+        Self::load_shards(root, assets, roles, dtype, None)
     }
 
-    pub fn load_q8(root: &Path, assets: &[&str], roles: &str) -> Result<Self> {
-        Self::load_shards(root, assets, roles, Dtype::Bfloat16, true)
+    pub fn load_affine(
+        root: &Path,
+        assets: &[&str],
+        roles: &str,
+        bits: QuantizedBits,
+    ) -> Result<Self> {
+        Self::load_shards(root, assets, roles, Dtype::Bfloat16, Some(bits))
     }
 
     fn load_shards(
@@ -30,7 +37,7 @@ impl Weights {
         assets: &[&str],
         roles: &str,
         dtype: Dtype,
-        packed: bool,
+        packed: Option<QuantizedBits>,
     ) -> Result<Self> {
         let mut weights = Self::from_named_arrays(HashMap::new());
 
@@ -48,9 +55,9 @@ impl Weights {
                     .split('×')
                     .map(str::parse)
                     .collect::<std::result::Result<_, _>>()?;
-                if packed
+                if let Some(bits) = packed
                     && let Some(coefficient) =
-                        crate::q8::Packed::from_shard(&tensors, name, &shape)?
+                        crate::affine::Packed::from_shard(bits, &tensors, name, &shape)?
                 {
                     if weights
                         .packed
@@ -74,8 +81,10 @@ impl Weights {
                 }
             }
         }
-        if packed && weights.packed.is_empty() {
-            return Err(invalid("Q8 transformer contains no packed coefficients"));
+        if packed.is_some() && weights.packed.is_empty() {
+            return Err(invalid(
+                "affine transformer contains no packed coefficients",
+            ));
         }
         Ok(weights)
     }
@@ -106,7 +115,7 @@ impl Weights {
         }
     }
 
-    pub fn is_packed_q8(&self, name: &str) -> bool {
+    pub fn is_packed(&self, name: &str) -> bool {
         self.packed.contains_key(&format!("{name}.weight"))
     }
 

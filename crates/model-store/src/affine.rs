@@ -1,14 +1,22 @@
-//! Catalog-derived layout for the R3 affine 8-bit conversion.
+//! Catalog-derived layout for the R3 affine low-bit conversion.
 use resut_contracts::{Count, DType, Message, Quantization, QuantizedBits, Tensor};
 use sha2::{Digest, Sha256 as Hasher};
 
 use crate::catalog::{Asset, Bundle, Catalog, TensorSpec};
 
-pub const FORMAT: &str = "mlx-affine-q8";
+pub fn format(bits: QuantizedBits) -> &'static str {
+    match bits {
+        QuantizedBits::Int4 => "mlx-affine-q4",
+        QuantizedBits::Int8 => "mlx-affine-q8",
+    }
+}
 pub const REVISION: u64 = 1;
 
-pub type Packer =
-    fn(&[u8], [i32; 2]) -> Result<[Vec<u8>; 3], Box<dyn std::error::Error + Send + Sync>>;
+pub type Packer = fn(
+    QuantizedBits,
+    &[u8],
+    [i32; 2],
+) -> Result<[Vec<u8>; 3], Box<dyn std::error::Error + Send + Sync>>;
 
 pub fn selected(bundle: &Bundle, tensor: &Tensor) -> bool {
     let prefixes: &[&str] = if bundle.pipeline == "flux2-klein-4b" {
@@ -23,20 +31,20 @@ pub fn selected(bundle: &Bundle, tensor: &Tensor) -> bool {
             .any(|prefix| tensor.name.as_str().starts_with(prefix))
 }
 
-pub fn parts(name: &str, rows: u64, width: u64) -> [Tensor; 3] {
+pub fn parts(bits: QuantizedBits, name: &str, rows: u64, width: u64) -> [Tensor; 3] {
     [
-        ("q8_codes", width / 4, DType::U32),
-        ("q8_scales", width / 64, DType::Bf16),
-        ("q8_offsets", width / 64, DType::Bf16),
+        ("codes", width / (32 / bits.bits() as u64), DType::U32),
+        ("scales", width / 64, DType::Bf16),
+        ("offsets", width / 64, DType::Bf16),
     ]
     .map(|(suffix, cols, dtype)| Tensor {
-        name: Message::new(format!("{name}.{suffix}")).unwrap(),
+        name: Message::new(format!("{name}.{}_{suffix}", bits.tag())).unwrap(),
         shape: [rows, cols].map(|n| Count::new(n).unwrap()).into(),
         dtype,
     })
 }
 
-pub fn layout(bundle: &Bundle, asset: &Asset) -> Option<Asset> {
+pub fn layout(bits: QuantizedBits, bundle: &Bundle, asset: &Asset) -> Option<Asset> {
     use resut_contracts::ComponentRole::Transformer;
 
     if asset.role != Transformer {
@@ -51,7 +59,7 @@ pub fn layout(bundle: &Bundle, asset: &Asset) -> Option<Asset> {
         let name = spec.tensor.name.as_str();
         output.tensors.remove(name);
         let shape = &spec.tensor.shape;
-        for tensor in parts(name, shape[0].get(), shape[1].get()) {
+        for tensor in parts(bits, name, shape[0].get(), shape[1].get()) {
             output.tensors.insert(
                 tensor.name.as_str().to_owned(),
                 TensorSpec {
@@ -65,7 +73,7 @@ pub fn layout(bundle: &Bundle, asset: &Asset) -> Option<Asset> {
     Some(output)
 }
 
-pub fn manifest(catalog: &Catalog) -> Quantization {
+pub fn manifest(bits: QuantizedBits, catalog: &Catalog) -> Quantization {
     use resut_contracts::{ComponentRole::Transformer, Identifier, Positive};
 
     // Bind the recipe to every pinned input file. Portable original paths and
@@ -85,7 +93,7 @@ pub fn manifest(catalog: &Catalog) -> Quantization {
     let source_sha256 = crate::safetensors::finish_hash(source);
     let id = |text: &str| Identifier::new(text.into()).unwrap();
     Quantization::Grouped {
-        bits: QuantizedBits::Int8,
+        bits,
         group_size: Positive::new(64).unwrap(),
         algorithm: id("mlx_affine_bf16"),
         algorithm_revision: Positive::new(1).unwrap(),

@@ -305,6 +305,31 @@ with the BF16 store and the original reference request. Run the measurement
 cohorts under the GPU lock, including daemon start and stop.
 [8-bit format and qualification](docs/adr/0019-8-bit-qualification.md).
 
+### 4-bit conversion and reviewer runs
+
+The 4-bit profile uses the same denoiser matrix selection as 8-bit, with
+eight codes per word. Use the import commands above with
+`store="$PWD/build/g8c-model-store"` and replace `--q8` with `--q4`.
+Conversion uses Metal and holds `$RESUT_GPU_LOCK`.
+
+For the reviewer, the Standard binary pairs are in
+`build/g8c-baseline-bin/` and `build/g8c-candidate-bin/`. Select the
+candidate pair and start a fresh private daemon epoch with
+`RESUT_Q4_REVIEW=1` and `RESUT_MODEL_STORE_ROOT` pointing to the 4-bit store.
+Hold the shared GPU lock from daemon start through stop. Capabilities
+report the installed `optimized` profile, `u4` precision and the
+admissible square size. Set the request profile to `optimized` and
+`parameters.precision` to `u4`. The result reports `affine_q4`.
+The review setting is required until independent image review passes.
+
+For paired comparisons, use the same prompt, seed, dimensions and steps
+in separate daemon epochs. Use the original reference request with the
+BF16 store and `optimized` / `u8` with the 8-bit store. Run Klein at
+512×512 and four steps and Z-Image at 512×512 and nine steps. The
+[qualification record](docs/validation/RESULTS.md#g8c--production-4-bit-qualification)
+has the numerical results and blind image handoff.
+[4-bit format and contract](docs/adr/0020-4-bit-qualification.md).
+
 ## Documents
 
 - Requirements: [docs/requirements/Resut_Engine_Requirements.md](docs/requirements/Resut_Engine_Requirements.md)
@@ -398,15 +423,17 @@ uses no weights. The model tests read the retained stores at
 requires the approved G3a handoff for both models under `artifacts/g3a/`,
 including its manifest and original BF16 and FP32 tensors.
 Prepare the separate `build/g8b-model-store` using the 8-bit conversion
-commands above for paired model and serving checks.
+commands above for paired model and serving checks. Prepare
+`build/g8c-model-store` using the 4-bit commands for the G8c checks.
 
 ```sh
 export RESUT_GPU_TESTS=1
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib q8_affine_matches_r3_probe -- --include-ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1 --skip r3_q8_paired_acceptance
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib affine_matches_r3_probe -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1 --skip r3_q8_paired_acceptance --skip r3_q4_paired_acceptance
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut-flux -p resut-z-image --test model r3_q8_paired_acceptance -- --include-ignored --nocapture --test-threads=1
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release --no-fail-fast -p resut-flux -p resut-z-image --test model r3_q4_paired_acceptance -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1

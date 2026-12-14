@@ -27,11 +27,11 @@ pub fn activation_bytes(width: u64, height: u64) -> u64 {
 
 pub fn load(
     root: &std::path::Path,
-    packed: bool,
+    packed: Option<resut_contracts::QuantizedBits>,
     checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
-    let pipeline = if packed {
-        Pipeline::from_verified_q8_store(root)?
+    let pipeline = if let Some(bits) = packed {
+        Pipeline::from_verified_affine_store(root, bits)?
     } else {
         Pipeline::from_verified_store(root)?
     };

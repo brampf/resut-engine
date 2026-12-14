@@ -7,15 +7,14 @@ use std::{
     os::unix::fs::PermissionsExt,
 };
 
-use resut_contracts::{DType, Sha256, json::decode_object};
+use resut_contracts::{DType, QuantizedBits, Sha256, json::decode_object};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256 as Hasher};
 
 use crate::{
-    Failure, Result,
+    Failure, Result, affine,
     catalog::{Asset, Bundle},
     files::{Deadline, asset_error},
-    q8,
 };
 
 const HEADER_LIMIT: u64 = 1024 * 1024;
@@ -193,10 +192,10 @@ impl Header {
     }
 
     fn converted_json(&self) -> Vec<u8> {
-        self.output_json(|_| false)
+        self.output_json(|_| None)
     }
 
-    fn output_json(&self, packed: impl Fn(&str) -> bool) -> Vec<u8> {
+    fn output_json(&self, packed: impl Fn(&str) -> Option<QuantizedBits>) -> Vec<u8> {
         #[derive(Serialize)]
         #[serde(untagged)]
         enum Entry<'a> {
@@ -208,11 +207,11 @@ impl Header {
         let mut entries = BTreeMap::new();
         let mut casts = BTreeMap::new();
         for tensor in self.tensors.iter().filter(|tensor| tensor.active) {
-            if packed(&tensor.name) {
+            if let Some(bits) = packed(&tensor.name) {
                 let [rows, width] = tensor.header.shape.as_slice() else {
                     unreachable!("only matrices are packed");
                 };
-                for part in q8::parts(&tensor.name, *rows, *width) {
+                for part in affine::parts(bits, &tensor.name, *rows, *width) {
                     let dtype = if part.dtype == DType::U32 {
                         StoredDType::U32
                     } else {
@@ -375,14 +374,18 @@ pub(crate) fn convert(
     output: &File,
     asset: &Asset,
     deadline: Deadline,
-    quantize: Option<(&Bundle, q8::Packer)>,
+    quantize: Option<(&Bundle, QuantizedBits, affine::Packer)>,
 ) -> Result<(u64, Sha256)> {
     require_size(input, &asset.path, asset.bytes)?;
     let mut input = HashReader::new(input);
     let header = Header::read(&mut input, asset.bytes, asset, false)?;
     let packed = |name: &str| {
-        asset.role == resut_contracts::ComponentRole::Transformer
-            && quantize.is_some_and(|(bundle, _)| q8::selected(bundle, &asset.tensors[name].tensor))
+        quantize
+            .filter(|(bundle, _, _)| {
+                asset.role == resut_contracts::ComponentRole::Transformer
+                    && affine::selected(bundle, &asset.tensors[name].tensor)
+            })
+            .map(|(_, bits, _)| bits)
     };
     let json = header.output_json(packed);
 
@@ -395,7 +398,9 @@ pub(crate) fn convert(
     write(&mut output, &json, &asset.path)?;
     let mut buffer = vec![0; BUFFER_BYTES];
     for tensor in &header.tensors {
-        if tensor.active && packed(&tensor.name) {
+        if tensor.active
+            && let Some(bits) = packed(&tensor.name)
+        {
             let mut matrix = Vec::new();
             transfer(
                 &mut input,
@@ -409,18 +414,18 @@ pub(crate) fn convert(
             let [rows, width] = tensor.header.shape.as_slice() else {
                 unreachable!("only matrices are packed");
             };
-            let (_, packer) = quantize.expect("packing callback");
-            let parts = packer(&matrix, [*rows as i32, *width as i32]).map_err(|error| {
+            let (_, _, packer) = quantize.expect("packing callback");
+            let parts = packer(bits, &matrix, [*rows as i32, *width as i32]).map_err(|error| {
                 Failure::new(
                     resut_contracts::ErrorCode::ExecutionFailed,
                     format!("{}: tensor {}: {error}", asset.path, tensor.name),
                 )
             })?;
-            for (bytes, expected) in
-                parts
-                    .iter()
-                    .zip([rows * width, rows * width / 32, rows * width / 32])
-            {
+            for (bytes, expected) in parts.iter().zip([
+                rows * width * bits.bits() as u64 / 8,
+                rows * width / 32,
+                rows * width / 32,
+            ]) {
                 if bytes.len() as u64 != expected {
                     return Err(Failure::integrity(
                         &asset.path,

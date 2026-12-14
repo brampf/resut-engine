@@ -606,7 +606,13 @@ fn offline_verification_rehashes_on_identity_change_and_on_demand() {
 }
 
 #[test]
-fn q8_conversion_checks_the_recipe_tensor_layout_and_payload() {
+fn affine_conversion_checks_the_recipe_tensor_layout_and_payload() {
+    for bits in [QuantizedBits::Int4, QuantizedBits::Int8] {
+        check_affine_conversion(bits);
+    }
+}
+
+fn check_affine_conversion(bits: QuantizedBits) {
     const NAME: &str = "transformer_blocks.0.attn.to_q.weight";
     let header =
         format!(r#"{{"{NAME}":{{"dtype":"BF16","shape":[1,64],"data_offsets":[0,128]}}}}"#);
@@ -623,12 +629,12 @@ fn q8_conversion_checks_the_recipe_tensor_layout_and_payload() {
         .tensor
         .shape = [1, 64].map(|n| Count::new(n).unwrap()).into();
     fixture.import().unwrap();
-    let pack: q8::Packer = |bytes, shape| {
+    let pack: affine::Packer = |bits, bytes, shape| {
         assert_eq!(shape, [1, 64]);
         assert_eq!(bytes, [0; 128]);
-        Ok([vec![0; 64], vec![0; 2], vec![0; 2]])
+        Ok([vec![0; 8 * bits.bits() as usize], vec![0; 2], vec![0; 2]])
     };
-    let convert = || {
+    let convert_mode = |requested| {
         execute_with_packer(
             &fixture.root,
             std::slice::from_ref(&fixture.catalog),
@@ -637,10 +643,41 @@ fn q8_conversion_checks_the_recipe_tensor_layout_and_payload() {
                 revision: GitHash::new(FLUX.revision.into()).unwrap(),
             },
             None,
-            Some(pack),
+            Some((requested, pack)),
         )
     };
+    let convert = || convert_mode(bits);
+    let alternative = match bits {
+        QuantizedBits::Int4 => QuantizedBits::Int8,
+        QuantizedBits::Int8 => QuantizedBits::Int4,
+    };
     let conversion = convert().unwrap();
+    let IpcResponse {
+        reply: Reply::Model {
+            manifest: Some(manifest),
+            ..
+        },
+        ..
+    } = &conversion
+    else {
+        panic!("missing converted manifest");
+    };
+    let recipe = manifest.conversion.as_ref().unwrap();
+    assert_eq!(recipe.format.as_str(), affine::format(bits));
+    let codes = recipe.files[0]
+        .tensors
+        .iter()
+        .find(|tensor| tensor.name.as_str() == format!("{NAME}.{}_codes", bits.tag()))
+        .unwrap();
+    assert_eq!(codes.dtype, DType::U32);
+    assert_eq!(
+        codes.shape.iter().map(|n| n.get()).collect::<Vec<_>>(),
+        [1, (2 * bits.bits()) as u64]
+    );
+    assert_eq!(
+        convert_mode(alternative).unwrap_err().code,
+        ErrorCode::UnsupportedCapability
+    );
     assert_eq!(conversion, convert().unwrap());
     assert_eq!(
         fixture

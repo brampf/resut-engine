@@ -479,6 +479,16 @@ fn g3a_reference_acceptance() {
 #[test]
 #[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a BF16 store"]
 fn r3_q8_paired_acceptance() {
+    paired_acceptance(resut_contracts::QuantizedBits::Int8);
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a 4-bit store"]
+fn r3_q4_paired_acceptance() {
+    paired_acceptance(resut_contracts::QuantizedBits::Int4);
+}
+
+fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     let artifacts = root().join("artifacts/g3a");
     let raw_manifest = fs::read(artifacts.join("manifest.json")).unwrap();
@@ -495,13 +505,20 @@ fn r3_q8_paired_acceptance() {
         toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
     assert_eq!(frozen["schema_version"].as_integer(), Some(8));
     let floor = frozen["channel_norm_floor"].as_float().unwrap();
-    let q8 = &frozen["quantized"]["q8"][MODEL];
+    let bars = &frozen["quantized"][bits.tag()][MODEL];
+    let q4 = bits == resut_contracts::QuantizedBits::Int4;
+    let milestone = r3::milestone(bits);
+    let (store_path, images_path) = if q4 {
+        ("build/g8c-model-store", "build/g8c-production-images")
+    } else {
+        ("build/g8b-model-store", "build/g8b-production-images")
+    };
     let store = root().join(STORE);
-    let q8_store = root()
-        .join("build/g8b-model-store")
+    let packed_store = root()
+        .join(store_path)
         .canonicalize()
-        .expect("missing converted G8b store");
-    let entry = resut_model_store::ReadLease::open(&q8_store).unwrap();
+        .expect("missing converted quantized store");
+    let entry = resut_model_store::ReadLease::open(&packed_store).unwrap();
     let profile = &resut_z_image::service::PROFILE;
     let (_, converted) = entry
         .inspect(profile.model, profile.revision, true)
@@ -509,13 +526,13 @@ fn r3_q8_paired_acceptance() {
     assert!(matches!(
         converted.conversion.unwrap().quantization,
         resut_contracts::Quantization::Grouped {
-            bits: resut_contracts::QuantizedBits::Int8,
+            bits: stored,
             ..
-        }
+        } if stored == bits
     ));
     with_device(Device::gpu(), || {
         let bf16 = Pipeline::from_verified_store(&store).unwrap();
-        let packed = Pipeline::from_verified_q8_store(&q8_store).unwrap();
+        let packed = Pipeline::from_verified_affine_store(&packed_store, bits).unwrap();
         let mut failures = Vec::new();
         let hash_tensors = std::env::var("RESUT_G8B_HASH_TENSORS").as_deref() == Ok("1");
         for name in ["pear", "boat", "pitcher"] {
@@ -532,7 +549,7 @@ fn r3_q8_paired_acceptance() {
             let noise = geometry.noise_from_bytes(&bytes).unwrap();
             let prompt = case["inputs"]["prompt"].as_str().unwrap();
             let steps = case["steps"].as_u64().unwrap() as u16;
-            let bars = q8["free_running"][name].as_table().unwrap();
+            let free = bars["free_running"][name].as_table().unwrap();
             let run = |pipeline: &Pipeline| {
                 let mut outputs = Tensors::new();
                 let mut previous = None;
@@ -550,7 +567,7 @@ fn r3_q8_paired_acceptance() {
                             }
                         }
                         let (stage, expected_dtype) = stage_key(boundary);
-                        if bars.contains_key(&stage)
+                        if free.contains_key(&stage)
                             || (stage.starts_with("denoiser_")
                                 && !stage.starts_with("denoiser_input_"))
                             || stage.starts_with("scheduler_")
@@ -567,27 +584,39 @@ fn r3_q8_paired_acceptance() {
             };
             let baseline = run(&bf16);
             let quantized = run(&packed);
-            for (mode, outputs) in [("bf16", &baseline), ("q8", &quantized)] {
-                r3::image(
-                    &root().join("build/g8b-production-images"),
-                    MODEL,
-                    name,
-                    mode,
-                    &case["inputs"],
-                    &outputs["final_image"],
-                );
+            for (mode, outputs) in [("bf16", &baseline), (bits.tag(), &quantized)] {
+                let validate_image = || {
+                    r3::image(
+                        bits,
+                        &root().join(images_path),
+                        MODEL,
+                        name,
+                        mode,
+                        &case["inputs"],
+                        &outputs["final_image"],
+                    )
+                };
+                if q4 {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(validate_image))
+                        .is_err()
+                    {
+                        failures.push(format!("{MODEL}/{name}/{mode}: R3 image step 1 failed"));
+                    }
+                } else {
+                    validate_image();
+                }
             }
             let stages = baseline.keys().collect::<std::collections::BTreeSet<_>>();
             assert_eq!(stages.len(), usize::from(steps) * 2 + 3);
             for stage in stages {
                 if hash_tensors {
                     println!(
-                        "G8b tensor {MODEL}/{name}/free_running/{stage} {} {}",
+                        "{milestone} tensor {MODEL}/{name}/free_running/{stage} {} {}",
                         r3::tensor_digest(&baseline[stage]),
                         r3::tensor_digest(&quantized[stage])
                     );
                 }
-                let ceiling = bars
+                let ceiling = free
                     .get(stage)
                     .cloned()
                     .unwrap_or_else(|| toml::Value::String("diagnostic".into()));
@@ -602,12 +631,16 @@ fn r3_q8_paired_acceptance() {
                         .unwrap_or(2) as usize
                 };
                 r3::compare(
-                    &format!("{MODEL}/{name}/free_running/{stage}"),
+                    r3::Comparison {
+                        bits,
+                        label: &format!("{MODEL}/{name}/free_running/{stage}"),
+                        ceiling: &ceiling,
+                        gated: !q4,
+                    },
                     &quantized[stage],
                     &baseline[stage],
                     axis,
                     floor,
-                    &ceiling,
                     &mut failures,
                 );
             }
@@ -618,25 +651,29 @@ fn r3_q8_paired_acceptance() {
                 let quantized = fixed_output(&packed, &tensors, case, stage, entry);
                 if hash_tensors {
                     println!(
-                        "G8b tensor {MODEL}/{name}/fixed_inputs/{stage} {} {}",
+                        "{milestone} tensor {MODEL}/{name}/fixed_inputs/{stage} {} {}",
                         r3::tensor_digest(&baseline),
                         r3::tensor_digest(&quantized)
                     );
                 }
                 r3::compare(
-                    &format!("{MODEL}/{name}/fixed_inputs/{stage}"),
+                    r3::Comparison {
+                        bits,
+                        label: &format!("{MODEL}/{name}/fixed_inputs/{stage}"),
+                        ceiling: &bars["fixed_inputs"][stage],
+                        gated: true,
+                    },
                     &quantized,
                     &baseline,
                     axis,
                     floor,
-                    &q8["fixed_inputs"][stage],
                     &mut failures,
                 );
             }
         }
         assert!(
             failures.is_empty(),
-            "schema 7 frozen bars failed:\n{}",
+            "{milestone} acceptance failed:\n{}",
             failures.join("\n")
         );
     });

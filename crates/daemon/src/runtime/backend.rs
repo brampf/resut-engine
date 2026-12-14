@@ -14,12 +14,19 @@ pub(super) use resut_model_mlx::{
     service::{CACHE_BYTES, clear_cache, configure},
 };
 
-pub fn convert_q8(
+pub fn convert_affine(
     root: &Path,
     model: ModelId,
     revision: GitHash,
+    bits: resut_contracts::QuantizedBits,
 ) -> std::result::Result<IpcResponse, resut_model_store::Failure> {
-    resut_model_store::convert_q8(root, model, revision, resut_model_mlx::q8::pack_matrix)
+    resut_model_store::convert_affine(
+        root,
+        model,
+        revision,
+        bits,
+        resut_model_mlx::affine::pack_matrix,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -38,7 +45,11 @@ impl Model {
         }
     }
 
-    pub fn capability(self, state: ModelState, packed: bool) -> ModelCapability {
+    pub fn capability(
+        self,
+        state: ModelState,
+        packed: Option<resut_contracts::QuantizedBits>,
+    ) -> ModelCapability {
         self.profile().capability(state, packed)
     }
 
@@ -83,7 +94,7 @@ impl Resident {
         &mut self,
         model: Model,
         root: &Path,
-        packed: bool,
+        packed: Option<resut_contracts::QuantizedBits>,
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<()> {
         let pipeline = match model {

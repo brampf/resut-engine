@@ -18,7 +18,7 @@ const USAGE: &str = "\
 Usage:
   resut model list [--limit N] [--cursor CURSOR] [--store-root PATH] [--rehash] [--json]
   resut model inspect MODEL --revision SHA [--store-root PATH] [--rehash] [--json]
-  resut model convert MODEL --revision SHA [--q8] [--store-root PATH] [--json]
+  resut model convert MODEL --revision SHA [--q8 | --q4] [--store-root PATH] [--json]
   resut model remove MODEL --revision SHA [--store-root PATH] [--json]
   resut model import MODEL --revision SHA --directory PATH [--store-root PATH] [--json]
 ";
@@ -81,7 +81,7 @@ struct ModelOperation {
     root: PathBuf,
     explicit_root: bool,
     rehash: bool,
-    q8: bool,
+    quantized: Option<resut_contracts::QuantizedBits>,
 }
 
 fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcResponse> {
@@ -91,7 +91,7 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcRespo
         root,
         explicit_root,
         rehash,
-        q8,
+        quantized,
     } = operation;
     let result = if matches!(
         command,
@@ -111,8 +111,8 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcRespo
     } else {
         let _guard = client::model_mutation_guard()?;
         match command {
-            Command::ModelConvert { model, revision } if q8 => {
-                resut_daemon::runtime::convert_q8(&root, model, revision)
+            Command::ModelConvert { model, revision } if let Some(bits) = quantized => {
+                resut_daemon::runtime::convert_affine(&root, model, revision, bits)
             }
             command => resut_model_store::execute(&root, command),
         }
@@ -151,7 +151,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
     let mut cursor = None;
     let mut json = false;
     let mut rehash = false;
-    let mut q8 = false;
+    let mut quantized = None;
     while let Some(flag) = args.next().transpose()? {
         if flag == "--json" && !json {
             json = true;
@@ -161,8 +161,11 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
             rehash = true;
             continue;
         }
-        if flag == "--q8" && !q8 && operation == "convert" {
-            q8 = true;
+        if matches!(flag, "--q8" | "--q4") && quantized.is_none() && operation == "convert" {
+            quantized = Some(match flag {
+                "--q4" => resut_contracts::QuantizedBits::Int4,
+                _ => resut_contracts::QuantizedBits::Int8,
+            });
             continue;
         }
         let destination = match flag {
@@ -235,7 +238,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         root,
         explicit_root,
         rehash,
-        q8,
+        quantized,
     })
 }
 

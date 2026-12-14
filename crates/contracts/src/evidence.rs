@@ -261,6 +261,7 @@ pub enum DType {
     I16,
     I32,
     I64,
+    U4,
     U8,
     U16,
     U32,
@@ -302,6 +303,22 @@ pub enum Quantization {
 pub enum QuantizedBits {
     Int4,
     Int8,
+}
+
+impl QuantizedBits {
+    pub const fn bits(self) -> i32 {
+        match self {
+            Self::Int4 => 4,
+            Self::Int8 => 8,
+        }
+    }
+
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Int4 => "q4",
+            Self::Int8 => "q8",
+        }
+    }
 }
 
 pub const EVIDENCE_MANIFEST_BYTES: usize = 16 * 1024 * 1024;

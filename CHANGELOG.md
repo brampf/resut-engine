@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added 4-bit affine conversion for both pinned models and explicit
+  `optimized` / `u4` generation in review epochs. Schema 8 adds
+  fixed-input gates and free-running diagnostics. Default serving
+  awaits independent image review.
+
 - Recorded the user-frozen R3 8-bit ceilings in validation schema 6. The
   Klein boat qualification exceeded the frozen free-running ceilings.
 - Added affine 8-bit conversion and explicit generation for both pinned

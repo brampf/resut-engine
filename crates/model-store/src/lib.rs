@@ -1,9 +1,9 @@
 //! Offline store and converter for pinned model bundles.
 #![forbid(unsafe_code)]
 
+mod affine;
 mod catalog;
 mod files;
-mod q8;
 mod safetensors;
 mod store;
 mod verification;
@@ -16,7 +16,7 @@ use resut_contracts::{
 
 pub const MODEL: &str = catalog::FLUX.model;
 pub const REVISION: &str = catalog::FLUX.revision;
-pub use q8::Packer;
+pub use affine::Packer;
 pub use safetensors::{Bf16Shard, Bf16TensorRange};
 pub use store::{ReadLease, open_klein_text_weights};
 
@@ -120,10 +120,11 @@ pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
 }
 
 /// Convert an imported bundle using the pinned R3 packer under the store lock.
-pub fn convert_q8(
+pub fn convert_affine(
     root: &Path,
     model: resut_contracts::ModelId,
     revision: resut_contracts::GitHash,
+    bits: resut_contracts::QuantizedBits,
     packer: Packer,
 ) -> Result<IpcResponse> {
     store::execute_with_packer(
@@ -131,7 +132,7 @@ pub fn convert_q8(
         &catalogs(),
         Command::ModelConvert { model, revision },
         None,
-        Some(packer),
+        Some((bits, packer)),
     )
 }
 

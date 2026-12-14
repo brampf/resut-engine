@@ -40,6 +40,7 @@ struct Fixture {
     model_store: Option<PathBuf>,
     budget: Option<u64>,
     connections: u64,
+    q4_review: bool,
 }
 
 impl Fixture {
@@ -55,6 +56,7 @@ impl Fixture {
             model_store: model.then(|| repo().join("build/g5a-model-store")),
             budget: None,
             connections: 8,
+            q4_review: false,
         }
     }
 
@@ -85,6 +87,11 @@ impl Fixture {
                     .clone()
                     .unwrap_or_else(|| self.path("models")),
             );
+        if self.q4_review {
+            command.env("RESUT_Q4_REVIEW", "1");
+        } else {
+            command.env_remove("RESUT_Q4_REVIEW");
+        }
         if let Some(budget) = self.budget {
             command.env("RESUT_MEMORY_BUDGET_BYTES", budget.to_string());
         }
@@ -1395,18 +1402,49 @@ fn public_observability_variants() {
 #[test]
 #[ignore = "set RESUT_GPU_TESTS=1 and prepare the G8b quantized store"]
 fn public_q8_daemon_acceptance() {
+    packed_daemon_acceptance("build/g8b-model-store", "u8", "affine_q8", false);
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1 and prepare the G8c quantized store"]
+fn public_q4_daemon_acceptance() {
+    packed_daemon_acceptance("build/g8c-model-store", "u4", "affine_q4", true);
+}
+
+fn packed_daemon_acceptance(store: &str, dtype: &str, optimization: &str, q4: bool) {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let root = repo().join("build/g8b-model-store");
-    assert!(root.is_dir(), "missing converted G8b store");
+    let root = repo().join(store);
+    assert!(root.is_dir(), "missing converted packed store");
     let mut fixture = Fixture::new(false);
     fixture.model_store = Some(root);
     fixture.budget = Some(20 << 30);
+    if q4 {
+        fixture.start();
+        let hidden = fixture.json(&["capabilities", "--json"], 0, "capabilities");
+        for mode in hidden["models"].as_array().unwrap() {
+            assert_eq!(mode["precision"], json!([]));
+            assert_eq!(mode["profiles"], json!([]));
+            assert_eq!(mode["admissible_max_square"], 0);
+        }
+        let request = fixture.request("gated.json", json!({"precision":"u4"}), 256, 256);
+        let mut document: Value = serde_json::from_slice(&fs::read(&request).unwrap()).unwrap();
+        document["profile"] = json!("optimized");
+        fs::write(&request, serde_json::to_vec(&document).unwrap()).unwrap();
+        let rejected = fixture.json(
+            &["generate", "--request", request.to_str().unwrap(), "--json"],
+            3,
+            "structured-error",
+        );
+        assert_eq!(rejected["code"], "unsupported_capability");
+        fixture.stop();
+        fixture.q4_review = true;
+    }
     fixture.start();
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
     let modes = capabilities["models"].as_array().unwrap();
     assert_eq!(modes.len(), 2);
     for mode in modes {
-        assert_eq!(mode["precision"], json!(["u8"]));
+        assert_eq!(mode["precision"], json!([dtype]));
         assert_eq!(mode["profiles"], json!(["optimized"]));
         assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
     }
@@ -1425,28 +1463,41 @@ fn public_q8_daemon_acceptance() {
         );
         assert_eq!(rejected["code"], "unsupported_capability");
 
-        let path_q8 = fixture.path(&format!("q8-{index}.json"));
+        let packed_request = fixture.path(&format!("{dtype}-{index}.json"));
         let mut document: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         document["profile"] = json!("optimized");
-        document["parameters"]["precision"] = json!("u8");
-        fs::write(&path_q8, serde_json::to_vec(&document).unwrap()).unwrap();
-        let result = fixture.generate(&path_q8);
+        document["parameters"]["precision"] = json!(if q4 { "u8" } else { "u4" });
+        fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
+        let rejected = fixture.json(
+            &[
+                "generate",
+                "--request",
+                packed_request.to_str().unwrap(),
+                "--json",
+            ],
+            3,
+            "structured-error",
+        );
+        assert_eq!(rejected["code"], "unsupported_capability");
+        document["parameters"]["precision"] = json!(dtype);
+        fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
+        let result = fixture.generate(&packed_request);
         let outcome = &result["outcome"];
         assert_eq!(outcome["state"], "succeeded");
         let effective = &outcome["effective_settings"];
         assert_eq!(effective["profile"], "optimized");
-        assert_eq!(effective["optimizations"]["affine_q8"], true);
+        assert_eq!(effective["optimizations"][optimization], true);
         let precision = effective["precision"]
             .as_array()
             .unwrap()
             .iter()
             .find(|row| row["component"] == "denoiser")
             .unwrap();
-        assert_eq!(precision["weights"], "u8");
+        assert_eq!(precision["weights"], dtype);
         assert_eq!(precision["arithmetic"], "bf16");
         assert_eq!(outcome["outputs"][0]["image"]["width"], document["width"]);
         assert_eq!(
-            fixture.generate(&path_q8)["outcome"]["outputs"][0]["sha256"],
+            fixture.generate(&packed_request)["outcome"]["outputs"][0]["sha256"],
             outcome["outputs"][0]["sha256"]
         );
 
@@ -1455,9 +1506,14 @@ fn public_q8_daemon_acceptance() {
         assert!(admitted < max);
         document["width"] = json!(max);
         document["height"] = json!(max);
-        fs::write(&path_q8, serde_json::to_vec(&document).unwrap()).unwrap();
+        fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
         let refused = fixture.json(
-            &["generate", "--request", path_q8.to_str().unwrap(), "--json"],
+            &[
+                "generate",
+                "--request",
+                packed_request.to_str().unwrap(),
+                "--json",
+            ],
             7,
             "structured-error",
         );
