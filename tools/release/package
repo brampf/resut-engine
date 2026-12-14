@@ -94,7 +94,8 @@ def archive_tree(tree, archive, listing)
     '--format', 'ustar', '--no-mac-metadata', '--uid', '0', '--gid', '0',
     '--uname', 'root', '--gname', 'wheel', '-cf', '-', '-C', tree, '-T', listing], 'rb') do |tar|
     Zlib::GzipWriter.open(archive, Zlib::BEST_COMPRESSION) do |gzip|
-      gzip.mtime = 0
+      # Ruby 2.6 treats a zero mtime as the current wall clock.
+      gzip.mtime = 1
       IO.copy_stream(tar, gzip)
     end
   end
