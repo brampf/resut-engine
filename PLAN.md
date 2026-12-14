@@ -337,7 +337,25 @@ G3a acceptance for both models (open item 4).
 
 ### G7c — Read-only MCP server `resut-mcp` (MCP-001…006); closes G7
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Status:** in progress · **Role:** Codex implementation session · **Branch:** `m/g7c-mcp`
+- **Predeclared overhead thresholds (OBS-008):** on the reference Mac, use the
+  same clean Observable build, model store, and pinned 512² BF16 Klein pear
+  request (4 steps, seed 42) in every arm. Compare idle MCP and active MCP
+  independently with a no-MCP control using ABBA blocks, one cold request
+  and five timed warm public CLI requests per fresh daemon per block.
+  Active MCP must stay within +3% of pooled warm median wall time and +2%
+  of pooled daemon lifetime peak physical footprint. Idle signed deltas
+  must stay within ±2% warm time (the observed paired time noise floor)
+  and ±2% footprint (the measurement budget). Active querying continuously
+  reads the most recent committed Engine result and stage measurements
+  at 10 query cycles per second or as fast as the server responds if
+  slower. Report observed query counts/rate and include the shared lock,
+  build identities and output digests in the receipts. Use the paired
+  Benchmark exports as read-only compatibility inputs. The same-binary
+  MCP overhead arms use an Engine-owned external CLI harness because
+  this session is isolated from Benchmark.
+- **Stop:** any numerical or PNG change, non-additive public contract
+  change, or overhead above a predeclared threshold sets `needs-user`.
 - **Outcome:** a separately launched, read-only local MCP process that exposes Engine
   evidence and authorized external bundles.
 - **Do:** pinned MCP protocol revision (REF-16); list/inspect runs, stages and metrics
