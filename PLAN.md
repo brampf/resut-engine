@@ -18,9 +18,9 @@ Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
 G7 is closed.
 
-**Next action:** The user decides how to proceed with G8b after the bounded
-investigation. The complete reference Mac matrix exceeded frozen schema 6
-8-bit bars on four fixtures. 8-bit remains unavailable. G8c is pending.
+**Next action:** G8b production implementation and schema 7 replay are in
+progress. The user approved amending the 57 exceeded 8-bit ceilings.
+8-bit remains unavailable in the baseline build. G8c is pending.
 
 ## How milestones run
 
@@ -470,7 +470,7 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b needs-user (stopped at the frozen numerical gate), G8c todo · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
+- **Status:** G8b in-progress, G8c todo · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
@@ -510,10 +510,17 @@ G3a acceptance for both models (open item 4).
   conditioning reduced two of the three first-step excesses below their
   free-running ceilings. Cosine distance increased. The R3 BF16 caption
   is outside the permitted handoff. No profile defect was observed.
-- **Disposition:** schema 6 remains frozen and 8-bit stays unavailable.
-  The new PNG pairs await blind review. Store conversion, daemon
-  integration, serving PNG regression, resource measurements and
-  Benchmark acceptance remain pending.
+- **Investigation review:** accepted. All six BF16 and 8-bit image pairs
+  passed R3 steps 2 and 3 in blind review and were practically
+  indistinguishable. Both Z-Image pitcher images show soft window light
+  in place of clearly sunlit window light. The BF16 control shares
+  this model trait.
+- **User decision (2026-12-14, “Amend exceeded bars”):** amend exactly the
+  57 exceeded ceilings to 1.25 times the measured Engine values, rounded
+  upward to four significant figures. These schema 7 ceilings are
+  regression guards for the Engine's 8-bit representation. All other
+  schema 6 values, diagnostic designations and the R3 image protocol
+  retain their freeze.
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).

@@ -241,7 +241,7 @@ fn g3a_reference_acceptance() {
     let frozen: toml::Value =
         toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
     assert_eq!(frozen["status"].as_str(), Some("frozen"));
-    assert_eq!(frozen["schema_version"].as_integer(), Some(6));
+    assert_eq!(frozen["schema_version"].as_integer(), Some(7));
     let floor = frozen["channel_norm_floor"].as_float().unwrap();
     let teacher_bars = frozen["teacher_forced"][MODEL].as_table().unwrap();
     let teacher_spec = &fixture["teacher_forced"];
