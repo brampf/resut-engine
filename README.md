@@ -142,6 +142,67 @@ External harnesses can export revision 2 evidence bundles with their own
 producer identity. Both revisions have downloadable schemas and fixture
 instances in the [public schema documentation](schemas/README.md#external-evidence).
 
+## Read-only MCP evidence
+
+Build the standalone stdio server with
+`cargo build --locked --release -p resut-mcp`. It supports MCP
+2025-11-25 and runs independently of the daemon. A client starts it as
+a subprocess with an absolute executable path and explicit root aliases.
+There is no default root or automatic launch.
+
+To export a retained Engine job, run the following while its daemon is
+available. Choose a completed job ID from the CLI.
+
+```sh
+resut_job_id=JOB_ID_FROM_CLI
+resut_evidence="$PWD/build/reviewer-engine-evidence"
+(
+  set -eu
+  umask 077
+  mkdir -p "$resut_evidence/$resut_job_id"
+  resut job status "$resut_job_id" --json > "$resut_evidence/$resut_job_id/.job.json"
+  mv "$resut_evidence/$resut_job_id/.job.json" "$resut_evidence/$resut_job_id/job.json"
+)
+```
+
+Set your MCP client's stdio command and arguments to the expanded values
+in this invocation. The Engine daemon can be stopped. For the G7c
+review, `build/g7c-accept/kill/evidence` also contains the retained
+Engine snapshot from the lifecycle check.
+
+```sh
+"$PWD/build/target/release/resut-mcp" \
+  --engine-root engine "$resut_evidence" \
+  --bundle-root g8a-klein "$PWD/build/g7c-external/g8a-klein" \
+  --bundle-root g8a-z-image "$PWD/build/g7c-external/g8a-z-image" \
+  --bundle-root g7b-klein-minimal "$PWD/build/g7c-external/g7b-klein-minimal"
+```
+
+Use `--bundle ALIAS ABSOLUTE_DIR` to authorize an individual directory
+containing `bundle.json`. Use private roots for Engine snapshots and
+authorize only evidence you intend to disclose. MCP returns measurement
+and provenance metadata. Prompts, compiler flags and file contents are
+withheld. Artifact metadata from external bundles is returned after
+checking its length and SHA-256.
+
+To perform the MCP-006 reviewer exercise, use `list_runs` to find
+trials in the three Benchmark roots. Continue with `next_cursor` until
+it is null. Use each `root` and `entry` with `inspect_run` to group
+trials by run, suite revision and producer build commit. Compare
+`daemon_physical_footprint`, `mlx_peak_bytes` and
+`mlx_model_load_peak_bytes` with `list_metrics`, including each
+measurement's source, aggregation and availability. Use `list_stages`
+and `list_artifacts` to check recorded stage coverage, image dimensions
+and digests. Relate the G8a Klein and Z-Image results to the G7b Klein
+control. Cite run and trial IDs, identify plausible explanations and
+choose a follow-up that tests one of them using the recorded settings.
+The bundle revisions record the suite, model and environment, with no
+standard field for the full request, cohort labels or trial order.
+Record these gaps in the exercise. The separate Engine snapshot shows
+the level of detail available for a locally reproduced workload.
+
+[Protocol and evidence access decision](docs/adr/0018-read-only-mcp.md).
+
 ## Offline model store
 
 Build the CLI with `cargo build --locked --release -p resut` after loading

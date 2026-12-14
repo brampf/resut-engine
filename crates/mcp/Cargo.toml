@@ -1,0 +1,15 @@
+[package]
+name = "resut-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+resut-contracts = { path = "../contracts" }
+rustix = { version = "1.1", features = ["fs", "process"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
