@@ -13,8 +13,9 @@ use sha2::{Digest, Sha256 as Hasher};
 
 use crate::{
     Failure, Result,
-    catalog::Asset,
+    catalog::{Asset, Bundle},
     files::{Deadline, asset_error},
+    q8,
 };
 
 const HEADER_LIMIT: u64 = 1024 * 1024;
@@ -28,6 +29,8 @@ enum StoredDType {
     F32,
     #[serde(rename = "I64")]
     I64,
+    #[serde(rename = "U32")]
+    U32,
 }
 
 impl StoredDType {
@@ -36,6 +39,7 @@ impl StoredDType {
             Self::Bf16 => 2,
             Self::F32 => 4,
             Self::I64 => 8,
+            Self::U32 => 4,
         }
     }
 
@@ -44,6 +48,7 @@ impl StoredDType {
             Self::Bf16 => DType::Bf16,
             Self::F32 => DType::F32,
             Self::I64 => DType::I64,
+            Self::U32 => DType::U32,
         }
     }
 }
@@ -188,6 +193,10 @@ impl Header {
     }
 
     fn converted_json(&self) -> Vec<u8> {
+        self.output_json(|_| false)
+    }
+
+    fn output_json(&self, packed: impl Fn(&str) -> bool) -> Vec<u8> {
         #[derive(Serialize)]
         #[serde(untagged)]
         enum Entry<'a> {
@@ -199,6 +208,30 @@ impl Header {
         let mut entries = BTreeMap::new();
         let mut casts = BTreeMap::new();
         for tensor in self.tensors.iter().filter(|tensor| tensor.active) {
+            if packed(&tensor.name) {
+                let [rows, width] = tensor.header.shape.as_slice() else {
+                    unreachable!("only matrices are packed");
+                };
+                for part in q8::parts(&tensor.name, *rows, *width) {
+                    let dtype = if part.dtype == DType::U32 {
+                        StoredDType::U32
+                    } else {
+                        StoredDType::Bf16
+                    };
+                    let shape: Vec<_> = part.shape.iter().map(|n| n.get()).collect();
+                    let end = offset + shape.iter().product::<u64>() * dtype.bytes();
+                    entries.insert(
+                        part.name.as_str().to_owned(),
+                        Entry::Tensor(TensorHeader {
+                            dtype,
+                            shape,
+                            data_offsets: [offset, end],
+                        }),
+                    );
+                    offset = end;
+                }
+                continue;
+            }
             let dtype = if tensor.cast_to_bf16 {
                 casts.insert(tensor.name.as_str(), "F32->BF16");
                 StoredDType::Bf16
@@ -207,7 +240,7 @@ impl Header {
             };
             let end = offset + tensor.bytes() / tensor.header.dtype.bytes() * dtype.bytes();
             entries.insert(
-                tensor.name.as_str(),
+                tensor.name.clone(),
                 Entry::Tensor(TensorHeader {
                     dtype,
                     shape: tensor.header.shape.clone(),
@@ -217,7 +250,7 @@ impl Header {
             offset = end;
         }
         if !casts.is_empty() {
-            entries.insert("__metadata__", Entry::Metadata(casts));
+            entries.insert("__metadata__".into(), Entry::Metadata(casts));
         }
         let mut json = serde_json::to_vec(&entries).expect("tensor header is serializable");
         let aligned = (8 + json.len()).next_multiple_of(64);
@@ -342,11 +375,16 @@ pub(crate) fn convert(
     output: &File,
     asset: &Asset,
     deadline: Deadline,
+    quantize: Option<(&Bundle, q8::Packer)>,
 ) -> Result<(u64, Sha256)> {
     require_size(input, &asset.path, asset.bytes)?;
     let mut input = HashReader::new(input);
     let header = Header::read(&mut input, asset.bytes, asset, false)?;
-    let json = header.converted_json();
+    let packed = |name: &str| {
+        asset.role == resut_contracts::ComponentRole::Transformer
+            && quantize.is_some_and(|(bundle, _)| q8::selected(bundle, &asset.tensors[name].tensor))
+    };
+    let json = header.output_json(packed);
 
     let mut output = HashWriter {
         file: output,
@@ -357,6 +395,42 @@ pub(crate) fn convert(
     write(&mut output, &json, &asset.path)?;
     let mut buffer = vec![0; BUFFER_BYTES];
     for tensor in &header.tensors {
+        if tensor.active && packed(&tensor.name) {
+            let mut matrix = Vec::new();
+            transfer(
+                &mut input,
+                &mut matrix,
+                tensor.bytes(),
+                &asset.path,
+                deadline,
+                &mut buffer,
+                tensor.cast_to_bf16,
+            )?;
+            let [rows, width] = tensor.header.shape.as_slice() else {
+                unreachable!("only matrices are packed");
+            };
+            let (_, packer) = quantize.expect("packing callback");
+            let parts = packer(&matrix, [*rows as i32, *width as i32]).map_err(|error| {
+                Failure::new(
+                    resut_contracts::ErrorCode::ExecutionFailed,
+                    format!("{}: tensor {}: {error}", asset.path, tensor.name),
+                )
+            })?;
+            for (bytes, expected) in
+                parts
+                    .iter()
+                    .zip([rows * width, rows * width / 32, rows * width / 32])
+            {
+                if bytes.len() as u64 != expected {
+                    return Err(Failure::integrity(
+                        &asset.path,
+                        format!("tensor {}: wrong packed payload size", tensor.name),
+                    ));
+                }
+                write(&mut output, bytes, &asset.path)?;
+            }
+            continue;
+        }
         let mut sink = io::sink();
         let writer: &mut dyn Write = if tensor.active {
             &mut output
@@ -529,7 +603,7 @@ impl Write for HashWriter<'_> {
     }
 }
 
-fn finish_hash(digest: Hasher) -> Sha256 {
+pub(crate) fn finish_hash(digest: Hasher) -> Sha256 {
     use std::fmt::Write as _;
     let mut hex = String::with_capacity(64);
     for byte in digest.finalize() {

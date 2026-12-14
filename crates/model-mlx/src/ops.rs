@@ -4,15 +4,36 @@ use mlx_rs::{Array, Device, Dtype, fast, nn, ops::concatenate, with_device};
 
 use crate::{Result, invalid};
 
-pub struct Weights(HashMap<String, Array>);
+pub struct Weights {
+    dense: HashMap<String, Array>,
+    packed: HashMap<String, crate::q8::Packed>,
+}
 
 impl Weights {
     pub fn from_named_arrays(tensors: HashMap<String, Array>) -> Self {
-        Self(tensors)
+        Self {
+            dense: tensors,
+            packed: HashMap::new(),
+        }
     }
 
     pub fn load(root: &Path, assets: &[&str], roles: &str, dtype: Dtype) -> Result<Self> {
-        let mut weights = HashMap::new();
+        Self::load_shards(root, assets, roles, dtype, false)
+    }
+
+    pub fn load_q8(root: &Path, assets: &[&str], roles: &str) -> Result<Self> {
+        Self::load_shards(root, assets, roles, Dtype::Bfloat16, true)
+    }
+
+    fn load_shards(
+        root: &Path,
+        assets: &[&str],
+        roles: &str,
+        dtype: Dtype,
+        packed: bool,
+    ) -> Result<Self> {
+        let mut weights = Self::from_named_arrays(HashMap::new());
+
         for asset in assets {
             // MLX attaches lazy file reads to the selected stream. File loading
             // uses the CPU stream even when the caller selected Metal for math.
@@ -27,34 +48,66 @@ impl Weights {
                     .split('×')
                     .map(str::parse)
                     .collect::<std::result::Result<_, _>>()?;
+                if packed
+                    && let Some(coefficient) =
+                        crate::q8::Packed::from_shard(&tensors, name, &shape)?
+                {
+                    if weights
+                        .packed
+                        .insert(name.to_owned(), coefficient)
+                        .is_some()
+                    {
+                        return Err(invalid(format!("duplicate packed coefficient {name}")));
+                    }
+                    continue;
+                }
                 let tensor = tensors
                     .get(name)
                     .ok_or_else(|| invalid(format!("missing {asset}:{name}")))?;
                 check(tensor, &shape, dtype, name)?;
-                if weights.insert(name.to_owned(), tensor.clone()).is_some() {
+                if weights
+                    .dense
+                    .insert(name.to_owned(), tensor.clone())
+                    .is_some()
+                {
                     return Err(invalid(format!("duplicate coefficient {name}")));
                 }
             }
         }
-        Ok(Self(weights))
+        if packed && weights.packed.is_empty() {
+            return Err(invalid("Q8 transformer contains no packed coefficients"));
+        }
+        Ok(weights)
     }
 
     pub fn materialize(&self, checkpoint: &mut impl FnMut() -> Result<()>) -> Result<()> {
-        for tensor in self.0.values() {
+        for tensor in self.dense.values() {
             checkpoint()?;
             tensor.eval()?;
+        }
+        for matrix in self.packed.values() {
+            checkpoint()?;
+            matrix.materialize()?;
         }
         Ok(())
     }
 
     pub fn get(&self, name: &str) -> Result<&Array> {
-        self.0
+        self.dense
             .get(name)
             .ok_or_else(|| invalid(format!("missing coefficient {name}")))
     }
 
     pub fn linear(&self, input: &Array, name: &str) -> Result<Array> {
-        Ok(input.matmul(self.get(&format!("{name}.weight"))?.transpose()?)?)
+        let weight = format!("{name}.weight");
+        match self.packed.get(&weight) {
+            Some(matrix) => matrix.apply(input),
+            None => Ok(input.matmul(self.get(&weight)?.transpose()?)?),
+        }
+    }
+
+    pub fn is_packed_q8(&self, name: &str) -> bool {
+        self.packed.contains_key(&format!("{name}.weight"))
     }
 
     pub fn affine(&self, input: &Array, name: &str) -> Result<Array> {

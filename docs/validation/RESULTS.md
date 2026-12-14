@@ -1,5 +1,507 @@
 # Verification results
 
+## G8b — Production 8-bit quantization
+
+The user approved “Amend exceeded bars” on 2026-12-14. Commit
+`69fb176` records schema 7 and amends only the 57 exceeded 8-bit
+ceilings. The test checks the amendment against the archived
+measurements and verifies the unchanged entries against R3. Comparing
+the BF16 portions of schemas 6 and 7 confirmed byte equality apart
+from the schema version and added decision comment. These ceilings are
+regression guards for the Engine's packed representation.
+
+The candidate uses one verified conversion per model revision per
+store root. The CLI writes the packed representation in a separate
+store and the daemon exposes the explicit installed profile. The
+admission plan charges the installed shards' exact logical bytes.
+[Conversion, serving and verification details](../adr/0019-8-bit-qualification.md).
+
+| Model | BF16 converted bytes | 8-bit converted bytes | BF16 total store bytes | 8-bit total store bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Klein | 14,078,577,094 | 10,628,134,086 | 30,058,708,839 | 26,608,265,831 |
+| Z-Image | 20,252,118,470 | 14,494,015,110 | 53,100,424,003 | 47,342,320,643 |
+
+Store sizes sum verified assets and exclude manifest and directory
+overhead. APFS clones can share original blocks. The converted payload
+saving was 24.5% for Klein and 28.4% for Z-Image.
+
+### Numerical and serving checks
+
+The reference M5 Pro ran the GPU suite under `lockf -k "$RESUT_GPU_LOCK"`.
+Both independent BF16 G3a tests passed. Their 573 ledger rows
+matched the previous replay byte for byte
+(SHA-256 `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d`).
+
+The release paired model suite passed all 510 schema 7 comparisons
+across the six fixtures, using the production loader and fully verified
+store. All 750 observed metric values were identical to the investigation
+probe. The R3 step 1 test decoded and checked all 12 RGB8 images against
+their normalized tensors. All 12 image hashes matched the previously
+reviewed pairs. All pairs passed R3 steps 2 and 3 in blind review.
+Both Z-Image pitcher images showed soft window light.
+The local production image bytes and per-stage ledger are in ignored
+`build/g8b-production-images/` and `build/g8b-production/gpu-q8-models.log`.
+
+The release public daemon suite passed all six tests, including
+reference PNG regression, both opt-in 2048² BF16 loads, 8-bit generation
+and repeatability for both models, precision mismatch rejection and
+admission refusal. The BF16 serving PNG SHA-256 digests at 256² matched
+the prior release tests.
+
+| Model | BF16 CLI PNG SHA-256 at 256² |
+| --- | --- |
+| Klein | `03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097` |
+| Z-Image | `288d8b89411af7fbe2e81a3ded4ffda7ed6f5b00ee8360012c4fe05e15a6f3d5` |
+
+With the default reference Mac budget and an empty daemon epoch,
+capabilities reported a largest admissible square of 1888 → 1984
+for Klein and 1680 → 1856 for Z-Image when switching from BF16 to
+8-bit. The static model maximum remains 2048. The 8-bit CLI test also
+generated both models under an explicit 20 GiB budget and refused
+oversize jobs before admission.
+
+### Same-build daemon measurements
+
+The clean Standard binary pair from `fb8b7cd` ran both modes at
+512×512 through the public CLI and daemon. Four fresh daemon epochs
+each ran one model-cold job and five resident jobs. The cold wall
+time includes store verification and weight loading. Warm time is the
+median of the five resident CLI runs. The daemon footprint is Darwin's
+lifetime high-water mark over each epoch. MLX peaks are allocator
+high-water counters, reported here for the cold job and the largest
+resident job. The admission column gives the estimate for the workload.
+Each mode reproduced its own PNG across all six trials. Both BF16
+512² digests also matched the retained G8a serving results.
+
+| Workload | Mode | Cold (s) | Warm median (s) | Daemon peak bytes | MLX cold / warm peak bytes | Estimated peak bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Klein, 4 steps | BF16 | 14.76 | 2.88 | 9815284648 | 16464968982 / 16464968982 | 18181654982 |
+| Klein, 4 steps | 8-bit | 13.45 | 3.17 | 6353850808 | 13014498582 / 13014498582 | 14731211974 |
+| Z-Image, 9 steps | BF16 | 25.68 | 6.83 | 22202334496 | 22628068758 / 22628068758 | 25423695302 |
+| Z-Image, 9 steps | 8-bit | 24.46 | 7.46 | 16453102848 | 16874335638 / 16874335638 | 19665591942 |
+
+Both 8-bit profiles met the lower-store-size and lower-daemon-footprint
+targets. Klein's footprint fell by 35.3% and its MLX peak by 21.0%.
+Z-Image's footprint fell by 25.9% and its MLX peak by 25.4%. Cold
+time fell by 8.9% and 4.8% respectively. Warm median time rose by
+10.1% for Klein and 9.2% for Z-Image, beyond the declared 2% noise
+floor. Each measured peak was below its admission estimate.
+
+These are sequential Engine measurements on the reference Mac.
+The independent reviewer owns the formal Benchmark ABBA comparison
+against main and the comparison against the MFLUX 8-bit mode. The clean
+Standard pairs for baseline `cdf3a94` and candidate `fb8b7cd` are
+under `build/g8b-baseline-bin/` and `build/g8b-candidate-bin/`.
+[Client selection and build commands](../../README.md#8-bit-conversion-and-generation).
+
+### Verification tiers
+
+- Pure tier passed formatting, both all-target Clippy variants and
+  all 56 workspace tests. Store tests checked the packed tensor layout,
+  conversion retry and mismatched, corrupt and missing quantized data.
+  Published contract schemas were byte-identical.
+- Reference Mac GPU tier passed every README opt-in command, including
+  synthetic Metal and affine probes, both BF16 G3a suites, both release
+  8-bit comparisons, the Z-Image library and TF32-disabled FP32 witness
+  checks, and all six release daemon checks.
+- Validation covers the pinned checkpoints and three reference prompts
+  per model. The daemon advertises the installed precision for each
+  model and uses the configured store for its serving epoch. Paired
+  Benchmark speed and footprint verdicts remain pending independent review.
+
+## G8b — 8-bit qualification stopped
+
+The user froze the R3 8-bit ceilings on 2026-12-14. Commit
+`0dd7339` records all 78 ceiling and diagnostic entries in schema 6.
+The pure transcription test and the reviewer confirmed the exact decimal
+spellings and the unchanged BF16 values. The reviewer confirmed the
+original stop at Klein boat and reported that both the Klein pear and
+boat image pairs were practically indistinguishable in a blind review.
+All four images passed R3 steps 2 and 3.
+
+On 2026-12-14 the user approved a bounded investigation. The original
+and extended probes ran on the reference M5 Pro, 64 GiB, macOS 27.2.1,
+with Rust 1.99.1 and the Engine's pinned MLX 0.32.2 via mlx-rs 0.34.0.
+All Metal and model commands used `lockf -k "$RESUT_GPU_LOCK"`.
+The [original probe](../../drafts/g8b/README.md) is in Git. The
+investigation diff, commands and raw receipts are under ignored
+`build/g8b-investigation/`.
+
+### Full paired matrix
+
+Both independent BF16 G3a suites from the original run passed. Their
+573 ledger rows, including 555 gated values, matched the G7c ledger
+byte for byte. The extended probe used the same BF16 and 8-bit
+execution paths and paired each case with the same prompt, geometry,
+schedule and verified noise. The fixed comparisons fed both modes the
+same recorded G3a BF16 stage inputs. The packed selection matched the
+R3 totals for both models, 100 matrices and 3,680,501,760 weights for
+Klein, and 270 matrices and 6,142,033,920 weights for Z-Image.
+
+The complete matrix has 750 observations, including 510 gating
+comparisons. It contains 57 exceedances across four fixtures, 53
+free-running and four fixed-input. Text was exact in both comparisons.
+Fixed scheduler and VAE outputs were exact. Z-Image's last Euler update
+preserved the input bit for bit in both modes. Stage 08 denoiser output,
+final normalized RGB and extra solver steps were recorded as diagnostics
+where schema 6 supplies no ceiling.
+
+| Model | Fixture | Free exceedances | Fixed exceedances | Largest observed / ceiling |
+| --- | --- | ---: | ---: | --- |
+| Klein | pear | 0 | 0 | Pass |
+| Klein | boat | 28 | 0 | 3.3265×, free `denoiser_02` cosine distance |
+| Klein | pitcher | 21 | 3 | 1.8980×, free `vae_decode` cosine distance |
+| Z-Image | pear | 4 | 0 | 1.4202×, free `scheduler_00` maximum absolute error |
+| Z-Image | boat | 0 | 0 | Pass |
+| Z-Image | pitcher | 0 | 1 | 1.3098×, fixed `denoiser_04` maximum absolute error |
+
+### Free-running propagation
+
+Each sequence is maximum channel-relative L₂ at every step in order.
+The effective denoiser error grew by 2.70×, 5.02× and 3.38× for
+Klein pear, boat and pitcher, respectively. It grew by 5.19×, 7.09×
+and 6.84× for Z-Image pear, boat and pitcher through step 07. The last
+Z-Image evaluation is shown in parentheses because its update has zero
+weight.
+
+| Model | Fixture | Denoiser | Scheduler |
+| --- | --- | --- | --- |
+| Klein | pear | 0.01925 → 0.04780 → 0.05095 → 0.05194 | 0.00282 → 0.00714 → 0.02079 → 0.06066 |
+| Klein | boat | 0.02577 → 0.05476 → 0.09669 → 0.12946 | 0.00256 → 0.00608 → 0.02442 → 0.13192 |
+| Klein | pitcher | 0.07925 → 0.18837 → 0.24141 → 0.26769 | 0.00401 → 0.01369 → 0.05628 → 0.30344 |
+| Z-Image | pear | 0.05886 → 0.14181 → 0.18358 → 0.20790 → 0.20710 → 0.21567 → 0.24134 → 0.30548 (0.83033) | 0.00677 → 0.02241 → 0.04393 → 0.06664 → 0.09243 → 0.12297 → 0.19423 → 0.33651 → 0.33651 |
+| Z-Image | boat | 0.03882 → 0.07399 → 0.11593 → 0.12530 → 0.14486 → 0.18439 → 0.20598 → 0.27529 (0.67474) | 0.00354 → 0.00631 → 0.01242 → 0.02357 → 0.04425 → 0.08008 → 0.14852 → 0.26128 → 0.26128 |
+| Z-Image | pitcher | 0.03126 → 0.10137 → 0.13544 → 0.13728 → 0.14378 → 0.15259 → 0.16246 → 0.21369 (0.49402) | 0.00324 → 0.00792 → 0.01697 → 0.03079 → 0.05101 → 0.08585 → 0.13793 → 0.18859 → 0.18859 |
+
+For Klein boat, fixed-input denoiser step 02 reached 0.02788 by the
+same measure, versus 0.09669 free-running. At step 03 it reached
+0.03013 fixed and 0.12946 free. The divergence grows when each mode
+feeds its own earlier scheduler state forward.
+
+### Klein boat first-step localization
+
+The Engine BF16 and 8-bit runs had identical initial latent and text
+conditioning, timestep and positions. The first-step comparison reproduced
+the three free-running exceedances: cosine distance 9.50265e-5
+versus 7.882e-5, maximum channel-relative L₂ 0.0257745 versus
+0.02412 and p99 0.0256523 versus 0.02289.
+
+With the latent, time, positions and denoiser held fixed, the recorded G3a
+caption in place of the Engine caption lowered the paired maximum
+channel-relative L₂ from 0.0257745 to 0.0226528 and p99 from 0.0256523
+to 0.0224358. Both fell under the free-running ceilings. Cosine distance
+rose from 9.50265e-5 to 1.20298e-4. The BF16 output's maximum
+channel-relative L₂ versus the archived G3a output fell from
+0.0490243 to 0.0108804 with that caption substitution. The Engine
+caption itself differed from G3a by 0.175976 maximum channel-relative
+L₂. The intervention shows that conditioning changes both the BF16
+response and its sensitivity to quantization.
+
+The representation passed two independent checks. The host audit decoded
+little-endian U32 lanes with `s·q + β` over 1,658,880 sampled weights,
+using the first, middle and last output rows of every matrix. Weight
+RMSE against BF16 was 0.000181983, versus 0.0354040 with reversed lanes.
+Across 900 dot products on captured BF16 activations, FP64 dots on
+BF16-rounded reconstructed weights matched all 900 native BF16 results
+after final rounding. Dots on the unrounded affine weights differed
+from native outputs by 0.00666853 RMSE, and dots on the original BF16
+weights differed by 0.0217263 RMSE. These samples characterize the
+observed rounding and accumulation behavior for the tested inputs.
+
+For the version check, the public MLX 0.32.5 binary repacked the same
+source matrices on Metal. All 920,125,440 packed U32 words and
+57,507,840 values in each BF16 metadata array matched MLX 0.32.2
+bit for bit. Using the Engine's captured activations and packed
+matrices, all 651,755,520 BF16 output words matched on the 100 linears
+in boat's first denoiser evaluation. The evaluation output also matched
+the unaudited run. [MLX binary](https://pypi.org/project/mlx/0.32.5/),
+[Metal binary](https://pypi.org/project/mlx-metal/0.32.5/).
+
+This rules out conversion bytes and a packed-kernel version difference
+as explanations on the captured first-step activations. It supports
+conditioning and other BF16 stack differences as the source of the
+different sensitivity. The R3 summary reports drift between its BF16
+stack and G3a, but the permitted handoff does not include the R3 BF16
+caption or the R3 layer input tensors. The G3a caption swap explains
+the direction of two channel metrics and leaves the cosine excess.
+The exact R3 caption effect and the remaining stack contribution
+therefore remain unresolved. The probe found no deviation from the
+specified 8-bit profile.
+
+### Reproducibility and blind review
+
+Klein boat and pitcher each ran twice in new processes that reloaded
+the BF16 models and regenerated the packed weights. For each fixture,
+both runs agreed on all 19 stage tensor digests per mode, the metrics
+and exceedances, and both PNG digests. The metrics and PNG digests
+also matched the full matrix. The tensor receipts fingerprint the
+contiguous FP32 widenings of the finite BF16 values and preserve their
+bit patterns, including signed zeros.
+
+All 12 images passed the R3 step 1 RGB8 decode and dimension tests.
+Decoded samples matched the rounding of the finite, normalized,
+nonconstant tensors. The [local blind index](../../build/g8b-blind-review/index.json)
+holds the randomized filenames, full SHA-256 digests, prompts and
+dimensions for all six pairs. The mode key is separate at
+`build/g8b-checks/image-key.json`. The eight added images await
+independent visual review.
+
+At the investigation stop, 8-bit stayed unavailable and schema 6
+was still frozen. No persistent quantized conversion or performance
+comparison was part of this investigation.
+
+### Complete exceedances and measurements
+
+| Model | Fixture | Comparison | Stage | Metric | Observed | Frozen ceiling | Observed / ceiling |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: |
+| Klein | boat | Free | denoiser_00 | cosine_distance | 9.50265284284102e-5 | 7.88200000000000e-5 | 1.2056× |
+| Klein | boat | Free | denoiser_00 | max_channel_relative_l2 | 2.57744884994813e-2 | 2.41200000000000e-2 | 1.0686× |
+| Klein | boat | Free | denoiser_00 | p99_channel_relative_l2 | 2.56523472512257e-2 | 2.28900000000000e-2 | 1.1207× |
+| Klein | boat | Free | denoiser_02 | max_absolute | 1.06640625000000e0 | 3.77900000000000e-1 | 2.8219× |
+| Klein | boat | Free | denoiser_02 | rmse | 6.17902358545788e-2 | 3.79800000000000e-2 | 1.6269× |
+| Klein | boat | Free | denoiser_02 | cosine_distance | 1.47695361212163e-3 | 4.44000000000000e-4 | 3.3265× |
+| Klein | boat | Free | denoiser_02 | max_channel_relative_l2 | 9.66942419210514e-2 | 4.83400000000000e-2 | 2.0003× |
+| Klein | boat | Free | denoiser_02 | p99_channel_relative_l2 | 8.49967391345691e-2 | 4.67300000000000e-2 | 1.8189× |
+| Klein | boat | Free | denoiser_03 | max_absolute | 9.29687500000000e-1 | 9.13100000000000e-1 | 1.0182× |
+| Klein | boat | Free | denoiser_03 | rmse | 8.02049008567529e-2 | 5.65600000000000e-2 | 1.4180× |
+| Klein | boat | Free | denoiser_03 | cosine_distance | 2.39265859291993e-3 | 9.48500000000000e-4 | 2.5226× |
+| Klein | boat | Free | denoiser_03 | max_channel_relative_l2 | 1.29464152517424e-1 | 8.92100000000000e-2 | 1.4512× |
+| Klein | boat | Free | denoiser_03 | p99_channel_relative_l2 | 1.16768580861793e-1 | 8.40000000000000e-2 | 1.3901× |
+| Klein | boat | Free | scheduler_02 | max_absolute | 1.91406250000000e-1 | 7.32500000000000e-2 | 2.6131× |
+| Klein | boat | Free | scheduler_02 | rmse | 1.25392837638977e-2 | 8.30700000000000e-3 | 1.5095× |
+| Klein | boat | Free | scheduler_02 | cosine_distance | 1.22001718671827e-4 | 4.28300000000000e-5 | 2.8485× |
+| Klein | boat | Free | scheduler_02 | max_channel_relative_l2 | 2.44202811855398e-2 | 1.37400000000000e-2 | 1.7773× |
+| Klein | boat | Free | scheduler_02 | p99_channel_relative_l2 | 2.39435285909429e-2 | 1.34000000000000e-2 | 1.7868× |
+| Klein | boat | Free | scheduler_03 | max_absolute | 7.92968750000000e-1 | 7.22700000000000e-1 | 1.0972× |
+| Klein | boat | Free | scheduler_03 | rmse | 6.46319435965250e-2 | 4.40000000000000e-2 | 1.4689× |
+| Klein | boat | Free | scheduler_03 | cosine_distance | 2.57334887831162e-3 | 9.53600000000000e-4 | 2.6986× |
+| Klein | boat | Free | scheduler_03 | max_channel_relative_l2 | 1.31919011061862e-1 | 8.33600000000000e-2 | 1.5825× |
+| Klein | boat | Free | scheduler_03 | p99_channel_relative_l2 | 1.21722621254728e-1 | 7.82600000000000e-2 | 1.5554× |
+| Klein | boat | Free | vae_decode | max_absolute | 4.04296875000000e-1 | 3.03400000000000e-1 | 1.3326× |
+| Klein | boat | Free | vae_decode | rmse | 1.41167499344470e-2 | 1.05600000000000e-2 | 1.3368× |
+| Klein | boat | Free | vae_decode | cosine_distance | 4.80031291011485e-4 | 2.21500000000000e-4 | 2.1672× |
+| Klein | boat | Free | vae_decode | max_channel_relative_l2 | 3.65195194494590e-2 | 2.73000000000000e-2 | 1.3377× |
+| Klein | boat | Free | vae_decode | p99_channel_relative_l2 | 3.64103476875429e-2 | 2.72100000000000e-2 | 1.3381× |
+| Klein | pitcher | Free | denoiser_02 | max_absolute | 4.71093750000000e0 | 3.81900000000000e0 | 1.2336× |
+| Klein | pitcher | Free | denoiser_02 | rmse | 2.06596240971854e-1 | 2.02600000000000e-1 | 1.0197× |
+| Klein | pitcher | Free | denoiser_02 | cosine_distance | 1.69607879583819e-2 | 1.30500000000000e-2 | 1.2997× |
+| Klein | pitcher | Free | denoiser_03 | rmse | 2.43570297215023e-1 | 2.32900000000000e-1 | 1.0458× |
+| Klein | pitcher | Free | denoiser_03 | cosine_distance | 2.24318897160555e-2 | 1.64100000000000e-2 | 1.3670× |
+| Klein | pitcher | Free | denoiser_03 | max_channel_relative_l2 | 2.67691162006324e-1 | 2.66900000000000e-1 | 1.0030× |
+| Klein | pitcher | Free | denoiser_03 | p99_channel_relative_l2 | 2.63396078336411e-1 | 2.58100000000000e-1 | 1.0205× |
+| Klein | pitcher | Free | scheduler_02 | max_absolute | 7.81250000000000e-1 | 6.91000000000000e-1 | 1.1306× |
+| Klein | pitcher | Free | scheduler_02 | rmse | 3.39661913090236e-2 | 3.26700000000000e-2 | 1.0397× |
+| Klein | pitcher | Free | scheduler_02 | cosine_distance | 7.88761175898989e-4 | 5.83600000000000e-4 | 1.3515× |
+| Klein | pitcher | Free | scheduler_02 | max_channel_relative_l2 | 5.62819392978531e-2 | 5.21400000000000e-2 | 1.0794× |
+| Klein | pitcher | Free | scheduler_02 | p99_channel_relative_l2 | 5.54401062284342e-2 | 5.11100000000000e-2 | 1.0847× |
+| Klein | pitcher | Free | scheduler_03 | max_absolute | 4.26562500000000e0 | 4.18300000000000e0 | 1.0198× |
+| Klein | pitcher | Free | scheduler_03 | rmse | 2.11927210187579e-1 | 1.99900000000000e-1 | 1.0602× |
+| Klein | pitcher | Free | scheduler_03 | cosine_distance | 2.35045682995115e-2 | 1.66400000000000e-2 | 1.4125× |
+| Klein | pitcher | Free | scheduler_03 | max_channel_relative_l2 | 3.03443048264974e-1 | 2.60300000000000e-1 | 1.1657× |
+| Klein | pitcher | Free | scheduler_03 | p99_channel_relative_l2 | 2.96497985149755e-1 | 2.57700000000000e-1 | 1.1506× |
+| Klein | pitcher | Free | vae_decode | rmse | 6.96217651488829e-2 | 5.69000000000000e-2 | 1.2236× |
+| Klein | pitcher | Free | vae_decode | cosine_distance | 5.85161576413185e-3 | 3.08300000000000e-3 | 1.8980× |
+| Klein | pitcher | Free | vae_decode | max_channel_relative_l2 | 1.21926724105202e-1 | 8.89700000000000e-2 | 1.3704× |
+| Klein | pitcher | Free | vae_decode | p99_channel_relative_l2 | 1.21624169607036e-1 | 8.89500000000000e-2 | 1.3673× |
+| Klein | pitcher | Fixed | denoiser_00 | cosine_distance | 2.37795293777254e-3 | 1.91700000000000e-3 | 1.2405× |
+| Klein | pitcher | Fixed | denoiser_00 | max_channel_relative_l2 | 1.09487320882890e-1 | 9.99200000000000e-2 | 1.0957× |
+| Klein | pitcher | Fixed | denoiser_00 | p99_channel_relative_l2 | 1.06025750856450e-1 | 9.93500000000000e-2 | 1.0672× |
+| Z-Image | pear | Free | denoiser_00 | max_absolute | 9.72656250000000e-1 | 6.84900000000000e-1 | 1.4201× |
+| Z-Image | pear | Free | denoiser_00 | cosine_distance | 8.83914722013213e-4 | 8.80700000000000e-4 | 1.0037× |
+| Z-Image | pear | Free | scheduler_00 | max_absolute | 4.42116856575012e-2 | 3.11300000000000e-2 | 1.4202× |
+| Z-Image | pear | Free | scheduler_00 | cosine_distance | 6.46445534668860e-6 | 6.43600000000000e-6 | 1.0044× |
+| Z-Image | pitcher | Fixed | denoiser_04 | max_absolute | 1.30468750000000e0 | 9.96100000000000e-1 | 1.3098× |
+
+<details>
+<summary>All 750 observed metric values</summary>
+
+Tuple order is maximum absolute error, RMSE, cosine distance, maximum
+channel-relative L₂ and p99 channel-relative L₂. The schema 6 file
+contains the frozen ceilings. Diagnostic rows include unsampled solver
+steps, Z-Image denoiser step 8 and final normalized RGB.
+
+**Klein, pear**
+
+| Comparison | Stage | Observed tuple |
+| --- | --- | --- |
+| Free | denoiser_00 | 2.03125000000000e-1 / 1.97539822590426e-2 / 8.27695609246781e-5 / 1.92510913534347e-2 / 1.81752315187252e-2 |
+| Free (diagnostic) | denoiser_01 | 0.39788818359375 / 0.03586941213733771 / 0.0004987483708663865 / 0.04780379051132987 / 0.04231024800765203 |
+| Free | denoiser_02 | 5.03906250000000e-1 / 4.17218165186220e-2 / 6.08285404117059e-4 / 5.09471856261176e-2 / 4.88346146751881e-2 |
+| Free | denoiser_03 | 6.48437500000000e-1 / 4.36571552100135e-2 / 6.65954771172816e-4 / 5.19381442042728e-2 / 5.08349919337583e-2 |
+| Free (diagnostic) | final_image | 0.40380859375 / 0.011579441953553194 / 0.00012138761584734592 / 0.01927208576419741 / 0.01917274144668714 |
+| Free | scheduler_00 | 1.56250000000000e-2 / 1.64157043183972e-3 / 1.48437948466196e-6 / 2.82222797370654e-3 / 2.48561446838533e-3 |
+| Free (diagnostic) | scheduler_01 | 0.033203125 / 0.0038038175725136655 / 8.991371561406503e-6 / 0.007138516365691019 / 0.006046640214174892 |
+| Free | scheduler_02 | 1.06445312500000e-1 / 9.36010464815863e-3 / 6.99367141269169e-5 / 2.07890855707844e-2 / 1.80887505767162e-2 |
+| Free | scheduler_03 | 5.35156250000000e-1 / 3.71339452441866e-2 / 8.09874438080893e-4 / 6.06562264085717e-2 / 5.93754011035177e-2 |
+| Free | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Free | vae_decode | 8.07617187500000e-1 / 2.31673810093207e-2 / 7.85486603141372e-4 / 4.42849497571052e-2 / 4.41465415698261e-2 |
+| Fixed | denoiser_00 | 2.03125000000000e-1 / 1.91408177058092e-2 / 7.73830956088961e-5 / 1.76590827281773e-2 / 1.67854850629888e-2 |
+| Fixed | denoiser_02 | 1.64062500000000e-1 / 1.64473678528734e-2 / 9.45318620115820e-5 / 1.95813558065206e-2 / 1.78259041648706e-2 |
+| Fixed | denoiser_03 | 4.76562500000000e-1 / 1.83652665600760e-2 / 1.18241725363455e-4 / 3.17595297278476e-2 / 2.62607743024448e-2 |
+| Fixed | scheduler_00 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_02 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_03 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | vae_decode | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+
+**Klein, boat**
+
+| Comparison | Stage | Observed tuple |
+| --- | --- | --- |
+| Free | denoiser_00 | 1.32812500000000e-1 / 1.88997954319041e-2 / 9.50265284284102e-5 / 2.57744884994813e-2 / 2.56523472512257e-2 |
+| Free (diagnostic) | denoiser_01 | 0.42578125 / 0.038493503222051535 / 0.0006376647133778945 / 0.05476366823773555 / 0.05302574387852947 |
+| Free | denoiser_02 | 1.06640625000000e0 / 6.17902358545788e-2 / 1.47695361212163e-3 / 9.66942419210514e-2 / 8.49967391345691e-2 |
+| Free | denoiser_03 | 9.29687500000000e-1 / 8.02049008567529e-2 / 2.39265859291993e-3 / 1.29464152517424e-1 / 1.16768580861793e-1 |
+| Free (diagnostic) | final_image | 0.2021484375 / 0.007051096605637526 / 6.9894332782372e-5 / 0.012227243448403318 / 0.012218542825138278 |
+| Free | scheduler_00 | 1.56250000000000e-2 / 1.63692946867411e-3 / 1.44053141470923e-6 / 2.56028640224052e-3 / 2.35397787260406e-3 |
+| Free (diagnostic) | scheduler_01 | 0.03125 / 0.004045368461804018 / 9.913647357140398e-6 / 0.0060841176991937185 / 0.005934511413476964 |
+| Free | scheduler_02 | 1.91406250000000e-1 / 1.25392837638977e-2 / 1.22001718671827e-4 / 2.44202811855398e-2 / 2.39435285909429e-2 |
+| Free | scheduler_03 | 7.92968750000000e-1 / 6.46319435965250e-2 / 2.57334887831162e-3 / 1.31919011061862e-1 / 1.21722621254728e-1 |
+| Free | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Free | vae_decode | 4.04296875000000e-1 / 1.41167499344470e-2 / 4.80031291011485e-4 / 3.65195194494590e-2 / 3.64103476875429e-2 |
+| Fixed | denoiser_00 | 2.13867187500000e-1 / 2.12076736556392e-2 / 1.20297954610882e-4 / 2.26527540294150e-2 / 2.24358252592054e-2 |
+| Fixed | denoiser_02 | 2.18750000000000e-1 / 1.79477382719882e-2 / 1.24677309728760e-4 / 2.78762507912685e-2 / 2.67997915873568e-2 |
+| Fixed | denoiser_03 | 2.00683593750000e-1 / 1.78606699377938e-2 / 1.18779809722747e-4 / 3.01285769503723e-2 / 2.85786303586647e-2 |
+| Fixed | scheduler_00 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_02 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_03 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | vae_decode | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+
+**Klein, pitcher**
+
+| Comparison | Stage | Observed tuple |
+| --- | --- | --- |
+| Free | denoiser_00 | 8.20312500000000e-1 / 6.03630806401521e-2 / 1.51227334039383e-3 / 7.92488156363681e-2 / 7.69673933670700e-2 |
+| Free (diagnostic) | denoiser_01 | 3.1640625 / 0.14133321455312553 / 0.009047596686371007 / 0.18837351017251072 / 0.17968953380635963 |
+| Free | denoiser_02 | 4.71093750000000e0 / 2.06596240971854e-1 / 1.69607879583819e-2 / 2.41406558095632e-1 / 2.35088608074985e-1 |
+| Free | denoiser_03 | 4.99121093750000e0 / 2.43570297215023e-1 / 2.24318897160555e-2 / 2.67691162006324e-1 / 2.63396078336411e-1 |
+| Free (diagnostic) | final_image | 0.73828125 / 0.03481074817825753 / 0.0014500293428759692 / 0.06651186285927373 / 0.06620620139127315 |
+| Free | scheduler_00 | 3.12500000000000e-2 / 2.51201272987735e-3 / 3.33811372366100e-6 / 4.00722092099083e-3 / 3.75656388756599e-3 |
+| Free (diagnostic) | scheduler_01 | 0.1953125 / 0.009012420617892057 / 4.657686703291031e-5 / 0.013692147072494642 / 0.013300065769166801 |
+| Free | scheduler_02 | 7.81250000000000e-1 / 3.39661913090236e-2 / 7.88761175898989e-4 / 5.62819392978531e-2 / 5.54401062284342e-2 |
+| Free | scheduler_03 | 4.26562500000000e0 / 2.11927210187579e-1 / 2.35045682995115e-2 / 3.03443048264974e-1 / 2.96497985149755e-1 |
+| Free | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Free | vae_decode | 1.47656250000000e0 / 6.96217651488829e-2 / 5.85161576413185e-3 / 1.21926724105202e-1 / 1.21624169607036e-1 |
+| Fixed | denoiser_00 | 9.84375000000000e-1 / 7.52366787287497e-2 / 2.37795293777254e-3 / 1.09487320882890e-1 / 1.06025750856450e-1 |
+| Fixed | denoiser_02 | 7.14843750000000e-1 / 2.92173894371370e-2 / 3.38684327076955e-4 / 3.56577473545942e-2 / 3.47523648647483e-2 |
+| Fixed | denoiser_03 | 3.68164062500000e-1 / 2.01580095342339e-2 / 1.53918272416620e-4 / 2.80728742625451e-2 / 2.65927254535745e-2 |
+| Fixed | scheduler_00 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_02 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_03 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | vae_decode | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+
+**Z-Image, pear**
+
+| Comparison | Stage | Observed tuple |
+| --- | --- | --- |
+| Free | denoiser_00 | 9.72656250000000e-1 / 7.54271806669942e-2 / 8.83914722013213e-4 / 5.88578711088548e-2 / 5.86592528338171e-2 |
+| Free (diagnostic) | denoiser_01 | 1.9921875 / 0.18331903598790092 / 0.006407409462949709 / 0.14181040596488528 / 0.14060225482363517 |
+| Free (diagnostic) | denoiser_02 | 2.359375 / 0.21868779096113666 / 0.010543829021566586 / 0.1835787611276 / 0.1820563365457759 |
+| Free (diagnostic) | denoiser_03 | 2.546875 / 0.2207475954295226 / 0.010762786685973857 / 0.2078985149471106 / 0.20787985377015872 |
+| Free | denoiser_04 | 2.35937500000000e0 / 2.12037484548380e-1 / 1.03135463912616e-2 / 2.07101372826292e-1 / 2.06825068225989e-1 |
+| Free (diagnostic) | denoiser_05 | 2.4375 / 0.2228081950536573 / 0.011381370448459993 / 0.21567460284375342 / 0.21517685335120978 |
+| Free (diagnostic) | denoiser_06 | 2.5546875 / 0.2397087002863426 / 0.013517320653772869 / 0.24133965839976407 / 0.24132473932303386 |
+| Free | denoiser_07 | 3.58203125000000e0 / 2.94231915495939e-1 / 2.03967446403167e-2 / 3.05476249178716e-1 / 3.04054213728674e-1 |
+| Free (diagnostic) | denoiser_08 | 4.46875 / 0.6091447715725394 / 0.09610294349887172 / 0.830334292700139 / 0.8148417257489926 |
+| Free (diagnostic) | final_image | 0.671875 / 0.04429092417349887 / 0.0015803243620461371 / 0.07097505423723485 / 0.0705553137589602 |
+| Free | scheduler_00 | 4.42116856575012e-2 / 3.42850982625504e-3 / 6.46445534668860e-6 / 6.76588395764345e-3 / 6.69789148316076e-3 |
+| Free (diagnostic) | scheduler_01 | 0.11292615532875061 / 0.01182871633681317 / 8.479088295154646e-5 / 0.022407032569193214 / 0.022258187181640063 |
+| Free (diagnostic) | scheduler_02 | 0.1819366216659546 / 0.02345452456262556 / 0.0003663700335790887 / 0.04393264554212871 / 0.04372591241457287 |
+| Free (diagnostic) | scheduler_03 | 0.39112213253974915 / 0.03805316287337556 / 0.0010542205161120366 / 0.06664258731733637 / 0.06647861501834748 |
+| Free | scheduler_04 | 6.43912345170975e-1 / 5.72664753237772e-2 / 2.51355323924418e-3 / 9.24251127679707e-2 / 9.22235263782022e-2 |
+| Free (diagnostic) | scheduler_05 | 0.9921265840530396 / 0.0842740884728703 / 0.00514574706651616 / 0.12297244488752579 / 0.12232624476024363 |
+| Free (diagnostic) | scheduler_06 | 1.5030640661716461 / 0.12539497387879164 / 0.008682341910634994 / 0.19422896200092715 / 0.19180719464952062 |
+| Free | scheduler_07 | 2.57767343521118e0 / 2.00355959796694e-1 / 1.27178834243052e-2 / 3.36514715185227e-1 / 3.27622791204460e-1 |
+| Free | scheduler_08 | 2.57767343521118e0 / 2.00355959796694e-1 / 1.27178834243052e-2 / 3.36514715185227e-1 / 3.27622791204460e-1 |
+| Free | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Free | vae_decode | 1.34375000000000e0 / 8.85832729412739e-2 / 8.04799974304438e-3 / 1.45462740625899e-1 / 1.44907283444861e-1 |
+| Fixed | denoiser_00 | 5.31250000000000e-1 / 6.28632500401143e-2 / 6.14992653549806e-4 / 4.96441869366608e-2 / 4.95067319396320e-2 |
+| Fixed | denoiser_04 | 2.50000000000000e-1 / 2.19788314930546e-2 / 1.07679369253710e-4 / 2.37827286668500e-2 / 2.35698092194201e-2 |
+| Fixed | denoiser_07 | 1.17187500000000e-1 / 1.33781953748714e-2 / 4.11694428599230e-5 / 1.56180022869342e-2 / 1.52016698611792e-2 |
+| Fixed (diagnostic) | denoiser_08 | 0.15625 / 0.02905787627619293 / 0.00021255649245788266 / 0.04028477706844343 / 0.04012388667907773 |
+| Fixed | scheduler_00 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_04 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_07 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_08 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | vae_decode | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+
+**Z-Image, boat**
+
+| Comparison | Stage | Observed tuple |
+| --- | --- | --- |
+| Free | denoiser_00 | 6.36718750000000e-1 / 4.59933009216807e-2 / 3.80277292771791e-4 / 3.88200596425094e-2 / 3.84495346528118e-2 |
+| Free (diagnostic) | denoiser_01 | 0.6875 / 0.06002604446436633 / 0.0007699446782084562 / 0.0739898012688331 / 0.07105618658782198 |
+| Free (diagnostic) | denoiser_02 | 1.513671875 / 0.10315106026516904 / 0.002554310409679128 / 0.11593058531574024 / 0.11464824981357458 |
+| Free (diagnostic) | denoiser_03 | 1.90625 / 0.10753204776004013 / 0.002745074613790477 / 0.12529560510299856 / 0.12400507268557509 |
+| Free | denoiser_04 | 2.30273437500000e0 / 1.36225289288186e-1 / 4.65615821817134e-3 / 1.44855802668940e-1 / 1.44678691960302e-1 |
+| Free (diagnostic) | denoiser_05 | 2.56640625 / 0.15693863089879548 / 0.006339690660878805 / 0.18438749193004972 / 0.18234707611593862 |
+| Free (diagnostic) | denoiser_06 | 3.001953125 / 0.17190795733924671 / 0.007755994164242996 / 0.20597524364850292 / 0.2018727341555551 |
+| Free | denoiser_07 | 3.76171875000000e0 / 2.20358361693933e-1 / 1.28621836105444e-2 / 2.75292217453045e-1 / 2.68071336360241e-1 |
+| Free (diagnostic) | denoiser_08 | 4.3125 / 0.4585024482824281 / 0.06400306105402309 / 0.6747430070932888 / 0.6601286267197475 |
+| Free (diagnostic) | final_image | 0.677734375 / 0.02506620584360383 / 0.0007363815497617443 / 0.04342421213757777 / 0.04339914223412689 |
+| Free | scheduler_00 | 2.89417505264282e-2 / 2.09060535469034e-3 / 2.42335827671525e-6 / 3.53918199797975e-3 / 3.51003863140939e-3 |
+| Free (diagnostic) | scheduler_01 | 0.053471244871616364 / 0.004131806353529252 / 1.047969520351355e-5 / 0.0063079957746835225 / 0.006262203552738093 |
+| Free (diagnostic) | scheduler_02 | 0.12313267588615417 / 0.008921646734618 / 5.424209013038528e-5 / 0.012415798757790662 / 0.012377829424460217 |
+| Free (diagnostic) | scheduler_03 | 0.24763238430023193 / 0.015577377468033435 / 0.00018375359762357046 / 0.02357203752659603 / 0.023543957575062422 |
+| Free | scheduler_04 | 4.19116079807281e-1 / 2.60899544021156e-2 / 5.57476263123746e-4 / 4.42462876290748e-2 / 4.39244426527787e-2 |
+| Free (diagnostic) | scheduler_05 | 0.7232455313205719 / 0.04358246017816767 / 0.0015379291000890971 / 0.0800758082550122 / 0.07942539636325475 |
+| Free (diagnostic) | scheduler_06 | 1.2494511604309082 / 0.07254958866324752 / 0.0033969150604068465 / 0.1485222388339504 / 0.14805734562064937 |
+| Free | scheduler_07 | 2.19112026691437e0 / 1.25709335398756e-1 / 5.98113802516831e-3 / 2.61279029401004e-1 / 2.56635549402787e-1 |
+| Free | scheduler_08 | 2.19112026691437e0 / 1.25709335398756e-1 / 5.98113802516831e-3 / 2.61279029401004e-1 / 2.56635549402787e-1 |
+| Free | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Free | vae_decode | 1.35546875000000e0 / 5.01630040452307e-2 / 3.27418508831334e-3 / 8.17850496674796e-2 / 8.17606607316386e-2 |
+| Fixed | denoiser_00 | 2.89062500000000e-1 / 2.68624397229880e-2 / 1.29376789963387e-4 / 2.09896341599485e-2 / 2.07335458437920e-2 |
+| Fixed | denoiser_04 | 5.15625000000000e-1 / 2.55874864744220e-2 / 1.63251203462611e-4 / 2.69473303860104e-2 / 2.69359595528242e-2 |
+| Fixed | denoiser_07 | 1.99218750000000e-1 / 1.51905557293115e-2 / 6.10096111169911e-5 / 1.65834839255147e-2 / 1.64406390598943e-2 |
+| Fixed (diagnostic) | denoiser_08 | 0.25 / 0.030264653223149703 / 0.0002762251068686439 / 0.03993123402228432 / 0.03961850675976143 |
+| Fixed | scheduler_00 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_04 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_07 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_08 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | vae_decode | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+
+**Z-Image, pitcher**
+
+| Comparison | Stage | Observed tuple |
+| --- | --- | --- |
+| Free | denoiser_00 | 9.23828125000000e-1 / 4.60215094339402e-2 / 3.43197436906917e-4 / 3.12602021129610e-2 / 3.10498258598334e-2 |
+| Free (diagnostic) | denoiser_01 | 2.77734375 / 0.08848292789080744 / 0.0017067943537679708 / 0.10136712851116426 / 0.09715218836540725 |
+| Free (diagnostic) | denoiser_02 | 3.109375 / 0.12344289384689995 / 0.003938995781302412 / 0.13544033421596932 / 0.13381274240829064 |
+| Free (diagnostic) | denoiser_03 | 3.484375 / 0.1406327856401643 / 0.005006564968994542 / 0.1372822158646048 / 0.13701723766401558 |
+| Free | denoiser_04 | 3.40625000000000e0 / 1.45744241591396e-1 / 5.49547980550813e-3 / 1.43782359585501e-1 / 1.43428340171081e-1 |
+| Free (diagnostic) | denoiser_05 | 3.6796875 / 0.15163613930016773 / 0.006025062103819034 / 0.15258919352141487 / 0.1513713142765783 |
+| Free (diagnostic) | denoiser_06 | 3.8203125 / 0.1577073367759613 / 0.006573780968025633 / 0.16246183394940591 / 0.1621955231367914 |
+| Free | denoiser_07 | 4.06250000000000e0 / 1.85120550523349e-1 / 9.07437568453084e-3 / 2.13692579412755e-1 / 2.11096171083938e-1 |
+| Free (diagnostic) | denoiser_08 | 4.34375 / 0.3224375405758168 / 0.030838673645108394 / 0.4940168504855666 / 0.48188563409987295 |
+| Free (diagnostic) | final_image | 0.806640625 / 0.023737972118255273 / 0.0006446682285539129 / 0.03660594180613181 / 0.036594872885883076 |
+| Free | scheduler_00 | 4.19921875000000e-2 / 2.09188750939125e-3 / 2.43084465334498e-6 / 3.24024787778458e-3 / 3.22718009318784e-3 |
+| Free (diagnostic) | scheduler_01 | 0.1532670259475708 / 0.005432822050539918 / 1.796886402094522e-5 / 0.007924283764543781 / 0.007844015228950865 |
+| Free (diagnostic) | scheduler_02 | 0.33373576402664185 / 0.011434283584276854 / 8.7034954293852e-5 / 0.016972206583457848 / 0.016929354324719648 |
+| Free (diagnostic) | scheduler_03 | 0.5456085205078125 / 0.020822822348508598 / 0.0003146497364258094 / 0.030792318681203502 / 0.03075149655874998 |
+| Free | scheduler_04 | 9.05686855316162e-1 / 3.42863204919838e-2 / 8.99963588803954e-4 / 5.10079250444151e-2 / 5.09769443816307e-2 |
+| Free (diagnostic) | scheduler_05 | 1.4313565492630005 / 0.053305824047637874 / 0.002094542942427058 / 0.08584918867417576 / 0.08444347969877915 |
+| Free (diagnostic) | scheduler_06 | 2.1532315611839294 / 0.08091254843238241 / 0.003810708460903922 / 0.13793128474026048 / 0.13453912800509327 |
+| Free | scheduler_07 | 3.34015148878098e0 / 1.27198508375676e-1 / 5.57632101875205e-3 / 1.88587800338729e-1 / 1.87809344618316e-1 |
+| Free | scheduler_08 | 3.34015148878098e0 / 1.27198508375676e-1 / 5.57632101875205e-3 / 1.88587800338729e-1 / 1.87809344618316e-1 |
+| Free | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Free | vae_decode | 1.61328125000000e0 / 4.74785659854847e-2 / 3.52490103366143e-3 / 8.65715051208096e-2 / 8.65115307416305e-2 |
+| Fixed | denoiser_00 | 1.07421875000000e0 / 5.43694371502422e-2 / 4.74016670949706e-4 / 3.84859428905544e-2 / 3.83122394796228e-2 |
+| Fixed | denoiser_04 | 1.30468750000000e0 / 2.12490348230608e-2 / 1.17064285334201e-4 / 2.25084376229390e-2 / 2.24350030234011e-2 |
+| Fixed | denoiser_07 | 2.92968750000000e-1 / 1.31576325239255e-2 / 4.58804028730109e-5 / 1.47575896584186e-2 / 1.47314608636568e-2 |
+| Fixed (diagnostic) | denoiser_08 | 0.6328125 / 0.022595579700999308 / 0.00015274706588053188 / 0.03177241629938651 / 0.031329023227921846 |
+| Fixed | scheduler_00 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_04 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_07 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | scheduler_08 | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | text_encoder | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+| Fixed | vae_decode | 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 / 0.00000000000000e0 |
+
+</details>
+
 ## G7c — Read-only MCP server
 
 Candidate `f1c789e7f1f8bcf8bf77feab15b1ab1a490aca73` is ready for independent

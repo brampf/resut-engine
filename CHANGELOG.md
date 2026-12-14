@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Recorded the user-frozen R3 8-bit ceilings in validation schema 6. The
+  Klein boat qualification exceeded the frozen free-running ceilings.
+- Added affine 8-bit conversion and explicit generation for both pinned
+  models. Schema 7 records the approved numerical regression guards.
+  The daemon reports capabilities and admission for the conversion
+  installed in its configured store.
+
 - Added `resut-mcp`, a standalone read-only stdio server for completed
   Engine job snapshots and explicitly authorized revision 1 and 2
   evidence bundles. Tools page runs, stages, measurements and verified

@@ -31,6 +31,7 @@ use crate::{
 };
 use admission::{MemoryPlan, Residency};
 use backend::Model;
+pub use backend::convert_q8;
 use jobs::{Api, Jobs, Watch, failed};
 
 const POLL: Duration = Duration::from_millis(25);
@@ -48,12 +49,22 @@ struct ModelEntry {
     summary: ModelSummary,
     manifest: ModelManifest,
     weights: Option<u64>,
+    packed: bool,
 }
 
 impl ModelEntry {
     fn open(lease: &ReadLease, model: Model) -> backend::Result<Self> {
         let profile = model.profile();
         let (summary, manifest) = lease.inspect(profile.model, profile.revision, false)?;
+        let packed = manifest.conversion.as_ref().is_some_and(|conversion| {
+            matches!(
+                conversion.quantization,
+                Quantization::Grouped {
+                    bits: QuantizedBits::Int8,
+                    ..
+                }
+            )
+        });
         let weights = manifest.conversion.as_ref().map(|conversion| {
             conversion
                 .files
@@ -65,6 +76,7 @@ impl ModelEntry {
             summary,
             manifest,
             weights,
+            packed,
         })
     }
 }
@@ -162,7 +174,9 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         },
         models: Model::ALL
             .into_iter()
-            .map(|model| model.capability(model_states[model as usize]))
+            .map(|model| {
+                model.capability(model_states[model as usize], models[model as usize].packed)
+            })
             .collect(),
         limits,
     };
@@ -586,7 +600,9 @@ impl Runtime {
                             error.context.field = Some(crate::message("/model"));
                             error
                         })?;
-                let settings = model.profile().settings(&request)?;
+                let settings = model
+                    .profile()
+                    .settings(&request, self.config.models[model as usize].packed)?;
                 let plan = self.plan(&state, model, settings.width.get(), settings.height.get())?;
                 host::check_pressure()
                     .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?;
@@ -925,7 +941,12 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                 if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
                     allocator.before_load(trace);
                 }
-                residents[index].load(model, model_root, checkpoint)?;
+                residents[index].load(
+                    model,
+                    model_root,
+                    runtime.config.models[index].packed,
+                    checkpoint,
+                )?;
                 #[cfg(feature = "telemetry")]
                 if runtime.config.telemetry.telemetry() {
                     residents[index].loads += 1;

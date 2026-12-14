@@ -64,6 +64,9 @@ fn phases(positions: impl IntoIterator<Item = [i32; 3]>) -> (Array, Array) {
 }
 
 fn affine(w: &Weights, x: &Array, name: &str) -> Result<Array> {
+    if w.is_packed_q8(name) {
+        return w.affine(x, name);
+    }
     let bias = w.get(&format!("{name}.bias"))?;
     let weight = w.get(&format!("{name}.weight"))?.transpose()?;
     if x.dtype() == Dtype::Bfloat16 && x.size() == weight.shape()[0] as usize {

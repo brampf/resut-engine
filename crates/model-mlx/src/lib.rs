@@ -4,6 +4,8 @@
 pub mod ops;
 #[allow(unsafe_code)]
 mod png;
+pub use png::encode as encode_rgb8;
+pub mod q8;
 pub mod qwen3;
 pub mod service;
 #[cfg(feature = "telemetry")]

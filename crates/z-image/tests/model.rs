@@ -1,4 +1,6 @@
 mod common;
+#[path = "../../../tests/support/r3.rs"]
+mod r3;
 #[path = "../../../tests/support/reference.rs"]
 mod reference;
 
@@ -58,6 +60,51 @@ fn verify_tokens(tokenizer: &PromptTokenizer, case: &Value, tensors: &Tensors) {
     assert_eq!(mask, tensors["attention_mask"].as_slice::<bool>());
 }
 
+fn fixed_output(
+    pipeline: &Pipeline,
+    tensors: &Tensors,
+    case: &Value,
+    stage: &str,
+    entry: &Value,
+) -> Array {
+    let input = |key: &str| {
+        let name = entry["inputs"][key].as_str().unwrap();
+        let x = &tensors[name];
+        check(name, x, &case["stages"][name]);
+        x
+    };
+    match stage {
+        "text_encoder" => pipeline.encode(&ConditioningInput {
+            token_ids: input("input_ids")
+                .as_slice::<i64>()
+                .iter()
+                .map(|&id| u32::try_from(id).unwrap())
+                .collect(),
+            attention_mask: input("attention_mask").as_slice::<bool>().to_vec(),
+        }),
+        "vae_decode" => pipeline.decode(input("latent")),
+        stage if stage.starts_with("denoiser_") => pipeline.predict(DenoiserInput {
+            latent: input("hidden_states"),
+            conditioning: input("encoder_hidden_states"),
+            time: input("model_time"),
+        }),
+        stage if stage.starts_with("scheduler_") => {
+            let schedule = Schedule {
+                timesteps: values(input("timesteps")),
+                sigmas: values(input("sigmas")),
+            };
+            schedule.update(
+                entry["step_index"].as_u64().unwrap() as usize,
+                values(input("time"))[0],
+                input("sample"),
+                input("velocity"),
+            )
+        }
+        _ => panic!("unknown teacher-forced stage {stage}"),
+    }
+    .unwrap_or_else(|e| panic!("teacher-forced {stage}: {e}"))
+}
+
 fn teacher_forced(
     pipeline: &Pipeline,
     tensors: &Tensors,
@@ -68,42 +115,7 @@ fn teacher_forced(
 ) -> Array {
     let mut first_prediction = None;
     for (stage, entry) in spec.as_object().unwrap() {
-        let input = |key: &str| {
-            let name = entry["inputs"][key].as_str().unwrap();
-            let x = &tensors[name];
-            check(name, x, &case["stages"][name]);
-            x
-        };
-        let observed = match stage.as_str() {
-            "text_encoder" => pipeline.encode(&ConditioningInput {
-                token_ids: input("input_ids")
-                    .as_slice::<i64>()
-                    .iter()
-                    .map(|&id| u32::try_from(id).unwrap())
-                    .collect(),
-                attention_mask: input("attention_mask").as_slice::<bool>().to_vec(),
-            }),
-            "vae_decode" => pipeline.decode(input("latent")),
-            stage if stage.starts_with("denoiser_") => pipeline.predict(DenoiserInput {
-                latent: input("hidden_states"),
-                conditioning: input("encoder_hidden_states"),
-                time: input("model_time"),
-            }),
-            stage if stage.starts_with("scheduler_") => {
-                let schedule = Schedule {
-                    timesteps: values(input("timesteps")),
-                    sigmas: values(input("sigmas")),
-                };
-                schedule.update(
-                    entry["step_index"].as_u64().unwrap() as usize,
-                    values(input("time"))[0],
-                    input("sample"),
-                    input("velocity"),
-                )
-            }
-            _ => panic!("unknown teacher-forced stage {stage}"),
-        }
-        .unwrap_or_else(|e| panic!("teacher-forced {stage}: {e}"));
+        let observed = fixed_output(pipeline, tensors, case, stage, entry);
         let target = entry["expected"].as_str().unwrap();
         let meta = &case["stages"][target];
         check(stage, &observed, meta);
@@ -255,7 +267,7 @@ fn g3a_reference_acceptance() {
     let frozen: toml::Value =
         toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
     assert_eq!(frozen["status"].as_str(), Some("frozen"));
-    assert_eq!(frozen["schema_version"].as_integer(), Some(5));
+    assert_eq!(frozen["schema_version"].as_integer(), Some(7));
     let profile = &frozen["reference_profiles"][MODEL];
     for key in ["text_encoder", "transformer", "vae"] {
         assert_eq!(profile[key].as_str(), Some("bfloat16"));
@@ -459,6 +471,172 @@ fn g3a_reference_acceptance() {
         assert!(
             failures.is_empty(),
             "frozen bars failed:\n{}",
+            failures.join("\n")
+        );
+    });
+}
+
+#[test]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a BF16 store"]
+fn r3_q8_paired_acceptance() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let artifacts = root().join("artifacts/g3a");
+    let raw_manifest = fs::read(artifacts.join("manifest.json")).unwrap();
+    assert!(
+        [
+            "7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba",
+            "2f35b67b566b322ca77f7de223eabfa32f5a5b91fe4adbae117e205bc2481264",
+        ]
+        .contains(&digest(&raw_manifest).as_str())
+    );
+    let manifest: Value = serde_json::from_slice(&raw_manifest).unwrap();
+    let fixture = fixture();
+    let frozen: toml::Value =
+        toml::from_str(include_str!("../../../docs/validation/tolerances.toml")).unwrap();
+    assert_eq!(frozen["schema_version"].as_integer(), Some(7));
+    let floor = frozen["channel_norm_floor"].as_float().unwrap();
+    let q8 = &frozen["quantized"]["q8"][MODEL];
+    let store = root().join(STORE);
+    let q8_store = root()
+        .join("build/g8b-model-store")
+        .canonicalize()
+        .expect("missing converted G8b store");
+    let entry = resut_model_store::ReadLease::open(&q8_store).unwrap();
+    let profile = &resut_z_image::service::PROFILE;
+    let (_, converted) = entry
+        .inspect(profile.model, profile.revision, true)
+        .unwrap();
+    assert!(matches!(
+        converted.conversion.unwrap().quantization,
+        resut_contracts::Quantization::Grouped {
+            bits: resut_contracts::QuantizedBits::Int8,
+            ..
+        }
+    ));
+    with_device(Device::gpu(), || {
+        let bf16 = Pipeline::from_verified_store(&store).unwrap();
+        let packed = Pipeline::from_verified_q8_store(&q8_store).unwrap();
+        let mut failures = Vec::new();
+        let hash_tensors = std::env::var("RESUT_G8B_HASH_TENSORS").as_deref() == Ok("1");
+        for name in ["pear", "boat", "pitcher"] {
+            let case = &fixture["cases"][name];
+            let path = case["reference_tensor_file"].as_str().unwrap();
+            assert_eq!(
+                manifest["files"][path]["sha256"],
+                case["reference_tensor_file_sha256"]
+            );
+            let tensors = checked_load(&artifacts, path, &manifest);
+            let geometry = geometry(case);
+            let bytes = floats_bytes(&values(&tensors["initial_noise"]));
+            assert_eq!(digest(&bytes), case["stages"]["initial_noise"]["sha256"]);
+            let noise = geometry.noise_from_bytes(&bytes).unwrap();
+            let prompt = case["inputs"]["prompt"].as_str().unwrap();
+            let steps = case["steps"].as_u64().unwrap() as u16;
+            let bars = q8["free_running"][name].as_table().unwrap();
+            let run = |pipeline: &Pipeline| {
+                let mut outputs = Tensors::new();
+                let mut previous = None;
+                let image = pipeline
+                    .run(prompt, geometry, steps, &noise, |boundary, value| {
+                        if let Boundary::Scheduler(step) = boundary {
+                            match step {
+                                7 => previous = Some(value.clone()),
+                                8 => assert_exact(
+                                    value,
+                                    previous.as_ref().unwrap(),
+                                    "last Euler update",
+                                ),
+                                _ => {}
+                            }
+                        }
+                        let (stage, expected_dtype) = stage_key(boundary);
+                        if bars.contains_key(&stage)
+                            || (stage.starts_with("denoiser_")
+                                && !stage.starts_with("denoiser_input_"))
+                            || stage.starts_with("scheduler_")
+                        {
+                            assert_eq!(value.dtype(), expected_dtype, "{stage}");
+                            value.eval()?;
+                            assert!(outputs.insert(stage, value.clone()).is_none());
+                        }
+                        Ok(())
+                    })
+                    .unwrap();
+                assert!(outputs.insert("final_image".into(), image).is_none());
+                outputs
+            };
+            let baseline = run(&bf16);
+            let quantized = run(&packed);
+            for (mode, outputs) in [("bf16", &baseline), ("q8", &quantized)] {
+                r3::image(
+                    &root().join("build/g8b-production-images"),
+                    MODEL,
+                    name,
+                    mode,
+                    &case["inputs"],
+                    &outputs["final_image"],
+                );
+            }
+            let stages = baseline.keys().collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(stages.len(), usize::from(steps) * 2 + 3);
+            for stage in stages {
+                if hash_tensors {
+                    println!(
+                        "G8b tensor {MODEL}/{name}/free_running/{stage} {} {}",
+                        r3::tensor_digest(&baseline[stage]),
+                        r3::tensor_digest(&quantized[stage])
+                    );
+                }
+                let ceiling = bars
+                    .get(stage)
+                    .cloned()
+                    .unwrap_or_else(|| toml::Value::String("diagnostic".into()));
+                let axis = if MODEL == "z-image-turbo" && stage.starts_with("denoiser_") {
+                    0
+                } else if MODEL == "z-image-turbo" && stage.starts_with("scheduler_") {
+                    1
+                } else {
+                    case["stages"]
+                        .get(stage.as_str())
+                        .and_then(|meta| meta["channel_axis"].as_u64())
+                        .unwrap_or(2) as usize
+                };
+                r3::compare(
+                    &format!("{MODEL}/{name}/free_running/{stage}"),
+                    &quantized[stage],
+                    &baseline[stage],
+                    axis,
+                    floor,
+                    &ceiling,
+                    &mut failures,
+                );
+            }
+            for (stage, entry) in fixture["teacher_forced"].as_object().unwrap() {
+                let target = entry["expected"].as_str().unwrap();
+                let axis = case["stages"][target]["channel_axis"].as_u64().unwrap() as usize;
+                let baseline = fixed_output(&bf16, &tensors, case, stage, entry);
+                let quantized = fixed_output(&packed, &tensors, case, stage, entry);
+                if hash_tensors {
+                    println!(
+                        "G8b tensor {MODEL}/{name}/fixed_inputs/{stage} {} {}",
+                        r3::tensor_digest(&baseline),
+                        r3::tensor_digest(&quantized)
+                    );
+                }
+                r3::compare(
+                    &format!("{MODEL}/{name}/fixed_inputs/{stage}"),
+                    &quantized,
+                    &baseline,
+                    axis,
+                    floor,
+                    &q8["fixed_inputs"][stage],
+                    &mut failures,
+                );
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "schema 7 frozen bars failed:\n{}",
             failures.join("\n")
         );
     });

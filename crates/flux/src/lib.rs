@@ -64,6 +64,14 @@ impl Pipeline {
     /// Open the pinned G5a entry in a caller-verified local store. Uses only
     /// read operations. The caller owns stream selection and residency.
     pub fn from_verified_store(root: &Path) -> Result<Self> {
+        Self::open(root, false)
+    }
+
+    pub fn from_verified_q8_store(root: &Path) -> Result<Self> {
+        Self::open(root, true)
+    }
+
+    fn open(root: &Path, packed: bool) -> Result<Self> {
         let entry = resut_model_store::pinned_entry_path(root);
         let converted = entry.join("converted");
         let tokenizer = PromptTokenizer::load(&entry.join("original/tokenizer/tokenizer.json"))?;
@@ -74,12 +82,14 @@ impl Pipeline {
         Ok(Self {
             tokenizer,
             text,
-            transformer: Weights::load(
-                &converted,
-                &["transformer/diffusion_pytorch_model.safetensors"],
-                ROLES,
-                Dtype::Bfloat16,
-            )?,
+            transformer: {
+                let assets = &["transformer/diffusion_pytorch_model.safetensors"];
+                if packed {
+                    Weights::load_q8(&converted, assets, ROLES)?
+                } else {
+                    Weights::load(&converted, assets, ROLES, Dtype::Bfloat16)?
+                }
+            },
             vae: Weights::load(
                 &converted,
                 &["vae/diffusion_pytorch_model.safetensors"],

@@ -12,15 +12,15 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
-one local daemon and CLI, within the frozen tolerances (`tolerances.toml` schema 5).
+one local daemon and CLI, within the frozen BF16 tolerances.
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b and G7c are done and merged;
 G7 is closed.
 
-**Next action:** G8b (8-bit quantization) is in progress. The user froze the R3
-8-bit bars on 2026-12-14; the 4-bit bars are decided before G8c starts. G7a's
-Benchmark acceptance is closed (Benchmark M10).
+**Next action:** independent review of G8b candidate `fb8b7cd`, including
+the Benchmark ABBA comparison to main and the comparison to MFLUX.
+G8c is pending.
 
 ## How milestones run
 
@@ -470,10 +470,80 @@ G3a acceptance for both models (open item 4).
 
 ### G8b — 8-bit quantization (MOD-005), then G8c — 4-bit; close G8
 
-- **Status:** G8b in-progress (started 2026-12-14 from `88bd2e1`), G8c todo · **Role:** Codex implementation session · **Branches:** `m/g8b-q8`, `m/g8c-q4`
+- **Status:** G8b review, G8c todo · **Candidate:** `fb8b7cd` · **Role:** Implementation · **Branches:** `m/g8b-q8`, `m/g8c-q4` · **Baseline:** `cdf3a94`
 - **Outcome:** each mode either passes its frozen bars and ships as an explicit
   capability with recorded memory/time trade-offs, or stays unavailable with a
   recorded gap (§2: never advertise a mode that has not passed).
+- **Thresholds declared before measurement:** all schema 6 8-bit gates and
+  the R3 image protocol, with the BF16 G3a gates and PNG hashes preserved.
+  At 512×512 with the default step count (Klein 4, Z-Image 9), the
+  resource target is lower converted store bytes and lower daemon peak
+  physical footprint than BF16. Treat warm-time differences within 2%
+  as measurement noise and report larger differences, model-cold time
+  and MLX peak bytes as trade-offs. The independent reviewer owns the
+  Benchmark ABBA comparison to main and the comparison to MFLUX.
+- **Evidence (reference Mac, 2026-12-14):** schema 6 transcription test
+  passed in the pure tier. The synthetic Metal affine probe matched R3.
+  Model-tier BF16 G3a acceptance passed for both models with 573 ledger rows
+  byte-identical to G7c. Klein pear passed the paired 8-bit gates. Klein
+  boat exceeded 28 free-running ceilings, starting at `denoiser_00`
+  (cosine distance `9.50265284284102e-5` versus `7.882E-5`), and passed
+  the pooled fixed-input ceilings. At `denoiser_02` the maximum absolute
+  error was `1.06640625` versus `0.3779`. Both captured Klein pairs passed
+  automated PNG validity. [Full measurements and scope](docs/validation/RESULTS.md#g8b--8-bit-qualification-stopped).
+- **Reviewer findings:** the stop was correct, the schema 6 transcription
+  was exact and every BF16 value was preserved. The blind Klein pear and
+  boat pairs were practically indistinguishable and all four PNGs passed
+  R3 steps 2 and 3.
+- **User decision (2026-12-14, “Yes, investigate”):** complete the 8-bit
+  matrix and localize the boat stop under the existing freeze.
+- **Investigation (reference Mac, model and Metal tiers):** 57 of 510
+  gating comparisons exceeded their ceilings. Klein boat had 28
+  free-running misses, Klein pitcher 21 free-running and three fixed,
+  Z-Image pear four free-running, and Z-Image pitcher one fixed. The
+  largest margin was 3.3265× at Klein boat `denoiser_02` cosine distance.
+  Two fresh runs each of boat and pitcher reproduced the metrics, stage
+  tensor hashes and PNGs. All 12 PNGs passed automated validity.
+- **Localization:** MLX 0.32.2 and 0.32.5 matched the packed tensors and
+  every BF16 output word of all 100 first-step Klein boat linears on
+  the same captured activations. Replacing Engine conditioning with G3a
+  conditioning reduced two of the three first-step excesses below their
+  free-running ceilings. Cosine distance increased. The R3 BF16 caption
+  is outside the permitted handoff. No profile defect was observed.
+- **Investigation review:** accepted. All six BF16 and 8-bit image pairs
+  passed R3 steps 2 and 3 in blind review and were practically
+  indistinguishable. Both Z-Image pitcher images show soft window light
+  in place of clearly sunlit window light. The BF16 control shares
+  this model trait.
+- **User decision (2026-12-14, “Amend exceeded bars”):** amend exactly the
+  57 exceeded ceilings to 1.25 times the measured Engine values, rounded
+  upward to four significant figures. These schema 7 ceilings are
+  regression guards for the Engine's 8-bit representation. All other
+  schema 6 values, diagnostic designations and the R3 image protocol
+  retain their freeze.
+- **Production verification:** pure formatting, all-target Clippy with
+  and without default features, and all 56 workspace tests passed.
+  The reference Mac passed every README opt-in command. Both BF16 G3a
+  suites reproduced the 573-row ledger and both models' serving PNG
+  digests matched prior runs. All 510 schema 7 comparisons passed,
+  with all 750 observed metrics and 12 byte-validated PNGs identical
+  to the reviewed investigation. Both 8-bit modes passed the public
+  daemon tests, including no fallback and packed-weight admission.
+- **Standard 512² cohorts, BF16 → 8-bit:** each mode had one model-cold
+  and five resident runs. Both memory targets were met. Warm median
+  increases exceeded the 2% noise floor.
+
+  | Model | Converted store (GiB) | Daemon peak (GiB) | MLX peak (GiB) | Cold (s) | Warm median (s) |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Klein, 4 steps | 13.11 → 9.90 | 9.14 → 5.92 | 15.33 → 12.12 | 14.76 → 13.45 | 2.88 → 3.17 (+10.1%) |
+  | Z-Image, 9 steps | 18.86 → 13.50 | 20.68 → 15.32 | 21.07 → 15.72 | 25.68 → 24.46 | 6.83 → 7.46 (+9.2%) |
+
+- **Review handoff and limits:** the clean Standard binary pairs are in
+  `build/g8b-baseline-bin/` and `build/g8b-candidate-bin/`. A daemon
+  epoch uses one store, with one mode per model revision. Local
+  measurements are sequential and use the pinned models and reference
+  hardware. Formal Benchmark ABBA and MFLUX verdicts remain with the
+  reviewer. [Production results](docs/validation/RESULTS.md#g8b--production-8-bit-quantization).
 - **Do:** conversion into new store entries recording group size, scheme, packing,
   exceptions, algorithm revision and source hash (MOD-002); runtime execution;
   capabilities and admission per mode; no automatic fallback (OD-04).

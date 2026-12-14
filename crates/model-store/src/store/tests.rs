@@ -604,3 +604,80 @@ fn offline_verification_rehashes_on_identity_change_and_on_demand() {
     assert_integrity(inspect(&full).unwrap_err(), SHARD, "SHA-256");
     assert_integrity(inspect(&cache).unwrap_err(), SHARD, "SHA-256");
 }
+
+#[test]
+fn q8_conversion_checks_the_recipe_tensor_layout_and_payload() {
+    const NAME: &str = "transformer_blocks.0.attn.to_q.weight";
+    let header =
+        format!(r#"{{"{NAME}":{{"dtype":"BF16","shape":[1,64],"data_offsets":[0,128]}}}}"#);
+    let mut fixture = Fixture::with_shard(
+        &FLUX,
+        wire_payload(&header, &[0; 128]),
+        DType::Bf16,
+        &[(NAME, 64, true)],
+    );
+    fixture.catalog.assets[0]
+        .tensors
+        .get_mut(NAME)
+        .unwrap()
+        .tensor
+        .shape = [1, 64].map(|n| Count::new(n).unwrap()).into();
+    fixture.import().unwrap();
+    let pack: q8::Packer = |bytes, shape| {
+        assert_eq!(shape, [1, 64]);
+        assert_eq!(bytes, [0; 128]);
+        Ok([vec![0; 64], vec![0; 2], vec![0; 2]])
+    };
+    let convert = || {
+        execute_with_packer(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelConvert {
+                model: ModelId::new(FLUX.model.into()).unwrap(),
+                revision: GitHash::new(FLUX.revision.into()).unwrap(),
+            },
+            None,
+            Some(pack),
+        )
+    };
+    let conversion = convert().unwrap();
+    assert_eq!(conversion, convert().unwrap());
+    assert_eq!(
+        fixture
+            .command(|model, revision| Command::ModelConvert { model, revision })
+            .unwrap_err()
+            .code,
+        ErrorCode::UnsupportedCapability
+    );
+    let manifest = fixture.entry().join("converted/manifest.json");
+    let original = fs::read(&manifest).unwrap();
+    let mut edited: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    edited["conversion"]["quantization"]["group_size"] = 32.into();
+    fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&manifest, serde_json::to_vec(&edited).unwrap()).unwrap();
+    assert_integrity(
+        convert().unwrap_err(),
+        "converted/manifest.json",
+        "quantization recipe",
+    );
+    fs::write(&manifest, original).unwrap();
+
+    let shard = fixture.entry().join("converted").join(SHARD);
+    let original = fs::read(&shard).unwrap();
+    let mut edited = original.clone();
+    *edited.last_mut().unwrap() ^= 1;
+    fs::set_permissions(&shard, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&shard, edited).unwrap();
+    assert_integrity(
+        convert().unwrap_err(),
+        "converted/transformer/test.safetensors",
+        "SHA-256 mismatch",
+    );
+    fs::write(&shard, original).unwrap();
+    fs::remove_file(shard).unwrap();
+    assert_integrity(
+        convert().unwrap_err(),
+        "converted/transformer/test.safetensors",
+        "required file is missing",
+    );
+}

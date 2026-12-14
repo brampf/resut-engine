@@ -25,8 +25,16 @@ pub fn activation_bytes(width: u64, height: u64) -> u64 {
     (1 << 30) + (5 << 20) + 10_000 * width * height
 }
 
-pub fn load(root: &std::path::Path, checkpoint: impl FnMut() -> Result<()>) -> Result<Pipeline> {
-    let pipeline = Pipeline::from_verified_store(root)?;
+pub fn load(
+    root: &std::path::Path,
+    packed: bool,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Pipeline> {
+    let pipeline = if packed {
+        Pipeline::from_verified_q8_store(root)?
+    } else {
+        Pipeline::from_verified_store(root)?
+    };
     pipeline.materialize_weights(checkpoint)?;
     Ok(pipeline)
 }

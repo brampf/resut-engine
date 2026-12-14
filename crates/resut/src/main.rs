@@ -18,7 +18,8 @@ const USAGE: &str = "\
 Usage:
   resut model list [--limit N] [--cursor CURSOR] [--store-root PATH] [--rehash] [--json]
   resut model inspect MODEL --revision SHA [--store-root PATH] [--rehash] [--json]
-  resut model convert|remove MODEL --revision SHA [--store-root PATH] [--json]
+  resut model convert MODEL --revision SHA [--q8] [--store-root PATH] [--json]
+  resut model remove MODEL --revision SHA [--store-root PATH] [--json]
   resut model import MODEL --revision SHA --directory PATH [--store-root PATH] [--json]
 ";
 
@@ -80,6 +81,7 @@ struct ModelOperation {
     root: PathBuf,
     explicit_root: bool,
     rehash: bool,
+    q8: bool,
 }
 
 fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcResponse> {
@@ -89,6 +91,7 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcRespo
         root,
         explicit_root,
         rehash,
+        q8,
     } = operation;
     let result = if matches!(
         command,
@@ -107,7 +110,12 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcRespo
         }
     } else {
         let _guard = client::model_mutation_guard()?;
-        resut_model_store::execute(&root, command)
+        match command {
+            Command::ModelConvert { model, revision } if q8 => {
+                resut_daemon::runtime::convert_q8(&root, model, revision)
+            }
+            command => resut_model_store::execute(&root, command),
+        }
     };
     result.map_err(|failure| Box::new(failure.structured()))
 }
@@ -143,6 +151,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
     let mut cursor = None;
     let mut json = false;
     let mut rehash = false;
+    let mut q8 = false;
     while let Some(flag) = args.next().transpose()? {
         if flag == "--json" && !json {
             json = true;
@@ -150,6 +159,10 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         }
         if flag == "--rehash" && !rehash && matches!(operation, "list" | "inspect") {
             rehash = true;
+            continue;
+        }
+        if flag == "--q8" && !q8 && operation == "convert" {
+            q8 = true;
             continue;
         }
         let destination = match flag {
@@ -222,6 +235,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         root,
         explicit_root,
         rehash,
+        q8,
     })
 }
 
