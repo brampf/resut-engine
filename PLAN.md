@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** Studio S1 resumes its real-Engine check with E3 merged. G9 hardware
-validation and release planning follow later. Optional follow-ups recorded in the G8
+**Next action:** E2 (release contract, for Studio S3) is planned and starts when the
+user asks. Studio S1 and S2 are done. G9 hardware validation and G10 release follow later. Optional follow-ups recorded in the G8
 records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
 Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
 
@@ -684,6 +684,56 @@ G3a acceptance for both models (open item 4).
   implementation session's sequential cohorts above. Benchmark follow-up: the
   recurring Klein first-run block anomaly and within-block warm drift suggest
   more rounds or cool-down between blocks.
+
+### E2 — Release contract: package, signed manifest, fixtures, install layout (for Studio S3)
+
+- **Status:** planned (2026-12-14) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · sandboxed, no GPU
+- **Why:** Studio S3 (verify an offered Engine package before installing it) and
+  S4 (managed install) need a frozen, published release contract. None exists yet
+  (ADR 0004: no installable binary release). This is the contract half of G9/G10;
+  publishing, CI signing and the production key stay with G10.
+- **User decisions (2026-12-14):** plain Ed25519: a detached signature over the
+  exact manifest bytes, with no canonicalization; a base64 raw public key with a key
+  ID; verifiable by hand with OpenSSL and in Studio with CryptoKit. Codex may generate
+  throwaway **fixture-only** test keypairs, committed and labelled untrusted. The real
+  manifest signing key (U2) is created later, at G10; E2 generates no production key.
+- **Do:**
+  - **Manifest schema** `schemas/v1` (additive, ADR 0004 compatibility): bind
+    repository identity, product, SemVer version, tag, commit, architecture, minimum
+    OS, CLI/IPC/discovery revisions, feature variant, prerelease flag, exact archive
+    filename, size and SHA-256 (REL-009, REL-012). Add freshness and anti-replay
+    fields (issue time, expiry or monotonic sequence) with documented selection rules:
+    stable by default, prerelease opt-in, reject unexpected downgrade and stale or
+    replayed metadata.
+  - **Signature envelope and key format:** a detached Ed25519 signature file, a key ID,
+    the key format and rotation fields; an ADR covering the trust anchor, rotation,
+    compromise recovery and key backup (REL-011, OD-14), but not the key itself.
+  - **Reference verifier:** a small Rust verifier (library plus `resut-release verify`
+    or an equivalent tool) that fails closed. Use a maintained Ed25519 crate, recorded
+    in the ADR with its license.
+  - **Fixtures** `schemas/fixtures/release/`: small synthetic archives and manifests
+    signed with fixture keys. Valid stable and prerelease packages, plus tampered
+    archive, substituted manifest, wrong key, wrong repository, wrong product,
+    missing signature, unsupported platform or OS, digest mismatch, size mismatch,
+    incompatible CLI revision, downgrade, and stale or replayed metadata, each labelled
+    with the expected outcome (AT-23).
+  - **Packaging:** a local, reproducible packaging command that builds the native
+    arm64 archive per variant (REL-007): binaries, public contracts, notices,
+    provenance and checksums. It also emits an unsigned or fixture-signed manifest
+    under `build/`. No upload, no GitHub Release.
+  - **Install layout and lifecycle:** freeze the user-writable `versions/<SemVer>/<variant>/`,
+    `current` and launcher rules (REL-013, OD-15) in an ADR 0002 amendment or a new
+    ADR. Document the drain → lock → activate → health → unlock sequence on the
+    existing `maintenance` commands (REL-014), and the manual verify, install, upgrade,
+    rollback and uninstall steps (REL-016) in the README.
+- **Acceptance:** every fixture verifies or fails exactly as labelled in pure-tier
+  tests and with the documented OpenSSL commands. Packaging a Standard build
+  produces an archive whose manifest verifies against a fixture key, and whose
+  extracted `resut --version --json` matches the manifest identity. Schema
+  fixtures validate. The full pure tier passes (fmt, both Clippy configurations,
+  workspace tests). No GPU needed.
+- **Stop:** a non-additive change to published contracts, or any need for a real key,
+  CI secret, GitHub Release or Developer ID, goes to the user.
 
 ### E3 — Implement the published artifact export (for Studio S1)
 
