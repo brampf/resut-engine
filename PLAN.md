@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9a is done. G9b (physical qualification, GPU) and G9c (clean
-install, docs, legal, support matrix) follow in either order when the user asks. E2
+**Next action:** G9a is done; G9b (physical qualification, GPU) is in progress and
+Claude reviews it at review. G9c (clean install, docs, legal, support matrix) follows. E2
 and Studio S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is
 deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -746,7 +746,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** todo (after G9a) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** in-progress (started 2026-12-18; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
 - **Do:** freeze budgets before measuring (memory, swap, temperature or throttling
   indicators, duration). Resource stress (AT-17): repeated generations and model
   switches for both models and precisions, checking leaks, swap and throttling. Fault
