@@ -22,12 +22,11 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9b (physical qualification) needs a user decision after
-the Z-Image Research trace exceeded the frozen loss budget. Physical
-pressure refusal also remains unqualified. [Restart results](docs/validation/G9b-restart.md).
-G9c follows G9b. E2 and Studio S1–S3 are done.
-Studio S4 waits for a real signed release (G10) and S5 is deferred (unsigned, no
-Sparkle, user 2026-12-18). Optional
+**Next action:** G9e (complete Research traces) fixes the second G9b stop; G9b then
+finishes with unchanged budgets, and G9c follows. Deliberate physical pressure refusal
+remains unqualified. [Restart results](docs/validation/G9b-restart.md). E2 and Studio
+S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
+(unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -748,7 +747,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** needs-user (restart stopped 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** blocked on G9e (user decision 2026-12-18: fix Research first, budgets unchanged) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
 - **Restart stop on `f7b9139`:** the first 512² Z-Image Research job at
   trace capacity 128 retained 128 events and reported 264 drops against
   a budget of zero. It succeeded with zero collector failures and its
@@ -841,6 +840,31 @@ user's own account is untouched.
   within the growth budgets) after the earlier daemon suite; the 2048² fits ran in
   that suite. Elevated pressure is covered only by injected pure-tier inputs here;
   deliberate physical pressure, faults and instrumentation stay in G9b.
+- **Stop:** a non-additive contract change, or a need to change a frozen tolerance or
+  a G9b budget, goes to the user.
+
+#### G9e — Complete Research traces (fix for the second G9b stop)
+
+- **Status:** planned (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace` · GPU, unsandboxed with the user's confirmation
+- **Why:** a 512² nine-step Z-Image job with Research diagnostics produced 392 trace
+  events. The list kept 128 and reported 264 drops, against the frozen G9b budget of
+  zero at capacity 128. Retention is first-come, so the later part of the job is the
+  part that goes missing. User decision (2026-12-18): fix Research first; G9b resumes
+  afterwards with its budgets unchanged.
+- **Do:** make a default-capacity Research trace cover the whole job for both models,
+  for example by folding repeated per-step or per-block observations into bounded
+  summaries. Establish the worst-case event count over the supported step ranges and
+  build variants, and either fit it in the capacity or document where it stops
+  fitting. Keep the 128-entry cap, the 64 KiB terminal frame, honest drop and failure
+  counters, and the published contracts (ADR 0004, ADR 0017). Summaries say what they
+  cover; an observation that is discarded without being represented counts as a drop.
+  Record the decision in an ADR 0017 amendment or a new ADR.
+- **Acceptance:** pure-tier tests for the folding, the worst-case count, the frame
+  limit and drop accounting under forced saturation. On the reference Mac under the
+  GPU lock, Z-Image and Klein 512² Research jobs with diagnostics at capacity 128
+  report zero drops and zero collector failures, cover every denoising step, and keep
+  their PNG digests; capacity 1 still reports drops with at most one retained event.
+  Standard and Minimal measurement output is unchanged.
 - **Stop:** a non-additive contract change, or a need to change a frozen tolerance or
   a G9b budget, goes to the user.
 
