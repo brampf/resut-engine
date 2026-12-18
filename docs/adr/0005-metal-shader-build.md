@@ -40,6 +40,6 @@ FetchContent and supplies the source directories from the lock's
 SHA-256-addressed setup. Cargo runs offline as well. The same setup puts
 the committed Metal wrapper on PATH and directs shader and temporary
 output under `build/`. This replaces the earlier use of G1 build
-directories and a local wrapper around CMake. Release packaging of the
-locally built Metal library with its matching native binary remains a
-separate check.
+directories and a local wrapper around CMake. Copy the built
+`mlx.metallib` from the directory set by `MLX_RS_METAL_PATH` alongside the
+matching executables before using or moving a source build.

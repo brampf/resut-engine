@@ -1,5 +1,7 @@
 # G9c capability claims and support matrix
 
+Historical package-era record. See the [source-release matrix](G10-support.md).
+
 | System | Status |
 | --- | --- |
 | Apple M5 Pro, 64 GB, macOS 27.3 | Verified reference system for the recorded workloads and faults |

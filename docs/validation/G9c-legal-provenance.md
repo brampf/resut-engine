@@ -31,7 +31,7 @@ build the package and are absent from its contents. `otool -L` shows
 macOS-provided libraries and frameworks including dynamically linked
 SQLite and zlib. Neither library is bundled. The standalone OpenSSL tool
 uses static OpenSSL libraries and ships the upstream license and
-acknowledgements. See the [updated inventory](../provenance/license-inventory.md#g9c-packaged-graph).
+acknowledgements. See the [inventory in the historical checkout](https://github.com/brampf/resut-engine/blob/88c5d22/docs/provenance/license-inventory.md#g9c-packaged-graph).
 
 Checked the extracted archives and review kit with file listings and
 binary inspection. Observed the expected Engine executables and

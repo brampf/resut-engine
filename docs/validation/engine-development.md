@@ -1,6 +1,6 @@
 # Engine development and external measurements
 
-Run these procedures from the Engine checkout. For installed binaries, use the
+Run these procedures from the Engine checkout. For the source-build quickstart, use the
 [README](../../README.md).
 
 ## Generate the pear workload through the CLI
@@ -171,8 +171,8 @@ connections to the same daemon. `resut status --json` reports the holder,
 acquisition time and expiry in `measurement_lease`. Keep using the same
 runtime root for all participants.
 
-Installation clients use `resut maintenance lock --json` to acquire the
-idle activation lease. While either lease is held, competing activation
+Maintenance clients use `resut maintenance lock --json` to acquire the
+idle maintenance lease. While either lease is held, competing maintenance
 and stop requests defer. The measurement lease also defers model-store
 mutations through that endpoint. See the [CLI and socket lifecycle protocol](../../docs/adr/0008-lifecycle.md).
 
@@ -471,9 +471,8 @@ The default Cargo output directory is `build/target`. The pure tier exercises
 contracts, store integrity, CLI model management and exact pipeline fixtures
 on the CPU. GitHub Actions runs it on hosted arm64 macOS with
 `RESUT_CPU_ONLY=1`, which builds MLX's CPU backend for headless tests.
-Use a separate Cargo target directory for this setting. The CI package
-matrix builds with Metal for all four variants and compares two Standard
-packages. [CI and reproducibility decisions](../../docs/adr/0022-ci-and-reproducible-builds.md).
+Use a separate Cargo target directory for this setting. The CI Metal matrix builds all four source variants and verifies
+the executable set and CLI build identity. [CI and reproducibility decisions](../../docs/adr/0022-ci-and-reproducible-builds.md).
 
 The **GPU and model tiers are reference-Mac only**. Run them on the
 reference M5 Pro Mac under the shared GPU lock.

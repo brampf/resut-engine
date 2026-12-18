@@ -3,12 +3,10 @@
 Requirements API-001/006/007/009, DAT-004, MCP-003/005, NFR-005, REL-013.
 
 Use `~/Library/Application Support/de.brampf.resut.engine/` for persistent
-per-user data and settings. Managed versions live below `versions/<SemVer>/<variant>/`
-with binaries and their resources together. Managed launchers can follow a
-`current` link switched atomically within the managed root. Explicit external
-CLI paths remain supported and unmanaged. Shared model, evidence and settings
-directories live outside version directories. Activation, verified migration
-and rollback remain subject to the release lifecycle gate.
+per-user data and settings. Source builds live in user-selected directories
+with their executables and Metal library together. External clients configure
+an explicit path to the CLI. Model, evidence and settings directories stay
+outside the checkout and build output by default.
 
 Use the macOS per-user temporary directory returned by
 `confstr(_CS_DARWIN_USER_TEMP_DIR)`, with a direct child
@@ -76,57 +74,10 @@ Unknown or corrupt artifact errors carry the artifact ID as the resource.
 An existing target is `invalid_input` with resource `export_target_exists`.
 The request, reply and error schemas stay at revision 1.
 
-## Managed release layout (E2)
+## Switching source builds
 
-Use the existing per-user data root with the following Engine-owned paths.
-
-| Relative path | Contract |
-| --- | --- |
-| `versions/<SemVer>/<variant>/` | Immutable verified archive payload, including matching sibling binaries and resources |
-| `current` | Relative symlink to one complete version directory, changed by atomic rename on the same filesystem |
-| `current/bin/resut` | Stable managed CLI path. MCP clients use `current/bin/resut-mcp` when the selected variant supplies it |
-| `receipts/<SemVer>/<variant>/` | Verified manifest, signature and local installation record for recovery |
-| `release-policy.json` | Local policy and accepted version/sequence checkpoint |
-| `activation/` | Exclusive installer transaction directory, including previous and proposed link targets for recovery |
-
-Staging, versions, receipts and the active pointer are user-owned. Create
-private directories, fail on unexpected file types or symlinks, and never
-overwrite a version directory. Use one managed transaction lock for install,
-switch, rollback or removal. Clients using a managed launcher defer commands
-during an activation transaction. Direct version-specific CLI paths remain
-usable with a deliberately selected runtime root. Every managed client uses
-one dedicated managed endpoint, distinct from the ordinary default endpoint
-and from user-configured external endpoints. Set `RESUT_RUNTIME_ROOT`
-for managed calls to the Engine-owned `de.brampf.resut.engine.managed`
-directory in the canonical per-user temporary directory, subject to the
-socket length bound. Keep endpoint configuration consistent between the
-installer, CLI and daemon. External CLI paths and processes stay unmanaged.
-
-Inspect the verified current daemon identity before requesting drain. A
-measurement lease defers the operation. Drain closes admission, then wait
-until the active slot and queue are empty. Acquire the daemon's idle
-maintenance lease before activation. Stop requests are deferred by that
-lease. Under the continuing installer lock, release and reap the old lease
-holder while the old daemon stays drained, then stop the old daemon and
-confirm it is stopped before switching `current`. Start through the new
-path, check the CLI identity and authenticated daemon health against the
-signed digests and revisions, commit the checkpoint, then release the
-installer lock. A managed client must never reuse the old CLI or MCP
-process after the switch. Close managed MCP sessions before changing
-versions. If a distinct or unrecognized daemon responds, stop the transaction
-and leave that process alone.
-
-Retain the previous verified version and receipt. After a failed activation
-restore its link and health under the same installer lock, or leave
-activation closed for explicit recovery. A process crash releases its
-daemon lease. A remaining transaction directory prevents cooperating
-launchers from continuing. Recover under exclusive ownership using the
-saved link targets, the actual current pointer, receipt and authenticated
-daemon status. Restore the last healthy version if the candidate did not
-become healthy. Preserve the highest accepted version and sequence. A
-local rollback is an explicit switch to a retained, previously verified
-installation within a known compatible data/schema boundary. No E2 data
-migration is introduced. Defer a cross-schema rollback unless a reviewed
-reversible migration and backup restore have been qualified. Model cache,
-job evidence, settings and the release checkpoint stay outside the version
-tree. Uninstall removes only known managed binaries and launch paths.
+Stop the running daemon before changing the client's CLI path. Keep each
+version's CLI, daemon and Metal library together. Keep the optional MCP
+executable with the build that supplied it. The same per-user endpoint and
+data root are used by default. See the [source release policy](0024-source-releases.md)
+and [README](../../README.md#update-or-go-back) for version and data handling.

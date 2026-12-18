@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (unreleased)
 
-- Decided that Engine releases are source only, with no binaries, signed manifests or
-  managed installation. G10 removes the unreleased packaging code.
+- Documented building and using the Engine from source. Removed unreleased
+  binary packaging, installation and the two release metadata schemas.
+  CI builds all four source variants and verifies their build identities.
+- The initial source release supports local text-to-image generation, pinned
+  offline model management, durable jobs and PNG export. Observable and
+  Research include optional read-only MCP evidence inspection.
 - Added the fixture install and recovery journey, standalone local kit,
   dependency and provenance audit, and reference hardware support matrix.
   An independent clean-account run passed, including image generation.

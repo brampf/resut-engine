@@ -2,7 +2,7 @@
 
 Requirements OBS-001–009. See [build commands and runtime settings](../validation/engine-development.md#observability).
 
-The binary package selects a cumulative Cargo feature set. `telemetry`
+The source build selects a cumulative Cargo feature set. `telemetry`
 enables daemon counters and typed pipeline boundaries. `profiling` adds
 host evaluation spans and model residence timing. `diagnostics` adds
 metadata and finite summaries from evaluated arrays. Features propagate

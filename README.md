@@ -1,388 +1,316 @@
 # Resut Engine
 
 Resut Engine generates images locally on Apple Silicon using Rust and MLX.
-The CLI is `resut`, its per-user daemon is `resutd`, and Observable and
-Research include the optional read-only stdio server `resut-mcp`.
+Use `resut` to manage models and jobs, and `resutd` to run them. Observable
+and Research builds also include the optional read-only `resut-mcp` server.
 
-**No public release exists yet.** Releases will be source only: you build the
-Engine yourself, and no binaries are published. G10 replaces this section with
-that guide; until then, see the
-[development instructions](docs/validation/engine-development.md#development-checks).
-The install procedure below uses a private
-review kit with untrusted fixture signatures. Its signing key is public.
-Run the kit only if you received it and its checksum list through an
-authenticated handoff from the reviewer or builder.
+**No public release exists yet.** Releases contain source and release notes.
+Build the Engine on the Mac that will run it.
 
-## Verify and install
+## Prerequisites
 
-Use the built-in macOS tools and system Ruby on the reference system.
-See [support and limits](#support-and-limits) for the verified configuration.
-Open Terminal and start a clean POSIX shell with the system PATH.
+- **Apple Silicon and macOS.** Check with `uname -m` and `sw_vers -productVersion`.
+  The reference Mac is an M5 Pro with 64 GB of unified memory on macOS 27.3.
+  Check memory with `sysctl -n hw.memsize` (bytes). Other memory sizes and
+  system versions are unverified.
+- **Full Xcode.** Xcode 27.3 (27C47) and its matching macOS SDK were used
+  on the reference system. Check the selected version with `xcodebuild -version`
+  and the SDK with `xcrun --sdk macosx --show-sdk-version`. Check Git with
+  `git --version`. [Apple Xcode downloads](https://developer.apple.com/xcode/resources/).
+- **Xcode Metal Toolchain.** In Xcode Settings → Components, install Metal
+  Toolchain if needed. The command-line equivalent is
+  `xcodebuild -downloadComponent MetalToolchain`. After cloning, run
+  `./tools/native/preflight` to check the selected Xcode, SDK and Metal
+  compiler through the same launcher the build uses.
+  [Apple component instructions](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
+- **Rust through rustup.** Check `rustup --version`. The checkout pins
+  Rust 1.99.1 with rustfmt and Clippy. If rustup is missing, use the
+  official installer below. [Rust installation guide](https://rustup.rs/).
+- **Free disk space.** Check `df -h "$HOME"`. The Klein download is
+  15,980,131,745 bytes (14.9 GiB). The originals and BF16 conversion
+  in the Engine store can take about 28 GiB when importing requires
+  a full copy. Allow space for both the download and store plus Xcode,
+  Rust and the build outputs. Same-volume APFS clones can share the
+  original file blocks.
 
-```sh
-env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh
-```
-
-Replace each `REPLACE_WITH_…` value in the command blocks before pasting.
-Paste one whole block at a time into the clean shell and continue only
-after it succeeds. Keep the same shell for the rest of the procedure.
-Verify the SHA-256 of
-`SHA256SUMS` against the value supplied independently before running the
-checksum list. Use a private copy and keep it private through installation.
-
-```sh
-{
-  kit='REPLACE_WITH_COPIED_KIT_PATH'
-  expected='REPLACE_WITH_INDEPENDENT_SHA256SUMS_DIGEST'
-  failed() { printf '%s failed. Stop here.\n' "$1" >&2; return 1; }
-  managed_paths() {
-    home_dir=$(cd "$HOME" && pwd -P) &&
-    export RESUT_INSTALL_ROOT="$home_dir/Library/Application Support/de.brampf.resut.engine.g9c" &&
-    export RESUT_DATA_ROOT="$RESUT_INSTALL_ROOT/data" &&
-    resut_cli="$RESUT_INSTALL_ROOT/current/bin/resut" &&
-    exports="$RESUT_INSTALL_ROOT/exports"
-  }
-  pear_artifact_id() {
-    plutil -extract outcome.outputs.0.id raw -o - "$RESUT_DATA_ROOT/pear-result.json"
-  }
-  check_pear_export() {
-    artifact_id=$(pear_artifact_id) && test -s "$exports/$artifact_id.png"
-  }
-  unset installer OPENSSL RESUT_RELEASE RESUT_RELEASE_PIN RESUT_FIXTURE_AT &&
-  umask 077 &&
-  test "$kit" != 'REPLACE_WITH_COPIED_KIT_PATH' &&
-  test "$expected" != 'REPLACE_WITH_INDEPENDENT_SHA256SUMS_DIGEST' &&
-  kit=$(cd "$kit" && pwd -P) &&
-  actual=$(cd "$kit" && shasum -a 256 SHA256SUMS) &&
-  test "${actual%% *}" = "$expected" &&
-  (cd "$kit" && shasum -a 256 -c SHA256SUMS) &&
-  test -x /usr/bin/ruby &&
-  "$kit/tools/openssl" version &&
-  "$kit/tools/resut-release" --help &&
-  export OPENSSL="$kit/tools/openssl" RESUT_RELEASE="$kit/tools/resut-release" &&
-  export RESUT_RELEASE_PIN="$kit/untrusted-primary.json" RESUT_FIXTURE_AT=1800000001 &&
-  installer="$kit/tools/install" &&
-  base="$kit/offer-0.1.0" &&
-  upgrade="$kit/offer-0.1.1" &&
-  model=black-forest-labs/FLUX.2-klein-4B &&
-  revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
-} || failed 'Kit verification (check the path and independently supplied digest)'
-```
-
-The kit supplies the offline reference verifier and a standalone OpenSSL 3
-CLI built from the hash-pinned upstream source. The fixture clock above
-applies only to the fixture offer. The verifier still checks the actual
-architecture and macOS version. System LibreSSL is unnecessary.
-
-For a future production release, download `release-manifest.json`,
-`release-manifest.sig` and the selected archive with its exact signed name
-from one tag in the [official GitHub Releases](https://github.com/brampf/resut-engine/releases).
-For example, once a stable tag is published, use its version without
-the leading `v` to fetch the Standard offer.
+Paste one block at a time into Terminal's default zsh and continue after
+it succeeds. If rustup is already installed, skip the installer block.
 
 ```sh
-{
-  version='REPLACE_WITH_PUBLISHED_VERSION'
-  case "$version" in
-    ''|*[!0-9.]*) printf 'Set the published version without the leading v.\n' >&2; false ;;
-    *) true ;;
-  esac &&
-  unset offer &&
-  download_dir=$(mktemp -d) &&
-  url="https://github.com/brampf/resut-engine/releases/download/v$version" &&
-  (
-    for asset in release-manifest.json release-manifest.sig "resut-engine-$version-macos-arm64-standard.tar.gz"; do
-      /usr/bin/curl --disable --fail --location --proto '=https' --proto-redir '=https' \
-        --output "$download_dir/$asset" "$url/$asset" || exit 1
-    done
-  ) &&
-  offer="$download_dir" &&
-  printf 'Offer saved at %s\n' "$offer"
-} || (printf 'Production offer download failed. Stop here.\n' >&2; exit 1)
+(
+  set -e
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --disable --fail --show-error --silent --location --proto '=https' --proto-redir '=https' https://sh.rustup.rs -o "$installer"
+  sh "$installer" -y --profile minimal --default-toolchain none --no-modify-path
+)
 ```
-
-Obtain the production publisher pin and trusted copies of the reference
-verifier, installation helper and OpenSSL 3 from an independently
-authenticated trust channel. That production bootstrap is pending G10.
-With those inputs, use the same commands with the production offer
-directory `"$offer"` and paths and run `unset RESUT_FIXTURE_AT` before verification.
-Use the system clock. The release signature authenticates the manifest
-bytes and binds the expected SHA-256 and size for the chosen archive.
-A checksum on its own detects byte changes. The
-[trust and recovery policy](docs/adr/0021-release-manifest-and-trust.md)
-covers key rotation, compromise and freshness.
-
-Developer ID and notarization are deferred to the release gate. Keep
-quarantine and follow macOS policy. Stop if Gatekeeper blocks execution.
-The helper carries archive quarantine to the extracted binaries.
-Stop on any failed verification or missing trust input.
-
-### Choose the managed paths and verify the offers
-
-The install root holds verified versions, the stable `current/bin/resut`
-path, the transaction journal and the release checkpoint. It also holds
-the separate daemon data directory. Keep unmanaged installs and their
-endpoints outside these paths. Use a fresh root for this reviewer exercise.
 
 ```sh
-{
-  test -n "${installer:-}" &&
-  managed_paths &&
-  test ! -e "$RESUT_INSTALL_ROOT" && test ! -L "$RESUT_INSTALL_ROOT" &&
-  "$installer" verify "$base" standard &&
-  "$installer" check "$base" minimal &&
-  "$installer" check "$base" observable &&
-  "$installer" check "$base" research &&
-  user_temp=$(getconf DARWIN_USER_TEMP_DIR) &&
-  temp_dir=$(cd "$user_temp" && pwd -P) &&
-  RESUT_RUNTIME_ROOT=$(mktemp -d "$temp_dir/de.brampf.resut.engine.XXXXXX") &&
-  export RESUT_RUNTIME_ROOT &&
-  mkdir -p "$RESUT_INSTALL_ROOT" &&
-  mkdir "$RESUT_DATA_ROOT" &&
-  printf '%s\n' "$RESUT_RUNTIME_ROOT" > "$RESUT_INSTALL_ROOT/runtime-root"
-} || failed 'Offer checks or managed directory setup (use a fresh install root)'
+export PATH="$HOME/.cargo/bin:$PATH"
+rustup --version
 ```
 
-`verify` authenticates and checks the selected archive without extraction.
-`check` also extracts to a private temporary directory, compares the
-executables with the signed digests, runs the staged CLI version check
-and checks that Minimal and Standard omit MCP. The checks for Observable
-and Research require it. Each install repeats verification under its
-installer lock using the latest saved policy. The example policy selects
-stable 0.1.x and CLI, IPC and discovery revision 1. It rejects a stale or
-replayed offer, incompatible revisions, unexpected variants and host
-mismatches before extraction. It selects a specific variant for each
-managed root. [Compatibility and schemas](#compatibility).
+## Clone and build
 
-### Configure the offline Klein model store
-
-The release archives and kit contain no model weights. Obtain the
-preconverted **BF16** Klein store separately from the review operator,
-as a private directory owned by your account. At minimum it must contain
-this subtree under the store root. Transfer the whole revision directory,
-preserving contents, read-only file modes and private directory modes.
-
-```text
-models/flux2-klein-4b/e7b7dc27f91deacad38e78976d1f2b499d76a294/
-  manifest.json
-  original/                             # all 18 pinned files listed below
-  converted/manifest.json
-  converted/text_encoder/model-00001-of-00002.safetensors
-  converted/text_encoder/model-00002-of-00002.safetensors
-  converted/transformer/diffusion_pytorch_model.safetensors
-  converted/vae/diffusion_pytorch_model.safetensors
-```
-
-Set the **store root containing `models/`**. Keep the store available at
-the same physical path throughout the journey.
+Once the first tag is published, clone it into a new directory. For
+private review, substitute the supplied clone URL and reviewed branch or
+commit for the public URL and tag. Use a Git clone so the build can record
+its commit and dirty state.
 
 ```sh
-{
-  supplied_store='REPLACE_WITH_BF16_STORE_PATH'
-  test "$supplied_store" != 'REPLACE_WITH_BF16_STORE_PATH' &&
-  test -f "$RESUT_INSTALL_ROOT/runtime-root" &&
-  store_path=$(cd "$supplied_store" && pwd -P) &&
-  test -f "$store_path/models/flux2-klein-4b/$revision/converted/manifest.json" &&
-  printf '%s\n' "$store_path" > "$RESUT_INSTALL_ROOT/model-store-root" &&
-  export RESUT_MODEL_STORE_ROOT="$store_path"
-} || failed 'Klein store setup (check the path to the store containing models/)'
+git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
+cd "$HOME/resut-engine" &&
+git switch --detach v0.1.0
 ```
 
-If you receive the **original bundle** instead, use the following exact
-files from the pinned [Klein snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294).
-A model provider may prepare them on a connected machine first, then
-transfer them for offline import. The 18 original files are also the
-files under `original/` in a preconverted store.
-
-```text
-model_index.json
-scheduler/scheduler_config.json
-text_encoder/config.json
-text_encoder/generation_config.json
-text_encoder/model-00001-of-00002.safetensors
-text_encoder/model-00002-of-00002.safetensors
-text_encoder/model.safetensors.index.json
-tokenizer/added_tokens.json
-tokenizer/chat_template.jinja
-tokenizer/special_tokens_map.json
-tokenizer/tokenizer.json
-tokenizer/tokenizer_config.json
-tokenizer/merges.txt
-tokenizer/vocab.json
-transformer/config.json
-transformer/diffusion_pytorch_model.safetensors
-vae/config.json
-vae/diffusion_pytorch_model.safetensors
-```
-
-For originals, use this block instead of the preconverted store block.
-Install with the empty store, then
-import and convert with the daemon stopped. Allow about 28 GiB when the
-originals require a full copy plus the BF16 conversion. Continue at the
-model verification command in the next section.
+From the checkout root, fetch the verified native inputs and the exact
+Cargo dependencies. Cargo installs the pinned Rust toolchain on first
+use if it is missing. Native setup needs no Homebrew or global CMake.
 
 ```sh
-{
-  snapshot='REPLACE_WITH_PINNED_SNAPSHOT_PATH'
-  test "$snapshot" != 'REPLACE_WITH_PINNED_SNAPSHOT_PATH' &&
-  test -f "$RESUT_INSTALL_ROOT/runtime-root" &&
-  snapshot=$(cd "$snapshot" && pwd -P) &&
-  test -f "$snapshot/model_index.json" &&
-  printf '%s\n' "$RESUT_DATA_ROOT" > "$RESUT_INSTALL_ROOT/model-store-root" &&
-  export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT" &&
-  "$installer" install "$base" standard &&
-  "$resut_cli" stop --json &&
-  "$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" --json &&
-  "$resut_cli" model convert "$model" --revision "$revision" --json &&
-  "$resut_cli" start --json
-} || failed 'Klein snapshot setup, install, import or conversion'
+(
+  set -e
+  ./tools/native/preflight
+  ./tools/native/setup
+  cargo fetch --locked --target aarch64-apple-darwin
+)
 ```
 
-### Activate and generate a PNG
-
-For the preconverted store, install and activate Standard.
+Build Standard and copy its Metal library alongside the two executables.
+The native environment makes Cargo and CMake FetchContent offline after setup.
 
 ```sh
-test -n "${RESUT_MODEL_STORE_ROOT:-}" &&
-"$installer" install "$base" standard ||
-failed 'Standard activation (configure the model store first)'
+(
+  set -e
+  . ./tools/native/env.sh
+  cargo build --locked --release -p resut --bins
+  cp "$MLX_RS_METAL_PATH/mlx.metallib" build/target/release/
+  build/target/release/resut --version --json
+)
 ```
 
-Verify the model store and check that the daemon is ready. The model
-inspection should report the pinned Klein conversion as `available`.
-Imports, conversion, verification and generation use local files.
-Inspect with `--rehash` to verify the stored files even if a cached
-verification receipt exists. A load also verifies the model assets.
+The checkout, installed Rust tools, cached inputs, built files, downloaded
+models, Engine data and exported PNGs survive a new terminal window.
+The daemon runs independently of the terminal until stopped. In a new
+terminal, put Cargo on PATH again, enter the checkout and restore the
+shell variables below. Build settings from `tools/native/env.sh` belong
+inside each build block. Running the built CLI needs no native build settings.
 
 ```sh
-"$resut_cli" model inspect "$model" --revision "$revision" --store-root "$RESUT_MODEL_STORE_ROOT" --rehash --json &&
+export PATH="$HOME/.cargo/bin:$PATH"
+cd "$HOME/resut-engine" &&
+resut_cli="$PWD/build/target/release/resut" &&
+model=black-forest-labs/FLUX.2-klein-4B &&
+revision=e7b7dc27f91deacad38e78976d1f2b499d76a294 &&
+snapshot="$HOME/.cache/huggingface/hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots/$revision"
+```
+
+## Get the Klein model
+
+Use the distilled FLUX.2 Klein 4B model from Black Forest Labs. The pinned
+snapshot is Apache-2.0. The download uses the 18 files listed by the Engine. The publisher
+also offers a separate combined checkpoint. This uses macOS curl, plutil and shasum. Each
+download is verified before it takes its final name. Rerunning the block
+reuses files whose SHA-256 matches. An existing complete snapshot with
+the same revision works too.
+[Publisher snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294) ·
+[Publisher license](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md).
+
+```sh
+(
+  set -eu
+  umask 077
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  receipt="$scratch/klein.json"
+  "$resut_cli" model inspect "$model" --revision "$revision" --json > "$receipt"
+  count=$(plutil -extract reply.manifest.files raw -o - "$receipt")
+  for (( asset=0; asset<count; asset++ )); do
+    file=$(plutil -extract "reply.manifest.files.$asset.path" raw -o - "$receipt")
+    sha=$(plutil -extract "reply.manifest.files.$asset.sha256" raw -o - "$receipt")
+    file=${file#original/}
+    dest="$snapshot/$file"
+    if [ -f "$dest" ]; then
+      actual=$(shasum -a 256 < "$dest")
+      if [ "${actual%% *}" = "$sha" ]; then
+        continue
+      fi
+    fi
+    mkdir -p "${dest%/*}"
+    curl --disable --fail --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
+      "https://huggingface.co/$model/resolve/$revision/$file" -o "$scratch/asset"
+    actual=$(shasum -a 256 < "$scratch/asset")
+    if [ "${actual%% *}" != "$sha" ]; then
+      printf 'SHA-256 mismatch for %s\n' "$file" >&2
+      exit 1
+    fi
+    mv -f -- "$scratch/asset" "$dest"
+  done
+)
+```
+
+## Import, convert and verify
+
+Keep the daemon stopped during model import and conversion. The Engine
+verifies the originals again during import, stores them under its private
+data root and converts them to the default BF16 format. Rehash performs
+a full local verification. Expect the model state `available`.
+
+```sh
+"$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" &&
+"$resut_cli" model convert "$model" --revision "$revision" &&
+"$resut_cli" model inspect "$model" --revision "$revision" --rehash
+```
+
+## Generate, export and stop
+
+Start the daemon and generate a 256×256 pear image using the checked-in
+request. The request fixes the model revision, prompt, seed and four
+denoising steps. The first request includes loading the model.
+
+```sh
+"$resut_cli" start --json &&
 "$resut_cli" maintenance health --json &&
-"$resut_cli" capabilities --json ||
-failed 'Model verification or daemon health'
+"$resut_cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json > "$PWD/build/pear-result.json"
 ```
 
-Generate with this fixed-seed 256 × 256 BF16
-text-to-image request with four steps. The success response includes the
-job ID, image dimensions, byte length and SHA-256. Export the PNG from
-the daemon to an existing, owned physical directory.
+Export the artifact while the daemon is running. Look at the PNG in
+Preview. The SHA-256 for the recorded reference run was
+`03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097`.
+The export directory is outside the checkout and Engine store.
 
 ```sh
-{
-  test -n "${RESUT_DATA_ROOT:-}" &&
-  cat > "$RESUT_DATA_ROOT/pear.json" <<'JSON'
-{
-  "request_revision": 1,
-  "task": "text_to_image",
-  "model": "black-forest-labs/FLUX.2-klein-4B",
-  "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
-  "prompt": "A green pear on a white ceramic plate, side view, soft daylight.",
-  "width": 256,
-  "height": 256,
-  "seed": "000000000000002a",
-  "profile": "reference",
-  "parameters": {"steps": 4, "guidance": 1, "scheduler": "flux2_euler", "precision": "bf16"}
-}
-JSON
-} || failed 'Writing the pear request'
+(
+  set -e
+  artifact_id=$(plutil -extract outcome.outputs.0.id raw -o - build/pear-result.json)
+  exports="$HOME/Resut Exports"
+  mkdir -p "$exports"
+  "$resut_cli" artifact export "$artifact_id" --directory "$exports" --json
+  shasum -a 256 "$exports/$artifact_id.png"
+  open -a Preview "$exports/$artifact_id.png"
+)
 ```
 
 ```sh
-"$resut_cli" generate --request "$RESUT_DATA_ROOT/pear.json" --json > "$RESUT_DATA_ROOT/pear-result.json" &&
-artifact_id=$(pear_artifact_id) &&
-mkdir -p "$exports" &&
-"$resut_cli" artifact export "$artifact_id" --directory "$exports" --json &&
-check_pear_export &&
-shasum -a 256 "$exports/$artifact_id.png" &&
-printf 'PNG saved at %s\n' "$exports/$artifact_id.png" ||
-failed 'Pear generation or PNG export'
+"$resut_cli" stop --json
 ```
 
-### Upgrade, roll back and recover
+Stop drains work and shuts down the daemon. A held measurement or
+maintenance lease can defer stop. Release the holder and retry before
+switching builds or removing data. [Lifecycle commands](docs/adr/0008-lifecycle.md).
 
-Pause other programs that launch the managed CLI and close managed MCP
-sessions before changing versions. Keep the same runtime, store and
-data settings. Activation defers for jobs or a held lease. The helper
-checks the responding daemon against the receipt, drains it, obtains and
-releases the idle maintenance lease, stops the daemon, atomically
-switches `current`, starts the new daemon and verifies health and
-interface revisions. The checkpoint advances only after the new version
-is healthy.
+## Use the build with a client
+
+Keep `resut`, `resutd`, `mlx.metallib` and, where built, `resut-mcp`
+together. Configure the client's Engine CLI field with the absolute path
+to **`resut`**, including its filename. For the build above, print the
+exact path to copy into that field.
 
 ```sh
-"$installer" install "$upgrade" standard &&
-"$resut_cli" --version --json &&
-"$resut_cli" maintenance health --json &&
-"$installer" rollback 0.1.0 &&
-"$resut_cli" --version --json &&
-"$resut_cli" maintenance health --json ||
-failed 'Upgrade or rollback'
+printf '%s\n' "$resut_cli"
 ```
 
-Rollback reauthenticates the retained archive and compares the installed
-binaries and Metal library to it. It keeps the higher checkpoint, so
-offering 0.1.1 again through `install` is a replay. The two fixtures
-share the same program and data formats. Recovery authenticates stored
-receipts using the configured pin and clock. If those checks fail,
-stop and keep the journal and receipts for investigation.
+The default is `$HOME/resut-engine/build/target/release/resut` with
+`$HOME` expanded. An MCP client configures the sibling `resut-mcp`
+executable as a separate stdio command with explicit evidence roots.
 
-For an interrupted activation, wait until the prior installer has exited.
-Keep managed launchers paused. In the same environment, use this command
-if `activation/transaction.json` exists. Recovery restores the recorded previous
-version, or an inactive endpoint after a failed first install. The
-checkpoint is preserved if it already advanced.
+## Choose a build variant
 
-If the shell also closed, reopen the clean shell and repeat the kit
-checksum and trust setup. That block restores the model and revision,
-both offers and the functions used below. Restore the existing paths with
-the following commands. The model store path comes from the saved copy.
-The PNG check reads the artifact ID from the saved generation result.
+Use a distinct target directory for an additional variant. Change
+`variant` in the block below and point clients to the printed CLI path.
+Stop the daemon from its current build before starting another build on
+the same per-user endpoint.
+
+| Variant | Cargo features | Additional executable |
+| --- | --- | --- |
+| Minimal | None | |
+| Standard | `telemetry` (default) | |
+| Observable | `profiling` includes telemetry | `resut-mcp` |
+| Research | `diagnostics` includes profiling and telemetry | `resut-mcp` |
 
 ```sh
-{
-  test -n "${installer:-}" &&
-  managed_paths &&
-  RESUT_RUNTIME_ROOT=$(cat "$RESUT_INSTALL_ROOT/runtime-root") &&
-  RESUT_MODEL_STORE_ROOT=$(cat "$RESUT_INSTALL_ROOT/model-store-root") &&
-  test -d "$RESUT_RUNTIME_ROOT" && test -d "$RESUT_MODEL_STORE_ROOT" &&
-  export RESUT_RUNTIME_ROOT RESUT_MODEL_STORE_ROOT
-} || failed 'Restoring the managed environment'
+(
+  set -e
+  variant=observable
+  set -- -p resut --no-default-features
+  case "$variant" in
+    minimal) ;;
+    standard) set -- "$@" --features telemetry ;;
+    observable) set -- "$@" --features profiling -p resut-mcp ;;
+    research) set -- "$@" --features diagnostics -p resut-mcp ;;
+    *) exit 1 ;;
+  esac
+  . ./tools/native/env.sh
+  variant_target="$PWD/build/variants/$variant"
+  cargo build --locked --release --bins --target-dir "$variant_target" "$@"
+  cp "$MLX_RS_METAL_PATH/mlx.metallib" "$variant_target/release/"
+  "$variant_target/release/resut" --version --json
+  printf '%s\n' "$variant_target/release/resut"
+)
 ```
+
+## Update or go back
+
+Review the release notes and compatibility policy before starting a new
+version. Keep the current checkout and build. Clone another tag into a
+separate directory, then run the native setup and Standard build blocks
+from that directory. Replace `REPLACE_WITH_NEW_TAG` before pasting. When
+reviewing private commits, use a local clone and the commit supplied by
+the reviewer in place of the public URL and tag.
 
 ```sh
-{
-  test -n "${RESUT_RUNTIME_ROOT:-}" &&
-  if test -f "$RESUT_INSTALL_ROOT/activation/transaction.json"; then
-    "$installer" recover
-  fi &&
-  if test -L "$RESUT_INSTALL_ROOT/current"; then
-    "$resut_cli" --version --json &&
-    "$resut_cli" maintenance health --json
-  fi
-} || failed 'Activation recovery or daemon health'
+git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine-next" &&
+cd "$HOME/resut-engine-next" &&
+git switch --detach REPLACE_WITH_NEW_TAG
 ```
 
-### Uninstall
-
-Use the same environment and keep managed launchers paused. The helper stops
-the matching managed daemon and removes the current link and the listed
-version directories for this managed variant. Keep receipts, the checkpoint,
-model assets, job records, exported PNGs and settings. Remove any launcher
-or PATH entry you added for this managed CLI.
+Check the new CLI's identity. Stop the old daemon before reconfiguring
+your client's path and starting the new one. Use the same default data
+root for compatible versions. To go back, stop the newer daemon and point
+the client back to the original CLI. Reuse its original build or repeat
+the native setup and build blocks in that checkout.
 
 ```sh
-"$installer" uninstall 0.1.0 0.1.1 &&
-test ! -L "$RESUT_INSTALL_ROOT/current" &&
-test ! -e "$RESUT_INSTALL_ROOT/versions/0.1.0/standard" &&
-test ! -e "$RESUT_INSTALL_ROOT/versions/0.1.1/standard" &&
-test -f "$RESUT_INSTALL_ROOT/release-policy.json" ||
-failed 'Uninstall or checkpoint check'
+"$HOME/resut-engine-next/build/target/release/resut" stop --json &&
+cd "$HOME/resut-engine" &&
+resut_cli="$PWD/build/target/release/resut" &&
+"$resut_cli" --version --json
 ```
 
-Check that the exported PNG survived the upgrade, rollback and uninstall.
+The default store, retained jobs, outputs and settings are shared across
+source builds. A compatible rebuild leaves them in place. If the newer
+release documents a data migration incompatible with the older version,
+keep a backup made after stopping the daemon. Restore that backup while
+stopped before launching the older version. Data written after the backup
+belongs to the newer version. Keep separately exported images as needed.
+
+## Remove a build or its data
+
+Stop the daemon using the active build. To delete the Standard build
+outputs in the original checkout, run the following. Use the corresponding
+`build/variants/<variant>` directory for an additional variant. You can
+delete a whole checkout in Finder when you no longer need its source or
+local changes. The model store, downloads and exported images are separate.
 
 ```sh
-check_pear_export || failed 'Checking the retained PNG'
+"$HOME/resut-engine/build/target/release/resut" stop --json &&
+rm -rf -- "$HOME/resut-engine/build/target"
 ```
+
+For targeted model removal while stopped, use the CLI before removing
+its build.
+
+```sh
+"$resut_cli" model remove "$model" --revision "$revision" --json
+```
+
+To erase all default Engine data, move
+`~/Library/Application Support/de.brampf.resut.engine` to the Trash in
+Finder after stopping the daemon. That removes its models, job records,
+managed images and settings. Delete the separately downloaded snapshot
+at `$snapshot` if you no longer need it. PNGs in `~/Resut Exports` and
+the Rust toolchain are separate.
 
 ## Supported models and CLI examples
 
@@ -400,21 +328,14 @@ cover both models and U8 and U4. The
 [model license inventory](docs/provenance/license-inventory.md) records
 the publisher declarations for these revisions.
 
-With an active installation and the environment above, try these
-commands after the first generation, before uninstalling.
+With the daemon running, list jobs and inspect model availability.
 
 ```sh
 "$resut_cli" --version --json &&
 "$resut_cli" status --json &&
+"$resut_cli" capabilities --json &&
 "$resut_cli" job list --json &&
-"$resut_cli" model list --json ||
-failed 'CLI inspection'
-```
-
-```sh
-artifact_id=$(pear_artifact_id) &&
-"$resut_cli" artifact inspect "$artifact_id" --json ||
-failed 'Artifact inspection'
+"$resut_cli" model list --json
 ```
 
 Use `generate --detach` for the job ID and `job status ID`, `job wait ID`
@@ -423,8 +344,7 @@ generation or wait to stream events. See the [CLI and lifecycle contract](docs/a
 
 ## Compatibility
 
-Engine 0.1.x fixtures use CLI, IPC, discovery, release manifest and
-publisher pin revision 1. The schema set also describes external evidence
+Engine 0.1.x uses CLI, IPC and discovery revision 1. The schema set also describes external evidence
 revisions 1 and 2. `resut-mcp` provides the optional revision 1 read-only
 tool contract via stdio using explicitly authorized roots. Inspect
 `resut --version --json` and `resut capabilities --json` for the running
@@ -435,7 +355,7 @@ bumps the minor version and documents migration.
 ## Security boundaries
 
 The private Unix socket checks the peer's effective user ID. Keep the
-per-user endpoint, installation and data roots private. The daemon
+per-user endpoint, checkout and data roots private. The daemon
 operates on pinned and verified local model assets. It does not listen
 on the network or download models. Output export is confined to an owned
 destination with physical path components and rejects overwrite.
@@ -451,14 +371,13 @@ and omits prompts, compiler flags and file contents.
 | Apple M5 Pro, 64 GB, macOS 27.3 | Reference Mac CPU, GPU and model evidence |
 | All other Mac hardware, memory sizes and OS releases | Unverified |
 
-The packages declare macOS **27.0.0 as their packaging floor**.
-Physical support is verified only on the configuration above. The
+Physical support is verified on the configuration above. The
 normal-pressure switching, disk-full, crash and damaged-store cases
 have physical evidence. Refusal under deliberate physical memory
 pressure remains unqualified. The 2048² BF16 jobs required explicit
 larger budgets on the reference Mac. The packed-profile speed and
 quality results apply to the measured workloads. The
-[claims and support matrix](docs/validation/G9c-claims-support.md) lists
+[claims and support matrix](docs/validation/G10-support.md) lists
 the evidence, tested envelopes and outstanding limits.
 
 ## External measurements and development
@@ -472,12 +391,10 @@ daemon physical-footprint measurement. The
 documents variants, collector switches and measurement scope.
 
 [Native setup and development checks](docs/validation/engine-development.md#development-checks) ·
-[Build the local fixture kit and see the rehearsal record](docs/validation/G9c-install-journey.md) ·
-[README audit](docs/validation/G9c-documentation-audit.md) ·
-[Legal and provenance audit](docs/validation/G9c-legal-provenance.md) ·
+[Source-release verification](docs/validation/G10-source-release.md) ·
 [Requirements](docs/requirements/Resut_Engine_Requirements.md).
 
 ## License
 
 Original Engine code is MIT. Model assets carry their own terms.
-[Engine license](LICENSE).
+[Engine license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md).

@@ -91,8 +91,7 @@ expressions reported by `cargo metadata --locked --format-version 1`.
 library/build graph from conformance tooling. Schemars is also available
 via the optional schema publication feature. The validator has default
 features disabled and uses self-contained schema files. Expressions reflect
-registry declarations. Release packaging must record actual contents and
-satisfy all chosen notices, including the Unicode terms where applicable.
+registry declarations. The source-release notices cover the full locked workspace.
 
 | Crate | Locked version | Declared license | G4 scope |
 | --- | --- | --- | --- |
@@ -236,41 +235,13 @@ review the wheel contents and included notices, especially native libraries
 bundled with PyTorch, NumPy, Pillow and tokenizers. The G3 evidence handoff
 contains no Python wheels or model weights.
 
-## Release consequences and open questions
+## Source-release scope
 
-- For each shipped binary variant, inventory the resolved dependency graph
-  and distributed content, including statically linked crates, bundled native
-  libraries, vendor code, generated bindings and GPU assets. Capture package
-  versions, features, commits, license choices and distribution scope. Preserve
-  MIT copyright and permission notices. Include Apache license copies,
-  applicable upstream NOTICE attributions and change notices for modified
-  files as §4 requires. Package and inspect the notices with the binaries under
-  REL-004. The project's MIT license covers original code. [MIT text][mit],
-  [Apache-2.0 text][apache].
-- P0 packages use explicit upstream acquisition and ship without weights.
-  Review any proposed inclusion of tokenizer assets, templates, converted
-  weights or third-party-derived fixtures and outputs on their own terms.
-  Any authorized redistribution needs applicable license text, attributions
-  and modification notices. Review attribution for converted or repackaged
-  derivatives before distribution. Model cards establish the publisher's
-  stated terms. They do not settle third-party rights in training inputs,
-  generated content or external patent claims.
-- **Open, model attribution.** Obtain or verify publisher attribution and
-  any required NOTICE or separate terms for the repackaged Qwen encoders and
-  bundle-specific tokenizer files. FLUX and Z shard metadata do not establish
-  complete derivation of the encoder exports. Resolve the notice chain for the
-  Z VAE and confirm the Z publisher's grant for the exact distributed assets if
-  packaging them is proposed. The matching FLUX.1 VAE digest establishes
-  published file identity, not a complete attribution record.
-- **Open, binary contents.** Exact MLX/MLX C/binding revisions, vendored SDK or
-  shader material, macOS SDK redistribution constraints where applicable, the
-  resolved transitive dependencies and their notices are unreviewed until an
-  actual release candidate exists. Reconcile package contents and linkage at
-  G1 and release review. A registry declaration is not the final notices file.
-- **Open, rights and use.** Review rights in generated evidence before
-  publishing it. Obtain legal review if provenance, patents, trademarks,
-  upstream terms or redistribution rights remain uncertain. Any unresolved
-  material rights issue blocks release under GOV-006.
+See the [source-only legal audit](../validation/G10-legal-provenance.md)
+for remaining rights questions. The source release includes the original
+Engine code, schema and fixture data, provenance records and the checked-in
+license texts. The model assets, build output and dependency archives are
+obtained separately.
 
 [flux-license]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md
 [flux-card]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md
@@ -294,9 +265,7 @@ Declarations below are from locked Cargo metadata. Scope follows the
 `resut-flux` dependency graph for `aarch64-apple-darwin`. Build/runtime
 includes build scripts and procedural macros. MLX uses the G1-selected
 MLX C and MLX core revisions listed above with Accelerate and Metal.
-Release packaging must also reconcile native transitive inputs and notices,
-including the statically built Oniguruma used by the tokenizer, the
-MLX-linked native libraries and the compiled Metal shader library.
+The source-release notices also identify nested native license texts.
 
 | Crate | Locked version | Declared license | G5b scope |
 | --- | --- | --- | --- |
@@ -425,49 +394,14 @@ The local MIT workspace crates `resut-model-mlx` and `resut-z-image`
 reuse the locked MLX, half, tokenizers and test dependencies inventoried
 for G5b. No third-party package or version was added.
 
-## G9c packaged graph
+## G10 source build inputs
 
-The [G9c audit](../validation/G9c-legal-provenance.md) reconciles the normal
-and build dependency graphs for the four archive variants and the separate
-verification tool. The variant-specific `THIRD_PARTY_NOTICES.md` and
-`licenses/` are generated from the locked selection. Historical milestone
-tables above describe the selected inputs at those milestones.
+[Third-party notices](../../THIRD_PARTY_NOTICES.md) records the current
+full workspace lock, native archives and checked-in license texts.
+The [G9c audit](../validation/G9c-legal-provenance.md) records the former
+binary package graphs and is retained as historical evidence.
 
-All four variant graphs resolve 130 registry crates each. They carry the
-same dependency versions. Observable and Research also build the
-workspace's MIT `resut-mcp`. The current native inputs are
-[locked](../../tools/native/inputs.lock). SQLite and zlib use macOS dynamic
-libraries. The archives contain the MLX Metal library and statically linked
-native runtime inputs, including Oniguruma 6.9.10 through
-`onig_sys 69.9.3`. Its vendored COPYING file and the Unicode data license
-under `regex-syntax` are carried in addition to the crate licenses.
-The MLX bindings and macros need the upstream workspace MIT and Apache
-texts omitted from their registry roots. The checked-in copies match at
-both the pinned [0.34.0 binding and macro revision](https://github.com/oxiglade/mlx-rs/tree/73f6b47647ed5f573407f832ce7b97f9064da301)
+The checked-in MLX binding and macro license texts match both the pinned
+[0.34.0 binding and macro revision](https://github.com/oxiglade/mlx-rs/tree/73f6b47647ed5f573407f832ce7b97f9064da301)
 and the [0.7.0 binding revision](https://github.com/oxiglade/mlx-rs/tree/01595fc4e05648175e4b52a5c209955ecdfb7638).
-The separate vendored MLX C MIT text is retained.
-
-The standalone verifier graph resolves 44 registry crates. The additional
-locked versions below complement the earlier inventory and the dependency
-declarations in [ADR 0021](../adr/0021-release-manifest-and-trust.md).
-The separate OpenSSL 3.6.3 CLI in the local fixture kit includes its
-Apache-2.0 license and upstream acknowledgements. Its source pin is in
-[setup-openssl](../../tools/release/setup-openssl).
-
-| Crate | Locked version | Declared license |
-| --- | --- | --- |
-| `base64` | `0.22.1` | MIT OR Apache-2.0 |
-| `block-buffer` | `0.10.4` | MIT OR Apache-2.0 |
-| `cpufeatures` | `0.2.17` | MIT OR Apache-2.0 |
-| `crypto-common` | `0.1.7` | MIT OR Apache-2.0 |
-| `curve25519-dalek` | `4.1.3` | BSD-3-Clause |
-| `digest` | `0.10.7` | MIT OR Apache-2.0 |
-| `ed25519` | `2.2.3` | Apache-2.0 OR MIT |
-| `ed25519-dalek` | `2.2.0` | BSD-3-Clause |
-| `generic-array` | `0.14.7` | MIT |
-| `rustc_version` | `0.4.1` | MIT OR Apache-2.0 |
-| `semver` | `1.0.28` | MIT OR Apache-2.0 |
-| `sha2` | `0.10.9` | MIT OR Apache-2.0 |
-| `signature` | `2.2.0` | Apache-2.0 OR MIT |
-| `subtle` | `2.6.1` | BSD-3-Clause |
-| `zeroize` | `1.9.2` | Apache-2.0 OR MIT |
+The separate vendored MLX C MIT text is in the fetched Cargo package.
