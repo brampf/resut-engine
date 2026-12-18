@@ -22,10 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9d is done. G9b (physical qualification) resumes from the start with
-its frozen budgets when the user confirms the GPU session; G9c follows. E2 and Studio
-S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
-(unsigned, no Sparkle, user 2026-12-18). Optional
+**Next action:** G9b (physical qualification) is in progress again after G9d, with its
+frozen budgets; Claude reviews it at review. G9c follows. E2 and Studio S1–S3 are done;
+Studio S4 waits for a real signed release (G10) and S5 is deferred (unsigned, no
+Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -746,7 +746,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** todo (unblocked by G9d on 2026-12-18; resumes from the start with the frozen budgets, user decision 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** in-progress (restarted 2026-12-18 after G9d; frozen budgets unchanged; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
 - **Stop evidence:** the first 512² BF16 switch to Z-Image-Turbo on clean
   Standard build `773eaa6` returned a terminal `resource_refused` at
   macOS pressure level 2. Two prior Klein jobs succeeded. Read-only SQLite
