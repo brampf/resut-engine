@@ -26,8 +26,8 @@ assets and unlicensed copies.
 | Third-party content | The checked-in upstream license copies have identified provenance. Reviewed handoffs and notices for unexpected source copies. The scan found no unexplained vendor tree and cannot establish the provenance of arbitrary copied expression. |
 | Remote visibility | The private remote advertised 17 branches before the G10 push and zero tags. Visibility would cover the published default branch, milestone, planning, research handoff and review branches and their reachable commits. Local-only refs would need to be pushed to become remote branches. |
 
-Coverage includes 36 refs at the initial scan, 220 commits, 941 unique blobs
-and 925 trees, with 294 distinct historical paths. The review excludes
+The source candidate scan covered 237 tracked files, 36 refs, 221 commits,
+962 unique blobs and 930 trees, with 301 distinct historical paths. The review excludes
 reflogs, unreachable objects, private remote-only service refs, account
 configuration, caches, ignored artifacts and external research. A pattern
 scan cannot establish that every secret or transformed model file is

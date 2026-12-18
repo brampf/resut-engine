@@ -1447,3 +1447,33 @@ on each line.
   The clean candidate and tier results are named in PLAN. The transferred
   kit has a separate SHA-256 list covering its manifests, binaries,
   archives and instructions.
+
+## G10 part A implementation session, 2026-12-18
+
+- **Session ID** `g10-source-implementation-2026-12-18`.
+- **Role and scope** Codex implementer and tester. Source release preparation,
+  removal of the unreleased package trust contract, source documentation,
+  local verification and publication audit.
+- **Engine inputs** Base `5e95e39`, branch `m/g10-source-release`, source
+  candidate `7f03540`. Read the assignment, project rules, release
+  requirements, native and release build tooling, CLI and model-store code,
+  public schemas, maintained checks, G9 validation and provenance records,
+  and reachable Engine Git history. Consulted the development, Rust and
+  Cargo skills.
+- **External inputs and access** Official rustup, Xcode component and
+  Hugging Face model metadata and license. Examined MLX Rust build dependency
+  paths relevant to the installed Metal library. Used the retained Klein
+  originals and the pinned dependency downloads. Kept raw logs and temporary
+  setup data outside tracked files. No target implementation source or
+  external research workspace was read. No exposure incident.
+- **Handoff SHA-256** README
+  `10838e7561190cb6b75988c2dcf1fb1a340ca9ef8ac410e7dc6a6040edad4a76`,
+  third-party notices
+  `7845f5890a2fe6199bd0464744195a067d2002247fcde6684796c7df8434ab61`,
+  publication audit
+  `0b68081485364330375d930a54923261c6a1246beb5ec1154cc7dd26d174ee2b`,
+  verification record
+  `88c8a8a60163a49878ebf9e3fbbea94097e77961e20a85b281144f9bde469f5b`.
+- **Disposition** Part A submitted for independent review. GPU and model
+  generation, the separate-account source journey and hosted CI remain open.
+  [Verification record](../validation/G10-source-release.md).

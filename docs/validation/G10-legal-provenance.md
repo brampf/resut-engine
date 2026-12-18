@@ -9,7 +9,8 @@ earlier package scope.
 
 - Compared the full locked Cargo registry inventory and native input lock
   with [Third-party notices](../../THIRD_PARTY_NOTICES.md). The notices
-  identify nested MLX C, Oniguruma and Unicode material. The tracked MLX
+  list 179 locked registry packages, with 130 in each arm64 build/runtime
+  graph, and identify nested MLX C, Oniguruma and Unicode material. The tracked MLX
   binding license files carry their original upstream terms.
 - Checked the [model receipts](../../crates/model-store/src/) and pinned
   [publisher declarations](../provenance/license-inventory.md#model-releases-and-license-text).
