@@ -715,7 +715,7 @@ user's own account is untouched.
 - **Status:** done (merged 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
 - **Candidate:** `92481fb`. All five hosted jobs passed, including the pure tier,
   26 E2 fixture cases, all four Metal variant packages and the byte-identical
-  Standard archive comparison. [Engine CI run 50258235718](https://github.com/brampf/resut-engine/actions/runs/50258235718).
+  Standard archive comparison. Engine CI run 50258235718 in the private development repository.
 - **Local checks:** fresh native setup, fmt, both Clippy configurations, CPU-only
   workspace tests (65 passed, 21 ignored), E2 fixtures and two byte-identical Standard
   packages from fresh Cargo targets. Metal-enabled workspace tests reported five

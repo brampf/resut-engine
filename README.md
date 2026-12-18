@@ -4,7 +4,7 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 Use `resut` to manage models and jobs, and `resutd` to run them. Observable
 and Research builds also include the optional read-only `resut-mcp` server.
 
-**No public release exists yet.** Releases contain source and release notes.
+Releases contain source and release notes, no binaries.
 Build the Engine on the Mac that will run it.
 
 ## Prerequisites
@@ -56,9 +56,7 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-Once the first tag is published, clone it into a new directory. For private
-review, substitute the supplied clone URL and reviewed branch or commit
-for the public URL and tag.
+Clone the release tag into a new directory.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
@@ -257,9 +255,7 @@ the same per-user endpoint.
 Review the release notes and compatibility policy before starting a new
 version. Keep the current checkout and build. Clone another tag into a
 separate directory, then run the native setup and Standard build blocks
-from that directory. Replace `REPLACE_WITH_NEW_TAG` before pasting. When
-reviewing private commits, use a local clone and the commit supplied by
-the reviewer in place of the public URL and tag.
+from that directory. Replace `REPLACE_WITH_NEW_TAG` before pasting.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine-next" &&
