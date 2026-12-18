@@ -22,10 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** Claude reviews G9a (CI and reproducible builds), including a rerun of
-the Metal-enabled workspace tests. G9b and G9c follow. E2 and Studio S1–S3 are done.
-Studio S4 waits for a real signed release (G10) and S5 is deferred (unsigned, no Sparkle,
-user 2026-12-18). Optional
+**Next action:** G9a is done. G9b (physical qualification, GPU) and G9c (clean
+install, docs, legal, support matrix) follow in either order when the user asks. E2
+and Studio S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is
+deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -705,7 +705,7 @@ user's own account is untouched.
 
 #### G9a — CI and reproducible builds
 
-- **Status:** review (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
+- **Status:** done (merged 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
 - **Candidate:** `92481fb`. All five hosted jobs passed, including the pure tier,
   26 E2 fixture cases, all four Metal variant packages and the byte-identical
   Standard archive comparison. [Engine CI run 50258235718](https://github.com/brampf/resut-engine/actions/runs/50258235718).
@@ -727,6 +727,20 @@ user's own account is untouched.
 - **Acceptance:** the workflow passes on the milestone branch on GitHub; a local
   from-scratch build following only the documented setup passes; two packaging runs
   are byte-identical. No secrets, signing or publication.
+- **Claude review (2026-12-18): approved and merged**, no blocking findings. The
+  workflow runs only on pushes to `main` and `m/*` with read-only `contents`,
+  SHA-pinned `actions/checkout` without persisted credentials, and no secrets. The
+  verifier's new `--os` override is accepted only in fixture mode, which a test pins.
+  The CI OpenSSL is built from the official release archive checked against a pinned
+  SHA-256. `RESUT_CPU_ONLY` builds MLX without Metal only for the hosted test job, and
+  packaging refuses it. CI run 50258235718 on `92481fb` passed all five jobs. On the
+  reference Mac the documented setup and preflight passed, followed by fmt, both
+  Clippy configurations and `cargo test --workspace` with Metal (65 passed, GPU
+  opt-in unset).
+- **Observed during review:** Xcode updated itself from 27.2 to 27.3, which again
+  left the Metal Toolchain missing. The new preflight stopped with the exact remedy;
+  the user approved reinstalling it (Metal Toolchain 27C47). Expect this after every
+  Xcode update.
 - **Stop:** any need for secrets, signing, paid services beyond Actions minutes, or
   publication goes to the user.
 
