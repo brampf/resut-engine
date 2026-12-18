@@ -22,11 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9b is `needs-user` after the BF16 model switch hit
-the frozen host memory-pressure limit. The user decides whether and how to resume
-physical qualification. G9c (clean install, docs, legal, support matrix) follows. E2
-and Studio S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is
-deferred (unsigned, no Sparkle, user 2026-12-18). Optional
+**Next action:** G9d (pressure-aware model residency) fixes the G9b stop; G9b then
+resumes with unchanged budgets, and G9c follows. E2 and Studio S1–S3 are done; Studio S4
+waits for a real signed release (G10) and S5 is deferred (unsigned, no Sparkle, user
+2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -747,7 +746,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** needs-user (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** blocked on G9d (user decision 2026-12-18: fix the Engine first, budgets unchanged) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
 - **Stop evidence:** the first 512² BF16 switch to Z-Image-Turbo on clean
   Standard build `773eaa6` returned a terminal `resource_refused` at
   macOS pressure level 2. Two prior Klein jobs succeeded. Read-only SQLite
@@ -770,6 +769,38 @@ user's own account is untouched.
   documented, non-corrupting outcome. No frozen tolerance is relaxed.
 - **Stop:** a budget miss, data corruption or unsafe recovery goes to the user with
   evidence before any fix that changes public behaviour.
+
+#### G9d — Pressure-aware model residency (fix for the G9b stop)
+
+- **Status:** planned (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · GPU, unsandboxed with the user's confirmation
+- **Why:** G9b stopped at its third job. With the default 48 GiB budget the daemon
+  kept Klein BF16 resident while loading Z-Image-Turbo BF16 for a 512² job. Its own
+  load drove macOS to memory-pressure level 2, and the ADR 0012 pressure checkpoint
+  then refused the job (`resource_refused`). Nothing was corrupted, but a plain model
+  switch on the 64 GiB reference Mac fails with default settings. The daemon never
+  releases an idle resident model to make room. User decision (2026-12-18): fix the
+  Engine first; G9b resumes afterwards with its frozen budgets unchanged.
+- **Do:** make residency pressure-aware. Before loading a different model, and before
+  refusing a job because of non-normal macOS pressure, the daemon releases idle
+  resident models (no running or admitted job needs them), returns MLX cache, waits a
+  bounded time for pressure to return to normal and re-checks. It refuses only if
+  pressure stays elevated or the plan still cannot fit. Revisit the default residency
+  policy so that the default configuration on a 64 GiB Mac does not keep two BF16
+  pipelines resident when the combined plan leaves too little host headroom;
+  explicitly budgeted dual residence keeps working where it fits. Keep
+  `admissible_max_square`, the status residency fields and job outcomes truthful.
+  Changes stay additive to the published contracts (ADR 0004); record the policy in an
+  ADR 0012 amendment or a new ADR, with the eviction order, timing bounds and what
+  clients observe.
+- **Acceptance:** pure-tier tests for the eviction and re-check decisions (including
+  no eviction of a model a queued job needs, and the refusal when pressure persists).
+  GPU tier on the reference Mac under the GPU lock: the G9b BF16 dual-residence epoch
+  (Klein, Klein, Z-Image, Z-Image ×3 at 512², default settings) completes at normal
+  pressure within the frozen G9b budgets, with repeatable PNG digests and model
+  identity; the same for one 8-bit and one 4-bit epoch; BF16 G3a acceptance and
+  serving digests unchanged; the existing release daemon tests pass.
+- **Stop:** a non-additive contract change, or a need to change a frozen tolerance or
+  a G9b budget, goes to the user.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
