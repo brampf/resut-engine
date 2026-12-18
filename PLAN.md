@@ -27,7 +27,7 @@ unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
 done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
 passed, including image generation. On 2026-12-18 the user decided that the Engine is
 released as source only, without binaries or a signing key. G10 is planned below as a
-source release; implementation starts on the user's word.
+source release; part A is in progress.
 Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; the source-only
 decision retires E2 and Studio S3, and Studio S4 becomes a small milestone for
@@ -974,7 +974,7 @@ user's own account is untouched.
 
 ### G10 — Source release
 
-- **Status:** todo (planned 2026-12-18; starts on the user's word) · **Role:** Codex
+- **Status:** in-progress (part A, started 2026-12-18) · **Role:** Codex
   implementation session · **Branch:** `m/g10-source-release`
 - **Why:** others use the Engine by building it from source. The README currently starts
   with a signed package, and the tree carries signing, packaging and install code that
