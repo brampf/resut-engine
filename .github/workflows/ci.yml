@@ -1,0 +1,83 @@
+name: Engine CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'm/*'
+
+permissions:
+  contents: read
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '3'
+
+jobs:
+  checks:
+    name: CPU checks and release fixtures
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the locked build inputs
+        run: |
+          if ! tools/native/preflight; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          tools/native/setup
+          cargo fetch --locked --target aarch64-apple-darwin
+      - name: Format, lint and run the workspace test suite
+        env:
+          RESUT_CPU_ONLY: '1'
+        run: |
+          . ./tools/native/env.sh
+          unset RESUT_GPU_TESTS
+          cargo fmt --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
+          cargo test --locked --workspace
+          cargo build --locked -p resut-release
+      - name: Cross-check E2 release fixtures with OpenSSL 3
+        run: |
+          OPENSSL="$(tools/release/setup-openssl)"
+          export OPENSSL
+          tools/release/check-openssl
+
+  packages:
+    name: Metal build and package (${{ matrix.variant }})
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [minimal, standard, observable, research]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the locked build inputs
+        run: |
+          if ! tools/native/preflight; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          tools/native/setup
+          cargo fetch --locked --target aarch64-apple-darwin
+      - name: Build and package the variant
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          . ./tools/native/env.sh
+          unset RESUT_GPU_TESTS
+          tools/release/package "$VARIANT"
+          cat "build/release/$VARIANT/build-provenance.json"
+      - name: Compare repeated Standard packages
+        if: matrix.variant == 'standard'
+        run: |
+          . ./tools/native/env.sh
+          export CARGO_TARGET_DIR="$PWD/build/repeat-target"
+          mv build/release/standard build/release/standard-first
+          tools/release/package standard
+          diff -r build/release/standard-first build/release/standard
+          cat build/release/standard/SHA256SUMS

@@ -108,6 +108,7 @@ unless VARIANTS.key?(variant) && [nil, '--fixture-sign'].include?(signing) && ex
 end
 abort 'run from the Engine checkout root' unless File.file?('tools/native/inputs.lock')
 abort 'load tools/native/env.sh first' unless ENV['CARGO_NET_OFFLINE'] == 'true' && ENV['CMAKE_TOOLCHAIN_FILE']
+abort 'packaging requires the Metal backend; unset RESUT_CPU_ONLY' if ENV['RESUT_CPU_ONLY'] == '1'
 abort 'requires native arm64 macOS' unless capture('uname', '-sm').strip == 'Darwin arm64'
 abort 'package a clean commit' unless capture('git', '--no-optional-locks', 'status', '--porcelain').empty?
 abort 'build must be a real directory' if File.symlink?('build') || File.symlink?('build/target')
@@ -131,8 +132,8 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     payload = File.join(scratch, 'payload')
     staged = File.join(scratch, 'output')
     FileUtils.mkdir_p(staged)
-    build_records = capture('cargo', 'build', '--offline', '--locked', '--release',
-      '--target-dir', 'build/target', '--bins', '--message-format=json', *selection)
+    cargo_flags = %w[--offline --locked --release --bins] + selection
+    build_records = capture('cargo', 'build', '--message-format=json', *cargo_flags)
       .lines.map { |line| JSON.parse(line) }
     tools = mcp ? %w[resut resutd resut-mcp] : %w[resut resutd]
     tools.each do |tool|
@@ -172,10 +173,20 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     daemon_sha = sha(File.join(payload, 'bin/resutd'))
     mcp_sha = sha(File.join(payload, 'bin/resut-mcp')) if mcp
     write_json(File.join(payload, 'build-provenance.json'), {
-      'origin' => 'local fixture packaging', 'workflow' => 'tools/release/package',
+      'origin' => 'fixture packaging', 'workflow' => 'tools/release/package',
       'version' => version, 'commit' => commit, 'minimum_os' => MINIMUM_OS,
+      'xcode' => capture('xcodebuild', '-version').lines.map(&:strip).join(' '),
       'macos_sdk' => capture('xcrun', '-sdk', 'macosx', '--show-sdk-version').strip,
-      'native_inputs_sha256' => sha(native_lock), 'cargo_flags' => ['--locked', '--release', '--bins'] + selection,
+      'macos_sdk_build' => capture('xcrun', '-sdk', 'macosx', '--show-sdk-build-version').strip,
+      'metal' => capture('xcrun', '-sdk', 'macosx', 'metal', '--version').lines.find do |line|
+        line.start_with?('Apple metal version ')
+      end&.strip || abort('could not identify the Metal compiler version'),
+      'clang' => capture('xcrun', '-sdk', 'macosx', 'clang', '--version').lines.first.strip,
+      'cmake' => capture(ENV.fetch('CMAKE'), '--version').lines.first.strip,
+      'cargo' => capture('cargo', '--version').strip,
+      'ruby' => RUBY_VERSION, 'zlib' => Zlib.zlib_version,
+      'tar' => capture('/usr/bin/tar', '--version').strip,
+      'native_inputs_sha256' => sha(native_lock), 'cargo_flags' => cargo_flags,
       'cli_build' => cli, 'resutd_sha256' => daemon_sha, 'resut_mcp_sha256' => mcp_sha,
       'mlx_metallib_sha256' => sha(File.join(payload, 'bin/mlx.metallib'))
     })

@@ -1283,3 +1283,19 @@ on each line.
 | Signed fixture index | `8bfb92b13f361405bcc9fcd89ad1027f1d06e7bc1e99c0bbee100250c9bb3874` |
 | Stable fixture manifest bytes | `67c011533b41f915ed187a5ddcfb5feb0d26a02baf30d7ac461ce8b59b58efef` |
 | Stable fixture detached signature | `e654b5653d0b427b1a177537045a85641c3846e43459566b4787c32d97027c93` |
+
+## G9a implementation session, 2026-12-18
+
+- **Session ID** `g9a-implementation-2026-12-18`. Codex IMPLEMENTATION on
+  `m/g9a-ci-reproducible`, based on `dc83a48`.
+- **Inputs** User assignment and AGENTS.md, Engine PLAN and requirements
+  (REL-005, REL-008, REL-011, NFR-007), G1 and E2 evidence, README, ADRs 0005,
+  0017 and 0021, workspace manifests and lockfiles, Engine test and build
+  code, and native and release tooling. Used the installed Xcode SDK and
+  Metal compiler, locked Rust and native inputs and the OpenSSL 3.6.3
+  release archive (`243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1`).
+- **Boundary** Managed sandbox. Dependencies were used as build inputs;
+  no research corpus, client checkout, third-party source inspection or
+  model acquisition. No accidental exposure observed. No GPU opt-in.
+- **Handoff** See [G9a validation](../validation/G9a-ci-reproducible.md) and
+  the candidate recorded in PLAN for observed checks and package hashes.

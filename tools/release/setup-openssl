@@ -1,0 +1,29 @@
+#!/bin/sh
+# Build the pinned OpenSSL test CLI under ignored build/ without installing it.
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+version=3.6.3
+expected=243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1
+parent="$root/build/release-tools"
+mkdir -p "$parent"
+scratch=$(mktemp -d "$parent/openssl.XXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+
+url="https://github.com/openssl/openssl/releases/download/openssl-$version/openssl-$version.tar.gz"
+/usr/bin/curl --disable --fail --silent --show-error --location \
+    --proto '=https' --proto-redir '=https' --retry 2 --output "$scratch/source.tar.gz" "$url"
+actual=$(/usr/bin/shasum -a 256 "$scratch/source.tar.gz")
+if [ "${actual%% *}" != "$expected" ]; then
+    printf 'OpenSSL %s source SHA-256 mismatch\n' "$version" >&2
+    exit 1
+fi
+tar -xf "$scratch/source.tar.gz" -C "$scratch"
+cd "$scratch/openssl-$version"
+./Configure darwin64-arm64-cc no-shared no-module no-tests >&2
+/usr/bin/make -s -j "${CMAKE_BUILD_PARALLEL_LEVEL:-3}" build_sw >&2
+./apps/openssl version >&2
+output="$parent/openssl-$version"
+mv -f apps/openssl "$output"
+printf '%s\n' "$output"

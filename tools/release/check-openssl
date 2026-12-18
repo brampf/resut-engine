@@ -8,6 +8,8 @@ require 'tmpdir'
 
 fixtures = 'schemas/fixtures/release'
 openssl = ENV.fetch('OPENSSL', 'openssl')
+version, status = Open3.capture2(openssl, 'version')
+abort 'E2 fixture checks require OpenSSL 3' unless status.success? && version.start_with?('OpenSSL 3.')
 verifier = ENV.fetch('RESUT_RELEASE', 'build/target/debug/resut-release')
 FileUtils.mkdir_p('build')
 Dir.mktmpdir('release-openssl-', 'build') do |scratch|
