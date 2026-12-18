@@ -1337,5 +1337,9 @@ on each line.
 - **Access boundary and exposure.** Engine-only implementation context.
   No research corpus or third-party target source was read. No new research
   handoff or model acquisition.
+- **Retained inputs.** G9b frozen budgets SHA-256
+  `a1a2747dc6a49ca573fc9283c0c7ab86d6f2be002c2a7f04862e9bfc9a4c9883`.
+  G3a handoff manifest SHA-256
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`.
 - **Disposition.** Candidate and tier results are recorded in
   [G9d residency validation](../validation/G9d-residency.md).

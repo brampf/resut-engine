@@ -33,7 +33,7 @@ Persistent or unreadable pressure returns the existing `resource_refused`
 code, as a submission error before creating a job or as a terminal outcome
 after dispatch. A load aborted for pressure leaves the verified conversion
 available for retry. Model query states reflect real handle transitions.
-The dispatch measurements report the actual retain or unload decision;
-after a pressure-triggered unload they preserve the estimated high-water
+The dispatch measurements report the actual retain or unload decision.
+After a pressure-triggered unload they preserve the estimated high-water
 mark for the dispatch because both models may already have contributed.
 Wire contracts and stored record formats remain at their existing revisions.

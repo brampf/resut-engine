@@ -353,6 +353,7 @@ default limits of 16 waiting jobs and 32 connections.
 [Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).
 [Two-model residency, memory and seed decision](docs/adr/0015-two-model-serving.md).
 [Pressure-aware residency decision](docs/adr/0023-pressure-aware-residency.md).
+[Reference Mac switching results](docs/validation/G9d-residency.md).
 
 ## Export a generated artifact
 
