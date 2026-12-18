@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recorded the G9b physical qualification stop after a BF16 model switch
+  returned a macOS memory-pressure refusal. The prior job records, stored
+  PNG and verified model bundles passed post-stop integrity checks.
+
 - Added arm64 macOS CI for the pure test tier, all four Metal build variants
   and reproducible fixture packaging. Native setup now checks the Xcode
   Metal Toolchain before building. Package provenance includes Xcode, SDK,

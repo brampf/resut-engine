@@ -22,8 +22,9 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9a is done; G9b (physical qualification, GPU) is in progress and
-Claude reviews it at review. G9c (clean install, docs, legal, support matrix) follows. E2
+**Next action:** G9b is `needs-user` after the BF16 model switch hit
+the frozen host memory-pressure limit. The user decides whether and how to resume
+physical qualification. G9c (clean install, docs, legal, support matrix) follows. E2
 and Studio S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is
 deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -746,7 +747,17 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** in-progress (started 2026-12-18; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** needs-user (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Stop evidence:** the first 512² BF16 switch to Z-Image-Turbo on clean
+  Standard build `773eaa6` returned a terminal `resource_refused` at
+  macOS pressure level 2. Two prior Klein jobs succeeded. Read-only SQLite
+  and artifact checks passed, and both BF16 models passed a full store rehash.
+  [Frozen budgets](docs/validation/G9b-budgets.md) ·
+  [Physical results and remaining checks](docs/validation/G9b-physical.md).
+- **Checks:** native Metal preflight and three release builds passed.
+  Physical serving stopped during the first stress epoch. The rest of
+  AT-17, the intentional fault injections, NFR-009 measurements and the
+  workspace and GPU opt-in review suites remain pending.
 - **Do:** freeze budgets before measuring (memory, swap, temperature or throttling
   indicators, duration). Resource stress (AT-17): repeated generations and model
   switches for both models and precisions, checking leaks, swap and throttling. Fault
@@ -952,9 +963,10 @@ Still-open review follow-ups and limits (details in the linked records):
    file identity matches. A full rehash remains available on demand.
 7. Seed-to-noise parity with the reference is not demonstrated; G3a replays
    serialized noise. Public seed repeatability is bit-exact (G5b, G5c).
-8. Physical memory-pressure and disk-full stress are untested (G5c, G6c). The
-   host-wide swap increase during the combined AT-02 replay is recorded as a
-   Benchmark finding (G6c).
+8. Intentional memory-pressure and disk-full stress remain pending. The first
+   scheduled BF16 model switch reached macOS pressure level 2 and produced a
+   terminal refusal during [G9b](docs/validation/G9b-physical.md). G6c also
+   recorded a host-wide swap increase during the combined AT-02 replay.
 9. Resolved in G7a. New imports clone original payloads on APFS when
    supported, with a byte-copy fallback. The clone and fallback fixtures
    verify sealing and source independence. ADRs 0009 and 0013 record the

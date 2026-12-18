@@ -335,7 +335,11 @@ Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
 plan. Zero means no square is admissible. The `width` and `height` ranges
 describe the static model profile. Admission also checks queue capacity
-and host pressure when a job is submitted. On the 64 GiB reference Mac,
+and host pressure when a job is submitted. The worker checks pressure again
+while running. During the reference Mac qualification, the first 512 × 512
+BF16 switch from Klein to Z-Image-Turbo hit macOS pressure level 2 and
+returned a terminal `resource_refused` under the default budget.
+[Physical qualification result](docs/validation/G9b-physical.md). On the 64 GiB reference Mac,
 both 2048 × 2048 workloads exceed the default admission budget. The registered maximum was verified at
 explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
 [Measured peaks and budget decision](docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
