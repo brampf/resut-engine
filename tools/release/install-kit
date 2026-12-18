@@ -26,7 +26,7 @@ def collect(kit, version, sequence, openssl, builder)
   Dir.mkdir(offer, 0o700)
   manifests = VARIANTS.map do |variant|
     capture('tools/release/package', variant)
-    output = "build/kit-#{version}/#{variant}"
+    output = File.join(ENV.fetch("RESUT_PACKAGE_OUTPUT"), variant)
     manifest = JSON.parse(File.read(File.join(output, 'release-manifest.json')))
     archive = manifest.fetch('archives').fetch(0).fetch('filename')
     install(File.join(output, archive), File.join(offer, archive))

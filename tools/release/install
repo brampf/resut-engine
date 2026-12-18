@@ -207,7 +207,7 @@ class Installer
 
   def idle(status)
     matches(status.fetch('active_job').nil? && status.fetch('waiting_jobs').zero? &&
-            status.fetch('measurement_lease').nil? && !status.fetch('maintenance_locked'),
+            status['measurement_lease'].nil? && !status.fetch('maintenance_locked'),
             'activation deferred because jobs or a lease are present')
   end
 
