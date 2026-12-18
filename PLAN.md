@@ -23,9 +23,9 @@ without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
 **Next action:** G9b is done, with deliberate physical pressure refusal recorded as
-unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c follows when
-the user asks; its clean install needs a second macOS user account, which the user
-creates. Hosted CI is not starting because of an account billing or spending limit, which
+unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is in
+progress: Codex prepares the packages, documentation and audits, then the reviewer runs
+the install on a second macOS user account. Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; Studio S4 waits for a real signed
 release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -912,7 +912,7 @@ user's own account is untouched.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
-- **Status:** todo (ready; G9a, G9b, G9d and G9e done) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
+- **Status:** in-progress (started 2026-12-18) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
 - **Do:** a manual install of a locally packaged, fixture-signed archive on the second
   user account following only the README (verify, install, activate, generate with a
   separately configured model store, upgrade, rollback, uninstall; AT-21, REL-016,
