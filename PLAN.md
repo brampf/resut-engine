@@ -1189,8 +1189,8 @@ user's own account is untouched.
 
 ### E4 — Model management (for Studio S9)
 
-- **Status:** in-progress (2026-12-19) · **Role:** Codex implementation session ·
-  **Branch:** `m/e4-model-management`
+- **Status:** review (2026-12-19) · **Role:** Codex implementation session ·
+  **Branch:** `m/e4-model-management` · **Candidate:** `716c4bb`
 - **Why:** on 2026-12-19 the user asked for a model manager in Studio before the first
   public release: download by link, a choice of precision, disk use and removal. The CLI
   has no `model download` yet (MOD-001), a store holds one conversion per model, and
@@ -1211,6 +1211,14 @@ user's own account is untouched.
 - **Acceptance:** pure tier with a local transfer stand-in; on the reference Mac a real
   download of both models, all three precisions in one store, unchanged BF16, 8-bit and
   4-bit reference images, interruption and resume, and removal.
+- **Checks:** formatting, both all-target Clippy configurations and the Standard
+  and Minimal Metal-enabled release builds passed. The CPU-only workspace suite
+  passed 64 tests and ignored 21 opt-ins. Four daemon integration tests failed at
+  startup because the sandbox denied Unix socket binding. The same suite passed
+  with only those four tests filtered.
+- **Next:** Claude reviews the candidate. Rerun the four socket tests where Unix
+  sockets are available and run the [reference Mac procedure](docs/validation/E4-model-management.md)
+  for real acquisition, precision switching, PNG digests and removal.
 - **Stop:** no new models, no change to numerical results, no browsing of Hugging Face,
   no writing to the shared Hugging Face cache.
 

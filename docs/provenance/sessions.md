@@ -1493,3 +1493,22 @@ on each line.
   `e5901f5c4e9abc53109fe39337803c2c67d65d6e40282ab550d04fbc8a0b4839`.
   The ordered non-GPU rehearsal passed through build and model removal.
   The independent GPU journey and hosted CI remain open.
+
+## E4 implementation session, 2026-12-19
+
+- **Session ID** `e4-model-management-implementation-2026-12-19`.
+- **Role and scope.** Codex implementer and tester for MOD-001–007 and
+  NFR-005. Baseline `74670b8`, candidate `716c4bb`.
+- **Inputs.** Project rules, plan, requirements, ADRs 0001, 0002, 0004,
+  0008, 0009, 0013, 0015, 0019, 0020 and 0023, public schemas, Engine
+  sources and tests, native build tooling and the development, Rust and
+  Cargo skills. Read the sanitized checkpoint receipt and tensor role tables.
+  Receipt SHA-256 `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26`.
+  Klein role table SHA-256 `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb`.
+  Z-Image role table SHA-256 `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538`.
+- **Boundary and exposure.** Managed sandbox, synthetic stores and a local
+  curl stand-in. No target model source, research corpus or client repository
+  was read. No exposure incident, real model transfer, GPU run or publication.
+- **Handoff.** [E4 review procedure and verification](../validation/E4-model-management.md)
+  SHA-256 `8ea79dfeb65523d7b978e4ac6bff8bdab92b5cadf70381cecd7cdf816c20dd0e`.
+  The four socket tests and reference Mac acceptance remain open.
