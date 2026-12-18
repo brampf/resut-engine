@@ -72,9 +72,9 @@ The independent standard-account journey, the first source-candidate
 GPU image and PNG comparison, PNG export and Preview of that image,
 and a hosted CI run remain open. The hosted account limit prevented CI
 from starting. No GPU opt-ins ran, and no tag, release or visibility change
-was made. The release tag must identify the reviewed commit. A generated
-source archive alone lacks the Git metadata the existing build identity
-uses. The README uses a Git clone.
+was made. Build a Git clone of the reviewed release tag. GitHub's generated
+source archives lack Git metadata and cannot be built. The build stops
+with a diagnostic explaining the Git clone requirement.
 
 [Publication audit](G10-publication-audit.md) · [Source-only legal audit](G10-legal-provenance.md) ·
 [Draft release notes](G10-release-notes.md).

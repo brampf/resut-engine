@@ -6,7 +6,8 @@ Requirements REL-001/004/008/011/013/016 and OBS-009. Supersedes
 After independent review, required checks and publication authorization,
 create an annotated SemVer tag on the checked commit on `main`. Use a
 GitHub Release in the official repository for notes and GitHub's generated
-source archives. Protect `main` and release tags where supported. Enable
+source archives. A Git clone of the tag is required to build. The generated
+archives lack Git metadata and cannot be built. Protect `main` and release tags where supported. Enable
 immutable releases where available. A published tag is never moved or reused.
 
 The official repository, its access controls and the protected tag establish

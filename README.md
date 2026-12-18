@@ -26,12 +26,13 @@ Build the Engine on the Mac that will run it.
 - **Rust through rustup.** Check `rustup --version`. The checkout pins
   Rust 1.99.1 with rustfmt and Clippy. If rustup is missing, use the
   official installer below. [Rust installation guide](https://rustup.rs/).
-- **Free disk space.** Check `df -h "$HOME"`. The Klein download is
-  15,980,131,745 bytes (14.9 GiB). The originals and BF16 conversion
-  in the Engine store can take about 28 GiB when importing requires
-  a full copy. Allow space for both the download and store plus Xcode,
-  Rust and the build outputs. Same-volume APFS clones can share the
-  original file blocks.
+- **Free disk space.** Allow **46 GiB free** for the Standard build and
+  Klein BF16 after installing Xcode. Check with `df -h "$HOME"`. The
+  download is 15,980,131,745 bytes (14.9 GiB). The originals and conversion
+  in the Engine store can take about 28 GiB on a full-copy import. The
+  measured release build used about 1.5 GiB, and the native inputs, Rust
+  toolchain and Cargo cache used about 0.85 GiB together. Same-volume APFS
+  clones can share the original file blocks.
 
 Paste one block at a time into Terminal's default zsh and continue after
 it succeeds. If rustup is already installed, skip the installer block.
@@ -53,10 +54,11 @@ rustup --version
 
 ## Clone and build
 
-Once the first tag is published, clone it into a new directory. For
-private review, substitute the supplied clone URL and reviewed branch or
-commit for the public URL and tag. Use a Git clone so the build can record
-its commit and dirty state.
+A Git clone is required. GitHub's automatically generated source archives
+cannot be built because they lack the Git metadata used for build identity.
+Once the first tag is published, clone it into a new directory. For private
+review, substitute the supplied clone URL and reviewed branch or commit
+for the public URL and tag.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
@@ -90,13 +92,13 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 )
 ```
 
-The checkout, installed Rust tools, cached inputs, built files, downloaded
-models, Engine data and exported PNGs survive a new terminal window.
-The daemon runs independently of the terminal until stopped. In a new
-terminal, put Cargo on PATH again, enter the checkout and restore the
-shell variables below. Build settings from `tools/native/env.sh` belong
-inside each build block. Running the built CLI needs no native build settings.
-
+Run the next block now to select the built CLI and Klein snapshot. Run
+it again in every new terminal before continuing the quickstart. The
+checkout, installed tools, cached inputs, built files, downloaded models,
+Engine data and exported PNGs survive a new terminal window. The daemon
+also keeps running until stopped. If you have switched builds, set
+`resut_cli` to the CLI path you selected for that build. The native build
+environment is needed inside the build blocks.
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
 cd "$HOME/resut-engine" &&
@@ -265,17 +267,31 @@ cd "$HOME/resut-engine-next" &&
 git switch --detach REPLACE_WITH_NEW_TAG
 ```
 
-Check the new CLI's identity. Stop the old daemon before reconfiguring
-your client's path and starting the new one. Use the same default data
-root for compatible versions. To go back, stop the newer daemon and point
-the client back to the original CLI. Reuse its original build or repeat
-the native setup and build blocks in that checkout.
+After building the new checkout, stop the original daemon, select the
+new CLI, check its build identity and start it. Use the same default data
+root for compatible versions. If you use an external client, update its
+CLI path to the printed path.
+
+```sh
+"$HOME/resut-engine/build/target/release/resut" stop --json &&
+cd "$HOME/resut-engine-next" &&
+resut_cli="$PWD/build/target/release/resut" &&
+"$resut_cli" --version --json &&
+"$resut_cli" start --json &&
+printf '%s\n' "$resut_cli"
+```
+
+To go back, use the original build. If you removed it, rebuild it first
+with the native setup and Standard build blocks. Point any external
+client back to the printed path.
 
 ```sh
 "$HOME/resut-engine-next/build/target/release/resut" stop --json &&
 cd "$HOME/resut-engine" &&
 resut_cli="$PWD/build/target/release/resut" &&
-"$resut_cli" --version --json
+"$resut_cli" --version --json &&
+"$resut_cli" start --json &&
+printf '%s\n' "$resut_cli"
 ```
 
 The default store, retained jobs, outputs and settings are shared across
@@ -287,30 +303,37 @@ belongs to the newer version. Keep separately exported images as needed.
 
 ## Remove a build or its data
 
-Stop the daemon using the active build. To delete the Standard build
-outputs in the original checkout, run the following. Use the corresponding
-`build/variants/<variant>` directory for an additional variant. You can
-delete a whole checkout in Finder when you no longer need its source or
-local changes. The model store, downloads and exported images are separate.
+Stop the daemon with the active CLI before removing models, data or
+build outputs.
 
 ```sh
-"$HOME/resut-engine/build/target/release/resut" stop --json &&
-rm -rf -- "$HOME/resut-engine/build/target"
+"$resut_cli" stop --json
 ```
 
-For targeted model removal while stopped, use the CLI before removing
-its build.
+If you want to delete just the imported Klein model and its conversion,
+run targeted removal while the CLI still exists. You can skip this step
+if you want to keep the Engine store or if you plan to erase all Engine data.
 
 ```sh
 "$resut_cli" model remove "$model" --revision "$revision" --json
 ```
 
-To erase all default Engine data, move
+To erase all default Engine data instead of removing one model, move
 `~/Library/Application Support/de.brampf.resut.engine` to the Trash in
-Finder after stopping the daemon. That removes its models, job records,
-managed images and settings. Delete the separately downloaded snapshot
-at `$snapshot` if you no longer need it. PNGs in `~/Resut Exports` and
-the Rust toolchain are separate.
+Finder. That removes its models, job records, managed images and settings.
+Delete the separately downloaded snapshot at `$snapshot` if you no longer
+need it. PNGs in `~/Resut Exports` and the Rust toolchain are separate.
+
+Build removal is independent of data removal. After stopping the daemon
+and doing any targeted model removal, delete the Standard build outputs
+with the next block. It removes the original checkout's target directory.
+Use the newer checkout's target directory or `build/variants/<variant>`
+for an additional build. You can delete a whole checkout in Finder
+instead if you no longer need its source or local changes.
+
+```sh
+rm -rf -- "$HOME/resut-engine/build/target"
+```
 
 ## Supported models and CLI examples
 
@@ -328,7 +351,8 @@ cover both models and U8 and U4. The
 [model license inventory](docs/provenance/license-inventory.md) records
 the publisher declarations for these revisions.
 
-With the daemon running, list jobs and inspect model availability.
+Run these examples with a build selected and its daemon running, before
+removing the build. They list jobs and inspect model availability.
 
 ```sh
 "$resut_cli" --version --json &&

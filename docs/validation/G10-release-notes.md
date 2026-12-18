@@ -9,12 +9,13 @@ BF16 and separately converted 8-bit and 4-bit profiles. Jobs and model
 state persist locally. Observable and Research builds optionally expose
 read-only evidence through `resut-mcp`.
 
-Build the reviewed source with full Xcode and its Metal Toolchain, rustup
+Clone the release tag with Git and build with full Xcode and its Metal Toolchain, rustup
 and the pinned Cargo and native inputs. The [README](../../README.md)
 walks through setup, building Standard, acquiring Klein and exporting the
 first image. [Third-party notices](../../THIRD_PARTY_NOTICES.md) identify
 build dependencies. The release page supplies notes and the source
-archives generated from the tag.
+archives generated from the tag. These archives lack Git metadata and
+cannot be built.
 
 The physical reference results cover Apple M5 Pro, 64 GB, macOS 27.3.
 Other hardware and OS combinations are unverified. Generation is local
