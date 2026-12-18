@@ -131,8 +131,8 @@ Clippy configurations clean.
 
 ## Limits
 
-A hosted CI run remains open: the hosted account limit prevented CI from
-starting. No tag, release or visibility change was made. Build a Git clone of the reviewed release tag. GitHub's generated
+A hosted CI run remains open. Hosted jobs run only once the repository is public
+([ADR 0022](../adr/0022-ci-and-reproducible-builds.md)), and must pass before the tag. No tag, release or visibility change was made. Build a Git clone of the reviewed release tag. GitHub's generated
 source archives lack Git metadata and cannot be built. The build stops
 with a diagnostic explaining the Git clone requirement.
 

@@ -4,7 +4,8 @@ on:
   push:
     branches:
       - main
-      - 'm/*'
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,6 +16,9 @@ env:
 jobs:
   checks:
     name: CPU checks
+    # macOS runners are free for public repositories only. While this repository is
+    # private the jobs are skipped, and the same checks run on the reference Mac.
+    if: ${{ !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -41,6 +45,9 @@ jobs:
 
   metal:
     name: Metal build (${{ matrix.variant }})
+    # macOS runners are free for public repositories only. While this repository is
+    # private the jobs are skipped, and the same checks run on the reference Mac.
+    if: ${{ !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 45
     strategy:

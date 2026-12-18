@@ -469,7 +469,7 @@ cargo test --locked --workspace
 
 The default Cargo output directory is `build/target`. The pure tier exercises
 contracts, store integrity, CLI model management and exact pipeline fixtures
-on the CPU. GitHub Actions runs it on hosted arm64 macOS with
+on the CPU. Once the repository is public, GitHub Actions runs it on hosted arm64 macOS with
 `RESUT_CPU_ONLY=1`, which builds MLX's CPU backend for headless tests.
 Use a separate Cargo target directory for this setting. The CI Metal matrix builds all four source variants and verifies
 the executable set and CLI build identity. [CI and reproducibility decisions](../../docs/adr/0022-ci-and-reproducible-builds.md).

@@ -28,10 +28,10 @@ done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-a
 passed, including image generation. On 2026-12-18 the user decided that the Engine is
 released as source only. G10 part A is done: a clean account built the Engine from the
 README and reproduced the reference image. Part B, publication, waits for the user.
-Studio S4 is next.
-Hosted CI is not starting because of an account billing or spending limit, which
-the user resolves. E2 and Studio S1–S3 are done; the source-only
-decision retires E2 and Studio S3, and Studio S4 becomes a small milestone for
+The P0 Studio milestones are done.
+Hosted CI runs only once the repository is public (user decision, 2026-12-18); until
+then the checks run on the reference Mac. E2 and Studio S1–S3 are done; the source-only
+decision retires E2 and Studio S3, and Studio S4 became a small milestone for
 source-built Engines. Studio is source-only too, which retires S5. Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
@@ -1001,7 +1001,7 @@ user's own account is untouched.
   and removal. The full suite passed on `e4fac9c` outside the sandbox (64 passed,
   21 GPU/model opt-ins ignored). An independent scan of every blob in history agreed
   with the publication audit.
-- **Before part B:** a passing hosted CI run, the user's answers to the rights
+- **Before part B:** the user's answers to the rights
   questions, and a decision on the finished remote branches, which would become
   visible. Recommended: delete the merged ones first.
   [Local checks](docs/validation/G10-source-release.md) ·
@@ -1036,8 +1036,8 @@ user's own account is untouched.
   for all users; the record says which.
 - **Do, part B (publication, user decision):** the user reviews the history scan and
   the remaining rights questions, then approves making the repository public. Enable
-  protection for `main` and release tags, get a passing hosted CI run on the release
-  commit, create the `v0.1.0` tag and GitHub Release with notes and no binaries, and
+  protection for `main` and release tags. Publication makes hosted CI available: get a
+  completed, passing run on the release commit, and only then create the `v0.1.0` tag and GitHub Release with notes and no binaries, and
   repeat the clone and build from the public URL.
 - **Stop:** no publication, visibility change, tag, release or history rewrite without
   the user. A change to the CLI, IPC or generation contracts goes to the user; removing

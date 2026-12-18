@@ -2,8 +2,13 @@
 
 Requirements REL-005, REL-008, REL-011 and NFR-007.
 
-[Engine CI](../../.github/workflows/ci.yml) runs on pushes to `main` and
-`m/*` on GitHub-hosted arm64 macOS. Checkout is pinned to a full commit
+[Engine CI](../../.github/workflows/ci.yml) runs on pushes to `main`, pull
+requests and manual starts on GitHub-hosted arm64 macOS. Its jobs are skipped
+while the repository is private (user decision, 2026-12-18): one run uses about
+30 billed macOS minutes, and the free plan includes about 190 a month for private
+repositories. Standard runners are free for public ones. Until publication the
+same checks run locally on the reference Mac for each milestone. A skipped job is
+not a passing check, so a release still needs a completed run on its commit. Checkout is pinned to a full commit
 SHA and does not persist credentials. The workflow token has read-only
 contents access. Jobs use fresh runner storage with zero shared caches.
 
