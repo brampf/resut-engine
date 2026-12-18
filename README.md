@@ -646,10 +646,14 @@ generates with no collectors. All variants generate independently of MCP.
 Diagnostics are retained with the private job record and its existing
 authorization and pruning. See the [metric boundaries and privacy rules](docs/adr/0017-observability-builds.md).
 
-On the reference Mac, the diagnostics-enabled Research build reported
-264 buffer drops at capacity 128 on the first cold
-Z-Image BF16 512² job with nine steps. The job succeeded with zero
-collector failures. [G9b trace qualification results](docs/validation/G9b-restart.md#loss-checks-and-research-stop).
+With Research diagnostics enabled, repeated denoising operations use inclusive
+step ranges such as `denoiser_steps_01_to_09`. Each range summarizes the tensor
+samples and, when profiling is on, the total host operation time. Completed
+denoising steps still have individual stage durations. Capacity 128 covers all
+Klein step counts and guarantees complete Z-Image traces through 32 steps with
+all Research collectors enabled. Longer requests can report drops depending on
+the collected measurements and residency. See the [capacity bounds and reference
+Mac results](docs/validation/G9e-research-trace.md).
 
 To measure overhead through the public CLI, run the native procedure on the
 reference Mac with `$RESUT_GPU_LOCK` set and the retained stores available.

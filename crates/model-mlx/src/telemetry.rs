@@ -43,26 +43,19 @@ impl Trace {
     }
 
     pub fn push(&mut self, event: Measurement) {
+        self.push_covering(event, 1);
+    }
+
+    fn push_covering(&mut self, event: Measurement, observations: usize) {
         if self.events.len() < self.capacity {
             self.events.push(event);
         } else {
-            self.dropped += 1;
+            self.dropped += observations;
         }
     }
 
     pub fn timing(&mut self, metric: &str, stage: &str, source: &str, elapsed: Duration) {
-        self.push(measurement(
-            metric,
-            Some(stage),
-            source,
-            Unit::Nanoseconds,
-            Observation::Measured {
-                value: FiniteNumber::new(elapsed.as_nanos() as f64).unwrap(),
-                method: MeasurementMethod::Duration {
-                    clock: DurationClock::HostMonotonic,
-                },
-            },
-        ));
+        self.push(duration(metric, stage, source, elapsed));
     }
 
     pub fn instant(
@@ -73,16 +66,7 @@ impl Trace {
         unit: Unit,
         value: f64,
     ) {
-        self.push(measurement(
-            metric,
-            stage,
-            source,
-            unit,
-            Observation::Measured {
-                value: FiniteNumber::new(value).unwrap(),
-                method: MeasurementMethod::Instant { clock: Clock::None },
-            },
-        ));
+        self.push(instant(metric, stage, source, unit, value));
     }
 
     pub fn unavailable(
@@ -137,6 +121,34 @@ fn measurement(
     }
 }
 
+fn duration(metric: &str, stage: &str, source: &str, elapsed: Duration) -> Measurement {
+    measurement(
+        metric,
+        Some(stage),
+        source,
+        Unit::Nanoseconds,
+        Observation::Measured {
+            value: FiniteNumber::new(elapsed.as_nanos() as f64).unwrap(),
+            method: MeasurementMethod::Duration {
+                clock: DurationClock::HostMonotonic,
+            },
+        },
+    )
+}
+
+fn instant(metric: &str, stage: Option<&str>, source: &str, unit: Unit, value: f64) -> Measurement {
+    measurement(
+        metric,
+        stage,
+        source,
+        unit,
+        Observation::Measured {
+            value: FiniteNumber::new(value).unwrap(),
+            method: MeasurementMethod::Instant { clock: Clock::None },
+        },
+    )
+}
+
 pub fn unavailable(
     metric: &str,
     stage: Option<&str>,
@@ -161,6 +173,8 @@ pub struct PipelineTrace<'a> {
     stage_start: Option<Instant>,
     #[cfg(feature = "profiling")]
     operation_start: Option<Instant>,
+    #[cfg(feature = "diagnostics")]
+    step_summaries: Vec<StepSummary>,
 }
 
 impl<'a> PipelineTrace<'a> {
@@ -170,6 +184,8 @@ impl<'a> PipelineTrace<'a> {
             stage_start: None,
             #[cfg(feature = "profiling")]
             operation_start: None,
+            #[cfg(feature = "diagnostics")]
+            step_summaries: Vec::new(),
         }
     }
 
@@ -191,7 +207,7 @@ impl<'a> PipelineTrace<'a> {
 
     pub fn boundary(
         &mut self,
-        operation: &str,
+        operation: &'static str,
         step: Option<usize>,
         completed_stage: bool,
         #[cfg(feature = "diagnostics")] value: &mlx_rs::Array,
@@ -220,17 +236,32 @@ impl<'a> PipelineTrace<'a> {
             );
         }
         #[cfg(feature = "profiling")]
-        if let Some(start) = self.operation_start {
-            trace.timing(
-                "operation_elapsed_ns",
-                stage,
-                "mlx_host_eval",
-                start.elapsed(),
-            );
+        let operation_elapsed = self.operation_start.map(|start| start.elapsed());
+        #[cfg(feature = "diagnostics")]
+        if trace.collectors.diagnostics {
+            if let Some(step) = step {
+                record_step(
+                    trace,
+                    &mut self.step_summaries,
+                    operation,
+                    step + 1,
+                    operation_elapsed,
+                    TensorObservation::read(value),
+                );
+                return;
+            }
+            // The first post-loop boundary closes the remaining step ranges.
+            for summary in self.step_summaries.drain(..) {
+                summary.record(trace);
+            }
+        }
+        #[cfg(feature = "profiling")]
+        if let Some(elapsed) = operation_elapsed {
+            trace.timing("operation_elapsed_ns", stage, "mlx_host_eval", elapsed);
         }
         #[cfg(feature = "diagnostics")]
         if trace.collectors.diagnostics {
-            diagnostics(trace, stage, value);
+            TensorObservation::read(value).record(trace, stage);
         }
     }
 
@@ -257,91 +288,10 @@ impl<'a> PipelineTrace<'a> {
 }
 
 #[cfg(feature = "diagnostics")]
-fn diagnostics(trace: &mut Trace, stage: &str, value: &mlx_rs::Array) {
-    use mlx_rs::Dtype;
-    const SOURCE: &str = "mlx_tensor_metadata";
-    const SAMPLE: usize = 256;
-    let dtype = match value.dtype() {
-        Dtype::Bfloat16 => "tensor_dtype_bf16",
-        Dtype::Float32 => "tensor_dtype_f32",
-        _ => "tensor_dtype_other",
-    };
-    trace.instant(dtype, Some(stage), SOURCE, Unit::Count, 1.0);
-    for (axis, &length) in value.shape().iter().enumerate() {
-        trace.instant(
-            &format!("tensor_dimension_{axis}"),
-            Some(stage),
-            SOURCE,
-            Unit::Count,
-            f64::from(length),
-        );
-    }
-
-    // The checked API borrows existing evaluated storage. Sample at most
-    // 256 elements, with no contiguous copy and no further MLX operations.
-    let summary = match value.dtype() {
-        Dtype::Float32 => value
-            .try_as_slice::<f32>()
-            .ok()
-            .and_then(|values| summarize(values.iter().copied().take(SAMPLE))),
-        Dtype::Bfloat16 => value
-            .try_as_slice::<half::bf16>()
-            .ok()
-            .and_then(|values| summarize(values.iter().take(SAMPLE).map(|value| value.to_f32()))),
-        _ => None,
-    };
-    match summary {
-        Some((count, mean, min, max)) => {
-            trace.instant(
-                "tensor_summary_elements",
-                Some(stage),
-                SOURCE,
-                Unit::Count,
-                count as f64,
-            );
-            trace.instant("tensor_mean", Some(stage), SOURCE, Unit::Ratio, mean);
-            trace.instant(
-                "tensor_min",
-                Some(stage),
-                SOURCE,
-                Unit::Ratio,
-                f64::from(min),
-            );
-            trace.instant(
-                "tensor_max",
-                Some(stage),
-                SOURCE,
-                Unit::Ratio,
-                f64::from(max),
-            );
-        }
-        None => trace.unavailable(
-            "tensor_mean",
-            Some(stage),
-            SOURCE,
-            Unit::Ratio,
-            "requires readable BF16 or FP32 storage with a finite sample",
-        ),
-    }
-}
+use diagnostics::{StepSummary, TensorObservation, record_step};
 
 #[cfg(feature = "diagnostics")]
-fn summarize(values: impl Iterator<Item = f32>) -> Option<(usize, f64, f32, f32)> {
-    let mut count = 0;
-    let mut sum = 0.0;
-    let mut min = f32::INFINITY;
-    let mut max = f32::NEG_INFINITY;
-    for value in values {
-        if !value.is_finite() {
-            return None;
-        }
-        count += 1;
-        sum += f64::from(value);
-        min = min.min(value);
-        max = max.max(value);
-    }
-    (count != 0).then(|| (count, sum / count as f64, min, max))
-}
+mod diagnostics;
 
 #[cfg(test)]
 mod tests {

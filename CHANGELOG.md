@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Folded repeated denoising observations in diagnostics-enabled Research traces.
+  The summaries cover explicit step ranges and retain per-step stage durations.
+  The 128-entry limit and observation loss counters still apply.
+
 - Recorded the post-G9d G9b restart. All 72 stress jobs and the disk-full,
   crash and damaged-store trials passed. Research tracing dropped 264 events
   on the first Z-Image job at capacity 128, stopping qualification. The

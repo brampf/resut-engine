@@ -15,8 +15,9 @@ accounting in all variants.
 
 The daemon reads the collector settings at startup. Sampling is deterministic
 over dispatched jobs, starts with the first dispatch, and restarts with each
-daemon. A sampled job has one capped event list. New events are discarded once
-the list is full. The fixed-size drop and failure counters are appended even
+daemon. A sampled job has one capped event list. New entries are discarded once
+the list is full. A folded entry that cannot be retained counts every uncovered
+observation it would have represented. The fixed-size drop and failure counters are appended even
 when the list is full. Cap the event list at 128 entries to fit the complete
 result in the existing 64 KiB terminal event frame. Legacy Standard memory and cache counters are another
 fixed-size group. Collector read failures produce unavailable values and
@@ -67,3 +68,34 @@ The existing build identity fields carry the variant and effective compiled
 collector flags. The executable computes its own binary digest. Observed
 collector sources and the measurement harness invocation identify runtime
 settings separately. All build variants generate without an MCP process.
+
+## G9e repeated denoising observations
+
+When Research diagnostics are enabled, each repeated operation folds consecutive
+step observations with matching dtype and dimensions. Each pending range holds
+the dtype and shape, a sum of the enabled host operation spans, and aggregates
+from the same up-to-256-element sample inspected at each evaluated boundary.
+Memory holds one pending range per repeated operation. A step gap or a change
+in dtype or shape flushes that range. The first post-loop boundary flushes all
+remaining ranges. The supported adapters have fixed per-operation shapes and
+dtypes within a job.
+
+A stage such as `denoiser_steps_01_to_09` identifies the operation and inclusive
+one-based range. `operation_elapsed_total_ns` sums that range's host operation
+spans. The tensor dtype and dimensions describe every observation in the range.
+`tensor_summary_elements` counts all elements in usable samples, and the mean
+weights each usable sample by its element count. Minimum and maximum span those
+same elements. One unusable value invalidates its boundary sample as before.
+A range with mixed availability includes `tensor_summary_unavailable_steps`.
+If every sample is unavailable, the range has an unavailable `tensor_mean`
+with the same reason as a standalone observation. Unnumbered tensor boundaries
+and completed-step stage durations keep their existing measurements.
+
+If an entry is dropped, coverage is charged per original measurement. A lost
+dtype, dimension or operation total counts once per represented step. A lost
+sample statistic counts once per usable boundary sample. A lost unavailable
+entry counts once per unavailable boundary sample. Together these rules keep
+the loss counter comparable to the unfurled trace when capacity is one. The
+new identifiers use the existing measurement shape, method, units and sources.
+The 128-entry cap, 64 KiB terminal frame and runtime defaults stay in effect.
+[Capacity bounds and measurements](../validation/G9e-research-trace.md).
