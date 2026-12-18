@@ -324,30 +324,36 @@ components. The runtime socket path must
 fit macOS `sockaddr_un`. The start command inherits daemon settings.
 `RESUT_MEMORY_BUDGET_BYTES` sets the admission budget (default 75% of physical
 memory). Switching is driven by the pinned model and revision in the
-request. The daemon keeps the other resident model when its full weights
-and the requested peak fit together, or unloads it before allocating
-for the next job. If the requested job exceeds the budget on its own,
-the daemon refuses admission before creating a job.
+request. With the default settings, the daemon keeps the other model only
+when its full weights and the requested peak together fit in half of
+physical memory. An explicit budget also sets the dual-residency ceiling.
+The daemon unloads an idle model before allocating when the combined plan
+exceeds that ceiling. If the requested job exceeds the admission budget on
+its own, the daemon refuses it before creating a job.
 Klein maps the sealed BF16 text-encoder weights read-only from the verified
 store. The admission planner still charges the full weight bytes.
 [File-backed weight decision](docs/adr/0016-klein-file-backed-weights.md).
 Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
-plan. Zero means no square is admissible. The `width` and `height` ranges
-describe the static model profile. Admission also checks queue capacity
-and host pressure when a job is submitted. The worker checks pressure again
-while running. During the reference Mac qualification, the first 512 × 512
-BF16 switch from Klein to Z-Image-Turbo hit macOS pressure level 2 and
-returned a terminal `resource_refused` under the default budget.
-[Physical qualification result](docs/validation/G9b-physical.md). On the 64 GiB reference Mac,
-both 2048 × 2048 workloads exceed the default admission budget. The registered maximum was verified at
-explicit budgets of 56 GiB for FLUX and 61 GiB for Z-Image.
+plan, allowing for the release of idle weights. Zero means no square fits
+the plan. The `width` and `height` ranges describe the static model profile.
+Submission also checks queue capacity and host memory pressure. At submission
+and worker checkpoints, elevated pressure triggers idle model reclamation
+and a re-check for up to two seconds. Running and queued jobs protect their
+models from eviction. Persistent pressure or a dispatch that cannot fit with
+protected weights returns `resource_refused`. The model states reported in
+capabilities and model queries follow the actual load and unload transitions.
+On the 64 GiB reference Mac, both 2048 × 2048 workloads exceed the default
+admission budget. The registered maximum was verified at explicit budgets
+of 56 GiB for FLUX and 61 GiB for Z-Image.
 [Measured peaks and budget decision](docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
 
 `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
 default limits of 16 waiting jobs and 32 connections.
 [Daemon and storage decision](docs/adr/0011-local-flux-daemon.md).
 [Two-model residency, memory and seed decision](docs/adr/0015-two-model-serving.md).
+[Pressure-aware residency decision](docs/adr/0023-pressure-aware-residency.md).
+[Reference Mac switching results](docs/validation/G9d-residency.md).
 
 ## Export a generated artifact
 

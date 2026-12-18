@@ -14,7 +14,7 @@ use std::{
     os::unix::net::UnixStream,
     path::Path,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicUsize, Ordering},
         mpsc::RecvTimeoutError,
     },
@@ -30,7 +30,7 @@ use crate::{
     local::{self, Endpoint},
     positive, response, wire,
 };
-use admission::{MemoryPlan, Residency};
+use admission::{MemoryLimits, MemoryPlan, PRESSURE_GRACE, Residency};
 use backend::Model;
 pub use backend::convert_affine;
 use jobs::{Api, Jobs, Watch, failed};
@@ -42,7 +42,7 @@ struct Config {
     telemetry: telemetry::Config,
     capabilities: Capabilities,
     hardware: Environment,
-    budget: u64,
+    memory: MemoryLimits,
     models: [ModelEntry; 2],
 }
 
@@ -88,6 +88,7 @@ struct State {
     models: [ModelState; 2],
     stop: bool,
     fatal: bool,
+    reclaim_requested: bool,
 }
 
 struct LifecycleLease {
@@ -148,6 +149,11 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         default_budget,
         hardware.memory_bytes.get(),
     )?;
+    let memory = MemoryLimits::new(
+        hardware.memory_bytes.get(),
+        budget,
+        std::env::var_os("RESUT_MEMORY_BUDGET_BYTES").is_some(),
+    );
     let limits = ProtocolLimits {
         waiting_jobs: positive(setting(
             "RESUT_WAITING_JOBS",
@@ -189,13 +195,14 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             models: model_states,
             stop: false,
             fatal: false,
+            reclaim_requested: false,
         }),
         config: Config {
             #[cfg(feature = "telemetry")]
             telemetry: telemetry::Config::from_env()?,
             capabilities,
             hardware,
-            budget,
+            memory,
             models,
         },
         changed: Condvar::new(),
@@ -359,7 +366,7 @@ impl Runtime {
                 (min.div_ceil(multiple)..=max / multiple)
                     .rev()
                     .map(|units| units * multiple)
-                    .find(|&side| self.plan(&state, model, side, side).is_ok())
+                    .find(|&side| self.plan(&state, model, side, side, false).is_ok())
                     .unwrap_or_default()
             } else {
                 0
@@ -384,7 +391,14 @@ impl Runtime {
             })
     }
 
-    fn plan(&self, state: &State, model: Model, width: u64, height: u64) -> Api<MemoryPlan> {
+    fn plan(
+        &self,
+        state: &State,
+        model: Model,
+        width: u64,
+        height: u64,
+        protect_queue: bool,
+    ) -> Api<MemoryPlan> {
         let requested = self.config.models[model as usize].weights.ok_or_else(|| {
             Box::new(failure(
                 ErrorCode::Unavailable,
@@ -406,8 +420,32 @@ impl Runtime {
             state.models[model as usize] == ModelState::Resident,
             model.activation_bytes(width, height),
             backend::CACHE_BYTES,
-            self.config.budget,
+            self.config.memory,
+            protect_queue && self.model_needed(state, other),
         )
+    }
+
+    fn model_needed(&self, state: &State, index: usize) -> bool {
+        state
+            .jobs
+            .needs_model(&self.config.models[index].summary.model)
+    }
+
+    fn await_pressure<'a>(&self, mut state: MutexGuard<'a, State>) -> Api<MutexGuard<'a, State>> {
+        let deadline = Instant::now() + PRESSURE_GRACE;
+        if host::check_pressure().is_err() {
+            state.reclaim_requested = true;
+            self.changed.notify_all();
+            while let Some(delay) = admission::recheck(
+                host::check_pressure(),
+                deadline.saturating_duration_since(Instant::now()),
+            )
+            .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?
+            {
+                state = self.changed.wait_timeout(state, delay).unwrap().0;
+            }
+        }
+        Ok(state)
     }
 
     fn status(&self, state: &State) -> DaemonStatus {
@@ -604,9 +642,26 @@ impl Runtime {
                         })?;
                 let entry = &self.config.models[model as usize];
                 let settings = model.profile().settings(&request, entry.packed)?;
-                let plan = self.plan(&state, model, settings.width.get(), settings.height.get())?;
-                host::check_pressure()
-                    .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?;
+                self.plan(
+                    &state,
+                    model,
+                    settings.width.get(),
+                    settings.height.get(),
+                    false,
+                )?;
+                state = self.await_pressure(state)?;
+                if state.phase != DaemonState::Ready || state.maintenance_locked() {
+                    return Err(lifecycle_busy(
+                        "generation deferred while draining or under an idle maintenance lease",
+                    ));
+                }
+                let plan = self.plan(
+                    &state,
+                    model,
+                    settings.width.get(),
+                    settings.height.get(),
+                    false,
+                )?;
                 let limit = self.config.capabilities.limits.waiting_jobs.get();
                 if state.jobs.waiting() as u64 >= limit {
                     let mut error = failure(
@@ -821,6 +876,27 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         #[cfg(feature = "telemetry")]
         let mut enqueued = None;
         let mut record = loop {
+            if std::mem::take(&mut state.reclaim_requested) {
+                drop(state);
+                let result = settle_pressure(
+                    || Ok(()),
+                    || {
+                        for (index, resident) in residents.iter_mut().enumerate() {
+                            reclaim_idle(runtime, index, resident)?;
+                        }
+                        Ok(())
+                    },
+                );
+                if let Err(error) = result
+                    && !error
+                        .downcast_ref::<io::Error>()
+                        .is_some_and(|error| error.kind() == io::ErrorKind::OutOfMemory)
+                {
+                    return Err(io::Error::other(error));
+                }
+                state = runtime.state.lock().unwrap();
+                runtime.changed.notify_all();
+            }
             if let Some(record) = state.jobs.next(
                 QUEUE_TIMEOUT_MS,
                 #[cfg(feature = "telemetry")]
@@ -855,7 +931,13 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
             .effective_settings
             .as_deref()
             .expect("active job settings");
-        let plan = match runtime.plan(&state, model, settings.width.get(), settings.height.get()) {
+        let mut plan = match runtime.plan(
+            &state,
+            model,
+            settings.width.get(),
+            settings.height.get(),
+            true,
+        ) {
             Ok(plan) => plan,
             Err(error) => {
                 let outcome = failed(
@@ -876,11 +958,20 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
         let index = model as usize;
         let other = model.other() as usize;
         let cold = state.models[index] != ModelState::Resident;
+        let job_id = record.snapshot.job_id.clone();
+        if plan.residency == Residency::UnloadOther {
+            state
+                .jobs
+                .progress(&job_id, "model_unload", Progress::Indeterminate {})?;
+            state.models[other] = ModelState::Unloading;
+        }
         drop(state);
+        let [resident, other_resident] = residents
+            .get_disjoint_mut([index, other])
+            .expect("distinct model indices");
         let deadline = wire::after(JOB_TIMEOUT_MS);
-        let job_id = &record.snapshot.job_id;
-        let checkpoint = || -> backend::Result<()> {
-            if runtime.state.lock().unwrap().jobs.cancelling(job_id)? {
+        let check_job = || -> backend::Result<()> {
+            if runtime.state.lock().unwrap().jobs.cancelling(&job_id)? {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "job cancelled").into());
             }
             if Instant::now() >= deadline {
@@ -888,34 +979,24 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                     io::Error::new(io::ErrorKind::TimedOut, "execution deadline exceeded").into(),
                 );
             }
-            host::check_pressure()
-                .map_err(|reason| io::Error::new(io::ErrorKind::OutOfMemory, reason))?;
             Ok(())
         };
         let mut error_code = JobFailureCode::ExecutionFailed;
+        let mut pressure_unload = false;
         let result = (|| -> backend::Result<_> {
-            checkpoint()?;
             #[cfg(feature = "telemetry")]
             let mut allocator = telemetry::Allocator::default();
             #[cfg(feature = "telemetry")]
-            if let Some(trace) = &mut trace {
-                telemetry::describe(trace, plan, cold);
-                if trace.collectors.telemetry {
-                    allocator.start(trace);
-                }
+            if let Some(trace) = &mut trace
+                && trace.collectors.telemetry
+            {
+                allocator.start(trace);
             }
             if plan.residency == Residency::UnloadOther {
-                model_stage(
-                    runtime,
-                    job_id,
-                    other,
-                    ModelState::Unloading,
-                    "model_unload",
-                )?;
                 #[cfg(feature = "telemetry")]
                 let unload_start = telemetry::start(&trace);
                 #[cfg(feature = "profiling")]
-                if let Some(loaded_at) = residents[other].loaded_at.take()
+                if let Some(loaded_at) = other_resident.loaded_at.take()
                     && let Some(trace) = trace.as_mut().filter(|t| t.collectors.profiling)
                 {
                     trace.timing(
@@ -925,45 +1006,46 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                         loaded_at.elapsed(),
                     );
                 }
-                let unload = residents[other].unload();
+                unload_model(runtime, other, other_resident)?;
                 #[cfg(feature = "telemetry")]
                 telemetry::duration(&mut trace, "model_unload", unload_start);
-                runtime.state.lock().unwrap().models[other] = if unload.is_ok() {
-                    ModelState::Available
-                } else {
-                    ModelState::Error
-                };
-                unload?;
-                checkpoint()?;
+                thread::sleep(admission::PRESSURE_POLL);
             }
+            let mut checkpoint = || {
+                settle_pressure(check_job, || {
+                    pressure_unload |= reclaim_idle(runtime, other, other_resident)?;
+                    Ok(())
+                })
+            };
+            checkpoint()?;
             if cold {
                 #[cfg(feature = "telemetry")]
                 let load_start = telemetry::start(&trace);
-                model_stage(runtime, job_id, index, ModelState::Loading, "model_load")?;
+                model_stage(runtime, &job_id, index, ModelState::Loading, "model_load")?;
                 let profile = model.profile();
                 if let Err(error) = lease.inspect(profile.model, profile.revision, true) {
                     error_code = JobFailureCode::IntegrityFailed;
                     return Err(Box::new(error));
                 }
                 checkpoint()?;
-                backend::configure(runtime.config.budget)?;
+                backend::configure(runtime.config.memory.budget)?;
                 #[cfg(feature = "telemetry")]
                 if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
                     allocator.before_load(trace);
                 }
-                residents[index].load(
+                resident.load(
                     model,
                     model_root,
                     runtime.config.models[index].packed,
-                    checkpoint,
+                    &mut checkpoint,
                 )?;
                 #[cfg(feature = "telemetry")]
                 if runtime.config.telemetry.telemetry() {
-                    residents[index].loads += 1;
+                    resident.loads += 1;
                 }
                 #[cfg(feature = "profiling")]
                 if runtime.config.telemetry.profiling() {
-                    residents[index].loaded_at = Some(Instant::now());
+                    resident.loaded_at = Some(Instant::now());
                 }
                 runtime.state.lock().unwrap().models[index] = ModelState::Resident;
                 #[cfg(feature = "telemetry")]
@@ -974,11 +1056,11 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                 telemetry::duration(&mut trace, "model_load", load_start);
             }
             runtime.state.lock().unwrap().jobs.progress(
-                job_id,
+                &job_id,
                 "text_encoder",
                 Progress::Indeterminate {},
             )?;
-            let png = residents[index].generate(
+            let png = resident.generate(
                 &record.snapshot.request,
                 settings,
                 |progress| {
@@ -989,27 +1071,43 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                             .lock()
                             .unwrap()
                             .jobs
-                            .progress(job_id, stage, progress)?;
+                            .progress(&job_id, stage, progress)?;
                     }
                     Ok(())
                 },
                 #[cfg(feature = "telemetry")]
                 trace.as_mut(),
             )?;
+            checkpoint()?;
+            if pressure_unload {
+                plan.record_pressure_unload();
+            }
+            #[cfg(feature = "telemetry")]
+            if let Some(trace) = &mut trace {
+                telemetry::describe(trace, plan, cold);
+            }
             let measurements = Vec::new();
             #[cfg(feature = "telemetry")]
             let measurements = match trace.as_mut().filter(|t| t.collectors.telemetry) {
-                Some(trace) => allocator.finish(trace, plan, residents[index].loads),
+                Some(trace) => allocator.finish(trace, plan, resident.loads),
                 None => measurements,
             };
-            checkpoint()?;
             Ok((png, measurements))
         })();
 
         let mut state = runtime.state.lock().unwrap();
-        let cancelling = state.jobs.cancelling(job_id)?;
+        if pressure_unload {
+            plan.record_pressure_unload();
+            state.jobs.record_plan(&mut record, plan)?;
+        }
+        let cancelling = state.jobs.cancelling(&job_id)?;
         if state.models[index] == ModelState::Loading {
-            state.models[index] = if cancelling {
+            state.models[index] = if cancelling
+                || result
+                    .as_ref()
+                    .err()
+                    .is_some_and(|error| pressure_refusal(error.as_ref()))
+            {
                 ModelState::Available
             } else {
                 ModelState::Error
@@ -1051,9 +1149,76 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
                 failed(&record, error_code, &error.to_string())
             }
         };
-        state.jobs.complete(job_id, outcome)?;
+        state.jobs.complete(&job_id, outcome)?;
         runtime.changed.notify_all();
     }
+}
+
+fn pressure_refusal(error: &(dyn std::error::Error + 'static)) -> bool {
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|error| error.kind() == io::ErrorKind::OutOfMemory)
+}
+
+fn settle_pressure(
+    check_job: impl Fn() -> backend::Result<()>,
+    mut reclaim: impl FnMut() -> backend::Result<()>,
+) -> backend::Result<()> {
+    check_job()?;
+    let mut pressure = host::check_pressure();
+    if pressure.is_ok() {
+        return Ok(());
+    }
+    let deadline = Instant::now() + PRESSURE_GRACE;
+    reclaim()?;
+    backend::clear_cache()?;
+    loop {
+        let Some(delay) =
+            admission::recheck(pressure, deadline.saturating_duration_since(Instant::now()))
+                .map_err(|reason| io::Error::new(io::ErrorKind::OutOfMemory, reason))?
+        else {
+            return Ok(());
+        };
+        thread::sleep(delay);
+        check_job()?;
+        pressure = host::check_pressure();
+        if pressure.is_err() && Instant::now() < deadline {
+            reclaim()?;
+        }
+    }
+}
+
+fn reclaim_idle(
+    runtime: &Runtime,
+    index: usize,
+    resident: &mut backend::Resident,
+) -> backend::Result<bool> {
+    let mut state = runtime.state.lock().unwrap();
+    if !admission::idle_resident(state.models[index], runtime.model_needed(&state, index)) {
+        return Ok(false);
+    }
+    state.models[index] = ModelState::Unloading;
+    drop(state);
+    #[cfg(feature = "profiling")]
+    {
+        resident.loaded_at = None;
+    }
+    unload_model(runtime, index, resident)?;
+    Ok(true)
+}
+
+fn unload_model(
+    runtime: &Runtime,
+    index: usize,
+    resident: &mut backend::Resident,
+) -> backend::Result<()> {
+    let result = resident.unload();
+    runtime.state.lock().unwrap().models[index] = if result.is_ok() {
+        ModelState::Available
+    } else {
+        ModelState::Error
+    };
+    result
 }
 
 fn model_stage(

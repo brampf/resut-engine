@@ -23,7 +23,7 @@ pub(super) struct Watch {
 
 pub(super) struct Jobs {
     store: Store,
-    queue: VecDeque<(Identifier, Instant)>,
+    queue: VecDeque<(Identifier, Instant, ModelId)>,
     pub active: Option<Identifier>,
     subscribers: HashMap<Identifier, Vec<(u64, SyncSender<JobEvent>)>>,
     next_watch: u64,
@@ -42,6 +42,10 @@ impl Jobs {
 
     pub fn waiting(&self) -> usize {
         self.queue.len()
+    }
+
+    pub fn needs_model(&self, model: &ModelId) -> bool {
+        self.queue.iter().any(|(_, _, queued)| queued == model)
     }
 
     pub fn submit(
@@ -69,7 +73,11 @@ impl Jobs {
             plan,
         };
         self.store.insert(&record).map_err(storage)?;
-        self.queue.push_back((job_id.clone(), Instant::now()));
+        self.queue.push_back((
+            job_id.clone(),
+            Instant::now(),
+            record.snapshot.request.model.clone(),
+        ));
         let receiver = watch.then(|| self.subscribe(&job_id));
         self.broadcast(&job_id, 0, Event::Queued {});
         Ok((
@@ -198,7 +206,7 @@ impl Jobs {
             JobState::Queued => {
                 self.finish(record.clone(), cancelled(&record))
                     .map_err(storage)?;
-                self.queue.retain(|(queued, _)| queued != job_id);
+                self.queue.retain(|(queued, _, _)| queued != job_id);
                 record = self.get(job_id)?;
             }
             JobState::Running => self
@@ -212,7 +220,7 @@ impl Jobs {
     }
 
     pub fn expire_queued(&mut self, queue_timeout_ms: u64) -> io::Result<()> {
-        while let Some((id, admitted)) = self.queue.front() {
+        while let Some((id, admitted, _)) = self.queue.front() {
             if admitted.elapsed().as_millis() < u128::from(queue_timeout_ms) {
                 break;
             }
@@ -234,7 +242,7 @@ impl Jobs {
         #[cfg(feature = "telemetry")] enqueued: &mut Option<Instant>,
     ) -> io::Result<Option<Record>> {
         self.expire_queued(queue_timeout_ms)?;
-        let Some((id, _)) = self.queue.front() else {
+        let Some((id, _, _)) = self.queue.front() else {
             return Ok(None);
         };
         let mut record = self.queued_record(id)?;
@@ -242,9 +250,9 @@ impl Jobs {
         let next = self.queue.pop_front();
         #[cfg(feature = "telemetry")]
         {
-            *enqueued = next.as_ref().map(|(_, time)| *time);
+            *enqueued = next.as_ref().map(|(_, time, _)| *time);
         }
-        self.active = next.map(|(id, _)| id);
+        self.active = next.map(|(id, _, _)| id);
         Ok(Some(record))
     }
 

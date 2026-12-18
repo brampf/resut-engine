@@ -22,8 +22,9 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9d (pressure-aware model residency) fixes the G9b stop; G9b then
-resumes with unchanged budgets, and G9c follows. E2 and Studio S1–S3 are done; Studio S4
+**Next action:** Independent review of G9d (pressure-aware model residency).
+G9b resumes with its frozen budgets after G9d merges, and G9c follows.
+E2 and Studio S1–S3 are done; Studio S4
 waits for a real signed release (G10) and S5 is deferred (unsigned, no Sparkle, user
 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -772,7 +773,19 @@ user's own account is untouched.
 
 #### G9d — Pressure-aware model residency (fix for the G9b stop)
 
-- **Status:** in-progress (started 2026-12-18; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · GPU, unsandboxed with the user's confirmation
+- **Status:** review · **Candidate:** `5f3c9d9` · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · Reference Mac GPU under `$RESUT_GPU_LOCK`
+- **Checks:** Pure tier passed formatting, both Clippy configurations and
+  the workspace suite (67 passed, 21 opt-ins ignored). Reference GPU and model
+  tiers passed all seven release daemon tests, BF16 G3a with 573 ledger rows
+  matching the accepted replay, and all 36 jobs across the BF16, 8-bit and
+  4-bit default-budget epochs. Each model and precision reproduced its PNG
+  digest, and the BF16 digests matched prior serving results. Pressure, swap,
+  thermal, memory and duration checks met the frozen G9b budgets.
+  [Commands and per-job results](docs/validation/G9d-residency.md).
+- **Known limits:** Elevated pressure was injected in the pure tier. Physical
+  fault injection, explicit low-budget stress and instrumentation
+  qualification remain in G9b. The reference OS exposed no numeric CPU speed
+  or scheduler limits.
 - **Why:** G9b stopped at its third job. With the default 48 GiB budget the daemon
   kept Klein BF16 resident while loading Z-Image-Turbo BF16 for a 512² job. Its own
   load drove macOS to memory-pressure level 2, and the ADR 0012 pressure checkpoint

@@ -1322,3 +1322,24 @@ on each line.
 - **Handoff** Frozen budgets in `773eaa6`. The
   [qualification stop record](../validation/G9b-physical.md) binds the
   build pairs, run ledger, test harness and verification receipts by digest.
+
+## 2026-12-18 — G9d implementation session
+
+- **Session ID** `g9d-implementation-2026-12-18`.
+- **Role and scope.** Codex implementation and verification for pressure-aware
+  model residency. Branch `m/g9d-residency` from Engine `240d0a1`.
+- **Inputs read.** Assignment, AGENTS.md, PLAN.md, README.md, RUN-004/005/007
+  and GOV-002, ADRs 0004, 0011, 0012, 0015, 0016, 0017, 0019 and 0020,
+  G9b's stop record and frozen budgets, G6c/G8a/G8c results, Engine worker,
+  queue, model adapters, host probes, test entry points and native tooling.
+  The G9b Engine harness and its native sampler supplied the measurement
+  approach. The pure and GPU tiers use retained Engine fixtures.
+- **Access boundary and exposure.** Engine-only implementation context.
+  No research corpus or third-party target source was read. No new research
+  handoff or model acquisition.
+- **Retained inputs.** G9b frozen budgets SHA-256
+  `a1a2747dc6a49ca573fc9283c0c7ab86d6f2be002c2a7f04862e9bfc9a4c9883`.
+  G3a handoff manifest SHA-256
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`.
+- **Disposition.** Candidate and tier results are recorded in
+  [G9d residency validation](../validation/G9d-residency.md).

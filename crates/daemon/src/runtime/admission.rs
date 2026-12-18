@@ -1,9 +1,45 @@
+use std::time::Duration;
+
 use resut_contracts::*;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "telemetry")]
 use crate::message;
 use crate::{count, failure, id};
+
+pub(super) const PRESSURE_POLL: Duration = Duration::from_millis(100);
+pub(super) const PRESSURE_GRACE: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy)]
+pub(super) struct MemoryLimits {
+    pub budget: u64,
+    retain: u64,
+}
+
+impl MemoryLimits {
+    pub fn new(physical: u64, budget: u64, explicit: bool) -> Self {
+        Self {
+            budget,
+            retain: if explicit { budget } else { physical / 2 },
+        }
+    }
+}
+
+pub(super) fn idle_resident(resident: ModelState, needed: bool) -> bool {
+    resident == ModelState::Resident && !needed
+}
+
+// Use the last pressure reading when the grace period expires.
+pub(super) fn recheck(
+    pressure: Result<(), String>,
+    remaining: Duration,
+) -> Result<Option<Duration>, String> {
+    match pressure {
+        Ok(()) => Ok(None),
+        Err(_) if !remaining.is_zero() => Ok(Some(remaining.min(PRESSURE_POLL))),
+        Err(reason) => Err(reason),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -35,8 +71,10 @@ impl MemoryPlan {
         requested_is_resident: bool,
         activation: u64,
         cache: u64,
-        budget: u64,
+        limits: MemoryLimits,
+        other_needed: bool,
     ) -> Result<Self, Box<StructuredError>> {
+        let budget = limits.budget;
         let solo = requested + activation + cache;
         let combined = solo + other;
         if solo > budget {
@@ -52,8 +90,16 @@ impl MemoryPlan {
         }
         let (residency, retained) = if other == 0 {
             (Residency::NoOtherModel, 0)
-        } else if combined <= budget {
+        } else if combined <= limits.retain {
             (Residency::RetainOther, other)
+        } else if other_needed {
+            let mut error = failure(
+                ErrorCode::ResourceRefused,
+                "the other resident model is needed by a queued job and retaining it exceeds the dual-residency limit",
+            );
+            error.context.resource = Some(id("unified_memory"));
+            error.context.limit = Some(count(limits.retain));
+            return Err(Box::new(error));
         } else {
             (Residency::UnloadOther, 0)
         };
@@ -68,6 +114,14 @@ impl MemoryPlan {
             residency,
             other_bytes: other,
         })
+    }
+
+    pub fn record_pressure_unload(&mut self) {
+        if self.residency == Residency::RetainOther {
+            self.resident_bytes -= self.other_bytes;
+            self.residency = Residency::UnloadOther;
+            // Both models may already have contributed to the dispatch peak.
+        }
     }
 
     #[cfg(feature = "telemetry")]
@@ -100,27 +154,79 @@ impl MemoryPlan {
 mod tests {
     use super::*;
 
+    fn limits(budget: u64) -> MemoryLimits {
+        MemoryLimits::new(64, budget, true)
+    }
+
     #[test]
     fn both_residents_are_charged_at_the_budget_boundary() {
-        let keep = MemoryPlan::new(15, 20, false, 6, 1, 42).unwrap();
+        let keep = MemoryPlan::new(15, 20, false, 6, 1, limits(42), true).unwrap();
         assert_eq!(keep.residency, Residency::RetainOther);
         assert_eq!(keep.resident_bytes, 35);
         assert_eq!(keep.peak_bytes, 42);
         assert_eq!(keep.headroom_bytes, 0);
 
-        let unload = MemoryPlan::new(15, 20, false, 6, 1, 41).unwrap();
+        let unload = MemoryPlan::new(15, 20, false, 6, 1, limits(41), false).unwrap();
         assert_eq!(unload.residency, Residency::UnloadOther);
         assert_eq!(unload.resident_bytes, 15);
         assert_eq!(unload.peak_bytes, 22);
         assert_eq!(unload.headroom_bytes, 19);
 
-        let warm = MemoryPlan::new(15, 20, true, 6, 1, 41).unwrap();
+        let warm = MemoryPlan::new(15, 20, true, 6, 1, limits(41), false).unwrap();
         assert_eq!(warm.residency, Residency::UnloadOther);
         assert_eq!(warm.peak_bytes, 36);
 
-        let error = MemoryPlan::new(15, 20, false, 6, 1, 21).err().unwrap();
+        let error = MemoryPlan::new(15, 20, false, 6, 1, limits(21), false)
+            .err()
+            .unwrap();
         assert_eq!(error.code, ErrorCode::ResourceRefused);
         assert!(error.message.as_str().contains("would require 42 bytes"));
+    }
+
+    #[test]
+    fn default_retention_leaves_headroom_without_lowering_solo_budget() {
+        let default = MemoryLimits::new(64, 48, false);
+        assert_eq!(
+            MemoryPlan::new(15, 10, false, 6, 1, default, false)
+                .unwrap()
+                .residency,
+            Residency::RetainOther
+        );
+        assert_eq!(
+            MemoryPlan::new(15, 20, false, 6, 1, default, false)
+                .unwrap()
+                .residency,
+            Residency::UnloadOther
+        );
+        assert_eq!(
+            MemoryPlan::new(20, 0, false, 26, 1, default, false)
+                .unwrap()
+                .peak_bytes,
+            47
+        );
+        let refused = MemoryPlan::new(15, 20, false, 6, 1, default, true)
+            .err()
+            .unwrap();
+        assert_eq!(refused.code, ErrorCode::ResourceRefused);
+        assert_eq!(refused.context.limit, Some(count(32)));
+    }
+
+    #[test]
+    fn pressure_recovery_preserves_needed_handles_and_requires_normal_pressure() {
+        assert!(idle_resident(ModelState::Resident, false));
+        assert!(!idle_resident(ModelState::Resident, true));
+        assert!(!idle_resident(ModelState::Loading, false));
+        assert!(!idle_resident(ModelState::Unloading, false));
+        let elevated = || Err("level 2".into());
+        assert_eq!(recheck(elevated(), PRESSURE_GRACE), Ok(Some(PRESSURE_POLL)));
+        assert_eq!(recheck(Ok(()), PRESSURE_POLL), Ok(None));
+        assert_eq!(recheck(elevated(), Duration::ZERO), Err("level 2".into()));
+
+        let mut plan = MemoryPlan::new(15, 20, false, 6, 1, limits(42), false).unwrap();
+        plan.record_pressure_unload();
+        assert_eq!(plan.residency, Residency::UnloadOther);
+        assert_eq!(plan.resident_bytes, 15);
+        assert_eq!(plan.peak_bytes, 42);
     }
 
     #[test]
@@ -131,7 +237,7 @@ mod tests {
         assert_eq!(plan.residency, Residency::NoOtherModel);
         assert_eq!(plan.other_bytes, 0);
 
-        let switched = MemoryPlan::new(15, 20, false, 6, 1, 41).unwrap();
+        let switched = MemoryPlan::new(15, 20, false, 6, 1, limits(41), false).unwrap();
         let encoded = serde_json::to_value(switched).unwrap();
         assert_eq!(
             encoded,
