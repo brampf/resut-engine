@@ -132,22 +132,6 @@ impl Acquisition {
             .transpose()?
             .flatten();
         let entry = store::open_entry(models.as_ref(), bundle)?;
-        let originals = if let Some(entry) = &entry {
-            store::verify_originals(
-                entry,
-                catalog,
-                &catalog.manifest(),
-                Deadline::start(),
-                false,
-            )?
-        } else {
-            0
-        };
-        let cache = self
-            .cache_root
-            .as_ref()
-            .filter(|_| originals == 0)
-            .map(|hub| Source::cache(hub, bundle));
         let mut plan = DownloadPlan {
             supported: true,
             model: ModelId::new(bundle.model.into()).unwrap(),
@@ -164,49 +148,6 @@ impl Acquisition {
             free_bytes: free_bytes(root)?,
             required_free_bytes: 0,
         };
-        let mut sources = Vec::new();
-        for (index, asset) in catalog.assets.iter().enumerate() {
-            progress::check()?;
-            let mut file = PlannedFile {
-                file: asset.path.clone(),
-                sha256: asset.sha256.clone(),
-                size_bytes: asset.bytes,
-                transfer_bytes: 0,
-                cache_bytes: 0,
-                staged_bytes: 0,
-            };
-            if originals == 0 {
-                let name = index.to_string();
-                let staged = files.and_then(|dir| dir.read(&name).ok());
-                let length = staged
-                    .as_ref()
-                    .and_then(|input| input.metadata().ok())
-                    .map_or(0, |info| info.len());
-                let mut source = if let Some(mut input) = staged.filter(|_| length == asset.bytes) {
-                    matching(&mut input, asset)?.then_some(input)
-                } else {
-                    None
-                };
-                if source.is_some() {
-                    file.staged_bytes = asset.bytes;
-                } else if let Some(mut input) =
-                    cache.as_ref().and_then(|source| source.read_cached(asset))
-                    && matching(&mut input, asset)?
-                {
-                    file.cache_bytes = asset.bytes;
-                    source = Some(input);
-                } else {
-                    file.staged_bytes = if length < asset.bytes { length } else { 0 };
-                    file.transfer_bytes = asset.bytes - file.staged_bytes;
-                }
-                sources.push(source);
-                plan.original_bytes_needed += asset.bytes;
-            }
-            plan.transfer_bytes += file.transfer_bytes;
-            plan.cache_bytes += file.cache_bytes;
-            plan.staged_bytes += file.staged_bytes;
-            plan.files.push(file);
-        }
         for &precision in &self.precisions {
             let bits = match precision {
                 DType::Bf16 => None,
@@ -251,6 +192,67 @@ impl Acquisition {
                 })
                 .sum::<u64>()
                 + 1024 * 1024;
+        }
+        let needs_originals = plan.conversion_bytes_needed > 0
+            && match &entry {
+                Some(entry) => {
+                    store::verify_originals(
+                        entry,
+                        catalog,
+                        &catalog.manifest(),
+                        Deadline::start(),
+                        false,
+                    )? == 0
+                }
+                None => true,
+            };
+        let cache = self
+            .cache_root
+            .as_ref()
+            .filter(|_| needs_originals)
+            .map(|hub| Source::cache(hub, bundle));
+        let mut sources = Vec::new();
+        for (index, asset) in catalog.assets.iter().enumerate() {
+            progress::check()?;
+            let mut file = PlannedFile {
+                file: asset.path.clone(),
+                sha256: asset.sha256.clone(),
+                size_bytes: asset.bytes,
+                transfer_bytes: 0,
+                cache_bytes: 0,
+                staged_bytes: 0,
+            };
+            if needs_originals {
+                let name = index.to_string();
+                let staged = files.and_then(|dir| dir.read(&name).ok());
+                let length = staged
+                    .as_ref()
+                    .and_then(|input| input.metadata().ok())
+                    .map_or(0, |info| info.len());
+                let mut source = if let Some(mut input) = staged.filter(|_| length == asset.bytes) {
+                    matching(&mut input, asset)?.then_some(input)
+                } else {
+                    None
+                };
+                if source.is_some() {
+                    file.staged_bytes = asset.bytes;
+                } else if let Some(mut input) =
+                    cache.as_ref().and_then(|source| source.read_cached(asset))
+                    && matching(&mut input, asset)?
+                {
+                    file.cache_bytes = asset.bytes;
+                    source = Some(input);
+                } else {
+                    file.staged_bytes = if length < asset.bytes { length } else { 0 };
+                    file.transfer_bytes = asset.bytes - file.staged_bytes;
+                }
+                sources.push(source);
+                plan.original_bytes_needed += asset.bytes;
+            }
+            plan.transfer_bytes += file.transfer_bytes;
+            plan.cache_bytes += file.cache_bytes;
+            plan.staged_bytes += file.staged_bytes;
+            plan.files.push(file);
         }
         plan.required_free_bytes =
             plan.original_bytes_needed + plan.transfer_bytes.max(plan.conversion_bytes_needed);
@@ -305,6 +307,10 @@ fn resolve(input: &str) -> Result<(&'static Bundle, bool)> {
         .at("/source")
     };
     let (path, url) = if let Some(path) = input.strip_prefix("https://huggingface.co/") {
+        let path = path
+            .split(['?', '#'])
+            .next()
+            .expect("split yields one part");
         (path.strip_suffix('/').unwrap_or(path), true)
     } else {
         (input, false)
@@ -322,11 +328,12 @@ fn resolve(input: &str) -> Result<(&'static Bundle, bool)> {
     let (repo, revision) = match components.as_slice() {
         [owner, model] => (format!("{owner}/{model}"), None),
         [owner, model, "tree", revision] if url => (format!("{owner}/{model}"), Some(*revision)),
-        [owner, model, "blob", revision, _, ..] if url => {
+        [owner, model, "blob" | "resolve", revision, _, ..] if url => {
             (format!("{owner}/{model}"), Some(*revision))
         }
         _ => return Err(invalid()),
     };
+    let revision = revision.filter(|&revision| revision != "main");
     ModelId::new(repo.clone()).map_err(|_| invalid())?;
     if let Some(bundle) = BUNDLES
         .iter()
@@ -424,7 +431,9 @@ fn fetch(
         "https://huggingface.co/{}/resolve/{}/{}",
         bundle.model, bundle.revision, asset.path
     );
-    for attempt in 0..3 {
+    let mut stalled_attempts = 0;
+    let mut restarted = false;
+    loop {
         progress::check()?;
         let output = files.append(name)?;
         let mut written = output
@@ -464,8 +473,6 @@ fn fetch(
                 "30",
                 "--speed-limit",
                 "1024",
-                "--max-time",
-                "1800",
                 "--proxy",
                 "",
                 "--globoff",
@@ -523,6 +530,12 @@ fn fetch(
             .metadata()
             .map_err(|error| Failure::io("check downloaded size", error))?
             .len();
+        if length > asset.bytes {
+            return Err(Failure::integrity(
+                &asset.path,
+                "download exceeded pinned size",
+            ));
+        }
         if length == asset.bytes {
             if matching(&mut input, asset)? {
                 return Ok(input);
@@ -538,10 +551,17 @@ fn fetch(
             files.unlink(name)?;
             return Err(Failure::integrity(&asset.path, "download size mismatch"));
         }
-        if status.code() == Some(33) && offset > 0 {
+        if matches!(status.code(), Some(33 | 36)) && offset > 0 && !restarted {
             files.unlink(name)?;
+            // Restart from zero at most once if the server refuses a range.
+            restarted = true;
         }
-        if attempt == 2 {
+        stalled_attempts = if length > offset {
+            0
+        } else {
+            stalled_attempts + 1
+        };
+        if stalled_attempts == 3 {
             return Err(Failure::new(
                 ErrorCode::Unavailable,
                 format!(
@@ -552,16 +572,12 @@ fn fetch(
             .at(&asset.path)
             .resource("download_failed"));
         }
-        thread::sleep(Duration::from_millis(250));
+        thread::sleep(Duration::from_secs(1));
     }
-    Err(Failure::integrity(
-        &asset.path,
-        "staged file could not be verified",
-    ))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{
         fs,
         os::unix::fs::PermissionsExt,
@@ -577,6 +593,30 @@ mod tests {
     fn stub(path: &Path, script: &str) {
         fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    pub(crate) fn assert_existing_precisions_need_no_originals(root: &Path, catalog: &Catalog) {
+        let acquisition = Acquisition {
+            catalog: Catalog {
+                bundle: catalog.bundle,
+                assets: catalog.assets.clone(),
+            },
+            revision_defaulted: true,
+            precisions: vec![DType::Bf16, DType::U8, DType::U4],
+            cache_root: None,
+        };
+        let plan = acquisition.plan(root).unwrap();
+        let download = acquisition
+            .stage_with(root, &root.join("no-curl"))
+            .unwrap()
+            .publish()
+            .unwrap();
+        for result in [plan, download] {
+            assert_eq!(result.transfer_bytes, 0);
+            assert_eq!(result.original_bytes_needed, 0);
+            assert_eq!(result.conversion_bytes_needed, 0);
+            assert_eq!(result.required_free_bytes, 0);
+        }
     }
 
     #[test]
@@ -648,9 +688,31 @@ exit 99
         assert!(!root.join("models").exists());
         assert!(!partial.exists());
 
-        fs::write(&partial, b"abc").unwrap();
+        fs::write(&partial, b"a").unwrap();
         fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).unwrap();
-        stub(&curl, &resume.replace("REPLACE", "def"));
+        // More than three attempts can fail as long as each appends data.
+        stub(
+            &curl,
+            r#"
+while [ "$#" -gt 1 ]; do
+    case "$1" in
+        --max-time) exit 99 ;;
+        --continue-at)
+            case "$2" in
+                1) printf b ;;
+                2) printf c ;;
+                3) printf d ;;
+                4) printf e ;;
+                5) printf f; exit 0 ;;
+                *) exit 99 ;;
+            esac
+            exit 18 ;;
+    esac
+    shift
+done
+exit 99
+"#,
+        );
         {
             let lease = crate::ReadLease::open(&root).unwrap();
             let staged = acquisition.stage_with(&root, &curl).unwrap();

@@ -774,6 +774,11 @@ fn check_affine_conversion(bits: QuantizedBits) {
         fs::read(fixture.entry().join("runtime").join(TOKENIZER)).unwrap(),
         tokenizer
     );
+    crate::download::tests::assert_existing_precisions_need_no_originals(
+        &fixture.root,
+        &fixture.catalog,
+    );
+    assert!(!fixture.entry().join("original").exists());
     assert!(convert().is_ok());
     remove(Removal::Precision(DType::Bf16));
     let error = fixture

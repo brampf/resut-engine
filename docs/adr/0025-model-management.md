@@ -24,7 +24,9 @@ Only explicit CLI acquisition invokes `/usr/bin/curl`. This uses the
 platform TLS implementation and avoids a new HTTP dependency. The CLI
 passes an argument array with `--disable` first, an empty process
 environment, HTTPS-only transfers and redirects, no proxy, and bounded
-redirects, timeouts and attempts. Pinned paths, sizes and SHA-256 come from
+redirects, connection time and stalls. Transfers can continue while making
+progress. Three consecutive attempts without progress stop a file transfer.
+Pinned paths, sizes and SHA-256 come from
 the existing catalog. Only a verified file can be used for import. Matching
 Hugging Face cache files are read through constrained local descriptors and
 cloned or copied by the importer. Staged data can resume by byte range or

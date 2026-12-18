@@ -716,11 +716,12 @@ fn measurement_preserves_the_only_job_connection() {
         "structured-error",
     );
     assert_eq!(response["code"], "unavailable");
+    assert_eq!(response["context"]["field"], "/parameters/precision");
     assert!(
         response["message"]
             .as_str()
             .unwrap()
-            .contains("import and convert")
+            .contains(&format!("resut model download {MODEL} --precision bf16"))
     );
     owner.kill().unwrap();
     owner.wait().unwrap();

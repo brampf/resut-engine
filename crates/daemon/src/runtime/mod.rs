@@ -243,6 +243,7 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.active_model = None;
             state.fatal = result.is_err();
             state.phase = DaemonState::Stopping;
             shared.changed.notify_all();
@@ -502,13 +503,27 @@ impl Runtime {
         let requested = self.config.weights[index].ok_or_else(|| {
             let entry = &self.config.models[model as usize];
             let installed = entry.summary.state != ModelState::Absent;
+            let precision = match PRECISIONS[index % PRECISIONS.len()] {
+                DType::Bf16 => "bf16",
+                DType::U8 => "u8",
+                DType::U4 => "u4",
+                _ => unreachable!("supported precision"),
+            };
+            let reason = if installed {
+                format!("Precision {precision} is not installed")
+            } else {
+                "No conversion of this model is installed".to_owned()
+            };
             let mut error = failure(
                 if installed {
                     ErrorCode::UnsupportedCapability
                 } else {
                     ErrorCode::Unavailable
                 },
-                "requested conversion is missing; install that precision before generation",
+                &format!(
+                    "{reason}. Run resut model download {} --precision {precision}",
+                    entry.summary.model.as_str()
+                ),
             );
             error.context.field = Some(crate::message("/parameters/precision"));
             Box::new(error)

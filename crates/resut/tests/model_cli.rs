@@ -483,6 +483,26 @@ fn download_plan_and_catalog_errors_are_machine_readable_offline() {
     assert_eq!(plan["files"].as_array().unwrap().len(), 18);
     assert!(plan["conversion_bytes_needed"].as_u64().unwrap() > 0);
 
+    for (suffix, defaulted) in [
+        ("/tree/main?files=1#readme", true),
+        ("/blob/main/README.md#overview", true),
+        ("/resolve/main/README.md", true),
+        ("/?download=true", true),
+        (
+            &format!("/resolve/{REVISION}/README.md?download=true"),
+            false,
+        ),
+    ] {
+        let output = run(
+            &format!("https://huggingface.co/{MODEL}{suffix}"),
+            &["--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let plan = validate("model-download-plan", &output.stdout);
+        assert_eq!(plan["revision"], REVISION);
+        assert_eq!(plan["revision_defaulted"], defaulted);
+    }
+
     let stream = run(
         &format!("https://huggingface.co/{MODEL}/blob/{REVISION}/README.md"),
         &["--events", "jsonl"],
@@ -496,7 +516,7 @@ fn download_plan_and_catalog_errors_are_machine_readable_offline() {
 
     let unsupported = error(
         run(
-            &format!("https://huggingface.co/{MODEL}/tree/main"),
+            &format!("https://huggingface.co/{MODEL}/tree/other"),
             &["--json"],
         ),
         ErrorCode::UnsupportedCapability,

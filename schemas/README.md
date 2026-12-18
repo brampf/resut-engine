@@ -82,10 +82,11 @@ resut model remove black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deaca
 ```
 
 A source can be an `owner/name`, an HTTPS Hugging Face repository URL, or
-a URL ending in `/tree/REVISION` or `/blob/REVISION/PATH`. A repository source
-uses the pinned commit and sets `revision_defaulted`. The catalog pins two
-repositories. A valid blob URL selects the repository revision and its full
-Engine bundle. Repeating `--precision` selects multiple conversions. The
+a URL with `/tree/REVISION`, `/blob/REVISION/PATH` or `/resolve/REVISION/PATH`.
+Repository URLs and links with revision `main` use the pinned commit and set
+`revision_defaulted`. An explicit revision must match the pinned commit.
+Query strings and fragments are ignored on these URLs. File links select
+the full Engine bundle. Repeating `--precision` selects multiple conversions. The
 default is `bf16`. `u8` and `u4` are the 8-bit and 4-bit modes.
 `model convert` accepts a single `--precision` plus the existing `--q8` and
 `--q4` spellings. Packed conversion uses Metal.
@@ -97,7 +98,9 @@ prefixes count provisionally toward staged bytes and the completed file must
 still pass SHA-256. `conversion_bytes_needed` estimates missing conversions
 with header and manifest allowance. `required_free_bytes` includes the
 temporary transfer and potential full-copy import. `free_bytes` is measured on
-the selected store volume. Cache lookup uses `HF_HUB_CACHE`, then `HF_HOME/hub`,
+the selected store volume. If all requested precisions are installed, the
+plan reports zero transfer, original and conversion bytes needed even after
+originals-only removal. Cache lookup uses `HF_HUB_CACHE`, then `HF_HOME/hub`,
 then `~/.cache/huggingface/hub`. A download checks the estimate before transfer.
 Its [JSON result](v1/model-download-result.schema.json) contains the preflight
 plan and the final IPC-style model response for the last requested precision.
@@ -118,7 +121,9 @@ After progress starts, the terminal `event.type` is `result`, with
 respectively. A failure before the first event emits the standalone
 structured error. SIGINT or SIGTERM produces `cancelled` (exit 6) when
 observed at an operation boundary. Repeating the command resumes partial
-transfers and completes the remaining work.
+transfers and completes the remaining work. Each file has a connection and
+stall timeout. A failed transfer pauses for one second before retrying,
+and three consecutive attempts with no progress end the transfer.
 
 | Error code | Context | Client action |
 | --- | --- | --- |
