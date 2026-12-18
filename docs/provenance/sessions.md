@@ -1343,3 +1343,29 @@ on each line.
   `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`.
 - **Disposition.** Candidate and tier results are recorded in
   [G9d residency validation](../validation/G9d-residency.md).
+
+## 2026-12-18 — G9b restart implementation session
+
+- **Session ID** `g9b-restart-implementation-2026-12-18`.
+- **Role and scope.** Codex IMPLEMENTATION on `m/g9b-physical`,
+  fast-forwarded to `f7b9139`. The user authorized reference-Mac
+  physical trials under `lockf -k "$RESUT_GPU_LOCK"`.
+- **Inputs read.** Engine assignment, AGENTS.md, PLAN.md, README.md, AT-17,
+  NFR-004, NFR-009, RUN-004/005, ADRs 0012, 0015, 0017, 0019, 0020, 0022 and
+  0023, G5c/G6c/G7/G8 validation, the G9b stop and G9d records, the two
+  tracked pear requests, Engine telemetry, store, daemon and test code,
+  native tooling, and the retained BF16, 8-bit and 4-bit stores. The G9d
+  Engine harness supplied the sampling approach. All qualification
+  epochs in the restart record were run separately for G9b.
+- **Access boundary.** Engine sources and authorized local tooling only.
+  No research corpus, third-party target source, other worktrees, client
+  repositories or model downloads. GPU and model commands used the
+  shared lock. Fault injections used private roots, disposable
+  RAM-backed images and separate APFS clones. The retained BF16 store
+  passed full byte verification after each fault. Its Z-Image receipt
+  fingerprint changed with source inode metadata after the clone trials.
+- **Input hashes.** The frozen G9b budgets SHA-256 is
+  `a1a2747dc6a49ca573fc9283c0c7ab86d6f2be002c2a7f04862e9bfc9a4c9883`.
+  The native input lock SHA-256 is
+  `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06`.
+- **Handoff.** [Restart results and evidence hashes](../validation/G9b-restart.md).

@@ -22,8 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9b (physical qualification) is in progress again after G9d, with its
-frozen budgets; Claude reviews it at review. G9c follows. E2 and Studio S1–S3 are done;
+**Next action:** G9b (physical qualification) needs a user decision after
+the Z-Image Research trace exceeded the frozen loss budget. Physical
+pressure refusal also remains unqualified. [Restart results](docs/validation/G9b-restart.md).
+G9c follows G9b. E2 and Studio S1–S3 are done.
 Studio S4 waits for a real signed release (G10) and S5 is deferred (unsigned, no
 Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -746,17 +748,27 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** in-progress (restarted 2026-12-18 after G9d; frozen budgets unchanged; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
-- **Stop evidence:** the first 512² BF16 switch to Z-Image-Turbo on clean
+- **Status:** needs-user (restart stopped 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
+- **Restart stop on `f7b9139`:** the first 512² Z-Image Research job at
+  trace capacity 128 retained 128 events and reported 264 drops against
+  a budget of zero. It succeeded with zero collector failures and its
+  expected PNG. The read-only job database and artifact checks passed.
+  The bounded pressure ramp reached 8 GiB while macOS stayed at normal
+  pressure, leaving physical refusal unqualified.
+  [Restart results](docs/validation/G9b-restart.md).
+- **Original stop:** the first 512² BF16 switch to Z-Image-Turbo on clean
   Standard build `773eaa6` returned a terminal `resource_refused` at
   macOS pressure level 2. Two prior Klein jobs succeeded. Read-only SQLite
   and artifact checks passed, and both BF16 models passed a full store rehash.
   [Frozen budgets](docs/validation/G9b-budgets.md) ·
-  [Physical results and remaining checks](docs/validation/G9b-physical.md).
-- **Checks:** native Metal preflight and three release builds passed.
-  Physical serving stopped during the first stress epoch. The rest of
-  AT-17, the intentional fault injections, NFR-009 measurements and the
-  workspace and GPU opt-in review suites remain pending.
+  [Original physical results](docs/validation/G9b-physical.md).
+- **Restart checks:** native preflight, three release builds and formatting
+  passed. The reference Mac passed all 72 AT-17 jobs across six epochs,
+  all three disk-full trials, crash reconciliation, and missing and
+  corrupted model refusals. Both Standard overhead comparisons and the
+  Klein loss checks passed. Z-Image Research comparison and Z-Image
+  capacity-1 checks remain incomplete. Both Clippy configurations, the
+  workspace suite and the GPU opt-in review suite remain pending.
 - **Do:** freeze budgets before measuring (memory, swap, temperature or throttling
   indicators, duration). Resource stress (AT-17): repeated generations and model
   switches for both models and precisions, checking leaks, swap and throttling. Fault
@@ -1024,10 +1036,12 @@ Still-open review follow-ups and limits (details in the linked records):
    file identity matches. A full rehash remains available on demand.
 7. Seed-to-noise parity with the reference is not demonstrated; G3a replays
    serialized noise. Public seed repeatability is bit-exact (G5b, G5c).
-8. Intentional memory-pressure and disk-full stress remain pending. The first
-   scheduled BF16 model switch reached macOS pressure level 2 and produced a
-   terminal refusal during [G9b](docs/validation/G9b-physical.md). G6c also
-   recorded a host-wide swap increase during the combined AT-02 replay.
+8. The [G9b restart](docs/validation/G9b-restart.md) qualified disk-full
+   generation, export and model import on disposable images. Physical refusal
+   remains unqualified after the 8 GiB ramp stayed at normal pressure. The
+   first scheduled BF16 switch reached macOS pressure level 2 and returned a
+   terminal refusal before G9d. G6c also recorded host-wide swap growth
+   during the combined AT-02 replay. [Original results](docs/validation/G9b-physical.md).
 9. Resolved in G7a. New imports clone original payloads on APFS when
    supported, with a byte-copy fallback. The clone and fallback fixtures
    verify sealing and source independence. ADRs 0009 and 0013 record the
