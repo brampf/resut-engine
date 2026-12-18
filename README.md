@@ -267,6 +267,14 @@ cd "$HOME/resut-engine-next" &&
 git switch --detach REPLACE_WITH_NEW_TAG
 ```
 
+The default store, retained jobs, outputs and settings are shared across
+source builds. A compatible rebuild leaves them in place. If the newer
+release documents a data migration incompatible with the older build, stop
+the original daemon and back up the shared data before starting the new
+build. To go back after such a migration, stop the newer daemon and restore
+that backup before starting the older build. Data written after the backup
+belongs to the newer version.
+
 After building the new checkout, stop the original daemon, select the
 new CLI, check its build identity and start it. Use the same default data
 root for compatible versions. If you use an external client, update its
@@ -293,13 +301,6 @@ resut_cli="$PWD/build/target/release/resut" &&
 "$resut_cli" start --json &&
 printf '%s\n' "$resut_cli"
 ```
-
-The default store, retained jobs, outputs and settings are shared across
-source builds. A compatible rebuild leaves them in place. If the newer
-release documents a data migration incompatible with the older version,
-keep a backup made after stopping the daemon. Restore that backup while
-stopped before launching the older version. Data written after the backup
-belongs to the newer version. Keep separately exported images as needed.
 
 ## Remove a build or its data
 
