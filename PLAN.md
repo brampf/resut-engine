@@ -22,11 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** Independent review of G9d (pressure-aware model residency).
-G9b resumes with its frozen budgets after G9d merges, and G9c follows.
-E2 and Studio S1–S3 are done; Studio S4
-waits for a real signed release (G10) and S5 is deferred (unsigned, no Sparkle, user
-2026-12-18). Optional
+**Next action:** G9d is done. G9b (physical qualification) resumes from the start with
+its frozen budgets when the user confirms the GPU session; G9c follows. E2 and Studio
+S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
+(unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -747,7 +746,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** blocked on G9d (user decision 2026-12-18: fix the Engine first, budgets unchanged) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** todo (unblocked by G9d on 2026-12-18; resumes from the start with the frozen budgets, user decision 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
 - **Stop evidence:** the first 512² BF16 switch to Z-Image-Turbo on clean
   Standard build `773eaa6` returned a terminal `resource_refused` at
   macOS pressure level 2. Two prior Klein jobs succeeded. Read-only SQLite
@@ -773,7 +772,7 @@ user's own account is untouched.
 
 #### G9d — Pressure-aware model residency (fix for the G9b stop)
 
-- **Status:** review · **Candidate:** `5f3c9d9` · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · Reference Mac GPU under `$RESUT_GPU_LOCK`
+- **Status:** done (merged 2026-12-18) · **Candidate:** `5f3c9d9` · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · Reference Mac GPU under `$RESUT_GPU_LOCK`
 - **Checks:** Pure tier passed formatting, both Clippy configurations and
   the workspace suite (67 passed, 21 opt-ins ignored). Reference GPU and model
   tiers passed all seven release daemon tests, BF16 G3a with 573 ledger rows
@@ -812,6 +811,24 @@ user's own account is untouched.
   pressure within the frozen G9b budgets, with repeatable PNG digests and model
   identity; the same for one 8-bit and one 4-bit epoch; BF16 G3a acceptance and
   serving digests unchanged; the existing release daemon tests pass.
+- **Claude review (2026-12-18): approved and merged**, no blocking findings. The
+  default keeps the 48 GiB solo budget and adds a 32 GiB combined-residency ceiling
+  (half of unified memory); an explicit `RESUT_MEMORY_BUDGET_BYTES` sets both. The
+  worker unloads the other model only under the job mutex and only when no queued job
+  needs it; a needed model that cannot be retained ends in `resource_refused`.
+  Pressure handling releases idle residents, clears the MLX cache and rechecks at
+  100 ms for at most two seconds before refusing. Wire contracts and stored formats
+  are unchanged (ADR 0023). Evidence checked: all 36 acceptance jobs within the
+  frozen G9b budgets at normal pressure, matched-job growth at most 67 MiB RSS and
+  zero MLX active or cache growth, repeatable PNG digests, the BF16 512² hashes equal
+  to G8a, seven release daemon tests and all 573 G3a rows unchanged. Rerun on the
+  reference Mac: preflight, documented setup, fmt, both Clippy configurations and
+  the workspace suite (67 passed, 21 GPU opt-ins ignored). CI run 50269717518 on
+  `1e9ce82` passed.
+- **Limits:** host swap sat at about 1.2 GiB during the candidate epochs (flat, so
+  within the growth budgets) after the earlier daemon suite; the 2048² fits ran in
+  that suite. Elevated pressure is covered only by injected pure-tier inputs here;
+  deliberate physical pressure, faults and instrumentation stay in G9b.
 - **Stop:** a non-additive contract change, or a need to change a frozen tolerance or
   a G9b budget, goes to the user.
 
