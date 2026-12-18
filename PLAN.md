@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9a (CI and reproducible builds) starts when the user asks; G9b and
-G9c follow. E2 is done and Studio S1–S3 are done; Studio S4 waits for a real signed
+**Next action:** G9a (CI and reproducible builds) is in progress; Claude reviews it at
+review. G9b and G9c follow. E2 is done and Studio S1–S3 are done; Studio S4 waits for a real signed
 release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
@@ -704,7 +704,7 @@ user's own account is untouched.
 
 #### G9a — CI and reproducible builds
 
-- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
+- **Status:** in-progress (started 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
 - **Do:** a GitHub Actions workflow with pinned third-party Actions and least-privilege
   permissions, running fmt, both Clippy configurations, workspace tests, the four-variant
   build matrix, packaging and the E2 fixture checks on hosted macOS arm64 runners, for
