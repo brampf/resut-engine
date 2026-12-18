@@ -831,7 +831,7 @@ and Rust 1.99.1. GPU commands ran under `lockf -n -k "$RESUT_GPU_LOCK"`.
 | --- | --- | --- |
 | Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` with defaults and with `--no-default-features`, and `cargo test --locked --workspace` | Passed. The workspace ran 53 tests, including 6 MCP tests and the existing schema conformance checks. No published Rust contract or schema changed. |
 | Pure, stdio | Launch and negotiate, list five read-only tools, check both bundle revisions and unknown versions, reject malformed fixtures, traversal, symlink and hard-link escapes and arbitrary arguments | Passed. Long pages continued without dropping entries. Missing remained unavailable with null value and measured zero remained numeric. A concurrent writer replaced terminal job snapshots while the reader verified complete metric sets. |
-| Reference GPU | All five [README opt-in commands](../../README.md#development-checks) | Passed, including synthetic Metal, both G3a acceptance suites, Z-Image library checks, TF32-off FP32 replay and all five release daemon tests. The 573 G3a rows, including 555 gated values, matched the accepted G8a/G7b ledger byte for byte. Both models' serving PNG digests matched G7b. |
+| Reference GPU | All five [README opt-in commands](engine-development.md#development-checks) | Passed, including synthetic Metal, both G3a acceptance suites, Z-Image library checks, TF32-off FP32 replay and all five release daemon tests. The 573 G3a rows, including 555 gated values, matched the accepted G8a/G7b ledger byte for byte. Both models' serving PNG digests matched G7b. |
 | Reference GPU, OBS-002 | Minimal and Observable generation without MCP and process kill during a job | The Minimal binary pair ran from a directory without `resut-mcp`. The no-MCP Observable controls passed. Job `job-0418daf9902a932cea807a4a0eaa3386` was observed running before MCP received SIGKILL and completed with the expected PNG. |
 | Daemon stopped, MCP-001/005 | Read Engine and independent Benchmark evidence over stdio | An MCP client listed the five read tools, inspected the completed kill-test job, listed all 84 external trial manifests, read a measurement from one trial in each root and verified that trial's output SHA-256. |
 
@@ -841,7 +841,7 @@ The three external receipts use trial ID `2` in runs
 `276c052610db3a27ac9ac5ddd7f8b659` (G7b Klein Minimal). They establish
 compatibility with independent revision 2 exports. The MCP-006
 investigation is assigned to Claude using the
-[reviewer instructions](../../README.md#read-only-mcp-evidence).
+[reviewer instructions](engine-development.md#read-only-mcp-evidence).
 
 ### OBS-008 paired measurement
 
@@ -933,7 +933,7 @@ and moved the optional swap query out of the core pressure check. The
 full GPU suite rerun on `813f962`, the Standard, Observable and Research
 overhead cohorts and their 512² PNG comparisons, and reviewer-owned
 paired Benchmark runs remain pending at the stop. The
-[README build matrix](../../README.md#observability) defines the four exact
+[README build matrix](engine-development.md#observability) defines the four exact
 release builds for review when resumed. [ADR 0017](../adr/0017-observability-builds.md)
 documents the runtime configuration, host timing boundaries and unavailable
 Metal device timing, individual allocator lifetimes and serving-time
@@ -1009,7 +1009,7 @@ to build from `813f962`.
 ## G8a BF16 memory reduction
 
 The implementation branch started at `7c7e9c5` and recorded the D3
-thresholds in `1ed1e86`. The [measurement procedure](../../README.md#generate-the-pear-workload-through-the-cli)
+thresholds in `1ed1e86`. The [measurement procedure](engine-development.md#generate-the-pear-workload-through-the-cli)
 is in `c64c559`. It samples the daemon lifetime physical footprint and
 the job's MLX counters separately. The cohort has one cold job and five
 warm jobs on the reference Mac (M5 Pro, 64 GiB, arm64 macOS 27.2.1
@@ -1350,7 +1350,7 @@ This is a finding for the reviewer's Z-Image timing baseline
 
 External CLI-only
 cold, warm and switch timing and process-memory measurement remains with
-the independent reviewer. [Reviewer workload commands](../../README.md#generate-the-pear-workload-through-the-cli).
+the independent reviewer. [Reviewer workload commands](engine-development.md#generate-the-pear-workload-through-the-cli).
 Local command logs are in `build/g6c-final-*.log`. Physical memory-pressure
 and disk-full stress remain outside G6c.
 
@@ -2182,7 +2182,7 @@ configuration pointed to all five extracted source directories under the
 native input lock's SHA-256-addressed path. The committed Metal wrapper
 produced a Metal library with the same SHA-256 recorded above. The proof
 ran on the same reference Mac and used only the
-[README setup and test commands](../../README.md#development-checks).
+[README setup and test commands](engine-development.md#development-checks).
 
 | Tier | Fresh-target check | Result |
 | --- | --- | --- |
@@ -2306,7 +2306,7 @@ This milestone exposes one pinned BF16 model and a managed PNG store.
 Live model list and inspect use cached metadata and residency state.
 Full verification runs at model load, and offline model inspection retains
 its integrity checks. External cold/warm timing and memory measurement
-belongs to the reviewer using the [public pear workload](../../README.md#generate-the-pear-workload-through-the-cli).
+belongs to the reviewer using the [public pear workload](engine-development.md#generate-the-pear-workload-through-the-cli).
 Local command logs are under `build/g5c-*.log`.
 
 ### G5c review fixes

@@ -8,11 +8,15 @@ fn output(program: &str, args: &[&str]) -> String {
 }
 
 fn main() {
-    // Metadata also changes when tracked source or an untracked input changes.
+    // Resolve Git's files for both ordinary checkouts and linked worktrees.
+    for name in ["HEAD", "refs", "index", "packed-refs"] {
+        let path = output(
+            "git",
+            &["rev-parse", "--path-format=absolute", "--git-path", name],
+        );
+        println!("cargo:rerun-if-changed={path}");
+    }
     for path in [
-        "../../.git/HEAD",
-        "../../.git/refs",
-        "../../.git/index",
         "../../Cargo.lock",
         "../contracts",
         "../flux",
@@ -45,7 +49,19 @@ fn main() {
             "FLAGS",
             env::var("CARGO_ENCODED_RUSTFLAGS")
                 .unwrap_or_default()
-                .replace('\x1f', "\t"),
+                .split('\x1f')
+                .map(|flag| {
+                    if let Some((_, mapped)) = flag
+                        .strip_prefix("--remap-path-prefix=")
+                        .and_then(|value| value.rsplit_once('='))
+                    {
+                        format!("--remap-path-prefix=<build-input>={mapped}")
+                    } else {
+                        flag.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\t"),
         ),
     ] {
         println!("cargo:rustc-env=RESUT_BUILD_{key}={value}");

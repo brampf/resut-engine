@@ -1,6 +1,6 @@
 # 0017 Compile-time observability and per-job measurements
 
-Requirements OBS-001–009. See [build commands and runtime settings](../../README.md#observability).
+Requirements OBS-001–009. See [build commands and runtime settings](../validation/engine-development.md#observability).
 
 The binary package selects a cumulative Cargo feature set. `telemetry`
 enables daemon counters and typed pipeline boundaries. `profiling` adds

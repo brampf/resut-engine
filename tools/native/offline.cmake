@@ -17,3 +17,19 @@ foreach(dependency IN ITEMS mlx fmt json gguflib metal_cpp)
   string(TOUPPER "${dependency}" name)
   set("FETCHCONTENT_SOURCE_DIR_${name}" "${source_dir}" CACHE PATH "Pinned source" FORCE)
 endforeach()
+
+function(resut_package_metal_library)
+  if(TARGET mlx)
+    # Keep upstream's build output path but disable the developer-cache
+    # fallback. MLX already looks beside the executable first.
+    get_target_property(definitions mlx COMPILE_DEFINITIONS)
+    list(FILTER definitions EXCLUDE REGEX "^METAL_PATH=")
+    set_property(TARGET mlx PROPERTY COMPILE_DEFINITIONS "${definitions}")
+    target_compile_definitions(mlx PRIVATE METAL_PATH="/dev/null/mlx.metallib")
+  endif()
+endfunction()
+
+if("$ENV{RESUT_PACKAGE_BUILD}" STREQUAL "1" AND NOT RESUT_PACKAGING_DEFERRED)
+  set(RESUT_PACKAGING_DEFERRED TRUE)
+  cmake_language(DEFER CALL resut_package_metal_library)
+endif()

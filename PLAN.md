@@ -23,9 +23,13 @@ without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
 **Next action:** G9b is done, with deliberate physical pressure refusal recorded as
-unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is in
-progress: Codex prepares the packages, documentation and audits, then the reviewer runs
-the install on a second macOS user account. Hosted CI is not starting because of an account billing or spending limit, which
+unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
+done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
+passed, including image generation. The next Engine milestone is G10 (signed release),
+which needs a plan and the user's decisions on the production key, publication and the
+open redistribution questions in the
+[legal audit](docs/validation/G9c-legal-provenance.md).
+Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; Studio S4 waits for a real signed
 release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -912,7 +916,46 @@ user's own account is untouched.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
-- **Status:** in-progress (started 2026-12-18) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
+- **Status:** done (merged 2026-12-18) · **Branch:** `m/g9c-install-docs` · **Candidate:** `88c5d22` · **Base:** `c899a3f`
+- **Records:** [install kit and rehearsal](docs/validation/G9c-install-journey.md),
+  [README completeness](docs/validation/G9c-documentation-audit.md),
+  [legal and provenance](docs/validation/G9c-legal-provenance.md),
+  [claims and support matrix](docs/validation/G9c-claims-support.md).
+- **Checks:** On `b5ac680`, the reviewer passed native preflight, setup, formatting,
+  both Clippy configurations and the full workspace suite with 67 passed and
+  21 GPU/model opt-ins ignored. The BF16 mapped-view test passed outside the
+  sandbox. The earlier sandbox failure was caused by denied Metal access.
+  The rebuilt kit's release verifier and OpenSSL 3.6.3 matched all 26
+  labelled fixture outcomes. This revision changes documentation and
+  release tooling only.
+- **Packaging and local install tier:** The candidate and its local version-only
+  fixture child `d23eb6c` built all four variants through the normal packager.
+  Verified all eight archives and checked system-only linkage, no rpaths,
+  symlinks or embedded builder paths, matching build identities and MCP
+  presence. The README's applicable commands passed with minimal environment
+  and isolated roots through Klein BF16 SHA-256 verification, socket health,
+  upgrade, replay rejection, rollback, simulated interruption recovery and
+  uninstall. A changed archive failed closed before extraction.
+- **Review follow-up:** The pseudo-terminal rehearsal takes shell blocks from
+  the rebuilt kit's README and pastes each as a unit into interactive macOS
+  `/bin/sh` with the documented minimal environment. Unedited placeholders and
+  a bad checksum fail within the block and leave the same shell active. The
+  preconverted-store path and original-snapshot import and BF16 conversion
+  path both ran. A fresh shell restored the saved roots, verified receipts
+  and recovered a simulated interrupted activation. The PNG retention check
+  used a sentinel file and saved test result. The production download block
+  exercised its placeholder guard. A live production download awaits G10.
+- **Claude review (2026-12-18): approved and merged.** The first candidate `0edf098`
+  went back for README defects that broke pasted commands; `88c5d22` fixes them. The
+  [clean-account journey](docs/validation/G9c-install-journey.md#clean-account-result)
+  passed on a second standard account with the development workspace blocked,
+  including a PNG identical to the recorded reference and recovery from a killed
+  activation. The full suite passed on `627d23a`: 67 passed, 21 GPU/model opt-ins
+  ignored, formatting and Clippy clean.
+- **Known limits:** Gatekeeper behavior for quarantined, ad-hoc-signed downloads and
+  deliberate physical pressure refusal remain unqualified. A hosted CI run is owed
+  once the account limit is resolved. Production trust and the remaining
+  redistribution questions stay with G10 and the decision owner.
 - **Do:** a manual install of a locally packaged, fixture-signed archive on the second
   user account following only the README (verify, install, activate, generate with a
   separately configured model store, upgrade, rollback, uninstall; AT-21, REL-016,
@@ -920,7 +963,7 @@ user's own account is untouched.
   the clean-room provenance audit (AT-18, OD-11: document what was checked, certify
   nothing). Check every public capability claim against tests (NFR-010). Publish the
   support matrix: verified only on the reference M5 Pro, 64 GB, macOS 27.3; everything
-  else is listed as unverified, with the minimum macOS stated as tested (NFR-001, OD-02).
+  else is listed as unverified, with the packaging floor distinguished from physical coverage (NFR-001, OD-02).
   Clarify in ADR 0021 whether `dirty: false`, `profile: release` and all four variants
   are normative release-manifest rules (Studio S3 review note).
 - **Acceptance:** the clean-account journey passes as documented, with no access to

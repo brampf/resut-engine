@@ -23,7 +23,7 @@ component. The wrapper reported Metal 32023.922 and compiled a synthetic
 kernel including `metal_stdlib`.
 
 The G5b workspace builds MLX for pure-tier commands as well as GPU runs.
-Use the [README setup and test commands](../../README.md#development-checks)
+Use the [README setup and test commands](../validation/engine-development.md#development-checks)
 from a clean Apple Silicon checkout. The explicit setup script verifies
 the SHA-256 of every archive against [the native input lock](../../tools/native/inputs.lock)
 before extraction. Its staging and installed directories are under ignored

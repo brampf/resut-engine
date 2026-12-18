@@ -4,8 +4,10 @@ require 'digest'
 require 'fileutils'
 require 'json'
 require 'open3'
+require 'shellwords'
 require 'tmpdir'
 require 'zlib'
+require_relative 'notices'
 
 VARIANTS = {'minimal' => [], 'standard' => %w[telemetry],
             'observable' => %w[telemetry profiling], 'research' => %w[telemetry profiling diagnostics]}.freeze
@@ -14,7 +16,7 @@ MINIMUM_OS = '27.0.0'.freeze
 
 def capture(*command)
   output, status = Open3.capture2(*command)
-  abort "command failed: #{command.first}" unless status.success?
+  abort "command failed: #{command.grep(String).first}" unless status.success?
   output
 end
 
@@ -37,53 +39,11 @@ def check_binary(path)
   unless linked.all? { |line| line.start_with?('/usr/lib/', '/System/Library/') }
     abort 'non-system dynamic library dependency'
   end
+  abort 'unexpected runtime search path' if capture('otool', '-l', path).include?('cmd LC_RPATH')
   minimum = capture('vtool', '-show-build', path)[/^\s*minos (\S+)$/, 1]
   unless minimum && Gem::Version.new(minimum) <= Gem::Version.new(MINIMUM_OS)
     abort 'binary deployment target exceeds the manifest minimum OS'
   end
-end
-
-def notices(payload, selection, native)
-  packages = JSON.parse(capture('cargo', 'metadata', '--locked', '--offline',
-    '--filter-platform', TARGET, '--format-version', '1')).fetch('packages')
-  tree = capture('cargo', 'tree', '--locked', '--offline', '--target', TARGET,
-    '-e', 'normal,build', '--prefix', 'none', *selection)
-  included = tree.lines.map { |line| line.split.take(2).join(' ') }.uniq
-  rows = packages.select do |item|
-    item['source'] && included.include?("#{item.fetch('name')} v#{item.fetch('version')}")
-  end.sort_by { |item| [item.fetch('name'), item.fetch('version')] }.map do |item|
-    identifier = "#{item.fetch('name')}-#{item.fetch('version')}"
-    base = File.dirname(item.fetch('manifest_path'))
-    paths = Dir.glob(File.join(base, '{LICENSE,LICENCE,COPYING,NOTICE,COPYRIGHT}*'), File::FNM_CASEFOLD)
-    paths << File.join(base, item['license_file']) if item['license_file']
-    if identifier.start_with?('mlx-sys-')
-      # The crate vendors the pinned MLX C wrapper.
-      paths.concat(Dir.glob(File.join(base, 'src', '**', '{LICENSE,NOTICE}*')))
-    end
-    license = item['license'] || item['license_file']
-    abort "missing license declaration for #{identifier}" unless license
-    paths.uniq.sort.each do |path|
-      install(path, File.join(payload, 'licenses', identifier, path.delete_prefix("#{base}/"))) if File.file?(path)
-    end
-    "| #{identifier} | #{license} |"
-  end
-  {'mlx' => ['MIT', 'LICENSE'], 'fmt' => ['MIT', 'LICENSE'],
-   'json' => ['MIT', 'LICENSE.MIT'], 'gguflib' => ['MIT', 'LICENSE'],
-   'metal_cpp' => ['Apache-2.0', 'LICENSE.txt']}.each do |name, (license, file)|
-    install(File.join(native, name, file), File.join(payload, 'licenses', name, file))
-    rows << "| #{name} (native input lock) | #{license} |"
-  end
-  File.write(File.join(payload, 'THIRD_PARTY_NOTICES.md'), <<~TEXT)
-    # Third-party notices
-
-    Native dynamic system libraries are provided by macOS. This package includes
-    the Engine's MIT license and the license files supplied by the Rust and native
-    build inputs listed below. No model weights are distributed.
-
-    | Component | Declared license |
-    | --- | --- |
-    #{rows.join("\n")}
-  TEXT
 end
 
 def archive_tree(tree, archive, listing)
@@ -120,7 +80,8 @@ selection += ['--features', collector.last] unless collector.empty?
 selection += %w[-p resut-mcp] if mcp
 native_lock = 'tools/native/inputs.lock'
 native = "build/native/#{sha(native_lock)}"
-output = 'build/release'
+output = ENV.fetch('RESUT_PACKAGE_OUTPUT', 'build/release')
+abort 'output must be a single directory under build/' unless output.match?(%r{\Abuild/[a-zA-Z0-9][a-zA-Z0-9._-]*\z})
 abort 'release output must be a real directory' if File.symlink?(output)
 FileUtils.mkdir_p(output)
 final = File.join(output, variant)
@@ -133,7 +94,17 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     staged = File.join(scratch, 'output')
     FileUtils.mkdir_p(staged)
     cargo_flags = %w[--offline --locked --release --bins] + selection
-    build_records = capture('cargo', 'build', '--message-format=json', *cargo_flags)
+    # Rust panic locations and native __FILE__ strings can otherwise expose the build host.
+    roots = [Dir.pwd, ENV.fetch('HOME')].uniq
+    prefixes = roots.zip(%w[/resut-source /resut-build-input]).reverse
+    rust_flags = prefixes.map { |source, mapped| "--remap-path-prefix=#{source}=#{mapped}" }
+    c_flags = prefixes.map { |source, mapped| "-ffile-prefix-map=#{source}=#{mapped}" }.shelljoin
+    build_env = {
+      'CARGO_ENCODED_RUSTFLAGS' => rust_flags.join("\x1f"),
+      'CFLAGS' => c_flags, 'CXXFLAGS' => c_flags, 'CC_SHELL_ESCAPED_FLAGS' => '1',
+      'MACOSX_DEPLOYMENT_TARGET' => MINIMUM_OS, 'RESUT_PACKAGE_BUILD' => '1'
+    }
+    build_records = capture(build_env, 'cargo', 'build', '--message-format=json', *cargo_flags)
       .lines.map { |line| JSON.parse(line) }
     tools = mcp ? %w[resut resutd resut-mcp] : %w[resut resutd]
     tools.each do |tool|
@@ -151,6 +122,10 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     install(File.join(mlx.fetch('out_dir'), 'build/lib/mlx.metallib'),
             File.join(payload, 'bin/mlx.metallib'))
 
+    Dir.glob(File.join(payload, 'bin', '*')).each do |file|
+      bytes = File.binread(file)
+      abort "private build path in #{File.basename(file)}" if roots.any? { |root| bytes.include?(root) }
+    end
     cli = JSON.parse(capture(File.join(payload, 'bin/resut'), '--version', '--json'))
     commit = capture('git', 'rev-parse', 'HEAD').strip
     build_matches = !cli.fetch('dirty') && cli.fetch('git_commit') == commit &&
@@ -165,7 +140,8 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
       install(file, File.join(payload, file)) unless file.end_with?('.pem')
     end
     %w[LICENSE README.md CHANGELOG.md].each { |file| install(file, File.join(payload, file)) }
-    capture('git', 'ls-files', '-z', 'docs/adr').split("\0").each do |file|
+    capture('git', 'ls-files', '-z', 'docs/adr', 'docs/requirements', 'docs/validation', 'docs/provenance',
+      'tests/fixtures/contracts/evidence').split("\0").each do |file|
       install(file, File.join(payload, file))
     end
     notices(payload, selection, native)

@@ -25,5 +25,13 @@ cd "$scratch/openssl-$version"
 /usr/bin/make -s -j "${CMAKE_BUILD_PARALLEL_LEVEL:-3}" build_sw >&2
 ./apps/openssl version >&2
 output="$parent/openssl-$version"
+notices="$parent/openssl-$version-notices"
+mkdir -p "$notices"
+for file in LICENSE.txt NOTICE NOTICE.txt ACKNOWLEDGEMENTS.md; do
+    if [ -f "$file" ]; then
+        cp "$file" "$notices/"
+    fi
+done
+test -s "$notices/LICENSE.txt"
 mv -f apps/openssl "$output"
 printf '%s\n' "$output"
