@@ -128,10 +128,12 @@ Dir.mktmpdir('install-kit-', File.join(root, 'build')) do |scratch|
     File.open(File.join(relative_tools, 'THIRD_PARTY_NOTICES.md'), 'a') do |file|
       file.puts '| OpenSSL 3.6.3 (standalone signature tool) | Apache-2.0 |'
     end
-    install('README.md', File.join(kit, 'README.md'))
+    %w[LICENSE README.md CHANGELOG.md].each { |file| install(file, File.join(kit, file)) }
     install('schemas/fixtures/release/untrusted-primary.json', File.join(kit, 'untrusted-primary.json'))
-    capture('git', 'ls-files', '-z', 'docs/adr', 'docs/validation', 'docs/requirements', 'docs/provenance')
-      .split("\0").each { |file| install(file, File.join(kit, file)) }
+    capture('git', 'ls-files', '-z', 'docs/adr', 'docs/validation', 'docs/requirements', 'docs/provenance',
+      'schemas', 'tests/fixtures/contracts/evidence').split("\0").each do |file|
+      install(file, File.join(kit, file)) unless file.end_with?('.pem')
+    end
 
     descriptor = 'Cargo.toml'
     text = File.read(descriptor)

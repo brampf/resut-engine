@@ -841,7 +841,7 @@ The three external receipts use trial ID `2` in runs
 `276c052610db3a27ac9ac5ddd7f8b659` (G7b Klein Minimal). They establish
 compatibility with independent revision 2 exports. The MCP-006
 investigation is assigned to Claude using the
-[reviewer instructions](../../README.md#read-only-mcp-evidence).
+[reviewer instructions](engine-development.md#read-only-mcp-evidence).
 
 ### OBS-008 paired measurement
 
@@ -933,7 +933,7 @@ and moved the optional swap query out of the core pressure check. The
 full GPU suite rerun on `813f962`, the Standard, Observable and Research
 overhead cohorts and their 512² PNG comparisons, and reviewer-owned
 paired Benchmark runs remain pending at the stop. The
-[README build matrix](../../README.md#observability) defines the four exact
+[README build matrix](engine-development.md#observability) defines the four exact
 release builds for review when resumed. [ADR 0017](../adr/0017-observability-builds.md)
 documents the runtime configuration, host timing boundaries and unavailable
 Metal device timing, individual allocator lifetimes and serving-time
@@ -1009,7 +1009,7 @@ to build from `813f962`.
 ## G8a BF16 memory reduction
 
 The implementation branch started at `7c7e9c5` and recorded the D3
-thresholds in `1ed1e86`. The [measurement procedure](../../README.md#generate-the-pear-workload-through-the-cli)
+thresholds in `1ed1e86`. The [measurement procedure](engine-development.md#generate-the-pear-workload-through-the-cli)
 is in `c64c559`. It samples the daemon lifetime physical footprint and
 the job's MLX counters separately. The cohort has one cold job and five
 warm jobs on the reference Mac (M5 Pro, 64 GiB, arm64 macOS 27.2.1
@@ -1350,7 +1350,7 @@ This is a finding for the reviewer's Z-Image timing baseline
 
 External CLI-only
 cold, warm and switch timing and process-memory measurement remains with
-the independent reviewer. [Reviewer workload commands](../../README.md#generate-the-pear-workload-through-the-cli).
+the independent reviewer. [Reviewer workload commands](engine-development.md#generate-the-pear-workload-through-the-cli).
 Local command logs are in `build/g6c-final-*.log`. Physical memory-pressure
 and disk-full stress remain outside G6c.
 
@@ -2306,7 +2306,7 @@ This milestone exposes one pinned BF16 model and a managed PNG store.
 Live model list and inspect use cached metadata and residency state.
 Full verification runs at model load, and offline model inspection retains
 its integrity checks. External cold/warm timing and memory measurement
-belongs to the reviewer using the [public pear workload](../../README.md#generate-the-pear-workload-through-the-cli).
+belongs to the reviewer using the [public pear workload](engine-development.md#generate-the-pear-workload-through-the-cli).
 Local command logs are under `build/g5c-*.log`.
 
 ### G5c review fixes

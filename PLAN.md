@@ -920,7 +920,7 @@ user's own account is untouched.
   the clean-room provenance audit (AT-18, OD-11: document what was checked, certify
   nothing). Check every public capability claim against tests (NFR-010). Publish the
   support matrix: verified only on the reference M5 Pro, 64 GB, macOS 27.3; everything
-  else is listed as unverified, with the minimum macOS stated as tested (NFR-001, OD-02).
+  else is listed as unverified, with the packaging floor distinguished from physical coverage (NFR-001, OD-02).
   Clarify in ADR 0021 whether `dirty: false`, `profile: release` and all four variants
   are normative release-manifest rules (Studio S3 review note).
 - **Acceptance:** the clean-account journey passes as documented, with no access to
