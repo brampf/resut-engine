@@ -989,10 +989,10 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
             #[cfg(feature = "telemetry")]
             let mut allocator = telemetry::Allocator::default();
             #[cfg(feature = "telemetry")]
-            if let Some(trace) = &mut trace {
-                if trace.collectors.telemetry {
-                    allocator.start(trace);
-                }
+            if let Some(trace) = &mut trace
+                && trace.collectors.telemetry
+            {
+                allocator.start(trace);
             }
             if plan.residency == Residency::UnloadOther {
                 #[cfg(feature = "telemetry")]
