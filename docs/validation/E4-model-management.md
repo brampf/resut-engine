@@ -15,6 +15,25 @@ Real model downloads, GPU conversion and reference generation remain for
 independent review. The curl stand-in is injected only in the Rust tests.
 The pinned asset receipts and frozen tolerance ledger are unchanged.
 
+## Review follow-up
+
+The review accepted the design and found one workspace test failure on
+`716c4bb`. Candidate `f2802a9` adds a download command to missing-model
+errors and names the requested precision when another is installed.
+Copied `main` and file URLs resolve to the pinned bundle. Transfers
+can resume after more than three failures if they keep making progress.
+Planning and downloading already installed precisions require zero bytes
+even after originals-only removal.
+
+On `f2802a9`, formatting and both Metal-enabled Clippy configurations
+passed. The CPU-only `cargo test --locked --workspace` run passed 64 tests
+with 21 opt-ins ignored and the four socket integration tests filtered
+for reviewer rerun with `cargo test --locked -p resut --test daemon`.
+The synthetic store and CLI tests covered the URL,
+retry and zero-byte cases. Worker inspection confirmed the active model
+is unset on dispatch refusal, cleared after terminal outcomes including
+unload and pressure errors, and cleared when a fatal error ends the worker.
+
 ## Reference Mac procedure
 
 Use the Standard release build and the shared GPU lock. Build with
@@ -106,7 +125,10 @@ With the candidate daemon running, verify `model remove "$klein" --revision "$kr
 returns exit 4 and `daemon_running`. Stop the candidate daemon and repeat the
 removal, then remove Klein originals with `--originals`. Rehash and confirm
 BF16 and U4 remain available with zero original bytes. `model convert` for U8
-must return exit 4 with `originals_required`. Restart the isolated daemon
+must return exit 4 with `originals_required`. Run `model download "$klein"
+--precision bf16 --precision u4` with and without `--plan --json`. Expect
+success and zero bytes needed for transfers, originals and conversions.
+Restart the isolated daemon
 offline, replay the surviving Klein requests and compare their digests.
 Request Klein U8 and expect an explicit unsupported-precision error.
 Stop the daemon. A cancelled acquisition in an empty scratch store can be

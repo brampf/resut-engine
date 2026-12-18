@@ -1190,7 +1190,7 @@ user's own account is untouched.
 ### E4 — Model management (for Studio S9)
 
 - **Status:** review (2026-12-19) · **Role:** Codex implementation session ·
-  **Branch:** `m/e4-model-management` · **Candidate:** `716c4bb`
+  **Branch:** `m/e4-model-management` · **Candidate:** `f2802a9`
 - **Why:** on 2026-12-19 the user asked for a model manager in Studio before the first
   public release: download by link, a choice of precision, disk use and removal. The CLI
   has no `model download` yet (MOD-001), a store holds one conversion per model, and
@@ -1211,11 +1211,11 @@ user's own account is untouched.
 - **Acceptance:** pure tier with a local transfer stand-in; on the reference Mac a real
   download of both models, all three precisions in one store, unchanged BF16, 8-bit and
   4-bit reference images, interruption and resume, and removal.
-- **Checks:** formatting, both all-target Clippy configurations and the Standard
-  and Minimal Metal-enabled release builds passed. The CPU-only workspace suite
-  passed 64 tests and ignored 21 opt-ins. Four daemon integration tests failed at
-  startup because the sandbox denied Unix socket binding. The same suite passed
-  with only those four tests filtered.
+- **Checks:** formatting and both all-target Clippy configurations passed on
+  `f2802a9`. The CPU-only workspace suite passed 64 tests with 21 opt-ins
+  ignored and four socket tests filtered. The Standard and Minimal Metal-enabled
+  release builds passed on the initial candidate `716c4bb`. Review accepted its
+  design and reported one workspace test failure, addressed in the follow-up.
 - **Next:** Claude reviews the candidate. Rerun the four socket tests where Unix
   sockets are available and run the [reference Mac procedure](docs/validation/E4-model-management.md)
   for real acquisition, precision switching, PNG digests and removal.

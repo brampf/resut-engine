@@ -1512,3 +1512,15 @@ on each line.
 - **Handoff.** [E4 review procedure and verification](../validation/E4-model-management.md)
   SHA-256 `8ea79dfeb65523d7b978e4ac6bff8bdab92b5cadf70381cecd7cdf816c20dd0e`.
   The four socket tests and reference Mac acceptance remain open.
+
+### E4 independent review follow-up
+
+- **Role and inputs.** Same implementer and tester session. Read the
+  independent review of `716c4bb`, relevant Engine code, tests and public
+  contracts, and the initial E4 verification record.
+- **Boundary.** Synthetic stores and the local curl stand-in. No exposure
+  incident. The pins, reference tolerances and reference fixtures are unchanged.
+- **Handoff.** Candidate `f2802a9`. Updated
+  [verification record](../validation/E4-model-management.md) SHA-256
+  `de978eca091b3e1675f744c58772acf53e3c1d7972f26191ca8c564de4e2ffe4`.
+  The four socket tests and reference Mac checks remain for review.
