@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9e (complete Research traces) fixes the second G9b stop; G9b then
-finishes with unchanged budgets, and G9c follows. Deliberate physical pressure refusal
+**Next action:** Claude reviews the G9e Research trace candidate. After acceptance,
+G9b resumes with unchanged budgets, then G9c follows. Deliberate physical pressure refusal
 remains unqualified. [Restart results](docs/validation/G9b-restart.md). E2 and Studio
 S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
 (unsigned, no Sparkle, user 2026-12-18). Optional
@@ -845,7 +845,22 @@ user's own account is untouched.
 
 #### G9e — Complete Research traces (fix for the second G9b stop)
 
-- **Status:** in-progress (started 2026-12-18; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace` · GPU, unsandboxed with the user's confirmation
+- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace`
+- **Candidate** `0eb8002`. [Validation and per-job results](docs/validation/G9e-research-trace.md).
+- **Pure tier:** formatting, default and no-default Clippy, diagnostics Clippy,
+  the locked workspace suite and the diagnostics-enabled workspace suite passed.
+- **GPU tier:** native preflight, release builds, the BF16 512² trace checks for
+  both models and the Minimal, Standard and Research daemon observability tests
+  passed under `lockf -k "$RESUT_GPU_LOCK"`. At capacity 128, Research retained
+  63 entries for Klein and 96 for Z-Image, with every denoising step represented,
+  zero drops and zero collector failures. Their PNG digests matched baseline.
+  At capacity 1, each Research job retained one entry and reported its original
+  observation loss. Standard and Minimal controls matched baseline measurement
+  structure.
+- **Known limits:** diagnostics-enabled Research at capacity 128 guarantees
+  complete traces through 50 Klein steps and 32 Z-Image steps in the worst
+  case. Longer Z-Image traces can report drops. G9b's separate overhead and
+  physical qualification stay pending.
 - **Why:** a 512² nine-step Z-Image job with Research diagnostics produced 392 trace
   events. The list kept 128 and reported 264 drops, against the frozen G9b budget of
   zero at capacity 128. Retention is first-come, so the later part of the job is the

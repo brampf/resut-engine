@@ -1369,3 +1369,30 @@ on each line.
   The native input lock SHA-256 is
   `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06`.
 - **Handoff.** [Restart results and evidence hashes](../validation/G9b-restart.md).
+
+## 2026-12-18 — G9e implementation session
+
+- **Session ID** `g9e-implementation-2026-12-18`.
+- **Role and scope.** Codex IMPLEMENTATION on `m/g9e-research-trace`,
+  created from Engine `3928cde`. The user authorized reference-Mac GPU
+  tests under `lockf -k "$RESUT_GPU_LOCK"`.
+- **Inputs read.** Engine assignment, AGENTS.md, PLAN.md, README observability,
+  OBS-001–009, NFR-009, GOV-002, ADRs 0004, 0017 and 0023, G9b restart
+  instrumentation, G9b budgets, and the G9d reference run record. Read the
+  Engine trace collector, all daemon and model boundary recorders, framing,
+  schema fixtures, model read-lease code, daemon tests and native tooling.
+  Reused the retained G9b Engine harness's host sampler and the Engine's
+  pinned BF16 pear requests.
+- **Access boundary.** Engine sources and authorized local tooling only.
+  No research corpus, third-party target source, client repository, model
+  downloads or new research handoff. The retained BF16 stores were used as
+  read-only inputs. Runtime and data roots were private and under ignored
+  `build/`.
+- **Input hashes.** The frozen G9b budgets SHA-256 is
+  `a1a2747dc6a49ca573fc9283c0c7ab86d6f2be002c2a7f04862e9bfc9a4c9883`.
+  The native input lock SHA-256 is
+  `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06`.
+  The pinned Klein and Z-Image pear request SHA-256 values are
+  `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` and
+  `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a`.
+- **Disposition.** [Candidate, capacity bounds and tier results](../validation/G9e-research-trace.md).
