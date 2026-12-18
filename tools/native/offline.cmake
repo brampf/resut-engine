@@ -17,3 +17,9 @@ foreach(dependency IN ITEMS mlx fmt json gguflib metal_cpp)
   string(TOUPPER "${dependency}" name)
   set("FETCHCONTENT_SOURCE_DIR_${name}" "${source_dir}" CACHE PATH "Pinned source" FORCE)
 endforeach()
+
+if("$ENV{RESUT_PACKAGE_BUILD}" STREQUAL "1")
+  # Packages ship the Metal library beside the daemon. Keep the upstream
+  # fallback outside writable directories instead of the developer cache.
+  set(MLX_METAL_PATH "/usr/lib/resut-engine" CACHE STRING "Package Metal library" FORCE)
+endif()

@@ -4,6 +4,7 @@ require 'digest'
 require 'fileutils'
 require 'json'
 require 'open3'
+require 'shellwords'
 require 'tmpdir'
 require 'zlib'
 
@@ -37,6 +38,7 @@ def check_binary(path)
   unless linked.all? { |line| line.start_with?('/usr/lib/', '/System/Library/') }
     abort 'non-system dynamic library dependency'
   end
+  abort 'unexpected runtime search path' if capture('otool', '-l', path).include?('cmd LC_RPATH')
   minimum = capture('vtool', '-show-build', path)[/^\s*minos (\S+)$/, 1]
   unless minimum && Gem::Version.new(minimum) <= Gem::Version.new(MINIMUM_OS)
     abort 'binary deployment target exceeds the manifest minimum OS'
@@ -120,7 +122,8 @@ selection += ['--features', collector.last] unless collector.empty?
 selection += %w[-p resut-mcp] if mcp
 native_lock = 'tools/native/inputs.lock'
 native = "build/native/#{sha(native_lock)}"
-output = 'build/release'
+output = ENV.fetch('RESUT_PACKAGE_OUTPUT', 'build/release')
+abort 'output must be a single directory under build/' unless output.match?(%r{\Abuild/[a-zA-Z0-9][a-zA-Z0-9._-]*\z})
 abort 'release output must be a real directory' if File.symlink?(output)
 FileUtils.mkdir_p(output)
 final = File.join(output, variant)
@@ -133,7 +136,16 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     staged = File.join(scratch, 'output')
     FileUtils.mkdir_p(staged)
     cargo_flags = %w[--offline --locked --release --bins] + selection
-    build_records = capture('cargo', 'build', '--message-format=json', *cargo_flags)
+    # Rust panic locations and native __FILE__ strings can otherwise expose the build host.
+    roots = [Dir.pwd, ENV.fetch('HOME')].uniq
+    prefixes = roots.zip(%w[/resut-source /resut-build-input])
+    rust_flags = prefixes.map { |source, mapped| "--remap-path-prefix=#{source}=#{mapped}" }
+    c_flags = prefixes.map { |source, mapped| "-ffile-prefix-map=#{source}=#{mapped}" }.shelljoin
+    build_env = {
+      'CARGO_ENCODED_RUSTFLAGS' => rust_flags.join("\x1f"),
+      'CFLAGS' => c_flags, 'CXXFLAGS' => c_flags, 'RESUT_PACKAGE_BUILD' => '1'
+    }
+    build_records = capture(build_env, 'cargo', 'build', '--message-format=json', *cargo_flags)
       .lines.map { |line| JSON.parse(line) }
     tools = mcp ? %w[resut resutd resut-mcp] : %w[resut resutd]
     tools.each do |tool|
@@ -151,6 +163,10 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     install(File.join(mlx.fetch('out_dir'), 'build/lib/mlx.metallib'),
             File.join(payload, 'bin/mlx.metallib'))
 
+    Dir.glob(File.join(payload, 'bin', '*')).each do |file|
+      bytes = File.binread(file)
+      abort "private build path in #{File.basename(file)}" if roots.any? { |root| bytes.include?(root) }
+    end
     cli = JSON.parse(capture(File.join(payload, 'bin/resut'), '--version', '--json'))
     commit = capture('git', 'rev-parse', 'HEAD').strip
     build_matches = !cli.fetch('dirty') && cli.fetch('git_commit') == commit &&
