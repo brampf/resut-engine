@@ -358,7 +358,8 @@ default limits of 16 waiting jobs and 32 connections.
 The G9b restart completed the repeated switching workloads at normal
 pressure. The bounded physical pressure trial stayed at normal pressure
 through its 8 GiB helper cap, leaving physical pressure refusal unqualified.
-[G9b qualification results](docs/validation/G9b-restart.md).
+[G9b restart results](docs/validation/G9b-restart.md) ·
+[G9b completion results](docs/validation/G9b-completion.md).
 
 ## Export a generated artifact
 
@@ -655,10 +656,15 @@ all Research collectors enabled. Longer requests can report drops depending on
 the collected measurements and residency. See the [capacity bounds and reference
 Mac results](docs/validation/G9e-research-trace.md).
 
+The reference Mac met the Standard warm-time and daemon-footprint budgets
+for both models in the BF16 512² paired comparisons.
+[G9b instrumentation results](docs/validation/G9b-completion.md#instrumentation-results).
+
 To measure overhead through the public CLI, run the native procedure on the
 reference Mac with `$RESUT_GPU_LOCK` set and the retained stores available.
-Use the previous main build and each candidate variant with the same model,
-workload and host conditions. Record the supplied environment switches.
+For a variant comparison, build Minimal and the measured variants from the
+same commit. Use the same model, workload and host conditions, and record the
+environment switches.
 
 ```sh
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"

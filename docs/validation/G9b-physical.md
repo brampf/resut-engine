@@ -118,4 +118,6 @@ The two daemon epochs used generated private directories under `build/`.
 ## Restart after G9d
 
 The [G9b restart record](G9b-restart.md) contains the separate
-qualification runs on the post-G9d build under the original budgets.
+qualification runs on the post-G9d build under the original budgets. The
+post-G9e measurements and local checks are in the
+[G9b completion record](G9b-completion.md).

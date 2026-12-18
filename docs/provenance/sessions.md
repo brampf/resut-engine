@@ -1396,3 +1396,28 @@ on each line.
   `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` and
   `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a`.
 - **Disposition.** [Candidate, capacity bounds and tier results](../validation/G9e-research-trace.md).
+
+## 2026-12-18 — G9b completion implementation session
+
+- **Session ID** `g9b-completion-implementation-2026-12-18`.
+- **Role and scope.** IMPLEMENTATION on `m/g9b-physical`, fast-forwarded
+  to clean `6aae365` from `main`. Measured both models' NFR-009 overhead
+  and loss on the reference Mac and ran the local review checks.
+- **Inputs read.** Engine assignment, AGENTS.md, README observability,
+  PLAN.md, AT-17, NFR-004, NFR-009, GOV-002, ADRs 0017 and 0023, G9b budgets
+  and records, G9d verification, G9e trace results, the Git diff after
+  `f7b9139`, Engine test and store read-lease code, native tooling, the
+  two pinned BF16 pear fixtures and the retained Engine harnesses.
+- **Access boundary and exposure.** Engine-only implementation context.
+  No research corpus, third-party target source, client repository, model
+  download or new research handoff. Existing stores supplied read-only
+  inputs. GPU commands used `lockf -k "$RESUT_GPU_LOCK"` and the run used
+  private runtime and data roots in ignored `build/`.
+- **Input hashes.** The frozen budget SHA-256 is
+  `a1a2747dc6a49ca573fc9283c0c7ab86d6f2be002c2a7f04862e9bfc9a4c9883`.
+  The native input lock SHA-256 is
+  `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06`.
+  The pinned Klein and Z-Image pear request SHA-256 values are
+  `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` and
+  `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a`.
+- **Handoff.** [Reference Mac measurements, known limits and review evidence](../validation/G9b-completion.md).
