@@ -22,8 +22,9 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** Claude reviews the G9e Research trace candidate. After acceptance,
-G9b resumes with unchanged budgets, then G9c follows. Deliberate physical pressure refusal
+**Next action:** G9e is done. G9b finishes with unchanged budgets when the user confirms
+the GPU session, then G9c follows. Hosted CI is not starting because of an account
+billing or spending limit, which the user resolves. Deliberate physical pressure refusal
 remains unqualified. [Restart results](docs/validation/G9b-restart.md). E2 and Studio
 S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
 (unsigned, no Sparkle, user 2026-12-18). Optional
@@ -747,7 +748,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** blocked on G9e (user decision 2026-12-18: fix Research first, budgets unchanged) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** todo (unblocked by G9e on 2026-12-18; finishes with the frozen budgets) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
 - **Restart stop on `f7b9139`:** the first 512² Z-Image Research job at
   trace capacity 128 retained 128 events and reported 264 drops against
   a budget of zero. It succeeded with zero collector failures and its
@@ -845,7 +846,7 @@ user's own account is untouched.
 
 #### G9e — Complete Research traces (fix for the second G9b stop)
 
-- **Status:** review · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace`
+- **Status:** done (merged 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace`
 - **Candidate** `0eb8002`. [Validation and per-job results](docs/validation/G9e-research-trace.md).
 - **Pure tier:** formatting, default and no-default Clippy, diagnostics Clippy,
   the locked workspace suite and the diagnostics-enabled workspace suite passed.
@@ -880,6 +881,19 @@ user's own account is untouched.
   report zero drops and zero collector failures, cover every denoising step, and keep
   their PNG digests; capacity 1 still reports drops with at most one retained event.
   Standard and Minimal measurement output is unchanged.
+- **Claude review (2026-12-18): approved and merged**, no blocking findings. Raw
+  ledgers checked: Z-Image at capacity 128 went from 264 drops, with step summaries
+  missing after step 04, to zero drops and ranges covering steps 01 to 09; the folded Klein
+  means equal the average of the earlier per-step means. Loss accounting charges
+  every original observation, so capacity 1 reports the same loss as before.
+  Trade-off: per-step tensor statistics and host spans become one range summary;
+  completed-step durations stay individual.
+- **CI evidence:** hosted run 50287475032 on `287e286` did not start any job because
+  of an account billing or spending limit. The same steps were run locally on
+  `287e286` instead: preflight, setup, fmt, three Clippy configurations, the
+  workspace suite (67 passed; 71 with diagnostics), the release fixtures, all four
+  variant packages and a byte-identical repeated Standard package. A hosted run is
+  still owed once the limit is resolved.
 - **Stop:** a non-additive contract change, or a need to change a frozen tolerance or
   a G9b budget, goes to the user.
 
