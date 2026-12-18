@@ -30,8 +30,8 @@ released as source only, without binaries or a signing key. G10 is planned below
 source release; implementation starts on the user's word.
 Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; the source-only
-decision retires E2, Studio S3 and S4. Studio S5 is deferred (unsigned, no Sparkle,
-user 2026-12-18). Optional
+decision retires E2 and Studio S3, and Studio S4 becomes a small milestone for
+source-built Engines. Studio is source-only too, which retires S5. Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
