@@ -312,3 +312,60 @@ mod tests {
         assert!(config.sample(&mut next).is_none());
     }
 }
+
+// Exercise the actual terminal IPC envelope with a full trace. A repeated
+// long measurement bounds the ordinary emitted identifiers and reasons.
+#[cfg(all(test, feature = "diagnostics"))]
+#[test]
+fn full_research_trace_fits_terminal_frame() {
+    use resut_contracts::framing::{EVENT_BYTES, read_frame, write_frame};
+
+    let fixtures: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../schemas/fixtures/job-event.json")).unwrap();
+    let terminal = fixtures
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["label"] == "terminal-result")
+        .unwrap();
+    let mut event: JobEvent = serde_json::from_value(terminal["instance"].clone()).unwrap();
+    let Event::Result { result } = &mut event.event else {
+        panic!("terminal fixture")
+    };
+    result.engine = crate::build_identity().unwrap();
+    let JobOutcome::Succeeded { measurements, .. } = &mut result.outcome else {
+        panic!("success fixture")
+    };
+
+    let mut trace = Trace::new(Collectors::default(), 128);
+    let long_event = unavailable(
+        "tensor_summary_unavailable_steps",
+        Some("denoiser_input_steps_01_to_50"),
+        "mlx_tensor_metadata",
+        Unit::Count,
+        ".".repeat(128).as_str(),
+    );
+    for _ in 0..128 {
+        trace.push(long_event.clone());
+    }
+    // A cold job has up to fourteen allocator, admission, host and process counters.
+    measurements.extend(std::iter::repeat_n(long_event, 14));
+    measurements.extend(trace.finish());
+
+    let response = crate::response(Reply::Event {
+        event: Box::new(event),
+    });
+    let payload = serde_json::to_vec(&response).unwrap();
+    let mut frame = Vec::new();
+    write_frame(&mut frame, &payload, EVENT_BYTES).unwrap();
+    assert_eq!(
+        read_frame(&mut frame.as_slice(), EVENT_BYTES)
+            .unwrap()
+            .unwrap(),
+        payload
+    );
+    assert_eq!(
+        serde_json::from_slice::<IpcResponse>(&payload).unwrap(),
+        response
+    );
+}
