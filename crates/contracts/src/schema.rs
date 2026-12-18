@@ -5,8 +5,8 @@ use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 use crate::{
     BuildIdentity, Capabilities, ClientHello, DaemonStatus, DaemonTransition, EvidenceBundle,
     EvidenceBundleV2, GenerationRequest, GenerationResult, IpcRequest, IpcResponse, JobEvent,
-    JobSnapshot, JobSubmission, JobTransition, ModelManifest, ModelTransition, ReleaseKey,
-    ReleaseManifest, ServerHello, StructuredError,
+    JobSnapshot, JobSubmission, JobTransition, ModelManifest, ModelTransition, ServerHello,
+    StructuredError,
 };
 
 fn root<T: JsonSchema>(name: &str) -> (&str, Schema) {
@@ -43,8 +43,6 @@ pub fn documents() -> Vec<(&'static str, Schema)> {
         root::<JobTransition>("job-transition"),
         root::<ModelManifest>("model-manifest"),
         root::<ModelTransition>("model-transition"),
-        root::<ReleaseKey>("release-key"),
-        root::<ReleaseManifest>("release-manifest"),
         root::<ServerHello>("server-hello"),
         root::<StructuredError>("structured-error"),
     ]

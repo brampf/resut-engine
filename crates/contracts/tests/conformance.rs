@@ -46,8 +46,6 @@ fn validate_rust(name: &str, instance: &Value) -> Result<Value, serde_json::Erro
         "job-transition" => round_trip::<JobTransition>(instance),
         "model-manifest" => round_trip::<ModelManifest>(instance),
         "model-transition" => round_trip::<ModelTransition>(instance),
-        "release-key" => round_trip::<ReleaseKey>(instance),
-        "release-manifest" => round_trip::<ReleaseManifest>(instance),
         "server-hello" => round_trip::<ServerHello>(instance),
         "structured-error" => round_trip::<StructuredError>(instance),
         _ => panic!("missing Rust type for {name}"),
@@ -62,10 +60,6 @@ fn every_fixture_agrees_with_its_schema_and_rust_type() {
 
     for entry in fs::read_dir(dir.join("fixtures")).unwrap() {
         let file = entry.unwrap().path();
-        if file.is_dir() {
-            assert_eq!(file.file_name().unwrap(), "release");
-            continue;
-        }
         assert_eq!(
             file.extension().unwrap(),
             "json",
