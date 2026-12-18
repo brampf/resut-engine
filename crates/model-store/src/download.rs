@@ -1,0 +1,692 @@
+use std::{
+    env,
+    fs::File,
+    io::Seek,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
+
+use resut_contracts::{DType, DownloadPlan, ErrorCode, GitHash, ModelId, PinnedModel, PlannedFile};
+
+use crate::{
+    Failure, Result, affine,
+    catalog::{Asset, BUNDLES, Bundle, Catalog},
+    files::{Deadline, Directory, Source},
+    progress::{self, Phase},
+    safetensors, store,
+};
+
+pub struct Acquisition {
+    catalog: Catalog,
+    revision_defaulted: bool,
+    precisions: Vec<DType>,
+    cache_root: Option<PathBuf>,
+}
+
+impl Acquisition {
+    pub fn parse(input: &str, precisions: Vec<DType>) -> Result<Self> {
+        let (bundle, revision_defaulted) = resolve(input)?;
+        if precisions.is_empty()
+            || precisions
+                .iter()
+                .any(|precision| !matches!(precision, DType::Bf16 | DType::U8 | DType::U4))
+        {
+            return Err(Failure::new(
+                ErrorCode::InvalidInput,
+                "expected at least one supported precision",
+            ));
+        }
+        Ok(Self {
+            catalog: Catalog::pinned(bundle),
+            revision_defaulted,
+            precisions,
+            cache_root: cache_root(),
+        })
+    }
+
+    pub fn plan(&self, root: &Path) -> Result<DownloadPlan> {
+        let root_dir = Directory::absolute(root, false)?;
+        if let Some(directory) = &root_dir {
+            directory.require_private()?;
+        }
+        let stage = root_dir
+            .as_ref()
+            .map(|dir| store::downloads(dir, self.catalog.bundle, false))
+            .transpose()?
+            .flatten();
+        let files = stage
+            .as_ref()
+            .map(|dir| dir.private_child("files"))
+            .transpose()?
+            .flatten();
+        self.prepare(root, root_dir.as_ref(), files.as_ref())
+            .map(|(plan, _)| plan)
+    }
+
+    pub fn stage(&self, root: &Path) -> Result<Staged<'_>> {
+        self.stage_with(root, Path::new("/usr/bin/curl"))
+    }
+
+    fn stage_with(&self, root: &Path, curl: &Path) -> Result<Staged<'_>> {
+        if self
+            .cache_root
+            .as_ref()
+            .is_some_and(|cache| cache.is_absolute() && root.starts_with(cache))
+        {
+            return Err(Failure::new(
+                ErrorCode::UnsafePath,
+                "select an Engine store outside the read-only Hugging Face cache",
+            ));
+        }
+        let root_dir = Directory::absolute(root, true)?.expect("created store root");
+        root_dir.require_private()?;
+        let stage =
+            store::downloads(&root_dir, self.catalog.bundle, true)?.expect("created staging");
+        let lock = stage.lock(Deadline::start(), true)?;
+        let files = stage.ensure_private_child("files")?;
+        let (plan, sources) = self.prepare(root, Some(&root_dir), Some(&files))?;
+        if plan.free_bytes < plan.required_free_bytes {
+            return Err(Failure::new(
+                ErrorCode::ResourceRefused,
+                "insufficient disk space for the download and conversions",
+            )
+            .resource("disk_space"));
+        }
+
+        let mut inputs = Vec::new();
+        for (index, (asset, source)) in self.catalog.assets.iter().zip(sources).enumerate() {
+            if let Some(source) = source {
+                inputs.push(source);
+            } else {
+                inputs.push(fetch(
+                    &files,
+                    &index.to_string(),
+                    self.catalog.bundle,
+                    asset,
+                    curl,
+                )?);
+            }
+        }
+        Ok(Staged {
+            plan,
+            root: root_dir,
+            stage,
+            _lock: lock,
+            catalog: &self.catalog,
+            inputs,
+        })
+    }
+
+    fn prepare(
+        &self,
+        root: &Path,
+        root_dir: Option<&Directory>,
+        files: Option<&Directory>,
+    ) -> Result<(DownloadPlan, Vec<Option<File>>)> {
+        let catalog = &self.catalog;
+        let bundle = catalog.bundle;
+        let models = root_dir
+            .map(|dir| dir.private_child("models"))
+            .transpose()?
+            .flatten();
+        let entry = store::open_entry(models.as_ref(), bundle)?;
+        let originals = if let Some(entry) = &entry {
+            store::verify_originals(
+                entry,
+                catalog,
+                &catalog.manifest(),
+                Deadline::start(),
+                false,
+            )?
+        } else {
+            0
+        };
+        let cache = self
+            .cache_root
+            .as_ref()
+            .filter(|_| originals == 0)
+            .map(|hub| Source::cache(hub, bundle));
+        let mut plan = DownloadPlan {
+            supported: true,
+            model: ModelId::new(bundle.model.into()).unwrap(),
+            revision: GitHash::new(bundle.revision.into()).unwrap(),
+            revision_defaulted: self.revision_defaulted,
+            license: bundle.license.into(),
+            precisions: self.precisions.clone(),
+            files: Vec::new(),
+            transfer_bytes: 0,
+            cache_bytes: 0,
+            staged_bytes: 0,
+            original_bytes_needed: 0,
+            conversion_bytes_needed: 0,
+            free_bytes: free_bytes(root)?,
+            required_free_bytes: 0,
+        };
+        let mut sources = Vec::new();
+        for (index, asset) in catalog.assets.iter().enumerate() {
+            progress::check()?;
+            let mut file = PlannedFile {
+                file: asset.path.clone(),
+                sha256: asset.sha256.clone(),
+                size_bytes: asset.bytes,
+                transfer_bytes: 0,
+                cache_bytes: 0,
+                staged_bytes: 0,
+            };
+            if originals == 0 {
+                let name = index.to_string();
+                let staged = files.and_then(|dir| dir.read(&name).ok());
+                let length = staged
+                    .as_ref()
+                    .and_then(|input| input.metadata().ok())
+                    .map_or(0, |info| info.len());
+                let mut source = if let Some(mut input) = staged.filter(|_| length == asset.bytes) {
+                    matching(&mut input, asset)?.then_some(input)
+                } else {
+                    None
+                };
+                if source.is_some() {
+                    file.staged_bytes = asset.bytes;
+                } else if let Some(mut input) =
+                    cache.as_ref().and_then(|source| source.read_cached(asset))
+                    && matching(&mut input, asset)?
+                {
+                    file.cache_bytes = asset.bytes;
+                    source = Some(input);
+                } else {
+                    file.staged_bytes = if length < asset.bytes { length } else { 0 };
+                    file.transfer_bytes = asset.bytes - file.staged_bytes;
+                }
+                sources.push(source);
+                plan.original_bytes_needed += asset.bytes;
+            }
+            plan.transfer_bytes += file.transfer_bytes;
+            plan.cache_bytes += file.cache_bytes;
+            plan.staged_bytes += file.staged_bytes;
+            plan.files.push(file);
+        }
+        for &precision in &self.precisions {
+            let bits = match precision {
+                DType::Bf16 => None,
+                DType::U8 => Some(resut_contracts::QuantizedBits::Int8),
+                DType::U4 => Some(resut_contracts::QuantizedBits::Int4),
+                _ => {
+                    return Err(Failure::new(
+                        ErrorCode::InvalidInput,
+                        "unsupported download precision",
+                    ));
+                }
+            };
+            if let Some(entry) = &entry
+                && store::conversion_dir(entry, bits)?.is_some()
+            {
+                continue;
+            }
+            plan.conversion_bytes_needed += catalog
+                .assets
+                .iter()
+                .filter(|asset| asset.has_active_tensors())
+                .map(|asset| {
+                    let layout = bits.and_then(|bits| affine::layout(bits, bundle, asset));
+                    let payload = layout
+                        .as_ref()
+                        .unwrap_or(asset)
+                        .tensors
+                        .values()
+                        .filter(|spec| spec.active)
+                        .map(|spec| {
+                            let width = match spec.converted_dtype() {
+                                DType::Bf16 => 2,
+                                DType::F32 | DType::U32 => 4,
+                                DType::I64 => 8,
+                                _ => unreachable!("catalog tensor dtype"),
+                            };
+                            spec.tensor.shape.iter().map(|n| n.get()).product::<u64>() * width
+                        })
+                        .sum::<u64>();
+                    // Reserve the maximum converted-header growth allowed by the store.
+                    payload + 1024 * 1024
+                })
+                .sum::<u64>()
+                + 1024 * 1024;
+        }
+        plan.required_free_bytes =
+            plan.original_bytes_needed + plan.transfer_bytes.max(plan.conversion_bytes_needed);
+        Ok((plan, sources))
+    }
+}
+
+pub struct Staged<'a> {
+    plan: DownloadPlan,
+    root: Directory,
+    stage: Directory,
+    _lock: File,
+    catalog: &'a Catalog,
+    inputs: Vec<File>,
+}
+
+impl Staged<'_> {
+    /// Call under the CLI's stopped-daemon guard.
+    pub fn publish(self) -> Result<DownloadPlan> {
+        progress::check()?;
+        if !self.inputs.is_empty() {
+            let deadline = Deadline::start();
+            let _store_lock = self.root.lock(deadline, true)?;
+            let bundle = self.catalog.bundle;
+            let pipeline = self
+                .root
+                .ensure_private_child("models")?
+                .ensure_private_child(bundle.pipeline)?;
+            pipeline.discard(store::PENDING_IMPORT)?;
+            pipeline.discard(store::PENDING_REMOVE)?;
+            let entry = pipeline.private_child(bundle.revision)?;
+            store::import_inputs(
+                &pipeline,
+                entry.as_ref(),
+                self.inputs,
+                self.catalog,
+                &self.catalog.manifest(),
+                deadline,
+            )?;
+        }
+        self.stage.clear_assets()?;
+        Ok(self.plan)
+    }
+}
+
+fn resolve(input: &str) -> Result<(&'static Bundle, bool)> {
+    let invalid = || {
+        Failure::new(
+            ErrorCode::InvalidInput,
+            "expected owner/name or an https://huggingface.co model URL",
+        )
+        .at("/source")
+    };
+    let (path, url) = if let Some(path) = input.strip_prefix("https://huggingface.co/") {
+        (path.strip_suffix('/').unwrap_or(path), true)
+    } else {
+        (input, false)
+    };
+    let components: Vec<_> = path.split('/').collect();
+    if components.iter().any(|part| {
+        part.is_empty()
+            || matches!(*part, "." | "..")
+            || !part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    }) {
+        return Err(invalid());
+    }
+    let (repo, revision) = match components.as_slice() {
+        [owner, model] => (format!("{owner}/{model}"), None),
+        [owner, model, "tree", revision] if url => (format!("{owner}/{model}"), Some(*revision)),
+        [owner, model, "blob", revision, _, ..] if url => {
+            (format!("{owner}/{model}"), Some(*revision))
+        }
+        _ => return Err(invalid()),
+    };
+    ModelId::new(repo.clone()).map_err(|_| invalid())?;
+    if let Some(bundle) = BUNDLES
+        .iter()
+        .find(|bundle| bundle.model == repo && revision.is_none_or(|rev| rev == bundle.revision))
+    {
+        return Ok((bundle, revision.is_none()));
+    }
+    let mut error = Failure::new(
+        ErrorCode::UnsupportedCapability,
+        "repository or revision is outside the pinned model catalog",
+    )
+    .at("/source");
+    error.supported = Some(
+        BUNDLES
+            .iter()
+            .map(|bundle| PinnedModel {
+                model: ModelId::new(bundle.model.into()).unwrap(),
+                revision: GitHash::new(bundle.revision.into()).unwrap(),
+            })
+            .collect(),
+    );
+    Err(error)
+}
+
+fn cache_root() -> Option<PathBuf> {
+    env::var_os("HF_HUB_CACHE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HF_HOME")
+                .filter(|value| !value.is_empty())
+                .map(|home| PathBuf::from(home).join("hub"))
+        })
+        .or_else(|| {
+            env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache/huggingface/hub"))
+        })
+}
+
+fn free_bytes(root: &Path) -> Result<u64> {
+    for parent in root.ancestors() {
+        if parent == Path::new("/") {
+            let stat = rustix::fs::statvfs(parent)
+                .map_err(|error| Failure::io("check free disk space", error))?;
+            return Ok(stat.f_bavail.saturating_mul(stat.f_frsize));
+        }
+        if let Some(directory) = Directory::absolute(parent, false)? {
+            return directory.free_bytes();
+        }
+    }
+    unreachable!("an absolute store has a filesystem root")
+}
+
+fn matching(input: &mut File, asset: &Asset) -> Result<bool> {
+    if input
+        .metadata()
+        .map_or(true, |info| info.len() != asset.bytes)
+    {
+        return Ok(false);
+    }
+    progress::begin(Phase::Rehash, &asset.path, asset.bytes);
+    match safetensors::verify(
+        input,
+        &asset.path,
+        asset.bytes,
+        &asset.sha256,
+        None,
+        Deadline::start(),
+    ) {
+        Ok(()) => {
+            input
+                .rewind()
+                .map_err(|error| Failure::io("rewind verified model file", error))?;
+            Ok(true)
+        }
+        Err(error)
+            if matches!(
+                error.code,
+                ErrorCode::Cancelled | ErrorCode::DeadlineExceeded
+            ) =>
+        {
+            Err(error)
+        }
+        Err(_) => Ok(false),
+    }
+}
+
+fn fetch(
+    files: &Directory,
+    name: &str,
+    bundle: &Bundle,
+    asset: &Asset,
+    curl: &Path,
+) -> Result<File> {
+    let url = format!(
+        "https://huggingface.co/{}/resolve/{}/{}",
+        bundle.model, bundle.revision, asset.path
+    );
+    for attempt in 0..3 {
+        progress::check()?;
+        let output = files.append(name)?;
+        let mut written = output
+            .metadata()
+            .map_err(|error| Failure::io("check partial size", error))?
+            .len();
+        if written >= asset.bytes {
+            drop(output);
+            let mut input = files.read(name)?;
+            if matching(&mut input, asset)? {
+                return Ok(input);
+            }
+            files.unlink(name)?;
+            continue;
+        }
+        let monitor = output
+            .try_clone()
+            .map_err(|error| Failure::io("open partial monitor", error))?;
+        let offset = written;
+        let mut command = Command::new(curl);
+        command
+            .env_clear()
+            .args([
+                "--disable",
+                "--fail",
+                "--silent",
+                "--location",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--max-redirs",
+                "8",
+                "--connect-timeout",
+                "15",
+                "--speed-time",
+                "30",
+                "--speed-limit",
+                "1024",
+                "--max-time",
+                "1800",
+                "--proxy",
+                "",
+                "--globoff",
+                "--max-filesize",
+            ])
+            .arg(asset.bytes.to_string())
+            .stdin(Stdio::null())
+            .stdout(output)
+            .stderr(Stdio::null());
+        if offset != 0 {
+            command.arg("--continue-at").arg(offset.to_string());
+        }
+        progress::begin(Phase::Download, &asset.path, asset.bytes);
+        progress::advance(offset);
+        let mut child = command
+            .arg("--url")
+            .arg(&url)
+            .spawn()
+            .map_err(|error| Failure::io("start system curl", error))?;
+        let result = (|| {
+            loop {
+                progress::check()?;
+                let count = monitor
+                    .metadata()
+                    .map_err(|error| Failure::io("check transfer size", error))?
+                    .len();
+                if count > asset.bytes {
+                    return Err(Failure::integrity(
+                        &asset.path,
+                        "download exceeded pinned size",
+                    ));
+                }
+                progress::advance(count.saturating_sub(written));
+                written = count;
+                if let Some(status) = child
+                    .try_wait()
+                    .map_err(|error| Failure::io("wait for curl", error))?
+                {
+                    return Ok(status);
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        })();
+        if result.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let status = result?;
+        progress::check()?;
+        monitor
+            .sync_all()
+            .map_err(|error| Failure::io("sync transfer", error))?;
+        let mut input = files.read(name)?;
+        let length = input
+            .metadata()
+            .map_err(|error| Failure::io("check downloaded size", error))?
+            .len();
+        if length == asset.bytes {
+            if matching(&mut input, asset)? {
+                return Ok(input);
+            }
+            files.unlink(name)?;
+            return Err(Failure::integrity(
+                &asset.path,
+                "download SHA-256 mismatch; retry from the beginning",
+            ));
+        }
+        if status.success() {
+            // A successful HTTP transfer must deliver the pinned remaining size.
+            files.unlink(name)?;
+            return Err(Failure::integrity(&asset.path, "download size mismatch"));
+        }
+        if status.code() == Some(33) && offset > 0 {
+            files.unlink(name)?;
+        }
+        if attempt == 2 {
+            return Err(Failure::new(
+                ErrorCode::Unavailable,
+                format!(
+                    "download failed for {} (curl status {status}); retry to resume",
+                    asset.path
+                ),
+            )
+            .at(&asset.path)
+            .resource("download_failed"));
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    Err(Failure::integrity(
+        &asset.path,
+        "staged file could not be verified",
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        sync::atomic::{AtomicBool, Ordering},
+        time::Instant,
+    };
+
+    use sha2::{Digest, Sha256};
+
+    use super::*;
+    use crate::catalog::FLUX;
+
+    fn stub(path: &Path, script: &str) {
+        fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn cancelled_transfer_resumes_and_publishes_only_verified_bytes() {
+        static CANCELLED: AtomicBool = AtomicBool::new(false);
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("store");
+        let curl = base.join("curl-stub");
+        let acquisition = Acquisition {
+            catalog: Catalog {
+                bundle: &FLUX,
+                assets: vec![Asset {
+                    path: "example".into(),
+                    role: resut_contracts::ComponentRole::Tokenizer,
+                    bytes: 6,
+                    sha256: safetensors::finish_hash(Sha256::new_with_prefix(b"abcdef")),
+                    blob: "unused".into(),
+                    xet: None,
+                    tensors: Default::default(),
+                }],
+            },
+            revision_defaulted: true,
+            precisions: vec![DType::Bf16],
+            cache_root: Some(base.join("hub")),
+        };
+        let partial = root.join("downloads").join(FLUX.pipeline).join("files/0");
+        stub(
+            &curl,
+            "test \"$1\" = --disable || exit 99; printf abc; exec /bin/sleep 30",
+        );
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let start = Instant::now();
+                while !fs::metadata(&partial).is_ok_and(|file| file.len() == 3) {
+                    assert!(start.elapsed() < Duration::from_secs(5));
+                    thread::sleep(Duration::from_millis(10));
+                }
+                CANCELLED.store(true, Ordering::Relaxed);
+            });
+            let result = progress::observe(
+                crate::Observer {
+                    cancelled: &CANCELLED,
+                    report: |_, _, _, _| {},
+                },
+                || acquisition.stage_with(&root, &curl),
+            );
+            assert_eq!(result.err().unwrap().code, ErrorCode::Cancelled);
+        });
+        let plan = acquisition.plan(&root).unwrap();
+        assert_eq!((plan.staged_bytes, plan.transfer_bytes), (3, 3));
+        assert!(!root.join("models").exists());
+
+        let resume = r#"
+while [ "$#" -gt 1 ]; do
+    if [ "$1" = --continue-at ] && [ "$2" = 3 ]; then
+        printf '%s' REPLACE
+        exit 0
+    fi
+    shift
+done
+exit 99
+"#;
+        stub(&curl, &resume.replace("REPLACE", "xyz"));
+        assert_eq!(
+            acquisition.stage_with(&root, &curl).err().unwrap().code,
+            ErrorCode::IntegrityFailed
+        );
+        assert!(!root.join("models").exists());
+        assert!(!partial.exists());
+
+        fs::write(&partial, b"abc").unwrap();
+        fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).unwrap();
+        stub(&curl, &resume.replace("REPLACE", "def"));
+        {
+            let lease = crate::ReadLease::open(&root).unwrap();
+            let staged = acquisition.stage_with(&root, &curl).unwrap();
+            assert_eq!(
+                lease
+                    .partial_bytes(FLUX.model, FLUX.revision)
+                    .unwrap()
+                    .get(),
+                6
+            );
+            let error = staged.publish().unwrap_err().structured();
+            assert_eq!(error.context.resource.unwrap().as_str(), "store_in_use");
+            assert!(!root.join("models").exists());
+        }
+        acquisition
+            .stage_with(&root, &curl)
+            .unwrap()
+            .publish()
+            .unwrap();
+        let entry = crate::pinned_entry_path(&root);
+        assert_eq!(fs::read(entry.join("original/example")).unwrap(), b"abcdef");
+        assert!(!partial.exists());
+        let blob = base
+            .join("hub")
+            .join(FLUX.cache_repository)
+            .join("blobs/unused");
+        fs::create_dir_all(blob.parent().unwrap()).unwrap();
+        fs::write(&blob, b"abcdef").unwrap();
+        let second = base.join("second-store");
+        let plan = acquisition.plan(&second).unwrap();
+        assert_eq!((plan.cache_bytes, plan.transfer_bytes), (6, 0));
+        acquisition
+            .stage_with(&second, &base.join("no-curl"))
+            .unwrap()
+            .publish()
+            .unwrap();
+        assert_eq!(fs::read(blob).unwrap(), b"abcdef");
+    }
+}

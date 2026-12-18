@@ -15,7 +15,7 @@ pub(crate) struct Bundle {
     pub pipeline: &'static str,
     pub cache_repository: &'static str,
     pub conversion_revision: u64,
-    license: &'static str,
+    pub license: &'static str,
     receipt: &'static [u8],
     roles: &'static str,
     indexes: &'static [&'static str],
@@ -233,8 +233,8 @@ impl Asset {
         self.file("original", self.bytes, self.sha256.clone(), false)
     }
 
-    pub fn converted_file(&self, bytes: u64, hash: Sha256) -> ModelFile {
-        self.file("converted", bytes, hash, true)
+    pub fn converted_file(&self, prefix: &str, bytes: u64, hash: Sha256) -> ModelFile {
+        self.file(prefix, bytes, hash, true)
     }
 
     fn file(&self, prefix: &str, bytes: u64, sha256: Sha256, active_only: bool) -> ModelFile {

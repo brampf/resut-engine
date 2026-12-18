@@ -71,3 +71,85 @@ cargo run --locked -p resut-contracts --features schema --example export_schemas
 cargo run --locked -p resut-contracts --features schema --example export_schemas -- schemas/v2 2
 cargo test --locked -p resut-contracts
 ```
+
+## Model management
+
+```sh
+resut model download https://huggingface.co/black-forest-labs/FLUX.2-klein-4B --plan --json
+resut model download black-forest-labs/FLUX.2-klein-4B --precision bf16 --precision u8 --precision u4 --events jsonl
+resut model inspect black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --rehash --events jsonl
+resut model remove black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --precision u8 --json
+```
+
+A source can be an `owner/name`, an HTTPS Hugging Face repository URL, or
+a URL ending in `/tree/REVISION` or `/blob/REVISION/PATH`. A repository source
+uses the pinned commit and sets `revision_defaulted`. The catalog pins two
+repositories. A valid blob URL selects the repository revision and its full
+Engine bundle. Repeating `--precision` selects multiple conversions. The
+default is `bf16`. `u8` and `u4` are the 8-bit and 4-bit modes.
+`model convert` accepts a single `--precision` plus the existing `--q8` and
+`--q4` spellings. Packed conversion uses Metal.
+
+`--plan --json` returns the [download plan](v1/model-download-plan.schema.json)
+offline. It lists the license, pinned files, sizes and digests, and the planned
+transfer, cache reuse and staged bytes for each file and in total. Partial
+prefixes count provisionally toward staged bytes and the completed file must
+still pass SHA-256. `conversion_bytes_needed` estimates missing conversions
+with header and manifest allowance. `required_free_bytes` includes the
+temporary transfer and potential full-copy import. `free_bytes` is measured on
+the selected store volume. Cache lookup uses `HF_HUB_CACHE`, then `HF_HOME/hub`,
+then `~/.cache/huggingface/hub`. A download checks the estimate before transfer.
+Its [JSON result](v1/model-download-result.schema.json) contains the preflight
+plan and the final IPC-style model response for the last requested precision.
+
+`--events jsonl` is an alternative to `--json` for model commands. The
+[model operation event](v1/model-operation-event.schema.json) uses the
+same revision and event envelope style as job events. For example:
+
+```json
+{"event_revision":1,"event":{"type":"progress","phase":"download","file":"tokenizer/tokenizer.json","completed_bytes":24,"total_bytes":32}}
+```
+
+Progress is sampled at most five times per second per process, so short
+files or phases can finish between samples. Counters are for the current
+file and phase. Import, conversion and rehash report source bytes read.
+After progress starts, the terminal `event.type` is `result`, with
+`result.status` set to `succeeded` or `failed` and an `output` or `error`
+respectively. A failure before the first event emits the standalone
+structured error. SIGINT or SIGTERM produces `cancelled` (exit 6) when
+observed at an operation boundary. Repeating the command resumes partial
+transfers and completes the remaining work.
+
+| Error code | Context | Client action |
+| --- | --- | --- |
+| `invalid_input` | `field: "/source"` for malformed links | Supply a catalog source. |
+| `unsupported_capability` | `supported_models` lists pinned IDs and revisions | Select a supported repository and revision. |
+| `unavailable` | `resource: "daemon_running"` or `"store_in_use"` | Stop the serving daemon or wait for store access, then repeat. Verified downloads remain staged until publication. |
+| `unavailable` | `resource: "download_failed"` | Repeat to resume after a transfer failure. |
+| `resource_refused` | `resource: "disk_space"` | Inspect the plan and make space on the selected volume. |
+| `integrity_failed` | `field` identifies the affected asset | A mismatching completed download is discarded. Repeat to fetch that asset again. |
+| `not_found` | `resource: "originals_required"` | Download or import the originals before making a new conversion. |
+
+`model list`, `model inspect` and `capabilities` add optional
+`installed_precisions`, `original_bytes` and `partial_bytes` fields.
+Each installed row includes `precision`, `profile`, `state` and
+`store_bytes`. Capabilities add `admissible_max_square` to each row.
+The existing capability arrays include the installed profiles and
+precisions. Their first entries and the top-level admissible square
+describe the primary conversion. The inspect manifest shows that same
+conversion. A single-conversion store keeps its existing primary
+precision and manifest. Generation selects `reference` with BF16
+(default precision) or `optimized` with explicit `u8` or `u4`.
+
+`model remove MODEL --revision SHA` removes the entire bundle and its
+partial data. Use `--precision PRECISION`, `--originals` or `--partial` for
+a targeted removal. Only one selector is accepted. Originals-only removal
+keeps installed conversions and their verified tokenizer. `store_bytes`
+reports committed logical asset bytes, including any retained tokenizer.
+`partial_bytes` reports staged file bytes separately. APFS clones share
+blocks, so reported sizes can exceed the space freed by deletion.
+
+See the [plan fixtures](fixtures/model-download-plan.json),
+[download result fixtures](fixtures/model-download-result.json),
+[event fixtures](fixtures/model-operation-event.json) and
+[structured error fixtures](fixtures/structured-error.json).

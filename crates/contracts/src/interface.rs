@@ -90,10 +90,20 @@ impl ErrorCode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PinnedModel {
+    pub model: ModelId,
+    pub revision: GitHash,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErrorContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_models: Option<Vec<PinnedModel>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<Message>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,7 +179,7 @@ pub enum ServerHello {
     },
     Incompatible {
         capabilities: Box<Capabilities>,
-        error: StructuredError<IncompatibleVersionCode>,
+        error: Box<StructuredError<IncompatibleVersionCode>>,
     },
 }
 
@@ -183,7 +193,26 @@ pub enum IncompatibleVersionCode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
+pub struct InstalledPrecision {
+    pub precision: DType,
+    pub profile: Profile,
+    pub state: ModelState,
+    pub store_bytes: Count,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admissible_max_square: Option<Count>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct ModelCapability {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_precisions: Option<Vec<InstalledPrecision>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_bytes: Option<Count>,
+
     pub model: ModelId,
     pub revision: GitHash,
     pub state: ModelState,
@@ -433,6 +462,13 @@ pub struct JobSummary {
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModelSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_precisions: Option<Vec<InstalledPrecision>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_bytes: Option<Count>,
+
     pub model: ModelId,
     pub revision: GitHash,
     pub state: ModelState,

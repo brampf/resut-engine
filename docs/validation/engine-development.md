@@ -288,9 +288,9 @@ identities match. Receipts live under `model-verification/` in the Engine
 data root (`RESUT_DATA_ROOT` can override it). Use `--rehash` on either
 command to run full offline verification immediately. Use `--store-root`
 to select an offline catalog while the daemon is running. Full SHA-256
-verification runs before model load. Stop the daemon before mutating its
+verification runs before model load. Stop the daemon before mutating the
 leased store. `resut model remove MODEL --revision SHA` removes the
-originals and conversion for the specified revision from the Engine store. Add
+originals, conversions and staged data for the revision. The [model management contract](../../schemas/README.md#model-management) covers targeting and download. Add
 `--json` to any model operation for the public machine contract.
 [FLUX store and conversion](../../docs/adr/0009-offline-flux-model-store.md),
 [Z-Image-Turbo catalog and conversion](../../docs/adr/0013-z-image-model-store.md).
@@ -299,10 +299,10 @@ originals and conversion for the specified revision from the Engine store. Add
 
 The 8-bit profile packs eligible denoiser matrices into groupwise affine
 weights and keeps the text encoder, VAE and scheduler at their reference
-precision. Each model revision has one conversion in a given store.
-Use a separate root for 8-bit so the BF16 store remains available for
-reference runs. The import can use each pinned local snapshot or the
-verified `original/` directory from an existing Engine entry.
+precision. An 8-bit conversion can share a store with BF16 and 4-bit.
+The commands below prepare the dedicated store used by the historical
+G8b tests. The import can use a pinned local snapshot or the verified
+`original/` directory from an existing Engine entry.
 
 ```sh
 . ./tools/native/env.sh
@@ -331,8 +331,8 @@ size for that entry's actual resident weight bytes. Set both
 `"profile": "optimized"` and `"parameters": {"precision": "u8"}` in the
 generation request, retaining the workload's other parameters. Success
 reports `affine_q8` in effective optimizations. A request specifying
-the other mode returns `unsupported_capability`. To switch conversions
-of a model, stop the daemon and start a new epoch with the other store.
+an uninstalled mode returns `unsupported_capability`. With both modes
+installed in the same store, switch by changing the request.
 
 For reviewer comparisons, build the previous main and the candidate
 as separate release binary pairs using the same build command and

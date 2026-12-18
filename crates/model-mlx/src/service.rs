@@ -24,6 +24,9 @@ impl ReferenceProfile {
             multiple_of: positive(multiple),
         };
         ModelCapability {
+            installed_precisions: None,
+            original_bytes: None,
+            partial_bytes: None,
             model: ModelId::new(self.model.into()).unwrap(),
             revision: GitHash::new(self.revision.into()).unwrap(),
             state,

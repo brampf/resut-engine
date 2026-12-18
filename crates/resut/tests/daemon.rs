@@ -648,7 +648,8 @@ fn measurement_and_maintenance_leases_defer_competitors_and_release() {
     owner.kill().unwrap();
     assert!(!owner.wait().unwrap().success());
     fixture.lease_released();
-    fixture.json(&remove, 0, "ipc-response");
+    let denied = fixture.json(&remove, 4, "structured-error");
+    assert_eq!(denied["context"]["resource"], "daemon_running");
 
     let (mut expiring, _) = fixture.hold_lease(&[
         "measurement",
@@ -684,6 +685,7 @@ fn measurement_and_maintenance_leases_defer_competitors_and_release() {
     activation.wait().unwrap();
     fixture.lease_released();
     fixture.stop();
+    fixture.json(&remove, 0, "ipc-response");
 }
 
 #[test]

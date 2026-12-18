@@ -3,7 +3,9 @@
 
 mod affine;
 mod catalog;
+mod download;
 mod files;
+mod progress;
 mod safetensors;
 mod store;
 mod verification;
@@ -17,8 +19,12 @@ use resut_contracts::{
 pub const MODEL: &str = catalog::FLUX.model;
 pub const REVISION: &str = catalog::FLUX.revision;
 pub use affine::Packer;
+pub use download::Acquisition;
+pub use progress::{Observer, Phase, observe};
 pub use safetensors::{Bf16Shard, Bf16TensorRange};
-pub use store::{ReadLease, open_klein_text_weights};
+pub use store::{
+    ReadLease, Removal, open_klein_text_weights, open_klein_text_weights_for, runtime_paths,
+};
 
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -27,6 +33,8 @@ pub struct Failure {
     code: ErrorCode,
     message: String,
     field: Option<String>,
+    resource: Option<&'static str>,
+    supported: Option<Vec<resut_contracts::PinnedModel>>,
 }
 
 impl Failure {
@@ -35,11 +43,18 @@ impl Failure {
             code,
             message: message.into(),
             field: None,
+            resource: None,
+            supported: None,
         }
     }
 
     fn at(mut self, field: &str) -> Self {
         self.field = Some(field.into());
+        self
+    }
+
+    fn resource(mut self, resource: &'static str) -> Self {
+        self.resource = Some(resource);
         self
     }
 
@@ -81,12 +96,19 @@ impl Failure {
                     .collect(),
             )
             .expect("nonempty diagnostic"),
-            retryable: matches!(self.code, ErrorCode::DeadlineExceeded),
+            retryable: matches!(
+                self.code,
+                ErrorCode::DeadlineExceeded | ErrorCode::Unavailable
+            ),
             context: ErrorContext {
                 field: self
                     .field
                     .as_ref()
                     .and_then(|value| Message::new(value.clone()).ok()),
+                resource: self
+                    .resource
+                    .map(|resource| resut_contracts::Identifier::new(resource.into()).unwrap()),
+                supported_models: self.supported.clone(),
                 ..ErrorContext::default()
             },
         }
@@ -133,6 +155,7 @@ pub fn convert_affine(
         Command::ModelConvert { model, revision },
         None,
         Some((bits, packer)),
+        Removal::All,
     )
 }
 
@@ -170,4 +193,8 @@ pub fn model_entry_path(root: &Path, model: &str, revision: &str) -> Option<Path
             .join(bundle.pipeline)
             .join(bundle.revision),
     )
+}
+
+pub fn remove(root: &Path, command: Command, removal: Removal) -> Result<IpcResponse> {
+    store::execute_with_packer(root, &catalogs(), command, None, None, removal)
 }

@@ -77,11 +77,15 @@ impl Pipeline {
     }
 
     fn open(root: &Path, packed: Option<QuantizedBits>) -> Result<Self> {
-        let entry = entry_path(root);
-        let converted = entry.join("converted");
+        let (converted, tokenizer_path) = resut_model_store::runtime_paths(
+            root,
+            service::PROFILE.model,
+            service::PROFILE.revision,
+            packed,
+        )?;
         let load = |assets: &[&str]| Weights::load(&converted, assets, ROLES, Dtype::Bfloat16);
         Ok(Self {
-            tokenizer: PromptTokenizer::load(&entry.join("original/tokenizer/tokenizer.json"))?,
+            tokenizer: PromptTokenizer::load(&tokenizer_path)?,
             text: load(&[
                 "text_encoder/model-00001-of-00003.safetensors",
                 "text_encoder/model-00002-of-00003.safetensors",

@@ -90,7 +90,7 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 )
 ```
 
-Run the next block now to select the built CLI and Klein snapshot. Run
+Run the next block now to select the built CLI and Klein revision. Run
 it again in every new terminal before continuing the quickstart. The
 checkout, installed tools, cached inputs, built files, downloaded models,
 Engine data and exported PNGs survive a new terminal window. The daemon
@@ -102,66 +102,26 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cd "$HOME/resut-engine" &&
 resut_cli="$PWD/build/target/release/resut" &&
 model=black-forest-labs/FLUX.2-klein-4B &&
-revision=e7b7dc27f91deacad38e78976d1f2b499d76a294 &&
-snapshot="$HOME/.cache/huggingface/hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots/$revision"
+revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
 ```
 
 ## Get the Klein model
 
-Use the distilled FLUX.2 Klein 4B model from Black Forest Labs. The pinned
-snapshot is Apache-2.0. The download uses the 18 files listed by the Engine. The publisher
-also offers a separate combined checkpoint. This uses macOS curl, plutil and shasum. Each
-download is verified before it takes its final name. Rerunning the block
-reuses files whose SHA-256 matches. An existing complete snapshot with
-the same revision works too.
-[Publisher snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294) ·
-[Publisher license](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md).
+Use the pinned Apache-2.0 FLUX.2 Klein 4B bundle. The plan runs offline
+and shows the license, files, transfer size, local cache reuse and free
+space. Keep the daemon stopped for installation. The download checks each
+file's SHA-256 and converts to BF16 by default. It reuses matching local
+Hugging Face cache files read-only, and rerunning resumes unfinished work.
 
 ```sh
-(
-  set -eu
-  umask 077
-  scratch=$(mktemp -d)
-  trap 'rm -rf -- "$scratch"' EXIT
-  receipt="$scratch/klein.json"
-  "$resut_cli" model inspect "$model" --revision "$revision" --json > "$receipt"
-  count=$(plutil -extract reply.manifest.files raw -o - "$receipt")
-  for (( asset=0; asset<count; asset++ )); do
-    file=$(plutil -extract "reply.manifest.files.$asset.path" raw -o - "$receipt")
-    sha=$(plutil -extract "reply.manifest.files.$asset.sha256" raw -o - "$receipt")
-    file=${file#original/}
-    dest="$snapshot/$file"
-    if [ -f "$dest" ]; then
-      actual=$(shasum -a 256 < "$dest")
-      if [ "${actual%% *}" = "$sha" ]; then
-        continue
-      fi
-    fi
-    mkdir -p "${dest%/*}"
-    curl --disable --fail --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
-      "https://huggingface.co/$model/resolve/$revision/$file" -o "$scratch/asset"
-    actual=$(shasum -a 256 < "$scratch/asset")
-    if [ "${actual%% *}" != "$sha" ]; then
-      printf 'SHA-256 mismatch for %s\n' "$file" >&2
-      exit 1
-    fi
-    mv -f -- "$scratch/asset" "$dest"
-  done
-)
-```
-
-## Import, convert and verify
-
-Keep the daemon stopped during model import and conversion. The Engine
-verifies the originals again during import, stores them under its private
-data root and converts them to the default BF16 format. Rehash performs
-a full local verification. Expect the model state `available`.
-
-```sh
-"$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" &&
-"$resut_cli" model convert "$model" --revision "$revision" &&
+"$resut_cli" model download "$model" --plan &&
+"$resut_cli" model download "$model" &&
 "$resut_cli" model inspect "$model" --revision "$revision" --rehash
 ```
+
+Expect the model state `available`.
+[Publisher snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294) ·
+[Publisher license](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md).
 
 ## Generate, export and stop
 
@@ -318,8 +278,7 @@ if you want to keep the Engine store or if you plan to erase all Engine data.
 To erase all default Engine data instead of removing one model, move
 `~/Library/Application Support/de.brampf.resut.engine` to the Trash in
 Finder. That removes its models, job records, managed images and settings.
-Delete the separately downloaded snapshot at `$snapshot` if you no longer
-need it. PNGs in `~/Resut Exports` and the Rust toolchain are separate.
+PNGs in `~/Resut Exports` and the Rust toolchain are separate.
 
 Build removal is independent of data removal. After stopping the daemon
 and doing any targeted model removal, delete the Standard build outputs
@@ -342,9 +301,9 @@ conversion installed in the configured store.
 | FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16, `optimized` / U8 or U4 |
 | Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16, `optimized` / U8 or U4 |
 
-Use a separate store root for each precision. The
+One store can hold BF16, 8-bit and 4-bit conversions together. The
 [offline store and conversion commands](docs/validation/engine-development.md#offline-model-store)
-cover both models and U8 and U4. The
+cover both models and U8 and U4. For download plans, progress and targeted removal, see the [model management contract](schemas/README.md#model-management). The
 [model license inventory](docs/provenance/license-inventory.md) records
 the publisher declarations for these revisions.
 

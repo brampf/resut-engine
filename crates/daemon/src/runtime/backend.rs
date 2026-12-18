@@ -53,13 +53,6 @@ impl Model {
         self.profile().capability(state, packed)
     }
 
-    pub fn other(self) -> Self {
-        match self {
-            Self::Flux => Self::ZImage,
-            Self::ZImage => Self::Flux,
-        }
-    }
-
     pub fn activation_bytes(self, width: u64, height: u64) -> u64 {
         match self {
             Self::Flux => flux::activation_bytes(width, height),

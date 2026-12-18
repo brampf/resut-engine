@@ -3,10 +3,10 @@
 use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 
 use crate::{
-    BuildIdentity, Capabilities, ClientHello, DaemonStatus, DaemonTransition, EvidenceBundle,
-    EvidenceBundleV2, GenerationRequest, GenerationResult, IpcRequest, IpcResponse, JobEvent,
-    JobSnapshot, JobSubmission, JobTransition, ModelManifest, ModelTransition, ServerHello,
-    StructuredError,
+    BuildIdentity, Capabilities, ClientHello, DaemonStatus, DaemonTransition, DownloadPlan,
+    DownloadResult, EvidenceBundle, EvidenceBundleV2, GenerationRequest, GenerationResult,
+    IpcRequest, IpcResponse, JobEvent, JobSnapshot, JobSubmission, JobTransition, ModelManifest,
+    ModelOperationEvent, ModelTransition, ServerHello, StructuredError,
 };
 
 fn root<T: JsonSchema>(name: &str) -> (&str, Schema) {
@@ -41,6 +41,9 @@ pub fn documents() -> Vec<(&'static str, Schema)> {
         root::<JobSnapshot>("job-snapshot"),
         root::<JobSubmission>("job-submission"),
         root::<JobTransition>("job-transition"),
+        root::<DownloadPlan>("model-download-plan"),
+        root::<DownloadResult>("model-download-result"),
+        root::<ModelOperationEvent>("model-operation-event"),
         root::<ModelManifest>("model-manifest"),
         root::<ModelTransition>("model-transition"),
         root::<ServerHello>("server-hello"),
