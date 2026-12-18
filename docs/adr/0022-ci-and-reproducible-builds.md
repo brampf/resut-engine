@@ -21,9 +21,12 @@ with the Metal backend enabled. The physical GPU and model tiers remain
 on the reference Mac.
 
 CI checks the v1 E2 fixture outcomes using the Engine verifier and OpenSSL
-3.6.3. [The setup script](../../tools/release/setup-openssl) verifies the
-SHA-256 of the official OpenSSL release archive, builds it with the selected
-Xcode compiler and keeps a static-library-linked CLI under ignored
+3.6.3. The fixture verifier uses `--fixture --at … --os 27.0.0` to match
+the workspace test's clock and OS inputs on hosted macOS 26. Release mode
+reads the actual host OS and clock.
+[The setup script](../../tools/release/setup-openssl) verifies the SHA-256
+of the official OpenSSL release archive, builds it with the selected Xcode
+compiler and keeps a static-library-linked CLI under ignored
 `build/release-tools/`. It requires the macOS Perl and make tools.
 Run `OPENSSL="$(tools/release/setup-openssl)" tools/release/check-openssl`
 after `cargo build --locked -p resut-release` to reproduce the check.
