@@ -1187,6 +1187,33 @@ user's own account is untouched.
   `/tmp/...` (a symlink on macOS) fails with `export_destination_symlink`.
 - **Stop:** a non-additive contract change goes to the user.
 
+### E4 — Model management (for Studio S9)
+
+- **Status:** in-progress (2026-12-19) · **Role:** Codex implementation session ·
+  **Branch:** `m/e4-model-management`
+- **Why:** on 2026-12-19 the user asked for a model manager in Studio before the first
+  public release: download by link, a choice of precision, disk use and removal. The CLI
+  has no `model download` yet (MOD-001), a store holds one conversion per model, and
+  long model operations report no progress.
+- **Do:**
+  - several precisions of one model side by side in one store, selected by the request's
+    existing profile and precision. Existing stores keep working without conversion;
+  - `resut model download` for the supported catalog, from a Hugging Face link or model
+    name, with a plan step that reports support, license and size before any transfer,
+    resumable transfers, verification against the pinned digests, and reuse of matching
+    files in the local Hugging Face cache. Only this command uses the network, and only
+    the CLI, never the daemon;
+  - machine-readable progress for download, import and conversion, and safe cancellation;
+  - removal of one precision, of the originals, or of the whole model;
+  - per-precision state, size and admissible square in the public model information.
+- **Contract:** additive optional fields, commands and events within the unpublished
+  revision 1, as for G7a. Studio refreshes its copy in S9.
+- **Acceptance:** pure tier with a local transfer stand-in; on the reference Mac a real
+  download of both models, all three precisions in one store, unchanged BF16, 8-bit and
+  4-bit reference images, interruption and resume, and removal.
+- **Stop:** no new models, no change to numerical results, no browsing of Hugging Face,
+  no writing to the shared Hugging Face cache.
+
 ### Not scheduled here
 
 Seed-to-noise parity (open item 7) stays a documented limit unless a client needs it.
