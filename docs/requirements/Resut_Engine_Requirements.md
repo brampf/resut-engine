@@ -3,9 +3,9 @@
 
 | Field | Value |
 |---|---|
-| Document revision | 1.0 |
+| Document revision | 1.1 |
 | Date | 2026-12-05 |
-| Status | Product requirements baseline derived from consolidated baseline v1.2 |
+| Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2026-12-18: source-only releases (section 13.1) |
 | Product name | Resut Engine; claim: “Dreams made visible.” |
 | Target platform | Native macOS on Apple Silicon; macOS 27 as initial development target |
 | Reference system | Mac mini M5 Pro, 64 GB unified memory |
@@ -33,7 +33,7 @@ Requirement IDs are stable. Each requirement below has an observable acceptance 
 - Identical source commits produce verified Minimal and instrumented builds, with overhead measured through the public CLI by an external measurement harness.
 - A frontier model can investigate a recorded run via local read-only MCP, correlate results with actual execution decisions and propose a falsifiable optimization.
 - The repository can be built, tested, versioned and published independently as an MIT-licensed source project with documented third-party obligations.
-- A verified official GitHub package can be downloaded and installed independently, with signed metadata and lifecycle interfaces available to external installer/updater clients.
+- A developer can clone a tagged release from the official GitHub repository, build it from source with the documented tools and generate an image by following only the README.
 
 No absolute seconds-per-image, maximum resolution, memory ceiling, speedup ratio, or quality score is claimed before measured baselines. Numeric release thresholds must be frozen during the validation gates, before evaluating candidate optimizations.
 
@@ -74,11 +74,11 @@ flowchart TD
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
 | ARC-001 | P0 | C | The Engine MUST use Rust for its runtime, orchestration, conversion, CLI and daemon and MLX as the tensor foundation. It MUST NOT reimplement a general-purpose tensor framework. *(rewritten for independence)* | Native arm64 build and generation; dependency inventory shows MLX backend. |
-| ARC-002 | P0 | C | The Engine MUST have a standalone repository and release cycle and publish documented external interfaces. *(rewritten for independence)* | Build and package from its checkout alone; execute an external-client fixture through the public CLI. |
+| ARC-002 | P0 | C | The Engine MUST have a standalone repository and release cycle and publish documented external interfaces. *(rewritten for independence)* | Build from its checkout alone; execute an external-client fixture through the public CLI. |
 | ARC-003 | P0 | C | The Engine MUST use typed Rust model pipelines with shared execution abstractions, without a generic node editor or required declarative graph language. Separate model mathematics, weights, schedulers, VAE, conditioning, resource planning and operation backend. *(rewritten for independence)* | Both initial architectures execute through the common job interface, without model-specific branches in the daemon transport or protocol. |
 | ARC-004 | P0 | D | Expose actual effective pipeline stages, dependencies and planner decisions in instrumented builds. Do not present an inferred graph as an observed trace. | Trace maps stage IDs to executed work and records selection rationale; unobserved internals marked unavailable. |
 | ARC-005 | P0 | C | Remain extensible to training and temporal/video workloads without implementing them. | ADR identifies reusable model parameter, tensor, job and artifact abstractions; inference-only kernels have documented differentiable fallback strategy or limitation. |
-| ARC-006 | P0 | C | The Engine MUST run natively on arm64 macOS without Python, Rosetta or cloud inference. Python MAY be used in isolated external reference tooling. *(rewritten for independence)* | Offline generation after provisioning on reference system; architecture inspection of distributed binaries and process tree. |
+| ARC-006 | P0 | C | The Engine MUST run natively on arm64 macOS without Python, Rosetta or cloud inference. Python MAY be used in isolated external reference tooling. *(rewritten for independence)* | Offline generation after provisioning on reference system; architecture inspection of the built binaries and process tree. |
 | ARC-007 | P0 | D | Prefer public Apple APIs and capability-based dispatch. MLX is the default compute path; optional custom Metal, GPU/ANE partitioning or Core AI research may not replace MLX without approved scope change. | Capability report and fallback test; unsupported GPU paths rejected or mapped to documented supported paths. |
 
 ## 4. Engineering charter: clean room, licensing and decision records
@@ -89,7 +89,7 @@ The project adopts a disciplined clean-room workflow for model and engine implem
 |---|---|---|---|---|
 | GOV-001 | P0 | C | Separate research/specification and implementation roles. Implementation agents receive sanitized functional/mathematical specs and permitted reference artifacts, not target source code, translated code or copied implementation tests. | Document role, inputs, access boundaries, agent sessions, source revisions and handoff hashes. Review sample implementation history against allowed inputs. |
 | GOV-002 | P0 | D | Research agents may inspect relevant source where lawful and authorized, but must not pass expressive code, line-by-line pseudocode translations, screenshots of source or copied comments to implementers. Prefer published specifications and executable black-box reference tests. | Clean-room input register and reviewed handoff; flag prior exposure and unresolved provenance; do not label a compromised process verified clean-room. |
-| GOV-003 | P0 | C | Original Engine code MUST be MIT licensed. Third-party dependencies and model assets retain their licenses. Do not bundle weights by default or distribute material with incompatible terms. *(rewritten for independence)* | The repository has LICENSE, notices and dependency/license inventory, with redistribution review for release binaries. Model manifest records license and source. |
+| GOV-003 | P0 | C | Original Engine code MUST be MIT licensed. Third-party dependencies and model assets retain their licenses. Do not bundle weights by default or distribute material with incompatible terms. *(rewritten for independence)* | The repository has LICENSE, notices and dependency/license inventory, with a rights review of everything in the published source tree and its history. Model manifest records license and source. |
 | GOV-004 | P0 | D | Maintain versioned source register, ADRs, requirements traceability, build/test evidence and change log. Cite upstream document revision or commit and access date when used. | Every substantial algorithm/optimization ADR cites specification or experiment; unresolved decisions explicitly recorded. |
 | GOV-005 | P0 | C | The Engine MUST take measurements before optimizing, using an external measurement harness through the public CLI. Do not mark an optimization successful without measured effect, reference and quality checks, and reproducible evidence. *(rewritten for independence)* | Candidate change has baseline, candidate commit, identical suite revision, results and explicit acceptance decision. |
 | GOV-006 | P0 | D | Treat model and dependency licensing separately from code provenance; verify relevant license texts, notices, generated artifacts and any patent/usage restrictions before public release. | Release checklist signed off; unresolved material rights issue blocks release. |
@@ -213,7 +213,7 @@ Distinguish functional state, safety checks and optimization-required bookkeepin
 | Observable | on | off | off | on |
 | Research | on | on | on | on |
 
-Feature names are proposed. Use Cargo optional dependencies and conditional compilation. Profiling/diagnostics may require telemetry; `mcp` may depend on read-only evidence schema but MUST NOT force the daemon to collect metrics if it is independently built without them. Build supported variants via separate package invocations/isolated target directories where necessary to prevent workspace feature unification. The MCP executable is distributed with Observable/Research artifacts and is not launched automatically. Same Git commit and engine SemVer, different artifact names and embedded build identities, never misleadingly identical binaries.
+Feature names are proposed. Use Cargo optional dependencies and conditional compilation. Profiling/diagnostics may require telemetry; `mcp` may depend on read-only evidence schema but MUST NOT force the daemon to collect metrics if it is independently built without them. Build supported variants via separate package invocations/isolated target directories where necessary to prevent workspace feature unification. The MCP executable is built with the Observable/Research variants and is not launched automatically. Variants built from one Git commit share the engine SemVer and carry different embedded build identities, never misleadingly identical binaries.
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
@@ -250,7 +250,7 @@ Use local stdio transport and an approved Rust MCP SDK (candidate: official `rmc
 | MCP-005 | P0 | D | The Engine MUST own, version and publish the immutable external evidence bundle schema, version discriminators, portable artifact and checksum rules, and conformance fixtures for independent producers. MCP MUST read any authorized conforming bundle for a supported version, report unknown versions as unsupported, and MUST NOT guess parsing. *(rewritten for independence)* | Open a compatible independently produced bundle with the daemon stopped; reject unsupported future schema versions and invalid fixtures. Verify the published fixtures exercise both acceptance and rejection. |
 | MCP-006 | P0 | D | MCP MUST provide sufficient correlated evidence for an independent reviewer to investigate a performance regression and reproduce recorded measurement inputs, explicitly reporting missing evidence. *(rewritten for independence)* | Reviewer acceptance exercise uses MCP alone for evidence retrieval, identifies supported bottleneck hypotheses, references run IDs and selects a reproducible follow-up experiment. |
 
-The proposed maintenance commands above serve external installer/updater clients. The lifecycle and activation requirements are defined in REL-013 and REL-014.
+The maintenance commands above serve users and external clients that replace a build or run controlled measurements. REL-014 defines the lifecycle requirements.
 
 ## 11. Evidence, persistence and data contracts
 
@@ -273,17 +273,17 @@ Proposed implementation uses SQLite for structured job and trace indexes and con
 | NFR-003 | P0 | C | Performance improvements require repeated controlled measurements and no unacceptable quality/memory regression. | Before/after results with same suite and documented gate decision. |
 | NFR-004 | P0 | D | Robust failure handling: no silently truncated successful output, uncontrolled retry, corrupt model cache or unbounded queue/storage. | Fault injection tests for OOM refusal, disk full, missing files, cancelled jobs and process crash. |
 | NFR-005 | P0 | D | Local-only default, per-user Unix socket permissions, safe file access, no implicit network downloads, no arbitrary code execution from model files, no cloud telemetry. | Security tests and offline network/process inspection. |
-| NFR-006 | P0 | C | The Engine MUST ship a native arm64 release without Python. *(rewritten for independence)* | Inspect release architecture and dependency inventory; test clean installation. |
+| NFR-006 | P0 | C | The Engine MUST build and run as native arm64 code without Python. *(amended 2026-12-18)* | Inspect the architecture and dependency inventory of a clean source build and run it. |
 | NFR-007 | P0 | D | Maintain modular Rust interfaces, bounded unsafe/FFI audited boundaries, pinned lockfiles, deterministic test fixtures, no fabricated metrics or success claims. | Code review, formatter/linter/tests, FFI safety notes, reproducible build instructions. |
-| NFR-008 | P0 | C | MIT-release-ready GitHub repositories with English documentation, versioning and changelogs. Apple Developer ID signing and notarization are deferred for the initial release; authenticated update metadata and packages are mandatory for enabled update installation (see section 13.1). | Release checklist and artifact verification; document Gatekeeper limitations; no instruction to disable system-wide security. |
+| NFR-008 | P0 | C | Release-ready MIT GitHub repository with English documentation, versioning and changelog. Engine releases are source-only, so Apple Developer ID signing, notarization and update signing do not apply. *(amended 2026-12-18)* | Release checklist; no instruction to disable system-wide security. |
 | NFR-009 | P0 | D | No unbounded logging or collector backpressure on inference. Document supported instrumentation overhead and measurement limitations. | Stress trace buffer and compare Minimal/Standard/Research; report loss and overhead. |
-| NFR-010 | P0 | D | All public capability claims correspond to tested functionality. | CI/release manifest lists supported model variants, features, precision, limitations and verified hardware. |
+| NFR-010 | P0 | D | All public capability claims correspond to tested functionality. | The published support matrix lists supported model variants, features, precision, limitations and verified hardware. |
 
 ## 13. Repository and release organization
 
 Repository `brampf/resut-engine». Public executables are `resut` (CLI), `resutd` (daemon), and optional `resut-mcp` (read-only MCP). Local data and socket namespace `de.brampf.resut.engine`.
 
-The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf` and this repository stays private until the user decides otherwise. Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. Document revision 1.0 is independent of the product version. Internal implementation names may remain descriptive; distributed artifacts use the product names and trust anchors in this section.
+The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf` and this repository stays private until the user decides otherwise. Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. The document revision is independent of the product version. Internal implementation names may remain descriptive; public executables and interfaces use the product names in this section.
 
 ```text
 resut-engine/
@@ -295,46 +295,32 @@ resut-engine/
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| REL-001 | P0 | C | The Engine MUST have independent SemVer releases and tags `vMAJOR.MINOR.PATCH`. The release includes the CLI, daemon, public contracts and variant-appropriate instrumentation and MCP. *(rewritten for independence)* | Compatible external clients continue operating across an Engine update without a synchronized release. Verify own tags and changelog. |
+| REL-001 | P0 | C | The Engine MUST have independent SemVer releases and tags `vMAJOR.MINOR.PATCH`. The tagged source contains the CLI, daemon, public contracts, optional instrumentation and MCP. *(amended 2026-12-18)* | Compatible external clients continue operating across an Engine update without a synchronized release. Verify own tags and changelog. |
 | REL-002 | P0 | D | Adopt pre-1.0 explicit compatibility policy: breaking public changes bump minor and document migration; compatible fixes bump patch; after 1.0 apply SemVer normal public API rules. | Changelog and compatibility table accompany every contract change. |
 | REL-003 | P0 | D | The Engine MUST publish its CLI/IPC/MCP schemas, external evidence bundle schema and versioned fixtures with the Engine version and compatibility discriminators. Document supported ranges so consumers can pin compatible releases without source submodules. *(rewritten for independence)* | Public contract fixtures validate supported client and external evidence combinations and reject incompatible ones. |
-| REL-004 | P0 | C | The Engine MUST publish native arm64 packages only through its official GitHub Releases in P0. Variants MUST have unambiguous names, share the release version and commit, and include checksums, authenticated release metadata, build provenance and license notices. *(rewritten for independence)* | On a clean supported Mac, validate artifact SHA-256 and authenticated manifest and install; no bundled model weights. Document limitations of deferred Apple Developer ID signing/notarization. |
-| REL-005 | P0 | D | The Engine MUST run standalone CI for unit, contract, integration, formatting/linting, feature-matrix and packaging checks. Physical Apple Silicon tests are required for real GPU/model performance claims; hosted runners cannot substitute. *(rewritten for independence)* | CI identifies physical tests; reference-system results gate the release. |
-| REL-006 | P0 | D | The Engine README MUST document installation, quickstart, supported models, compatibility, CLI examples, offline operation, reproducing external measurements, security boundaries and limitations. *(rewritten for independence)* | Independent reviewer follows the documented clean install workflow. |
+| REL-004 | P0 | C | Engine releases MUST be source-only: an annotated SemVer tag and a GitHub Release with release notes in the official repository. The Engine MUST NOT publish binaries, installers or model weights. *(user decision 2026-12-18; replaces binary packages)* | The release page carries notes and the source archives GitHub generates from the tag, with no uploaded binaries. The tagged source builds as documented. |
+| REL-005 | P0 | D | The Engine MUST run standalone CI for unit, contract, integration, formatting/linting and feature-matrix checks, including a native Metal build of each variant from locked inputs. Physical Apple Silicon tests are required for real GPU/model performance claims; hosted runners cannot substitute. *(amended 2026-12-18)* | CI identifies physical tests; reference-system results gate the release. |
+| REL-006 | P0 | D | The Engine README MUST document prerequisites, building from source, quickstart, supported models, compatibility, CLI examples, offline operation, updating and removing a build, reproducing external measurements, security boundaries and limitations. *(amended 2026-12-18)* | Independent reviewer follows the documented clean source build on an account without an existing checkout or build cache. |
 
-### 13.1 Authenticated updates and GitHub-only Engine distribution
+### 13.1 Source-only releases
 
-Build and test independently on tagged versions, assemble the release assets, generate hashes and provenance, sign release metadata, verify staged artifacts with the public verification path, then publish. Enable immutable releases where supported (REF-36) and add build attestations where practical (REF-37). Maintain discovery metadata without mutating immutable binaries. An official repository feed may point only to official release binary assets, including GitHub’s documented delivery redirects. No mirror, Homebrew, crates.io Engine publication, `cargo install`, package registry or source build is an install/update fallback. Explicit developer source builds and ordinary build dependencies from crates.io are allowed. Model acquisition follows section 5.
+The user decided on 2026-12-18 that the Engine is released as source code for others to build, and that it ships no binaries. This replaces the earlier design of signed binary packages, release manifests, managed installation and update discovery.
 
-SHA-256 detects byte mismatch and cannot authenticate the publisher by itself. Verification starts from a pre-existing, pinned trusted key or equivalent pinned publisher identity and uses maintained cryptography libraries. This authentication is separate from Apple Developer ID signing and notarization, which are deferred in P0 subject to G10. Document Gatekeeper limits. Never bypass system security or strip quarantine; require authenticated releases even when Developer ID signing is deferred.
+A release is a tag on a reviewed commit whose required checks passed, plus a GitHub Release with notes. Users clone the repository or download GitHub's source archive for the tag and build it with the documented toolchain. Dependencies keep their pinned versions and verified hashes. There is no Homebrew formula and no crates.io publication of the Engine; ordinary build dependencies from crates.io are allowed. Enable immutable releases where supported (REF-36). Model acquisition follows section 5.
 
-Proposed release assets:
-
-```text
-Resut Engine GitHub Release vX.Y.Z
-  resut-engine-X.Y.Z-macos-arm64-minimal.tar.gz
-  resut-engine-X.Y.Z-macos-arm64-standard.tar.gz
-  resut-engine-X.Y.Z-macos-arm64-observable.tar.gz
-  resut-engine-X.Y.Z-macos-arm64-research.tar.gz
-  SHA256SUMS
-  release-manifest.json
-  release-manifest.sig
-  THIRD_PARTY_NOTICES.md
-  build-provenance.json
-  # Optional additional provenance attestation / SBOM
-```
+No publisher signing key, signed metadata or updater exists. A user updates by checking out a newer tag and rebuilding. Shipping binaries later would be a new user decision that needs its own publisher authentication design.
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| REL-007 | P0 | C | The Engine MUST distribute binaries only as complete independently downloadable arm64 packages in official GitHub Releases, with SHA-256 hashes for each archive. No Homebrew formula, crates.io Engine publication, alternate binary source or mandatory package manager. *(rewritten for independence)* | Install manually on a clean supported Mac without any installer app or package manager; documented assets and hashes match; an external installer fixture resolves the identical official artifact. |
-| REL-008 | P0 | C/D | The Engine MUST independently build and test in GitHub Actions, produce all release and updater inputs, and publish metadata only after successful build, tests, package verification and signing. Use immutable releases where available and never overwrite versioned assets. *(rewritten for independence)* | Staged fixture validates complete asset set, digests and signatures; failed build/test/signing cannot publish a usable release; repeated version publication is rejected. |
-| REL-009 | P0 | D | The Engine MUST own, document, publish and sign its release manifest format using an established digital signature scheme (proposed Ed25519). Bind official repository identity, product, version, tag, commit, architecture, minimum OS, CLI compatibility, feature variant, exact archive filename, size and SHA-256 digest. Publish verification instructions and fixtures anchored in pre-existing pinned publisher trust. Signed metadata and archive digest MUST be verified before extraction or execution in the documented install flow. *(rewritten for independence)* | Independent verification fixture fails closed on modified package, substituted manifest, wrong key/repo/product, missing signature, unsupported platform or mismatched digest; no executable from a failed verification runs. |
-| REL-011 | P0 | D | The Engine MUST keep its private update signing credentials separate from source and public outputs, restrict workflow permissions and signing access, protect tags and branches, review publication and pin third-party Actions. Document key backup, rotation and compromise recovery and prefer a product-dedicated key. Record commit, toolchain, build flags, features, hashes and workflow provenance. *(rewritten for independence)* | Review and CI evidence demonstrate no key exposure, restricted privileges and tested key rotation/recovery. Attestations may supplement required signature verification and MUST NOT replace it. |
-| REL-012 | P0 | D | The Engine MUST publish authenticated release metadata for discovery from its official repository, including stable SemVer, architecture, OS and CLI compatibility, feature availability, variant and prerelease status. Document selection rules for supported stable versions by default, explicit prerelease opt-in and rejection of unexpected downgrade, stale/replayed metadata when detectable and wrong variant. Freeze freshness/sequence policy and authenticated recovery during G10. *(rewritten for independence)* | Standalone release fixtures distinguish compatible releases from newer incompatible, downgraded/replayed, OS-incompatible and unintended-variant packages. A compatible new Engine release is discoverable without a client release. |
-| REL-013 | P0 | D | The Engine MUST document a user-writable versioned installation layout, outside any external client bundle or protected path and usable without root, and a stable CLI launcher/path policy for switching versions. Permit explicitly configured external CLI paths. Keep model cache, job evidence and settings outside versioned binaries and define the boundary that protects unmanaged installs and processes from unauthorized change. *(rewritten for independence)* | Install two managed versions beside a manually managed installation and switch using the documented path policy; the old CLI path remains valid as documented and other installs, assets and outputs remain intact. |
-| REL-014 | P0 | D | The Engine MUST provide a public lifecycle interface for external installer/updater clients to report active/queued jobs, coordinate graceful drain/stop, acquire a lock against concurrent activation and new work, and check CLI/daemon health after activation. Allow a controlled measurement session to hold a documented coordination lock. Active/queued jobs or a held lock MUST defer activation. Document reversible data/schema migration and supported version/rollback boundaries so clients can switch and restore verified installations atomically without mixed CLI/daemon/MCP versions. *(rewritten for independence)* | Lifecycle fixtures exercise occupied and idle states, competing activation, held measurement lock, drain, health failure and rollback, including shutdown, interrupted activation/startup and restoration. Only a consistent verified version is usable and rollback preserves data. |
-| REL-016 | P0 | D | The Engine MUST document manual verification, install, upgrade, recovery and uninstall using official GitHub Releases, including SHA-256 and signed manifest verification from a documented trust anchor. No package manager or GitHub CLI is mandatory. *(rewritten for independence)* | Independent reviewer downloads and verifies archive, installs, upgrades and recovers without a third-party package manager. |
-| REL-017 | P0 | C/D | The Engine MUST use section 13 identities in CLI help, manifests, docs, release metadata and fixtures, release independently via SemVer, and pin the actual authorized repository and trust anchors before publishing. *(rewritten for independence)* | Clean install exposes `resut`, `resutd` and optional `resut-mcp` as appropriate; manifests, archives and contract fixtures agree, with no generic command-name collision or invented owner namespace. |
+| REL-007 | P0 | C | Withdrawn 2026-12-18 (user decision): Engine releases are source-only. The ID stays reserved. | None. REL-004 excludes uploaded binaries. |
+| REL-008 | P0 | C/D | The Engine MUST build and test in GitHub Actions independently. A release tag MUST point to a commit on `main` whose required checks passed, and a published tag MUST NOT be moved or reused. *(amended 2026-12-18)* | The release record names the commit and its CI run. Repository rules protect release tags where available. |
+| REL-009 | P0 | D | Withdrawn 2026-12-18 (user decision): Engine releases are source-only. The ID stays reserved. | None. There is no release manifest to verify. |
+| REL-011 | P0 | D | The Engine MUST restrict workflow permissions, protect `main` and release tags where available, review publication, pin third-party Actions and keep credentials out of source and history. Builds record commit, toolchain, build flags, features and binary hashes in the build identity (OBS-009). *(amended 2026-12-18)* | Review shows least-privilege workflows, pinned Actions and no credentials or private data in the published tree and history. |
+| REL-012 | P0 | D | Withdrawn 2026-12-18 (user decision): Engine releases are source-only. The ID stays reserved. | None. Releases are found on the GitHub Releases page; clients check compatibility through `--version --json` and capabilities. |
+| REL-013 | P0 | D | A source build MUST run without root from a user-chosen location, with the CLI, daemon, Metal library and optional MCP kept together. Clients use an explicitly configured CLI path. Model store, job evidence and settings MUST stay outside the checkout and build output by default. *(amended 2026-12-18)* | Build two versions in separate checkouts and switch between them by CLI path. Rebuilding or deleting one leaves the model store, evidence and the other build intact. |
+| REL-014 | P0 | D | The Engine MUST provide public lifecycle commands to report active and queued jobs, drain and stop gracefully, hold a lock that defers new work, and check CLI/daemon health. A controlled measurement session can hold the documented lock. Document data migration and supported version boundaries. *(amended 2026-12-18)* | Lifecycle fixtures exercise occupied and idle states, a held measurement lock, drain, health and restart after a crash. Replacing a build after a clean stop preserves data. |
+| REL-016 | P0 | D | The Engine MUST document building a tagged release, updating to a newer tag, returning to an older tag and removing a build together with its data. Prerequisites and their sources are listed. *(amended 2026-12-18)* | Independent reviewer builds, updates, goes back and removes the Engine by following only the README. |
+| REL-017 | P0 | C/D | The Engine MUST use section 13 identities in CLI help, docs, schemas and fixtures, and release independently via SemVer. *(amended 2026-12-18)* | A clean build produces `resut`, `resutd` and optional `resut-mcp` as appropriate, with no generic command-name collision or invented owner namespace. |
 
 ## 14. Validation methodology and acceptance gates
 
@@ -358,8 +344,8 @@ Research/specification team must produce a pinned, independently runnable refere
 | G6 | Second architecture | Z-Image-Turbo passes same framework/gates without forcing generic pipeline rewrite; document model-specific capabilities. |
 | G7 | Observability and overhead | Same-commit feature matrix, external measurements, MCP inspection, missing-metric policy and trace integrity verified. |
 | G8 | Quantization and optimization | Validated 8/4-bit profiles per intended model, measured quality/memory/runtime effects, single-toggle ablation and rollback; reject failing modes or seek scope approval. |
-| G9 | Engine distribution, compatibility and physical hardware | Reproducible installation/build checks, verified native binaries, actual reference Mac tests, licenses/notices and documented support matrix. |
-| G10 | Secure Engine GitHub release pipeline | Validate official signed manifest and artifacts, trust bootstrap and protected signing, version, freshness and variant policy, immutable staging/publication, lifecycle and rollback contract through a headless client fixture, and interrupted/tampered release fixtures. No insecure verification or update fallback. Failure blocks secure Engine release. |
+| G9 | Engine source build, compatibility and physical hardware | Reproducible build checks, native binaries from a clean build, actual reference Mac tests, licenses/notices and documented support matrix. |
+| G10 | Source release readiness | A clean account builds a tagged commit and generates an image by following only the README. CI passes on the release commit. The published tree and history contain no credentials, private data or unlicensed material. The user approves publication. *(amended 2026-12-18)* |
 
 ### 14.3 End-to-end acceptance scenarios
 
@@ -380,12 +366,12 @@ Research/specification team must produce a pinned, independently runnable refere
 | AT-18 | Provenance and redistribution | Clean-room handoff audit, model licenses and third-party notices complete; no unauthorized weights or source included. |
 | AT-19 | Optimization regression | Same suite/inputs and build controls; independently inspect baseline/candidate with accepted or rejected gate decision. |
 | AT-20 | Training/video extensibility review | No implemented training/video commands; architectural extension rationale documents parameter access, differentiability, temporal tensors and resource/job boundaries. |
-| AT-21 | GitHub-only clean Engine installation | Native verified release package installs without an installer app or package manager; external installer fixture verifies the same package; checksums, signed manifest, independent release version and variant are correct. |
-| AT-22 | Authenticated Engine release and compatible transition | Discover compatible signed Engine releases from the official repository and verify correct compatibility and variant. Exercise version transition and recovery from an external installer fixture; existing models, settings and outputs preserved. |
-| AT-23 | Supply-chain rejection | Tampered archive or manifest, wrong signing key, wrong repository, incompatible version, unexpected downgrade and missing signatures fail closed before any executable from the failed verification runs; stale/replay fixtures follow REL-012. |
-| AT-24 | Interrupted activation and lifecycle recovery | Active/queued jobs or a held external measurement lock defer activation. In a headless activation fixture, interrupted download, disk full, process crash or failed health check retains or restores a verified working installation without corrupting data or mixing versions. |
-| AT-25 | Engine release pipeline and trust review | Successful signed staging, provenance verification, protected keys, immutable assets where available, and documented recovery; verify native release and public verification on physical macOS. G10 failure blocks secure Engine release. |
-| AT-26 | Resut Engine identity | Checkout and packages use section 13 identities; documented CLI examples work against intended binaries, MCP is absent in Minimal and release discovery verifies actual official repository identity. |
+| AT-21 | Clean Engine source build | On an account without an existing checkout or build cache, the documented prerequisites and commands build the tagged source and generate an image. *(amended 2026-12-18)* |
+| AT-22 | Compatible Engine transition | Rebuild from a newer tag and go back; models, settings and outputs are preserved, and an external client detects supported and unsupported versions. *(amended 2026-12-18)* |
+| AT-23 | Supply-chain rejection | Pinned source and native build inputs with a wrong hash fail closed before use; `Cargo.lock` is enforced. *(amended 2026-12-18)* |
+| AT-24 | Lifecycle recovery | Active/queued jobs or a held external measurement lock defer drain and stop as documented. A daemon crash or failed start recovers without corrupting data or mixing versions. *(amended 2026-12-18)* |
+| AT-25 | Release review | The release commit passed CI and the reference-system checks, workflows are least-privilege and pinned, and the tree and history review is recorded. G10 failure blocks publication. *(amended 2026-12-18)* |
+| AT-26 | Resut Engine identity | Checkout and builds use section 13 identities; documented CLI examples work against intended binaries, and MCP is absent in Minimal. |
 
 ## 15. Implementation order and agent handoff
 
@@ -400,7 +386,7 @@ The phases describe dependency order. Break technical design into small, indepen
 | 5 | Z-Image-Turbo BF16 integration and shared architecture verification | G6 |
 | 6 | Optional instrumentation builds, read-only MCP, published portable evidence schema and fixtures | G7 |
 | 7 | Validated quantization and initial evidence-driven optimization | G8 |
-| 8 | Independent GitHub release, signed manifests, lifecycle/verification fixtures and end-to-end Engine checks | G9, G10; contract-dependent release fixture work may begin after G4 |
+| 8 | Independent source release on GitHub, lifecycle fixtures and end-to-end Engine checks | G9, G10 |
 | 9 | P1 editing, multi-reference, LoRA inference and future optimization investigations | Approved P0 baseline |
 
 For every task: state requirements and inputs; produce focused implementation; run relevant tests; retain actual command/output evidence; update ADR, source register and changelog as appropriate; mark complete only when acceptance checks pass. Do not make broad unrelated refactors. Do not silently relax thresholds, substitute models, change provider configuration, fabricate measurements or claim tests executed on hardware that was unavailable. If blocked by missing hardware, data, access or unsupported functionality, record the precise reproduction command, expected result, observed result and remaining requirement IDs. Keep blocked items separate from completed ones.
@@ -419,7 +405,7 @@ These are deliberately deferred technical design choices, not unresolved product
 
 | ID | Decision / risk | Default or resolution |
 |---|---|---|
-| OD-01 | Identity and remaining release decisions | Resut and repository owner `brampf` are confirmed; `brampf/resut-engine` stays private until the user decides otherwise. Bundle identifier prefix `de.brampf.resut`; Engine local data/socket namespace `de.brampf.resut.engine`. Signing identity, final icon and legal name review remain open. |
+| OD-01 | Identity and remaining release decisions | Resut and repository owner `brampf` are confirmed; `brampf/resut-engine` stays private until the user decides otherwise. Bundle identifier prefix `de.brampf.resut`; Engine local data/socket namespace `de.brampf.resut.engine`. The legal name review remains open. |
 | OD-02 | MLX binding/FFI version, supported macOS minimum and older-chip coverage | G1/G9 physical validation; pin compatible dependencies. macOS 27 initial development target is a derived assumption based on prior project discussion. |
 | OD-03 | Exact model revisions, shapes, resolution limits, defaults and numerical tolerances | G3 model-specific spec and fixtures; no universal hard-coded settings. |
 | OD-04 | Rust conversion/quantization details and validated model/precision matrix | G8; original assets immutable; no automatic fallback in controlled comparison. |
@@ -430,9 +416,9 @@ These are deliberately deferred technical design choices, not unresolved product
 | OD-10 | Instrumentation availability, profiling perturbation and GPU/ANE metrics | G7 empirical tests; no guarantee of system-wide public utilization counters. |
 | OD-11 | Clean-room legal adequacy, patents, dependency/model redistribution | G0/G9 review; do not certify legal immunity. |
 | OD-12 | Future training, video, Core AI/ANE and weight streaming | Architectural accommodation only; separate feasibility scope and external measurement evidence. |
-| OD-13 | Apple Developer ID signing, notarization and public release identity | Developer ID signing/notarization deferred subject to G10; authenticated updates mandatory; no Homebrew or crates.io Engine distribution in P0. |
-| OD-14 | Engine manifest signing, trust key provisioning and rotation, freshness and release discovery | At G10 confirm signing scheme, pinned trust bootstrap, protected keys, rotation/recovery and signed discovery mechanism. Establish secure operation before enabling release. |
-| OD-15 | Versioned user installation, launcher and migration/rollback contract | Freeze at G4/G10; protect external CLI paths, model cache and evidence; no automatic downgrade or unmanaged process replacement. Lifecycle and release verification fixtures cover failure recovery. |
+| OD-13 | Public release form | Decided 2026-12-18: source-only GitHub releases, no binaries, so no Developer ID signing or notarization. No Homebrew or crates.io Engine distribution. |
+| OD-14 | Engine manifest signing and release discovery | Closed 2026-12-18: not needed for source-only releases. |
+| OD-15 | Build location, CLI path and update contract | Source builds run from a user-chosen path (REL-013); protect external CLI paths, model store and evidence; no unmanaged process replacement. |
 
 ## 17. Source register (continuation of project discussion)
 
@@ -476,9 +462,9 @@ Sources below retain the previous discussion's REF identifiers where possible. P
 
 ## 18. Baseline limitations and author decisions
 
-This baseline records requirements. Design, implementation, clean-room certification, licensing audit, physical verification and published performance claims remain future work. No namespace or trademark clearance, signing key, authenticated release or passed gate is established by this document. Do not invent signing identities, keys or final visual identity.
+This baseline records requirements. Design, implementation, clean-room certification, licensing audit, physical verification and published performance claims remain future work. No namespace or trademark clearance or passed gate is established by this document. Do not invent identities, keys or a final visual identity.
 
-Derived defaults include macOS 27, proposed command/state/exit-code and feature names, FIFO, immutable evidence bundle exchange and PNG for P0. Quantization, Rust binding completeness, instrumentation overhead and hardware support remain gated. Interface evolution is owned by the Engine within its releases. Training and video remain future extensions. Ed25519, product-dedicated keys and user-scoped transactional activation contracts are proposed security and operability defaults to validate at G10.
+Derived defaults include macOS 27, proposed command/state/exit-code and feature names, FIFO, immutable evidence bundle exchange and PNG for P0. Quantization, Rust binding completeness, instrumentation overhead and hardware support remain gated. Interface evolution is owned by the Engine within its releases. Training and video remain future extensions.
 
 ### Revision history
 

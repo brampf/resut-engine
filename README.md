@@ -4,7 +4,11 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 The CLI is `resut`, its per-user daemon is `resutd`, and Observable and
 Research include the optional read-only stdio server `resut-mcp`.
 
-**No public release exists yet.** The install procedure below uses a private
+**No public release exists yet.** Releases will be source only: you build the
+Engine yourself, and no binaries are published. G10 replaces this section with
+that guide; until then, see the
+[development instructions](docs/validation/engine-development.md#development-checks).
+The install procedure below uses a private
 review kit with untrusted fixture signatures. Its signing key is public.
 Run the kit only if you received it and its checksum list through an
 authenticated handoff from the reviewer or builder.

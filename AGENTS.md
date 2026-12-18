@@ -10,7 +10,7 @@
 
 The Engine is fully independent. It must not depend on, link, read requirements
 from, or require Resut Studio, Resut Benchmark or any other client. Clients build
-on the Engine's public CLI, schemas and release metadata; the Engine never builds
+on the Engine's public CLI and schemas; the Engine never builds
 on them.
 
 ## Roles
@@ -44,6 +44,8 @@ clean-room).
   once a workspace exists). Spike code lives in `drafts/<gate>/`; production code must
   never depend on `drafts/`.
 - Never change system settings, permissions or global config to make a test pass.
+- Engine releases are source-only (user, 2026-12-18): never publish binaries, and add no
+  signing, packaging or updater code.
 - Do not publish, make repositories public, create tags/releases or generate signing
   keys without explicit user authorization.
 - These repositories are public-release material. Tracked files (above all README and

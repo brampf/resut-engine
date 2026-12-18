@@ -25,13 +25,13 @@ cohorts.
 **Next action:** G9b is done, with deliberate physical pressure refusal recorded as
 unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
 done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
-passed, including image generation. The next Engine milestone is G10 (signed release),
-which needs a plan and the user's decisions on the production key, publication and the
-open redistribution questions in the
-[legal audit](docs/validation/G9c-legal-provenance.md).
+passed, including image generation. On 2026-12-18 the user decided that the Engine is
+released as source only, without binaries or a signing key. G10 is planned below as a
+source release; implementation starts on the user's word.
 Hosted CI is not starting because of an account billing or spending limit, which
-the user resolves. E2 and Studio S1–S3 are done; Studio S4 waits for a real signed
-release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
+the user resolves. E2 and Studio S1–S3 are done; the source-only
+decision retires E2, Studio S3 and S4. Studio S5 is deferred (unsigned, no Sparkle,
+user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -972,8 +972,51 @@ user's own account is untouched.
 - **Stop:** a licensing or redistribution question goes to the user; nothing is
   published.
 
+### G10 — Source release
+
+- **Status:** todo (planned 2026-12-18; starts on the user's word) · **Role:** Codex
+  implementation session · **Branch:** `m/g10-source-release`
+- **Why:** others use the Engine by building it from source. The README currently starts
+  with a signed package, and the tree carries signing, packaging and install code that
+  nobody will use.
+- **User decision (2026-12-18):** source only. No binaries, no signing key, no managed
+  install or update (requirements §13.1).
+- **Do, part A (private):**
+  - Rewrite the README around the source path: prerequisites and where to get them
+    (Xcode with the Metal component, Rust through the pinned toolchain), clone, native
+    setup, build, obtain and convert a model, generate, check the PNG. Then update to a
+    newer tag, go back, and remove the build and its data. Document where the built
+    files must stay together and which path clients such as Studio use.
+  - Remove `resut-release`, the release-manifest and release-key schemas with their
+    fixtures, and the package, install, kit and OpenSSL tools with their CI steps and
+    dependencies. Keep the lifecycle commands (REL-014), build identity (OBS-009), pinned
+    native inputs and, in CI, a Metal build of all four variants.
+  - Replace ADR 0021 with a short source-release ADR. Amend ADRs 0002, 0004 and 0022, the
+    support matrix, the license inventory and the legal audit. The remaining rights
+    questions cover source, notices and dependencies only.
+  - Scan the published tree and the complete Git history, including branches that would
+    become visible, for credentials, personal or machine details and material that must
+    not be published. Report findings; do not rewrite history.
+  - Prepare the `v0.1.0` changelog and draft release notes.
+- **Acceptance, part A:** the CPU suite, formatting, Clippy and all four variant builds
+  pass after the removal, with a Klein PNG digest identical to the recorded reference. On
+  a second account without a checkout, Rust toolchain or build cache, the reviewer builds
+  a local clone by following only the README, generates an image, rebuilds at another
+  commit, goes back and removes it. Required system components may already be installed
+  for all users; the record says which.
+- **Do, part B (publication, user decision):** the user reviews the history scan and
+  the remaining rights questions, then approves making the repository public. Enable
+  protection for `main` and release tags, get a passing hosted CI run on the release
+  commit, create the `v0.1.0` tag and GitHub Release with notes and no binaries, and
+  repeat the clone and build from the public URL.
+- **Stop:** no publication, visibility change, tag, release or history rewrite without
+  the user. A change to the CLI, IPC or generation contracts goes to the user; removing
+  the unreleased release-manifest schemas is approved.
+
 ### E2 — Release contract: package, signed manifest, fixtures, install layout (for Studio S3)
 
+- **Retired 2026-12-18:** source-only releases need no manifest, packages or signing.
+  G10 removes this code; the record below is history.
 - **Status:** done (merged 2026-12-15) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · **Baseline:** `e2cc529` · **Candidate:** `51a1a3c`
 - **Why:** Studio S3 (verify an offered Engine package before installing it) and
   S4 (managed install) need a frozen, published release contract. None exists yet
@@ -1118,7 +1161,7 @@ user's own account is untouched.
 
 Seed-to-noise parity (open item 7) stays a documented limit unless a client needs it.
 Physical memory-pressure and disk-full stress (open item 8) are part of G9b.
-G10 (signed release pipeline), P1 features and further Studio work are planned later.
+P1 features and further Studio work are planned later.
 
 ## Open items
 

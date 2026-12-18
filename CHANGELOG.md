@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Decided that Engine releases are source only, with no binaries, signed manifests or
+  managed installation. G10 removes the unreleased packaging code.
 - Added the fixture install and recovery journey, standalone local kit,
   dependency and provenance audit, and reference hardware support matrix.
   An independent clean-account run passed, including image generation.

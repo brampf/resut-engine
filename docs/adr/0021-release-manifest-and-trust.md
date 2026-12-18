@@ -1,5 +1,9 @@
 # 0021 Release manifest, local packaging and publisher trust
 
+> **Superseded 2026-12-18.** The user decided that the Engine is released as source
+> only ([requirements §13.1](../requirements/Resut_Engine_Requirements.md#131-source-only-releases)).
+> Nothing below will be used for a release. G10 removes the code it describes.
+
 Requirements REL-001–009, REL-011–012, REL-016–017, AT-23, AT-25, OD-13–014.
 E2 defines the contract. G9 qualifies physical support. G10 provisions and
 exercises production trust, publication and recovery.
