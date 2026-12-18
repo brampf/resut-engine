@@ -26,8 +26,9 @@ cohorts.
 unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
 done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
 passed, including image generation. On 2026-12-18 the user decided that the Engine is
-released as source only. G10 part A is ready for independent review. The reviewer
-will follow the README from a separate standard account and verify the GPU PNG.
+released as source only. G10 part A is done: a clean account built the Engine from the
+README and reproduced the reference image. Part B, publication, waits for the user.
+Studio S4 is next.
 Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; the source-only
 decision retires E2 and Studio S3, and Studio S4 becomes a small milestone for
@@ -974,7 +975,7 @@ user's own account is untouched.
 
 ### G10 — Source release
 
-- **Status:** review (part A) · **Role:** Claude independent review ·
+- **Status:** part A done (merged 2026-12-18); part B `needs-user` (publication) ·
   **Branch:** `m/g10-source-release` · **Source candidate:** `6e82df8`
 - **Local checks:** preflight, locked native setup and negative hash and lockfile
   checks passed. Pure tier formatting, both Clippy configurations, schema export
@@ -993,9 +994,16 @@ user's own account is untouched.
   21 ignored). The sandboxed Metal suite reproduced the same five failures. The
   ordered non-GPU README run passed through forward switch, rollback and
   removal in one fresh interactive zsh.
-- **Review limits:** the independent standard-account README journey, GPU
-  generation, PNG digest and hosted CI remain open. No GPU opt-ins ran in this
-  session. The source-build guide uses Git clone for build identity.
+- **Claude review (2026-12-18): part A approved and merged.** The first candidate went
+  back for README steps a newcomer would have missed. The
+  [clean-account source build](docs/validation/G10-source-release.md#independent-clean-account-build)
+  passed from the README alone, including the reference PNG, a newer build, going back
+  and removal. The full suite passed on `e4fac9c` outside the sandbox (64 passed,
+  21 GPU/model opt-ins ignored). An independent scan of every blob in history agreed
+  with the publication audit.
+- **Before part B:** a passing hosted CI run, the user's answers to the rights
+  questions, and a decision on the finished remote branches, which would become
+  visible. Recommended: delete the merged ones first.
   [Local checks](docs/validation/G10-source-release.md) ·
   [Publication audit](docs/validation/G10-publication-audit.md) ·
   [Rights questions](docs/validation/G10-legal-provenance.md) ·

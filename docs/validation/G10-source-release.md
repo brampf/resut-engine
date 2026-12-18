@@ -101,13 +101,38 @@ after their switch. Verified the first build directory was gone and the
 original model snapshot remained. The GPU generation and its dependent
 export and Preview blocks were omitted.
 
+## Independent clean-account build
+
+The reviewer ran the README on 2026-12-18 on the reference Mac (M5 Pro, 64 GB,
+macOS 27.3) under a second, standard account without administrator rights, Rust,
+a checkout or a build cache. A script pasted the README's own zsh blocks in
+order. It substituted only the clone source and the commits: a Git bundle in
+place of the private URL, `6e82df8` as the first version and `e4fac9c` as the
+newer one. A process sandbox denied access to the developer's home directory.
+
+| Step | Result |
+| --- | --- |
+| Rust, clone, native setup, Standard build | Passed. The build reported `6e82df8`. The release build took about two minutes. |
+| Model files, import, conversion, rehash | Passed. The 15 smaller files, 184 MB, came from the publisher. The three weight files above 1 GB were supplied from a local copy and verified by the same block. |
+| Generate and export | Passed on the GPU. The 256² PNG SHA-256 is `03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097`, identical to the recorded reference. |
+| Observable variant | Built with `resut-mcp`, which the Standard build does not have. |
+| New terminal, newer build, going back | Passed. Each CLI reported its commit, and the model and image stayed available. |
+| Stop, model removal, build removal | Passed. The exported PNG remained and no daemon was left. |
+| Build without Git metadata (reviewer addition) | Refused with the documented message. |
+
+The last command of the export block, which opens Preview, failed because the
+session was opened from a terminal without a graphical login. Xcode and its
+Metal component were already installed for all users, so installing them was not
+exercised. Cloning from the public URL and tag belongs to part B.
+
+Outside the development sandbox the reviewer's Metal-enabled suite passed on
+`e4fac9c`: 64 passed, 21 GPU/model opt-ins ignored, with formatting and both
+Clippy configurations clean.
+
 ## Limits
 
-The independent standard-account journey, the first source-candidate
-GPU image and PNG comparison, PNG export and Preview of that image,
-and a hosted CI run remain open. The hosted account limit prevented CI
-from starting. No GPU opt-ins ran, and no tag, release or visibility change
-was made. Build a Git clone of the reviewed release tag. GitHub's generated
+A hosted CI run remains open: the hosted account limit prevented CI from
+starting. No tag, release or visibility change was made. Build a Git clone of the reviewed release tag. GitHub's generated
 source archives lack Git metadata and cannot be built. The build stops
 with a diagnostic explaining the Git clone requirement.
 
