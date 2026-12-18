@@ -22,12 +22,12 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** E2 (release contract, for Studio S3) needs a full pure-tier run
-in a native session where MLX can initialize Metal. Claude reviews after
-the acceptance checks pass. Studio S1 and S2 are done. G9 hardware validation
-and G10 release follow later. Optional follow-ups recorded in the G8
-records: Engine cold-start (model load) performance, the 8-bit warm slowdown,
-Benchmark 4-bit workloads, and Benchmark block-order/cool-down noise.
+**Next action:** G9a (CI and reproducible builds) starts when the user asks; G9b and
+G9c follow. E2 is done and Studio S1–S3 are done; Studio S4 waits for a real signed
+release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
+follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
+8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
+noise.
 
 ## How milestones run
 
@@ -687,6 +687,74 @@ G3a acceptance for both models (open item 4).
   recurring Klein first-run block anomaly and within-block warm drift suggest
   more rounds or cool-down between blocks.
 
+### G9 — Distribution, compatibility and physical hardware (planned 2026-12-18)
+
+G9 qualifies the Engine as an installable product without publishing anything
+(requirements G9; signing, the production key and publication stay with G10). It
+covers reproducible builds and CI (REL-005, NFR-007), verified native binaries and a
+clean install (NFR-006, AT-21, REL-016), physical reference-Mac stress and fault tests
+(AT-17, NFR-004, NFR-009, open item 8), licenses, notices and provenance (AT-18,
+OD-11), honest capability claims (NFR-010) and the documented support matrix (NFR-001,
+OD-02). Developer ID signing stays deferred (NFR-008; user decision 2026-12-18).
+
+User decisions (2026-12-18): GitHub Actions on the private repository is allowed,
+limited to pushes to `main` and milestone branches. The clean-install test uses a
+second standard macOS user account that the user creates on the reference Mac; the
+user's own account is untouched.
+
+#### G9a — CI and reproducible builds
+
+- **Status:** todo · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
+- **Do:** a GitHub Actions workflow with pinned third-party Actions and least-privilege
+  permissions, running fmt, both Clippy configurations, workspace tests, the four-variant
+  build matrix, packaging and the E2 fixture checks on hosted macOS arm64 runners, for
+  pushes to `main` and `m/*`. GPU and model tests are not run in CI and are labelled as
+  reference-Mac tiers (REL-005). Commit a documented, reproducible native setup:
+  the Metal Toolchain requirement and its check, pinned MLX and native inputs, and the
+  `tools/native` environment, so a fresh Mac or runner builds without manual fixes
+  (G1 follow-up 1, the 2026-12-15 Metal Toolchain incident). Packaging the same commit
+  twice produces byte-identical archives; record toolchain versions in provenance.
+- **Acceptance:** the workflow passes on the milestone branch on GitHub; a local
+  from-scratch build following only the documented setup passes; two packaging runs
+  are byte-identical. No secrets, signing or publication.
+- **Stop:** any need for secrets, signing, paid services beyond Actions minutes, or
+  publication goes to the user.
+
+#### G9b — Physical qualification on the reference Mac
+
+- **Status:** todo (after G9a) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · GPU, unsandboxed with the user's confirmation, under `lockf -k "$RESUT_GPU_LOCK"`
+- **Do:** freeze budgets before measuring (memory, swap, temperature or throttling
+  indicators, duration). Resource stress (AT-17): repeated generations and model
+  switches for both models and precisions, checking leaks, swap and throttling. Fault
+  injection (NFR-004, open item 8): admission and refusal under real memory pressure,
+  disk full during generation, export and model import, daemon crash mid-job and
+  recovery, missing or corrupted model files. Instrumentation overhead and loss for
+  Minimal, Standard and Research (NFR-009).
+- **Acceptance:** results against the frozen budgets in `docs/validation/G9b-*.md`,
+  with commands, builds and the reference hardware; every failure mode ends in a
+  documented, non-corrupting outcome. No frozen tolerance is relaxed.
+- **Stop:** a budget miss, data corruption or unsafe recovery goes to the user with
+  evidence before any fix that changes public behaviour.
+
+#### G9c — Clean install, documentation, legal and support matrix
+
+- **Status:** todo (after G9a) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
+- **Do:** a manual install of a locally packaged, fixture-signed archive on the second
+  user account following only the README (verify, install, activate, generate with a
+  separately configured model store, upgrade, rollback, uninstall; AT-21, REL-016,
+  AT-26). A README completeness audit (REL-006). Third-party notices, model licenses and
+  the clean-room provenance audit (AT-18, OD-11: document what was checked, certify
+  nothing). Check every public capability claim against tests (NFR-010). Publish the
+  support matrix: verified only on the reference M5 Pro, 64 GB, macOS 27.3; everything
+  else is listed as unverified, with the minimum macOS stated as tested (NFR-001, OD-02).
+  Clarify in ADR 0021 whether `dirty: false`, `profile: release` and all four variants
+  are normative release-manifest rules (Studio S3 review note).
+- **Acceptance:** the clean-account journey passes as documented, with no access to
+  the development checkout; audits and the support matrix are recorded in
+  `docs/validation/G9c-*.md`.
+- **Stop:** a licensing or redistribution question goes to the user; nothing is
+  published.
+
 ### E2 — Release contract: package, signed manifest, fixtures, install layout (for Studio S3)
 
 - **Status:** done (merged 2026-12-15) · **Role:** Codex implementation session · **Branch:** `m/e2-release-contract` · **Baseline:** `e2cc529` · **Candidate:** `51a1a3c`
@@ -832,8 +900,8 @@ G3a acceptance for both models (open item 4).
 ### Not scheduled here
 
 Seed-to-noise parity (open item 7) stays a documented limit unless a client needs it.
-Physical memory-pressure and disk-full stress (open item 8) move to G9 hardware
-validation. Release (G9/G10), P1 features and Studio are planned later.
+Physical memory-pressure and disk-full stress (open item 8) are part of G9b.
+G10 (signed release pipeline), P1 features and further Studio work are planned later.
 
 ## Open items
 
