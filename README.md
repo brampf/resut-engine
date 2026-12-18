@@ -355,6 +355,11 @@ default limits of 16 waiting jobs and 32 connections.
 [Pressure-aware residency decision](docs/adr/0023-pressure-aware-residency.md).
 [Reference Mac switching results](docs/validation/G9d-residency.md).
 
+The G9b restart completed the repeated switching workloads at normal
+pressure. The bounded physical pressure trial stayed at normal pressure
+through its 8 GiB helper cap, leaving physical pressure refusal unqualified.
+[G9b qualification results](docs/validation/G9b-restart.md).
+
 ## Export a generated artifact
 
 With the daemon running, use the artifact ID from the generation result
@@ -640,6 +645,11 @@ Unavailable observations include a reason and a null value. Minimal
 generates with no collectors. All variants generate independently of MCP.
 Diagnostics are retained with the private job record and its existing
 authorization and pruning. See the [metric boundaries and privacy rules](docs/adr/0017-observability-builds.md).
+
+On the reference Mac, the diagnostics-enabled Research build reported
+264 buffer drops at capacity 128 on the first cold
+Z-Image BF16 512² job with nine steps. The job succeeded with zero
+collector failures. [G9b trace qualification results](docs/validation/G9b-restart.md#loss-checks-and-research-stop).
 
 To measure overhead through the public CLI, run the native procedure on the
 reference Mac with `$RESUT_GPU_LOCK` set and the retained stores available.

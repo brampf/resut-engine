@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Recorded the post-G9d G9b restart. All 72 stress jobs and the disk-full,
+  crash and damaged-store trials passed. Research tracing dropped 264 events
+  on the first Z-Image job at capacity 128, stopping qualification. The
+  bounded pressure ramp stayed at normal pressure.
+
 - Made daemon model residency pressure-aware. The default limits dual
   residency to plans that fit in half of physical memory. The daemon
   releases idle models and rechecks memory pressure before refusing work.

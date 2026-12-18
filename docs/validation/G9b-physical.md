@@ -114,3 +114,8 @@ The two daemon epochs used generated private directories under `build/`.
 | Z-Image verification receipt | `a36d412dec657b3553a9be4f5e29848713ee167e68afd34d22ea3bf645da5545` |
 | `qualify.rb` | `8d3cade5d2085906b6c0a4e9fd551a13dcda5a3af46279962374b1342b85e435` |
 | `sample.m` | `e6f80b8d3b22cc9e85f33a40c5b4a7def53d91afaa338560c3281b4423cc60c9` |
+
+## Restart after G9d
+
+The [G9b restart record](G9b-restart.md) contains the separate
+qualification runs on the post-G9d build under the original budgets.
