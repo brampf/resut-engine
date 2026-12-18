@@ -140,7 +140,8 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
       install(file, File.join(payload, file)) unless file.end_with?('.pem')
     end
     %w[LICENSE README.md CHANGELOG.md].each { |file| install(file, File.join(payload, file)) }
-    capture('git', 'ls-files', '-z', 'docs/adr').split("\0").each do |file|
+    capture('git', 'ls-files', '-z', 'docs/adr', 'docs/requirements', 'docs/validation', 'docs/provenance',
+      'tests/fixtures/contracts/evidence').split("\0").each do |file|
       install(file, File.join(payload, file))
     end
     notices(payload, selection, native)

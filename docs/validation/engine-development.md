@@ -498,4 +498,3 @@ lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --in
 lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
 ```
-

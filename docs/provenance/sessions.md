@@ -1421,3 +1421,29 @@ on each line.
   `a6f748978b0b42efb1185429209570a0a5e95df6396d4b3f91c197343d60b9b9` and
   `d6d8b4b4ab9b04ea5440f73eab07f98775a1d003a4e12ea52a8447bef396db5a`.
 - **Handoff.** [Reference Mac measurements, known limits and review evidence](../validation/G9b-completion.md).
+
+## G9c implementation session, 2026-12-18
+
+- **Role and base.** IMPLEMENTATION on `m/g9c-install-docs` from `c899a3f`.
+  Scope is the install preparation, local rehearsal and audits. The
+  independent reviewer owns the clean-account journey.
+- **Inputs.** AGENTS.md, README, PLAN, G9c requirements and G8/G9 evidence,
+  ADRs 0002, 0004, 0005, 0008, 0017 and 0021–0023, Git history and approved
+  provenance records, current Engine tests, schemas, native and release
+  tooling, pinned model metadata and license files, a retained Klein BF16
+  Engine store and untrusted E2 signature fixtures. The isolated OpenSSL
+  source pin matches the G9a record above. The native input lock and
+  signed fixture index match the E2 hashes.
+- **Boundary and exposure.** Managed sandbox. Reviewed locked build
+  inputs' manifests, license files and build configuration. Examined
+  the linked MLX dependency's startup library path code to trace the
+  embedded fallback. No target model implementation, research workspace,
+  client repository or other account files were read. No new weights,
+  production keys, GPU opt-ins, system changes or publication operations.
+- **Handoffs.** [Install kit and rehearsal](../validation/G9c-install-journey.md),
+  [documentation audit](../validation/G9c-documentation-audit.md),
+  [legal and provenance audit](../validation/G9c-legal-provenance.md), and
+  [claims and support matrix](../validation/G9c-claims-support.md).
+  The clean candidate and tier results are named in PLAN. The transferred
+  kit has a separate SHA-256 list covering its manifests, binaries,
+  archives and instructions.

@@ -39,7 +39,7 @@ def notices(payload, selection, native = nil)
   if native
     versions = File.readlines('tools/native/inputs.lock').reject { |line| line.start_with?('#') }
       .to_h { |line| line.split.take(2) }
-    {'mlx' => ['MIT', 'LICENSE'], 'fmt' => ['MIT', 'LICENSE'],
+    {'mlx' => ['MIT', 'LICENSE'], 'fmt' => ['MIT with optional object-form exception', 'LICENSE'],
      'json' => ['MIT', 'LICENSE.MIT'], 'gguflib' => ['MIT', 'LICENSE'],
      'metal_cpp' => ['Apache-2.0', 'LICENSE.txt']}.each do |name, (license, file)|
       install(File.join(native, name, file), File.join(payload, 'licenses', name, file))
@@ -47,9 +47,8 @@ def notices(payload, selection, native = nil)
     end
     rows.concat([
       '| mlx-c 0.7.0 (bundled by mlx-sys) | MIT |',
-      "| Oniguruma 6.9.10 (bundled by onig_sys) | BSD-2-Clause |",
-      '| Unicode tables (bundled by regex-syntax) | Unicode data license (supplied text) |',
-      '| SQLite 3.50.2 (bundled by libsqlite3-sys) | Public domain, per upstream declaration |'
+      '| Oniguruma 6.9.10 (bundled by onig_sys) | BSD-2-Clause |',
+      '| Unicode tables (bundled by regex-syntax) | Unicode data license (supplied text) |'
     ])
   end
   File.write(File.join(payload, 'THIRD_PARTY_NOTICES.md'), <<~TEXT)
@@ -64,4 +63,3 @@ def notices(payload, selection, native = nil)
     #{rows.join("\n")}
   TEXT
 end
-

@@ -54,12 +54,25 @@ architecture and macOS version. System LibreSSL is unnecessary.
 For a future production release, download `release-manifest.json`,
 `release-manifest.sig` and the selected archive with its exact signed name
 from one tag in the [official GitHub Releases](https://github.com/brampf/resut-engine/releases).
-Use a browser or macOS `curl`; GitHub delivery redirects are supported.
+For example, once a stable tag is published, enter its version without
+the leading `v` to fetch the Standard offer.
+
+```sh
+printf 'Published Engine version: '
+IFS= read -r version
+case "$version" in ''|*[!0-9.]*) exit 1 ;; esac
+offer=$(mktemp -d)
+url="https://github.com/brampf/resut-engine/releases/download/v$version"
+for asset in release-manifest.json release-manifest.sig "resut-engine-$version-macos-arm64-standard.tar.gz"; do
+  /usr/bin/curl --disable --fail --location --proto '=https' --proto-redir '=https' +    --output "$offer/$asset" "$url/$asset"
+done
+```
+
 Obtain the production publisher pin and trusted copies of the reference
 verifier, installation helper and OpenSSL 3 from an independently
 authenticated trust channel. That production bootstrap is pending G10.
 With those inputs, use the same commands with the production offer
-directory and paths and run `unset RESUT_FIXTURE_AT` before verification.
+directory `"$offer"` and paths and run `unset RESUT_FIXTURE_AT` before verification.
 Use the system clock. The release signature authenticates the manifest
 bytes and binds the expected SHA-256 and size for the chosen archive.
 A checksum on its own detects byte changes. The
@@ -81,9 +94,11 @@ endpoints outside these paths. Use a fresh root for this reviewer exercise.
 ```sh
 home_dir=$(cd "$HOME" && pwd -P)
 export RESUT_INSTALL_ROOT="$home_dir/Library/Application Support/de.brampf.resut.engine.g9c"
+test ! -e "$RESUT_INSTALL_ROOT"
 export RESUT_DATA_ROOT="$RESUT_INSTALL_ROOT/data"
 temp_dir=$(cd "$(getconf DARWIN_USER_TEMP_DIR)" && pwd -P)
-export RESUT_RUNTIME_ROOT=$(mktemp -d "$temp_dir/r.XXXXXX")
+RESUT_RUNTIME_ROOT=$(mktemp -d "$temp_dir/de.brampf.resut.engine.XXXXXX")
+export RESUT_RUNTIME_ROOT
 mkdir -p "$RESUT_DATA_ROOT"
 printf '%s\n' "$RESUT_RUNTIME_ROOT" > "$RESUT_INSTALL_ROOT/runtime-root"
 export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT"
@@ -135,7 +150,8 @@ model=black-forest-labs/FLUX.2-klein-4B
 revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
 printf 'Path to the separately supplied BF16 store: '
 IFS= read -r supplied_store
-export RESUT_MODEL_STORE_ROOT=$(cd "$supplied_store" && pwd -P)
+RESUT_MODEL_STORE_ROOT=$(cd "$supplied_store" && pwd -P)
+export RESUT_MODEL_STORE_ROOT
 test -f "$RESUT_MODEL_STORE_ROOT/models/flux2-klein-4b/$revision/converted/manifest.json"
 ```
 
@@ -206,13 +222,27 @@ verification receipt exists. A load also verifies the model assets.
 "$resut_cli" capabilities --json
 ```
 
-Generate with the kit's `pear.json`. This is a fixed-seed 256 × 256 BF16
+Generate with this fixed-seed 256 × 256 BF16
 text-to-image request with four steps. The success response includes the
 job ID, image dimensions, byte length and SHA-256. Export the PNG from
 the daemon to an existing, owned physical directory.
 
 ```sh
-"$resut_cli" generate --request "$kit/pear.json" --json > "$RESUT_DATA_ROOT/pear-result.json"
+cat > "$RESUT_DATA_ROOT/pear.json" <<'JSON'
+{
+  "request_revision": 1,
+  "task": "text_to_image",
+  "model": "black-forest-labs/FLUX.2-klein-4B",
+  "revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+  "prompt": "A green pear on a white ceramic plate, side view, soft daylight.",
+  "width": 256,
+  "height": 256,
+  "seed": "000000000000002a",
+  "profile": "reference",
+  "parameters": {"steps": 4, "guidance": 1, "scheduler": "flux2_euler", "precision": "bf16"}
+}
+JSON
+"$resut_cli" generate --request "$RESUT_DATA_ROOT/pear.json" --json > "$RESUT_DATA_ROOT/pear-result.json"
 artifact_id=$(plutil -extract outcome.outputs.0.id raw -o - "$RESUT_DATA_ROOT/pear-result.json")
 exports="$RESUT_INSTALL_ROOT/exports"
 mkdir -p "$exports"
@@ -252,12 +282,26 @@ stop and keep the journal and receipts for investigation.
 
 For an interrupted activation, wait until the prior installer has exited.
 Keep managed launchers paused. In the same environment, use this command
-if `activation.json` exists. Recovery restores the recorded previous
+if `activation/transaction.json` exists. Recovery restores the recorded previous
 version, or an inactive endpoint after a failed first install. The
 checkpoint is preserved if it already advanced.
 
+If the shell also closed, reopen the clean shell and repeat the kit
+checksum and trust setup. Restore the existing roots with the following
+commands, then configure the same model store path as before.
+
 ```sh
-if test -f "$RESUT_INSTALL_ROOT/activation.json"; then
+home_dir=$(cd "$HOME" && pwd -P)
+export RESUT_INSTALL_ROOT="$home_dir/Library/Application Support/de.brampf.resut.engine.g9c"
+export RESUT_DATA_ROOT="$RESUT_INSTALL_ROOT/data"
+RESUT_RUNTIME_ROOT=$(cat "$RESUT_INSTALL_ROOT/runtime-root")
+export RESUT_RUNTIME_ROOT
+export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT"
+resut_cli="$RESUT_INSTALL_ROOT/current/bin/resut"
+```
+
+```sh
+if test -f "$RESUT_INSTALL_ROOT/activation/transaction.json"; then
   "$installer" recover
 fi
 if test -L "$RESUT_INSTALL_ROOT/current"; then

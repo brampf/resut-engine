@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added the fixture install and recovery journey, standalone local kit,
+  dependency and provenance audit, and reference hardware support matrix.
+  The clean-account generation exercise is pending independent review.
+
 - Recorded G9b's paired instrumentation and saturation runs on the reference
   Mac. Both models met the Standard overhead and collector loss budgets.
   Deliberate physical pressure refusal remains unqualified within the 8 GiB cap.
@@ -24,7 +28,7 @@
   returned a macOS memory-pressure refusal. The prior job records, stored
   PNG and verified model bundles passed post-stop integrity checks.
 
-- Added arm64 macOS CI for the pure test tier, all four Metal build variants
+- Added an arm64 macOS GitHub Actions workflow for the pure test tier, all four Metal build variants
   and reproducible fixture packaging. Native setup now checks the Xcode
   Metal Toolchain before building. Package provenance includes Xcode, SDK,
   compiler and archive-tool versions.

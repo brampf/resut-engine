@@ -25,8 +25,21 @@ policy in requirements §8.1. The authoritative CLI build identity is embedded
 verbatim in each archive entry. The optional MCP digest advertises the
 separately built MCP executable. All variants carry the same SemVer, Git
 commit, CLI/IPC/discovery revisions, native arm64 target and minimum macOS
-version. E2 uses macOS 27.0.0 as the development packaging floor. The
-physical support matrix is a G9 deliverable.
+version. The packages declare macOS 27.0.0 as a packaging floor.
+Physical qualification covers macOS 27.3 on the reference M5 Pro, 64 GB.
+
+### Manifest requirements and enforcement
+
+| Property | Revision 1 JSON Schema | Reference verifier | Packager and publisher |
+| --- | --- | --- | --- |
+| `cli_build.dirty: false` | Required boolean | Requires `false` on every entry, including fixtures | The packager requires a clean working tree and checks the emitted identity. The publisher must apply release-mode verification to staged inputs. |
+| `cli_build.profile: release` | Required identifier | Requires `release` on every entry, including fixtures | The packager builds with Cargo's release profile and checks the emitted identity. The publisher verifies it before publication. |
+| All four variants | Requires one to four archive entries | Release mode requires four distinct recognized variants. Fixture mode accepts a subset, with no duplicates, and still requires the selected variant. | The packager builds one variant per call and emits a one-entry fixture manifest. The publisher must assemble one manifest for all four archives, verify each and sign through the G10 gate. |
+
+These are normative acceptance rules in the existing verifier. The
+single-variant signed fixtures exercise the fixture exception. The JSON
+Schema describes the common structure. It does not enforce these
+cross-field or mode-specific rules. G9c changes their documentation only.
 
 Assets use `resut-engine-<SemVer>-macos-arm64-<variant>.tar.gz` and
 `v<SemVer>` tags. SemVer build metadata is excluded from release versions.

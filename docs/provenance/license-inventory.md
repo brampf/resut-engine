@@ -424,3 +424,50 @@ dynamically. The Engine bundles no SQLite or zlib sources or libraries.
 The local MIT workspace crates `resut-model-mlx` and `resut-z-image`
 reuse the locked MLX, half, tokenizers and test dependencies inventoried
 for G5b. No third-party package or version was added.
+
+## G9c packaged graph
+
+The [G9c audit](../validation/G9c-legal-provenance.md) reconciles the normal
+and build dependency graphs for the four archive variants and the separate
+verification tool. The variant-specific `THIRD_PARTY_NOTICES.md` and
+`licenses/` are generated from the locked selection. Historical milestone
+tables above describe the selected inputs at those milestones.
+
+All four variant graphs resolve 130 registry crates each. They carry the
+same dependency versions. Observable and Research also build the
+workspace's MIT `resut-mcp`. The current native inputs are
+[locked](../../tools/native/inputs.lock). SQLite and zlib use macOS dynamic
+libraries. The archives contain the MLX Metal library and statically linked
+native runtime inputs, including Oniguruma 6.9.10 through
+`onig_sys 69.9.3`. Its vendored COPYING file and the Unicode data license
+under `regex-syntax` are carried in addition to the crate licenses.
+The MLX bindings and macros need the upstream workspace MIT and Apache
+texts omitted from their registry roots. The checked-in copies match at
+both the pinned [0.34.0 binding and macro revision](https://github.com/oxiglade/mlx-rs/tree/73f6b47647ed5f573407f832ce7b97f9064da301)
+and the [0.7.0 binding revision](https://github.com/oxiglade/mlx-rs/tree/01595fc4e05648175e4b52a5c209955ecdfb7638).
+The separate vendored MLX C MIT text is retained.
+
+The standalone verifier graph resolves 44 registry crates. The additional
+locked versions below complement the earlier inventory and the dependency
+declarations in [ADR 0021](../adr/0021-release-manifest-and-trust.md).
+The separate OpenSSL 3.6.3 CLI in the local fixture kit includes its
+Apache-2.0 license and upstream acknowledgements. Its source pin is in
+[setup-openssl](../../tools/release/setup-openssl).
+
+| Crate | Locked version | Declared license |
+| --- | --- | --- |
+| `base64` | `0.22.1` | MIT OR Apache-2.0 |
+| `block-buffer` | `0.10.4` | MIT OR Apache-2.0 |
+| `cpufeatures` | `0.2.17` | MIT OR Apache-2.0 |
+| `crypto-common` | `0.1.7` | MIT OR Apache-2.0 |
+| `curve25519-dalek` | `4.1.3` | BSD-3-Clause |
+| `digest` | `0.10.7` | MIT OR Apache-2.0 |
+| `ed25519` | `2.2.3` | Apache-2.0 OR MIT |
+| `ed25519-dalek` | `2.2.0` | BSD-3-Clause |
+| `generic-array` | `0.14.7` | MIT |
+| `rustc_version` | `0.4.1` | MIT OR Apache-2.0 |
+| `semver` | `1.0.28` | MIT OR Apache-2.0 |
+| `sha2` | `0.10.9` | MIT OR Apache-2.0 |
+| `signature` | `2.2.0` | Apache-2.0 OR MIT |
+| `subtle` | `2.6.1` | BSD-3-Clause |
+| `zeroize` | `1.9.2` | Apache-2.0 OR MIT |

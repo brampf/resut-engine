@@ -47,7 +47,8 @@ class Installer
             'install root must be a physical directory owned by you with mode 0700')
     @current = File.join(@root, 'current')
     @policy = File.join(@root, 'release-policy.json')
-    @journal = File.join(@root, 'activation.json')
+    @transaction = File.join(@root, 'activation')
+    @journal = File.join(@transaction, 'transaction.json')
   end
 
   def lock
@@ -130,7 +131,7 @@ class Installer
 
   def use_offer(action, offer, variant)
     lock do
-      matches(!File.exist?(@journal), 'run recover before starting another transaction')
+      matches(!File.exist?(@transaction), 'run recover before starting another transaction')
       local = policy(variant)
       Dir.mktmpdir('.stage-', @root) do |scratch|
         result, archive, manifest, signature = verify(offer, variant, local, scratch)
@@ -211,8 +212,23 @@ class Installer
             'activation deferred because jobs or a lease are present')
   end
 
+  def status(root)
+    state = json_cli(root, 'status')
+    if state.fetch('state') == 'stopped'
+      lock_path = File.join(ENV.fetch('RESUT_RUNTIME_ROOT'), 'daemon.lock')
+      begin
+        File.open(lock_path, File::RDONLY | File::NOFOLLOW) do |file|
+          matches(file.flock(File::LOCK_SH | File::LOCK_NB), 'daemon startup is still in progress')
+        end
+      rescue Errno::ENOENT
+        # A fresh endpoint has no daemon lock yet.
+      end
+    end
+    state
+  end
+
   def stop(root, result)
-    status = json_cli(root, 'status')
+    status = status(root)
     return if status.fetch('state') == 'stopped'
     daemon_matches(status, result)
     idle(status)
@@ -232,7 +248,7 @@ class Installer
       end
     end
     100.times do
-      status = json_cli(root, 'status')
+      status = status(root)
       return if status.fetch('state') == 'stopped'
       daemon_matches(status, result)
       break unless status.fetch('maintenance_locked')
@@ -268,23 +284,32 @@ class Installer
 
   def activate(old, previous, target, installed, next_policy)
     if old
-      status = json_cli(absolute(old), 'status')
+      status = status(absolute(old))
       if status.fetch('state') != 'stopped'
         daemon_matches(status, previous)
         idle(status)
       end
     else
-      matches(json_cli(absolute(target), 'status').fetch('state') == 'stopped',
+      matches(status(absolute(target)).fetch('state') == 'stopped',
               'managed endpoint is already in use')
     end
-    atomic(@journal) { |path| File.write(path, JSON.generate('previous' => old, 'candidate' => target)) }
+    atomic(@transaction) do |path|
+      Dir.mkdir(path, 0o700)
+      File.write(File.join(path, 'transaction.json'), JSON.generate('previous' => old, 'candidate' => target))
+    end
     stop(absolute(old), previous) if old
     set_current(target)
     if target
       start(target, installed)
       atomic(@policy) { |path| File.write(path, JSON.pretty_generate(next_policy) + "\n") }
     end
-    File.unlink(@journal)
+    clear_transaction
+  end
+
+  def clear_transaction
+    Dir.mktmpdir('.completed-', @root) do |dir|
+      File.rename(@transaction, File.join(dir, 'activation'))
+    end
   end
 
   def recover
@@ -301,7 +326,7 @@ class Installer
     end
     set_current(old)
     start(old, previous) if old
-    File.unlink(@journal)
+    clear_transaction
     puts 'Recovered the previous installation and retained the release checkpoint'
   end
 
@@ -311,7 +336,7 @@ class Installer
         recover
         next
       end
-      matches(!File.exist?(@journal), 'run recover before starting another transaction')
+      matches(!File.exist?(@transaction), 'run recover before starting another transaction')
       old = current
       previous = receipt(old) if old
       if action == 'rollback'
