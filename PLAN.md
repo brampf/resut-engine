@@ -913,25 +913,35 @@ user's own account is untouched.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
-- **Status:** review · **Branch:** `m/g9c-install-docs` · **Candidate:** `0edf098` · **Base:** `c899a3f`
+- **Status:** review · **Branch:** `m/g9c-install-docs` · **Candidate:** `88c5d22` · **Base:** `c899a3f`
 - **Records:** [install kit and rehearsal](docs/validation/G9c-install-journey.md),
   [README completeness](docs/validation/G9c-documentation-audit.md),
   [legal and provenance](docs/validation/G9c-legal-provenance.md),
   [claims and support matrix](docs/validation/G9c-claims-support.md).
-- **Checks:** Native preflight and environment passed. Pure tier passed formatting,
-  both locked Clippy configurations, and the full locked workspace suite with
-  67 passed and 21 GPU/model opt-ins ignored using a fresh CPU-only target.
-  The earlier test run against the existing Metal target failed on the BF16
-  mapped-view test. The E2 reference verifier and OpenSSL 3.6.3 matched all
-  26 labelled fixture outcomes.
+- **Checks:** On `b5ac680`, the reviewer passed native preflight, setup, formatting,
+  both Clippy configurations and the full workspace suite with 67 passed and
+  21 GPU/model opt-ins ignored. The BF16 mapped-view test passed outside the
+  sandbox. The earlier sandbox failure was caused by denied Metal access.
+  The rebuilt kit's release verifier and OpenSSL 3.6.3 matched all 26
+  labelled fixture outcomes. This revision changes documentation and
+  release tooling only.
 - **Packaging and local install tier:** The candidate and its local version-only
-  fixture child `9ff8e19` built all four variants through the normal packager.
+  fixture child `d23eb6c` built all four variants through the normal packager.
   Verified all eight archives and checked system-only linkage, no rpaths,
   symlinks or embedded builder paths, matching build identities and MCP
   presence. The README's applicable commands passed with minimal environment
   and isolated roots through Klein BF16 SHA-256 verification, socket health,
   upgrade, replay rejection, rollback, simulated interruption recovery and
   uninstall. A changed archive failed closed before extraction.
+- **Review follow-up:** The pseudo-terminal rehearsal takes shell blocks from
+  the rebuilt kit's README and pastes each as a unit into interactive macOS
+  `/bin/sh` with the documented minimal environment. Unedited placeholders and
+  a bad checksum fail within the block and leave the same shell active. The
+  preconverted-store path and original-snapshot import and BF16 conversion
+  path both ran. A fresh shell restored the saved roots, verified receipts
+  and recovered a simulated interrupted activation. The PNG retention check
+  used a sentinel file and saved test result. The production download block
+  exercised its placeholder guard. A live production download awaits G10.
 - **Known limits:** GPU execution, generation, export and clean-account
   Gatekeeper behavior await the reviewer. Deliberate physical pressure
   refusal remains unqualified. Hosted CI is pending because of the account
