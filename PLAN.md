@@ -772,7 +772,7 @@ user's own account is untouched.
 
 #### G9d — Pressure-aware model residency (fix for the G9b stop)
 
-- **Status:** planned (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · GPU, unsandboxed with the user's confirmation
+- **Status:** in-progress (started 2026-12-18; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9d-residency` · GPU, unsandboxed with the user's confirmation
 - **Why:** G9b stopped at its third job. With the default 48 GiB budget the daemon
   kept Klein BF16 resident while loading Z-Image-Turbo BF16 for a 512² job. Its own
   load drove macOS to memory-pressure level 2, and the ADR 0012 pressure checkpoint
