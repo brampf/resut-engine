@@ -975,7 +975,7 @@ user's own account is untouched.
 ### G10 — Source release
 
 - **Status:** review (part A) · **Role:** Claude independent review ·
-  **Branch:** `m/g10-source-release` · **Source candidate:** `7f03540`
+  **Branch:** `m/g10-source-release` · **Source candidate:** `6e82df8`
 - **Local checks:** preflight, locked native setup and negative hash and lockfile
   checks passed. Pure tier formatting, both Clippy configurations, schema export
   comparisons and the CPU-only workspace suite passed (64 passed, 21 ignored).
@@ -984,6 +984,15 @@ user's own account is untouched.
   their 0.1.0 identities passed. The scratch zsh source-build journey exercised
   model verification and CPU conversion, idle lifecycle, commit switching,
   build removal and model removal.
+- **Review follow-up:** the reviewer accepted the removal, CI configuration,
+  contracts and history audit on `7f03540`. Outside the sandbox, formatting,
+  both Clippy configurations and the Metal-enabled suite passed (64 passed,
+  21 ignored). The new candidate addresses the README findings and gives a
+  direct diagnostic for a build without Git metadata. Formatting and both
+  Clippy configurations passed again. The CPU-only suite passed (64 passed,
+  21 ignored). The sandboxed Metal suite reproduced the same five failures. The
+  ordered non-GPU README run passed through forward switch, rollback and
+  removal in one fresh interactive zsh.
 - **Review limits:** the independent standard-account README journey, GPU
   generation, PNG digest and hosted CI remain open. No GPU opt-ins ran in this
   session. The source-build guide uses Git clone for build identity.

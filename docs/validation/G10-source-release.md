@@ -1,7 +1,7 @@
 # G10 source release, part A
 
-Source candidate `7f03540`. Product code and workflow changes are in
-`03b7f1c`. Both build as Engine 0.1.0. The CLI, IPC, generation,
+Initial source candidate `7f03540`. The review follow-up candidate is
+`6e82df8`. Both build as Engine 0.1.0. The CLI, IPC, generation,
 lifecycle and evidence contracts are retained. The two unreleased package
 trust schemas and their verification tooling were removed.
 
@@ -19,7 +19,7 @@ local clone under ignored `build/`.
 | Pure | `cargo fmt --check` | Passed. |
 | Pure | `cargo clippy --locked --workspace --all-targets -- -D warnings` and the same command with `--no-default-features` | Passed with the native Metal build environment and `CARGO_TARGET_DIR=build/target`. |
 | CPU-only pure | `RESUT_CPU_ONLY=1 cargo test --locked --workspace` in a separate target | 64 passed, 21 ignored. Formatting and both Clippy configurations also passed with this backend on the source candidate. |
-| Metal-enabled pure | `cargo test --locked --workspace --no-fail-fast` in `build/target` | 59 passed, 5 failed, 21 ignored. All five failures report `[metal::load_device] No Metal device available`. See below. |
+| Metal-enabled pure | `cargo test --locked --workspace --no-fail-fast` in `build/target` | 59 passed, 5 failed, 21 ignored. Four failures report `[metal::load_device] No Metal device available`. The mapped-view test reports `MLX could not map the BF16 weight`. See below. |
 | Contract | `cargo run --locked --offline -p resut-contracts --features schema --example export_schemas -- build/schema-v1` and the revision 2 equivalent | Both schema directories compared equal to the tracked versions after removal of the two release schemas. |
 | Locked inputs | Native setup with a deliberately incorrect Metal C++ archive hash in a scratch copy; `cargo metadata --offline --locked --format-version 1` with a stale lockfile in a scratch clone | Both refused. The native archive was rejected before extraction. |
 | Metal compile | `cargo build --locked --release --bins` for `resut` with no default features and the appropriate collector feature, with `-p resut-mcp` for Observable and Research | All four passed with a clean candidate commit, exact features, native arm64 target, release profile and matching CLI digest. Mach-O inspection confirmed arm64 and system dylibs for the rebuilt Standard CLI and daemon. MCP was present in Observable and Research only. A Standard rebuild after `cargo clean --release -p resut` passed with `cargo build --offline --locked --release -p resut --bins`. |
@@ -65,6 +65,41 @@ parallelism to six jobs.
   variant from a separate target directory. The cold Standard Cargo
   release directory occupied about 1.5 GiB, in addition to the native
   inputs (275 MiB) and about 586 MiB of Rust tooling and cached Cargo inputs.
+
+## Independent review and follow-up
+
+The reviewer accepted the removal, CI configuration, retained contracts and
+history audit on `7f03540`. Outside the sandbox, formatting and both Clippy
+configurations passed, with 64 passed and 21 ignored in the Metal-enabled
+workspace suite. The reviewer’s independent scan agreed with the history audit.
+
+The follow-up corrects the README setup, version switching, removal order
+and space estimate. The build identity fields are unchanged. The build script
+requires the workspace root to be a Git checkout. An unpacked `git archive`
+failed in `cargo check --offline --locked -p resut-daemon` with the Git clone
+diagnostic. The compiled build script gave the same single sentence and exit
+status 1 with the archive inside an unrelated checkout and outside Git.
+
+Reran `cargo fmt --check`, both Clippy configurations and the workspace
+suite after the build script change. Formatting, both lints and the CPU-only
+suite passed (64 passed, 21 ignored). The Metal-enabled suite again had
+59 passed, 5 failed and 21 ignored. The mapped-view test reported
+`MLX could not map the BF16 weight`. The two Klein fixture tests for
+packed positions and serialized noise, the Klein channel-metrics test
+and the Z-Image schedule/noise test reported `No Metal device available`.
+GPU opt-in remained unset.
+
+In one fresh interactive zsh, pasted the README blocks in order from
+native setup and build through removal. Substituted two local clones and
+reviewed commits for the release tags. Used the retained Klein originals,
+the default data layout inside an isolated home, and a private scratch
+endpoint. Both release builds reported 0.1.0 and their expected clean
+commits. The same-shell CLI setup, import, conversion, full rehash, daemon
+start and health, client path, forward switch, rollback, targeted model
+removal and build removal passed. The new and old daemon each reported ready
+after their switch. Verified the first build directory was gone and the
+original model snapshot remained. The GPU generation and its dependent
+export and Preview blocks were omitted.
 
 ## Limits
 

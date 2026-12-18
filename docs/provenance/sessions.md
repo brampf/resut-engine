@@ -1477,3 +1477,19 @@ on each line.
 - **Disposition** Part A submitted for independent review. GPU and model
   generation, the separate-account source journey and hosted CI remain open.
   [Verification record](../validation/G10-source-release.md).
+
+### G10 independent review follow-up
+
+- **Role and scope** Same implementation session. Applied the independent
+  review of `7f03540` and the authorized wording correction to REL-004
+  and section 13.1. Added an early build diagnostic for an archive without
+  the checkout's Git metadata. Build identity fields are unchanged.
+- **Inputs** Reviewed branch tip `0652e4a`, the user’s review and permitted
+  Engine source, docs and retained model originals. No external research
+  or target source read. No exposure incident.
+- **Handoff** Candidate `6e82df8`. README SHA-256
+  `57088ac4f2014dbfc7c1f935371caa9f59c84ee56e7e740b3faa52d8bcc38778`.
+  [Verification record](../validation/G10-source-release.md) SHA-256
+  `e5901f5c4e9abc53109fe39337803c2c67d65d6e40282ab550d04fbc8a0b4839`.
+  The ordered non-GPU rehearsal passed through build and model removal.
+  The independent GPU journey and hosted CI remain open.
