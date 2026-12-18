@@ -1296,6 +1296,9 @@ on each line.
   release archive (`243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1`).
 - **Boundary** Managed sandbox. Dependencies were used as build inputs;
   no research corpus, client checkout, third-party source inspection or
-  model acquisition. No accidental exposure observed. No GPU opt-in.
+  model acquisition. No GPU opt-in.
+- **Incidental diagnostic** A failed OpenSSL build echoed a header include
+  directive in a compiler diagnostic. No upstream source file was opened
+  for inspection and no MLX implementation source was exposed.
 - **Handoff** See [G9a validation](../validation/G9a-ci-reproducible.md) and
   the candidate recorded in PLAN for observed checks and package hashes.
