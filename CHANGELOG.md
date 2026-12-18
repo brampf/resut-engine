@@ -4,7 +4,7 @@
 
 - Added the fixture install and recovery journey, standalone local kit,
   dependency and provenance audit, and reference hardware support matrix.
-  The clean-account generation exercise is pending independent review.
+  An independent clean-account run passed, including image generation.
 
 - Recorded G9b's paired instrumentation and saturation runs on the reference
   Mac. Both models met the Standard overhead and collector loss budgets.

@@ -83,8 +83,36 @@ pseudo-terminal rehearsal and the exact kit candidate.
 | Install and configure | Standard 0.1.0 started its packaged daemon over the private Unix socket. CLI version, health and capabilities matched the receipt. The offline Klein rehash reported `available` at 30,058,708,839 bytes. The separately configured store contained no Z-Image conversion. Job list and model list returned normally. |
 | Upgrade and roll back | Standard 0.1.1 became healthy after the switch. Verified rollback to 0.1.0 came back ready and left sequence 2 at the checkpoint. Re-offering 0.1.1 was rejected as `Replay`. |
 | Recover and uninstall | Simulated an interruption after a link switch by supplying the corresponding recorded target state. Recovery authenticated both retained releases, restored the prior version and passed health. Uninstall stopped the daemon and removed both installed versions and the active link. Receipts, sequence 2, the model store and daemon data remained. |
-| GPU and first PNG | The initial rehearsal covered socket transport, lifecycle and offline file verification. The package tier built the Metal library. The locally copied kit carried no quarantine attribute, so ad-hoc-signed binaries under Gatekeeper quarantine remain unqualified. Generation and PNG export await the clean-account reviewer. |
+| GPU and first PNG | The initial rehearsal covered socket transport, lifecycle and offline file verification. The package tier built the Metal library. The locally copied kit carried no quarantine attribute, so ad-hoc-signed binaries under Gatekeeper quarantine remain unqualified. Generation and PNG export are covered by the clean-account result below. |
 
-Independent clean-account install and generation are pending. It is the
-reviewer's first opportunity to exercise the exact README sequence with
-the transferred kit, system Gatekeeper policy, GPU and an exported PNG.
+## Clean-account result
+
+The reviewer ran the journey on 2026-12-18 on the reference Mac (M5 Pro, 64 GB,
+macOS 27.3) under a second, standard account without administrator rights or a
+Rust toolchain. It used the `88c5d22` kit, whose `SHA256SUMS` digest is
+`51cf2d55b753cceb026c9fe3185f218294ee32582e28ff4746329a60e6ce8300`, and private
+copies of the kit and Klein BF16 store. A runner pasted the shell blocks of the
+kit's README in order into an interactive `/bin/sh` with the documented minimal
+environment. It filled in only the placeholders.
+
+| Step | Result |
+| --- | --- |
+| Verify and check | Unedited placeholders were refused. The kit and all four variants of 0.1.0 verified. A changed Standard archive was refused with `SizeMismatch` (reviewer addition). |
+| Install and generate | Standard 0.1.0 activated, the store rehashed and health was ready. The 256² pear PNG was generated on the GPU and exported. Its SHA-256 is `03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097`, identical to the recorded Klein BF16 CLI reference. |
+| Upgrade and roll back | 0.1.1 became ready, then 0.1.0 after the rollback. Installing 0.1.1 again was refused with `Replay`. |
+| Interrupt and recover | The reviewer killed a real activation after the link had switched to 0.1.1 and before its journal was cleared. A new shell restored the saved roots, and `recover` returned to 0.1.0 (reviewer addition). |
+| Uninstall | The daemon stopped and the installed versions were removed. The exported PNG remained. |
+
+The process tree was denied access to the development workspace, checkout
+included, by a process sandbox with no other restrictions. Ordinary file
+permissions between the two accounts would have allowed reading it.
+
+This was the second attempt. The first passed every step through the replay
+refusal, with the same PNG digest, and then stopped in the reviewer's
+interruption test: a fixed delay let the activation finish before the kill.
+The test was changed to act on the link switch. The kit was unchanged.
+
+Not covered: files carrying the quarantine attribute under Gatekeeper, because
+the kit was copied locally; the production download block, because no release
+exists; the original-snapshot import, which ran only in the builder rehearsal;
+and a full graphical login, because the session was opened from a terminal.

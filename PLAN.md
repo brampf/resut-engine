@@ -24,8 +24,11 @@ cohorts.
 
 **Next action:** G9b is done, with deliberate physical pressure refusal recorded as
 unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
-ready for review. The reviewer now follows the README with the fixture kit and
-separately supplied Klein BF16 store on a second macOS user account.
+done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
+passed, including image generation. The next Engine milestone is G10 (signed release),
+which needs a plan and the user's decisions on the production key, publication and the
+open redistribution questions in the
+[legal audit](docs/validation/G9c-legal-provenance.md).
 Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; Studio S4 waits for a real signed
 release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
@@ -913,7 +916,7 @@ user's own account is untouched.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
-- **Status:** review · **Branch:** `m/g9c-install-docs` · **Candidate:** `88c5d22` · **Base:** `c899a3f`
+- **Status:** done (merged 2026-12-18) · **Branch:** `m/g9c-install-docs` · **Candidate:** `88c5d22` · **Base:** `c899a3f`
 - **Records:** [install kit and rehearsal](docs/validation/G9c-install-journey.md),
   [README completeness](docs/validation/G9c-documentation-audit.md),
   [legal and provenance](docs/validation/G9c-legal-provenance.md),
@@ -942,11 +945,17 @@ user's own account is untouched.
   and recovered a simulated interrupted activation. The PNG retention check
   used a sentinel file and saved test result. The production download block
   exercised its placeholder guard. A live production download awaits G10.
-- **Known limits:** GPU execution, generation, export and clean-account
-  Gatekeeper behavior await the reviewer. Deliberate physical pressure
-  refusal remains unqualified. Hosted CI is pending because of the account
-  limit. Production trust and the remaining redistribution questions stay
-  with the release gate and decision owner.
+- **Claude review (2026-12-18): approved and merged.** The first candidate `0edf098`
+  went back for README defects that broke pasted commands; `88c5d22` fixes them. The
+  [clean-account journey](docs/validation/G9c-install-journey.md#clean-account-result)
+  passed on a second standard account with the development workspace blocked,
+  including a PNG identical to the recorded reference and recovery from a killed
+  activation. The full suite passed on `627d23a`: 67 passed, 21 GPU/model opt-ins
+  ignored, formatting and Clippy clean.
+- **Known limits:** Gatekeeper behavior for quarantined, ad-hoc-signed downloads and
+  deliberate physical pressure refusal remain unqualified. A hosted CI run is owed
+  once the account limit is resolved. Production trust and the remaining
+  redistribution questions stay with G10 and the decision owner.
 - **Do:** a manual install of a locally packaged, fixture-signed archive on the second
   user account following only the README (verify, install, activate, generate with a
   separately configured model store, upgrade, rollback, uninstall; AT-21, REL-016,

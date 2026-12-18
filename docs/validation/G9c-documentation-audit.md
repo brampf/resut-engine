@@ -5,8 +5,8 @@ procedures moved to [Engine development and external measurements](engine-develo
 
 | Requirement item | README section | Evidence or open check |
 | --- | --- | --- |
-| REL-006 installation | Verify and install, Choose the managed paths and verify the offers, Activate and generate a PNG | Paths, commands, variant checks and fixture setup are explicit. Clean-account exercise pending. |
-| REL-006 quickstart | Configure the offline Klein model store, Activate and generate a PNG | Exact BF16 store paths and a standalone generation request. The export path and hash command are explicit. Generation awaits the reviewer. |
+| REL-006 installation | Verify and install, Choose the managed paths and verify the offers, Activate and generate a PNG | Paths, commands, variant checks and fixture setup are explicit. Passed in the [clean-account run](G9c-install-journey.md#clean-account-result). |
+| REL-006 quickstart | Configure the offline Klein model store, Activate and generate a PNG | Exact BF16 store paths and a standalone generation request. The export path and hash command are explicit. Generation and export passed in the clean-account run. |
 | REL-006 supported models | Supported models and CLI examples | Pinned model revisions and installed precision profiles. Links to offline conversion and license inventory. |
 | REL-006 compatibility | Compatibility | Engine SemVer policy, revision discovery and public schemas. |
 | REL-006 CLI examples | Activate and generate a PNG, Supported models and CLI examples | Commands bind to the managed stable path. Job and artifact examples use generated IDs. |
@@ -21,5 +21,6 @@ procedures moved to [Engine development and external measurements](engine-develo
 | REL-016 uninstall | Uninstall | Stops the authenticated managed daemon and checks removal of binaries and preservation of data. |
 | REL-016 package manager and GitHub CLI | Verify and install | The kit supplies its verifier and OpenSSL. Review uses macOS shell tools and system Ruby. No Rust, Xcode or package manager is required on the review account. |
 
-AT-21 and AT-26 still require the independent clean-account walkthrough.
+The independent [clean-account run](G9c-install-journey.md#clean-account-result) exercised AT-21 and AT-26 with
+fixture-signed offers. A production download awaits G10.
 The local [rehearsal record](G9c-install-journey.md) specifies its own scope.
