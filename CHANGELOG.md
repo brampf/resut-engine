@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added arm64 macOS CI for the pure test tier, all four Metal build variants
+  and reproducible fixture packaging. Native setup now checks the Xcode
+  Metal Toolchain before building. Package provenance includes Xcode, SDK,
+  compiler and archive-tool versions.
+
 - Added revision 1 release metadata and publisher pins, an offline Ed25519
   verifier with signed acceptance fixtures, native arm64 fixture packaging,
   and a managed install and rollback contract. CLI, IPC and discovery remain

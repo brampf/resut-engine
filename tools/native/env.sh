@@ -1,4 +1,5 @@
 # Source from the checkout root after running tools/native/setup and cargo fetch.
+"$PWD/tools/native/preflight" || return 1
 resut_native_checksum=$(/usr/bin/shasum -a 256 "$PWD/tools/native/inputs.lock") || return 1
 resut_native_dir="$PWD/build/native/${resut_native_checksum%% *}"
 resut_cmake="$resut_native_dir/cmake/CMake.app/Contents/bin/cmake"

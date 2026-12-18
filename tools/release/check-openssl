@@ -8,6 +8,8 @@ require 'tmpdir'
 
 fixtures = 'schemas/fixtures/release'
 openssl = ENV.fetch('OPENSSL', 'openssl')
+version, status = Open3.capture2(openssl, 'version')
+abort 'E2 fixture checks require OpenSSL 3' unless status.success? && version.start_with?('OpenSSL 3.')
 verifier = ENV.fetch('RESUT_RELEASE', 'build/target/debug/resut-release')
 FileUtils.mkdir_p('build')
 Dir.mktmpdir('release-openssl-', 'build') do |scratch|
@@ -29,7 +31,10 @@ Dir.mktmpdir('release-openssl-', 'build') do |scratch|
     File.write(local_policy, JSON.generate(test.fetch('policy')))
     command = [verifier, 'verify', path.call('pin'), path.call('manifest'), signature,
                path.call('archive'), local_policy]
-    command.concat(['--fixture', '--at', test.fetch('now_unix').to_s]) unless test.fetch('production')
+    # Use the same host OS as the workspace fixture test.
+    unless test.fetch('production')
+      command.concat(['--fixture', '--at', test.fetch('now_unix').to_s, '--os', '27.0.0'])
+    end
     output, status = Open3.capture2e(*command)
     expected = test.fetch('expected')
     correct = expected == 'ok' ? status.success? : !status.success? && output.strip == "resut-release: #{expected}"

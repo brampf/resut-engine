@@ -22,9 +22,10 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9a (CI and reproducible builds) is in progress; Claude reviews it at
-review. G9b and G9c follow. E2 is done and Studio S1–S3 are done; Studio S4 waits for a real signed
-release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
+**Next action:** Claude reviews G9a (CI and reproducible builds), including a rerun of
+the Metal-enabled workspace tests. G9b and G9c follow. E2 and Studio S1–S3 are done.
+Studio S4 waits for a real signed release (G10) and S5 is deferred (unsigned, no Sparkle,
+user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -704,7 +705,16 @@ user's own account is untouched.
 
 #### G9a — CI and reproducible builds
 
-- **Status:** in-progress (started 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
+- **Status:** review (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
+- **Candidate:** `92481fb`. All five hosted jobs passed, including the pure tier,
+  26 E2 fixture cases, all four Metal variant packages and the byte-identical
+  Standard archive comparison. [Engine CI run 50258235718](https://github.com/brampf/resut-engine/actions/runs/50258235718).
+- **Local checks:** fresh native setup, fmt, both Clippy configurations, CPU-only
+  workspace tests (65 passed, 21 ignored), E2 fixtures and two byte-identical Standard
+  packages from fresh Cargo targets. Metal-enabled workspace tests reported five
+  MLX failures in the managed sandbox (60 passed, 21 ignored). Claude reruns those
+  tests on the reference Mac. GPU and model opt-in tiers were not run.
+  [Commands, toolchains and hashes](docs/validation/G9a-ci-reproducible.md).
 - **Do:** a GitHub Actions workflow with pinned third-party Actions and least-privilege
   permissions, running fmt, both Clippy configurations, workspace tests, the four-variant
   build matrix, packaging and the E2 fixture checks on hosted macOS arm64 runners, for

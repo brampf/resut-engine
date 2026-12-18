@@ -4,6 +4,11 @@ get_filename_component(engine_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 set(dependency_root "${engine_root}/build/native/${pins_digest}")
 set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use prepared sources only" FORCE)
 
+# Hosted CPU tests must be able to allocate MLX arrays without a Metal device.
+if("$ENV{RESUT_CPU_ONLY}" STREQUAL "1")
+  set(MLX_BUILD_METAL OFF CACHE BOOL "Build the MLX Metal backend" FORCE)
+endif()
+
 foreach(dependency IN ITEMS mlx fmt json gguflib metal_cpp)
   set(source_dir "${dependency_root}/${dependency}")
   if(NOT IS_DIRECTORY "${source_dir}")

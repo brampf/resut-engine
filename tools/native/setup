@@ -3,6 +3,7 @@
 set -eu
 
 tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+"$tool_dir/preflight"
 root=$(CDPATH='' cd -- "$tool_dir/../.." && pwd -P)
 pins="$tool_dir/inputs.lock"
 checksum=$(/usr/bin/shasum -a 256 "$pins")

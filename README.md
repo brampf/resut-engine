@@ -223,8 +223,9 @@ in a clean checkout, then run one variant at a time. The command builds
 the binaries locally, stages them under `build/release/<variant>/`, and
 writes normalized archives, provenance, notices, checksums and a fixture
 manifest. Set `OPENSSL` for fixture signing. Each run requires an unused
-variant output directory. With the same toolchain, inputs and binary
-bytes, file order, modes, archive timestamp and gzip timestamp are fixed.
+variant output directory. With the same commit, tools and inputs, the
+archive uses fixed file order, modes, ownership and timestamps. The
+provenance records the compiler, SDK, archiver, dependency locks and flags.
 
 ```sh
 . ./tools/native/env.sh
@@ -643,35 +644,47 @@ lockf -n -k "$RESUT_GPU_LOCK" env RESUT_DIAGNOSTICS=1 sh tools/native/measure-da
 
 ## Development checks
 
-Use Apple Silicon with Rust stable, rustfmt, Clippy, Xcode and its Metal
-component. From the checkout root, run the two explicit download steps in
-a fresh shell, then load the local build environment in that shell.
+Use native arm64 macOS, rustup and a selected full Xcode installation with
+its Metal Toolchain. Rust, rustfmt and Clippy are pinned in
+[`rust-toolchain.toml`](rust-toolchain.toml) and rustup installs them on
+first use. Check Xcode before fetching the native inputs. If the Metal
+preflight fails, install the component with
+`xcodebuild -downloadComponent MetalToolchain`, then rerun the check.
 
 ```sh
+./tools/native/preflight
 ./tools/native/setup
 cargo fetch --locked --target aarch64-apple-darwin
 . ./tools/native/env.sh
 ```
 
-Setup verifies and unpacks the pinned CMake and native source archives
-under `build/native/`. The environment uses these local inputs and makes
-Cargo and CMake FetchContent offline. For a fresh build, select an unused
-target directory before running the checks.
+Setup verifies and unpacks CMake, MLX and the other archives in
+[`tools/native/inputs.lock`](tools/native/inputs.lock) under
+`build/native/`. The environment uses those inputs and makes Cargo and
+CMake FetchContent offline. If Xcode's launcher cannot discover an
+already installed Metal compiler, set `RESUT_METAL_COMPILER` to the
+installed `metal` executable before preflight. The wrapper supplies the
+selected Xcode SDK. For a fresh build, select an unused target directory.
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/build/clean-target" CMAKE_BUILD_PARALLEL_LEVEL=6
+unset RESUT_GPU_TESTS
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
 cargo test --locked --workspace
 ```
 
-The default Cargo output directory is `build/target`. The pure tier exercises contracts,
-store integrity, CLI model management and exact pipeline fixtures on the
-CPU. The native dependency build uses the repository-local Metal compiler
-wrapper. [Metal build decision](docs/adr/0005-metal-shader-build.md).
+The default Cargo output directory is `build/target`. The pure tier exercises
+contracts, store integrity, CLI model management and exact pipeline fixtures
+on the CPU. GitHub Actions runs it on hosted arm64 macOS with
+`RESUT_CPU_ONLY=1`, which builds MLX's CPU backend for headless tests.
+Use a separate Cargo target directory for this setting. The CI package
+matrix builds with Metal for all four variants and compares two Standard
+packages. [CI and reproducibility decisions](docs/adr/0022-ci-and-reproducible-builds.md).
 
-Run the opt-in tiers on the reference M5 Pro Mac under the shared GPU lock.
+The **GPU and model tiers are reference-Mac only**. Run them on the
+reference M5 Pro Mac under the shared GPU lock.
 The synthetic GPU check
 uses no weights. The model tests read the retained stores at
 `build/g5a-model-store` and `build/g6a-model-store`. Full acceptance also

@@ -16,8 +16,8 @@ use resut_release::{HighWater, METADATA_LIMIT, Policy, parse_version, verify};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-const USAGE: &str =
-    "resut-release verify PIN MANIFEST SIGNATURE ARCHIVE POLICY [--fixture [--at UNIX_SECONDS]]";
+const USAGE: &str = "resut-release verify PIN MANIFEST SIGNATURE ARCHIVE POLICY \
+                    [--fixture [--at UNIX_SECONDS [--os VERSION]]]";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -86,10 +86,15 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     else {
         return Err(USAGE.into());
     };
-    let (purpose, at) = match options {
-        [] => (ReleasePurpose::Release, None),
-        ["--fixture"] => (ReleasePurpose::Fixture, None),
-        ["--fixture", "--at", seconds] => (ReleasePurpose::Fixture, Some(seconds.parse()?)),
+    let (purpose, at, fixture_os) = match options {
+        [] => (ReleasePurpose::Release, None, None),
+        ["--fixture"] => (ReleasePurpose::Fixture, None, None),
+        ["--fixture", "--at", seconds] => (ReleasePurpose::Fixture, Some(seconds.parse()?), None),
+        ["--fixture", "--at", seconds, "--os", os] => (
+            ReleasePurpose::Fixture,
+            Some(seconds.parse()?),
+            Some(os.parse()?),
+        ),
         _ => return Err(USAGE.into()),
     };
     let now_unix = at.unwrap_or(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
@@ -108,10 +113,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         }),
         None => None,
     };
-    let os = if cfg!(target_os = "macos") {
-        macos_version()?
-    } else {
-        Version::new(0, 0, 0)
+    let os = match fixture_os {
+        Some(version) => version,
+        None if cfg!(target_os = "macos") => macos_version()?,
+        None => Version::new(0, 0, 0),
     };
     let verified = verify(
         &read(manifest, METADATA_LIMIT)?,
@@ -159,6 +164,12 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_mode_rejects_an_os_override() {
+        let args = ["verify", "-", "-", "-", "-", "-", "--os", "27.0.0"].map(String::from);
+        assert_eq!(run(&args).unwrap_err().to_string(), USAGE);
+    }
 
     #[test]
     fn local_policy_requires_an_explicit_checkpoint() {
