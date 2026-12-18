@@ -966,11 +966,9 @@ fn worker(runtime: &Runtime, lease: &ReadLease, model_root: &Path) -> io::Result
             state.models[other] = ModelState::Unloading;
         }
         drop(state);
-        let [first, second] = &mut residents;
-        let (resident, other_resident) = match model {
-            Model::Flux => (first, second),
-            Model::ZImage => (second, first),
-        };
+        let [resident, other_resident] = residents
+            .get_disjoint_mut([index, other])
+            .expect("distinct model indices");
         let deadline = wire::after(JOB_TIMEOUT_MS);
         let check_job = || -> backend::Result<()> {
             if runtime.state.lock().unwrap().jobs.cancelling(&job_id)? {
