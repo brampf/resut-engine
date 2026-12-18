@@ -23,9 +23,10 @@ without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
 **Next action:** G9b is done, with deliberate physical pressure refusal recorded as
-unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is in
-progress: Codex prepares the packages, documentation and audits, then the reviewer runs
-the install on a second macOS user account. Hosted CI is not starting because of an account billing or spending limit, which
+unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
+ready for review. The reviewer now follows the README with the fixture kit and
+separately supplied Klein BF16 store on a second macOS user account.
+Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; Studio S4 waits for a real signed
 release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -912,7 +913,30 @@ user's own account is untouched.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
-- **Status:** in-progress (started 2026-12-18) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
+- **Status:** review · **Branch:** `m/g9c-install-docs` · **Candidate:** `0edf098` · **Base:** `c899a3f`
+- **Records:** [install kit and rehearsal](docs/validation/G9c-install-journey.md),
+  [README completeness](docs/validation/G9c-documentation-audit.md),
+  [legal and provenance](docs/validation/G9c-legal-provenance.md),
+  [claims and support matrix](docs/validation/G9c-claims-support.md).
+- **Checks:** Native preflight and environment passed. Pure tier passed formatting,
+  both locked Clippy configurations, and the full locked workspace suite with
+  67 passed and 21 GPU/model opt-ins ignored using a fresh CPU-only target.
+  The earlier test run against the existing Metal target failed on the BF16
+  mapped-view test. The E2 reference verifier and OpenSSL 3.6.3 matched all
+  26 labelled fixture outcomes.
+- **Packaging and local install tier:** The candidate and its local version-only
+  fixture child `9ff8e19` built all four variants through the normal packager.
+  Verified all eight archives and checked system-only linkage, no rpaths,
+  symlinks or embedded builder paths, matching build identities and MCP
+  presence. The README's applicable commands passed with minimal environment
+  and isolated roots through Klein BF16 SHA-256 verification, socket health,
+  upgrade, replay rejection, rollback, simulated interruption recovery and
+  uninstall. A changed archive failed closed before extraction.
+- **Known limits:** GPU execution, generation, export and clean-account
+  Gatekeeper behavior await the reviewer. Deliberate physical pressure
+  refusal remains unqualified. Hosted CI is pending because of the account
+  limit. Production trust and the remaining redistribution questions stay
+  with the release gate and decision owner.
 - **Do:** a manual install of a locally packaged, fixture-signed archive on the second
   user account following only the README (verify, install, activate, generate with a
   separately configured model store, upgrade, rollback, uninstall; AT-21, REL-016,
