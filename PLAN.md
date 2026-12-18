@@ -26,8 +26,9 @@ cohorts.
 unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
 done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
 passed, including image generation. On 2026-12-18 the user decided that the Engine is
-released as source only, without binaries or a signing key. G10 is planned below as a
-source release; part A is in progress.
+released as source only. G10 part A is done: a clean account built the Engine from the
+README and reproduced the reference image. Part B, publication, waits for the user.
+Studio S4 is next.
 Hosted CI is not starting because of an account billing or spending limit, which
 the user resolves. E2 and Studio S1–S3 are done; the source-only
 decision retires E2 and Studio S3, and Studio S4 becomes a small milestone for
@@ -974,11 +975,40 @@ user's own account is untouched.
 
 ### G10 — Source release
 
-- **Status:** in-progress (part A, started 2026-12-18) · **Role:** Codex
-  implementation session · **Branch:** `m/g10-source-release`
-- **Why:** others use the Engine by building it from source. The README currently starts
-  with a signed package, and the tree carries signing, packaging and install code that
-  nobody will use.
+- **Status:** part A done (merged 2026-12-18); part B `needs-user` (publication) ·
+  **Branch:** `m/g10-source-release` · **Source candidate:** `6e82df8`
+- **Local checks:** preflight, locked native setup and negative hash and lockfile
+  checks passed. Pure tier formatting, both Clippy configurations, schema export
+  comparisons and the CPU-only workspace suite passed (64 passed, 21 ignored).
+  The Metal-enabled pure suite passed 59 tests and had five failures due to the
+  sandbox denying a Metal device. All four release-profile Metal variants and
+  their 0.1.0 identities passed. The scratch zsh source-build journey exercised
+  model verification and CPU conversion, idle lifecycle, commit switching,
+  build removal and model removal.
+- **Review follow-up:** the reviewer accepted the removal, CI configuration,
+  contracts and history audit on `7f03540`. Outside the sandbox, formatting,
+  both Clippy configurations and the Metal-enabled suite passed (64 passed,
+  21 ignored). The new candidate addresses the README findings and gives a
+  direct diagnostic for a build without Git metadata. Formatting and both
+  Clippy configurations passed again. The CPU-only suite passed (64 passed,
+  21 ignored). The sandboxed Metal suite reproduced the same five failures. The
+  ordered non-GPU README run passed through forward switch, rollback and
+  removal in one fresh interactive zsh.
+- **Claude review (2026-12-18): part A approved and merged.** The first candidate went
+  back for README steps a newcomer would have missed. The
+  [clean-account source build](docs/validation/G10-source-release.md#independent-clean-account-build)
+  passed from the README alone, including the reference PNG, a newer build, going back
+  and removal. The full suite passed on `e4fac9c` outside the sandbox (64 passed,
+  21 GPU/model opt-ins ignored). An independent scan of every blob in history agreed
+  with the publication audit.
+- **Before part B:** a passing hosted CI run, the user's answers to the rights
+  questions, and a decision on the finished remote branches, which would become
+  visible. Recommended: delete the merged ones first.
+  [Local checks](docs/validation/G10-source-release.md) ·
+  [Publication audit](docs/validation/G10-publication-audit.md) ·
+  [Rights questions](docs/validation/G10-legal-provenance.md) ·
+  [Draft release notes](docs/validation/G10-release-notes.md).
+- **Why:** users build the Engine from source.
 - **User decision (2026-12-18):** source only. No binaries, no signing key, no managed
   install or update (requirements §13.1).
 - **Do, part A (private):**

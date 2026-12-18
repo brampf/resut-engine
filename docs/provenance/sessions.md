@@ -1447,3 +1447,49 @@ on each line.
   The clean candidate and tier results are named in PLAN. The transferred
   kit has a separate SHA-256 list covering its manifests, binaries,
   archives and instructions.
+
+## G10 part A implementation session, 2026-12-18
+
+- **Session ID** `g10-source-implementation-2026-12-18`.
+- **Role and scope** Codex implementer and tester. Source release preparation,
+  removal of the unreleased package trust contract, source documentation,
+  local verification and publication audit.
+- **Engine inputs** Base `5e95e39`, branch `m/g10-source-release`, source
+  candidate `7f03540`. Read the assignment, project rules, release
+  requirements, native and release build tooling, CLI and model-store code,
+  public schemas, maintained checks, G9 validation and provenance records,
+  and reachable Engine Git history. Consulted the development, Rust and
+  Cargo skills.
+- **External inputs and access** Official rustup, Xcode component and
+  Hugging Face model metadata and license. Examined MLX Rust build dependency
+  paths relevant to the installed Metal library. Used the retained Klein
+  originals and the pinned dependency downloads. Kept raw logs and temporary
+  setup data outside tracked files. No target implementation source or
+  external research workspace was read. No exposure incident.
+- **Handoff SHA-256** README
+  `10838e7561190cb6b75988c2dcf1fb1a340ca9ef8ac410e7dc6a6040edad4a76`,
+  third-party notices
+  `7845f5890a2fe6199bd0464744195a067d2002247fcde6684796c7df8434ab61`,
+  publication audit
+  `0b68081485364330375d930a54923261c6a1246beb5ec1154cc7dd26d174ee2b`,
+  verification record
+  `88c8a8a60163a49878ebf9e3fbbea94097e77961e20a85b281144f9bde469f5b`.
+- **Disposition** Part A submitted for independent review. GPU and model
+  generation, the separate-account source journey and hosted CI remain open.
+  [Verification record](../validation/G10-source-release.md).
+
+### G10 independent review follow-up
+
+- **Role and scope** Same implementation session. Applied the independent
+  review of `7f03540` and the authorized wording correction to REL-004
+  and section 13.1. Added an early build diagnostic for an archive without
+  the checkout's Git metadata. Build identity fields are unchanged.
+- **Inputs** Reviewed branch tip `0652e4a`, the user’s review and permitted
+  Engine source, docs and retained model originals. No external research
+  or target source read. No exposure incident.
+- **Handoff** Candidate `6e82df8`. README SHA-256
+  `57088ac4f2014dbfc7c1f935371caa9f59c84ee56e7e740b3faa52d8bcc38778`.
+  [Verification record](../validation/G10-source-release.md) SHA-256
+  `e5901f5c4e9abc53109fe39337803c2c67d65d6e40282ab550d04fbc8a0b4839`.
+  The ordered non-GPU rehearsal passed through build and model removal.
+  The independent GPU journey and hosted CI remain open.

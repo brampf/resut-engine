@@ -69,12 +69,6 @@ text!(
 );
 text!(GitHash, 40, 40, r"^[a-f0-9]{40}$");
 text!(Sha256, 64, 64, r"^[a-f0-9]{64}$");
-text!(
-    ReleasePublicKey,
-    44,
-    44,
-    r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$"
-);
 text!(Seed, 16, 16, r"^[a-f0-9]{16}$");
 text!(Prompt, 0, 16384, r"^[^\x00]*$");
 text!(Message, 1, 4096, r"^[^\x00]*$");

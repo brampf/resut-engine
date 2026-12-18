@@ -39,13 +39,13 @@ and type, and confirm no trusted peer is listening. Keep the lock inode
 stable, including across restart. A second starter either observes the
 ready daemon, waits for startup or gets unavailable. It never signals
 a PID taken from a lockfile. The CLI launches the matching daemon
-executable directly from its chosen installation.
+executable directly from its chosen build.
 
 ## Maintenance and measurement leases
 
 `resut maintenance drain --json` closes admission and lets queued and
 active work finish. `resut maintenance resume --json` reopens admission
-when there is no lease or pending shutdown. An installer acquires
+when there is no lease or pending shutdown. A maintenance client acquires
 `resut maintenance lock --json` when the queue is empty and no job is
 active. This idle lease closes job admission and reserves activation for
 its holder. An occupied daemon returns retryable `unavailable`. Use
@@ -83,8 +83,8 @@ the lease. The server closes the connection when the lease expires.
 An idle maintenance lease consumes one normal connection slot. After the
 measurement lease is granted, its socket is counted separately so the
 ordinary connection limit still applies to jobs and status requests.
-Installation clients sharing the endpoint must acquire the idle lease
-before changing an installation and defer if acquisition fails.
+Maintenance clients sharing the endpoint can acquire the idle lease for
+maintenance requiring exclusive access and defer if acquisition fails.
 
 `stop` drains, transitions to stopping once idle, then releases resources.
 Stop never kills a busy daemon, including after a deadline. An unexpected

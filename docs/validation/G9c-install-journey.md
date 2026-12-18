@@ -4,6 +4,8 @@
 
 On the builder, prepare the pinned native inputs from the
 [development instructions](engine-development.md#development-checks).
+This procedure applies to the G9c candidate `88c5d22`, where the kit
+command and the matching README still exist.
 Confirm a clean milestone candidate. Run the normal package builder
 through the kit command. The reviewer does not need the native setup.
 
