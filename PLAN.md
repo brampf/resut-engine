@@ -22,8 +22,8 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9e is done. G9b finishes with unchanged budgets when the user confirms
-the GPU session, then G9c follows. Hosted CI is not starting because of an account
+**Next action:** G9e is done. G9b is finishing with unchanged budgets and Claude reviews
+it at review; G9c follows. Hosted CI is not starting because of an account
 billing or spending limit, which the user resolves. Deliberate physical pressure refusal
 remains unqualified. [Restart results](docs/validation/G9b-restart.md). E2 and Studio
 S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
@@ -748,7 +748,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** todo (unblocked by G9e on 2026-12-18; finishes with the frozen budgets) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** in-progress (finishing since 2026-12-18 after G9e; frozen budgets unchanged; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
 - **Restart stop on `f7b9139`:** the first 512² Z-Image Research job at
   trace capacity 128 retained 128 events and reported 264 drops against
   a budget of zero. It succeeded with zero collector failures and its
