@@ -15,7 +15,7 @@ MINIMUM_OS = '27.0.0'.freeze
 
 def capture(*command)
   output, status = Open3.capture2(*command)
-  abort "command failed: #{command.first}" unless status.success?
+  abort "command failed: #{command.grep(String).first}" unless status.success?
   output
 end
 
@@ -138,12 +138,13 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     cargo_flags = %w[--offline --locked --release --bins] + selection
     # Rust panic locations and native __FILE__ strings can otherwise expose the build host.
     roots = [Dir.pwd, ENV.fetch('HOME')].uniq
-    prefixes = roots.zip(%w[/resut-source /resut-build-input])
+    prefixes = roots.zip(%w[/resut-source /resut-build-input]).reverse
     rust_flags = prefixes.map { |source, mapped| "--remap-path-prefix=#{source}=#{mapped}" }
     c_flags = prefixes.map { |source, mapped| "-ffile-prefix-map=#{source}=#{mapped}" }.shelljoin
     build_env = {
       'CARGO_ENCODED_RUSTFLAGS' => rust_flags.join("\x1f"),
-      'CFLAGS' => c_flags, 'CXXFLAGS' => c_flags, 'RESUT_PACKAGE_BUILD' => '1'
+      'CFLAGS' => c_flags, 'CXXFLAGS' => c_flags, 'CC_SHELL_ESCAPED_FLAGS' => '1',
+    'MACOSX_DEPLOYMENT_TARGET' => MINIMUM_OS, 'RESUT_PACKAGE_BUILD' => '1'
     }
     build_records = capture(build_env, 'cargo', 'build', '--message-format=json', *cargo_flags)
       .lines.map { |line| JSON.parse(line) }
