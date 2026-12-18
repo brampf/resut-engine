@@ -22,11 +22,12 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** Claude reviews the G9b candidate `6f17747`, then G9c follows.
-Hosted CI is pending because of an account limit. Deliberate physical pressure
-refusal remains unqualified. [G9b completion results](docs/validation/G9b-completion.md). E2 and Studio
-S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
-(unsigned, no Sparkle, user 2026-12-18). Optional
+**Next action:** G9b is done, with deliberate physical pressure refusal recorded as
+unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c follows when
+the user asks; its clean install needs a second macOS user account, which the user
+creates. Hosted CI is not starting because of an account billing or spending limit, which
+the user resolves. E2 and Studio S1–S3 are done; Studio S4 waits for a real signed
+release (G10) and S5 is deferred (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
 8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
 noise.
@@ -747,7 +748,7 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** review · **Candidate:** `6f17747` · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
+- **Status:** done (merged 2026-12-18; one known limit, deliberate pressure refusal) · **Candidate:** `6f17747` · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
 - **Reference Mac GPU/model tier, clean build `6aae365`:** native preflight
   and all three release builds passed. Both models completed separate
   Standard and Research ABBA comparisons against Minimal and capacity-1
@@ -781,6 +782,16 @@ user's own account is untouched.
 - **Acceptance:** results against the frozen budgets in `docs/validation/G9b-*.md`,
   with commands, builds and the reference hardware; every failure mode ends in a
   documented, non-corrupting outcome. No frozen tolerance is relaxed.
+- **Claude review (2026-12-18): approved and merged**, no blocking findings. The
+  budget file is unchanged since it was frozen in `773eaa6`. Warm-time ratios
+  recomputed from the raw ledgers match the record. The two release daemon tests
+  the session skipped, `public_flux_daemon_acceptance` and
+  `public_two_model_daemon_acceptance`, were run by the reviewer on the reference Mac
+  under the GPU lock and passed. The reviewer's G9e rerun of formatting, the three
+  Clippy configurations, both workspace suites and packaging covers identical code.
+- **Open after G9b:** refusal under deliberate physical pressure is not qualified
+  (NFR-004, partial); the G9c support matrix and limits must say so. A hosted CI run is
+  still owed once the account limit is resolved; the run on `2ee92a9` did not start.
 - **Stop:** a budget miss, data corruption or unsafe recovery goes to the user with
   evidence before any fix that changes public behaviour.
 
@@ -901,7 +912,7 @@ user's own account is untouched.
 
 #### G9c — Clean install, documentation, legal and support matrix
 
-- **Status:** todo (after G9a) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
+- **Status:** todo (ready; G9a, G9b, G9d and G9e done) · **Role:** Codex implementation session (preparation and audits); the reviewer runs the clean-account install · **Branch:** `m/g9c-install-docs`
 - **Do:** a manual install of a locally packaged, fixture-signed archive on the second
   user account following only the README (verify, install, activate, generate with a
   separately configured model store, upgrade, rollback, uninstall; AT-21, REL-016,
