@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recorded G9b's paired instrumentation and saturation runs on the reference
+  Mac. Both models met the Standard overhead and collector loss budgets.
+  Deliberate physical pressure refusal remains unqualified within the 8 GiB cap.
+
 - Folded repeated denoising observations in diagnostics-enabled Research traces.
   The summaries cover explicit step ranges and retain per-step stage durations.
   The 128-entry limit and observation loss counters still apply.

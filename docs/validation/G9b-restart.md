@@ -373,7 +373,7 @@ flat swap at 942.19 MiB.
 
 ## Disposition
 
-G9b remains `needs-user`. The Research capacity-128 loss exceeded its
+This restart left G9b at `needs-user`. The Research capacity-128 loss exceeded its
 budget. The Z-Image Research overhead comparison and Z-Image
 capacity-1 checks remain incomplete. Physical refusal remains
 unqualified because the intentional pressure ramp stayed normal.
@@ -387,3 +387,7 @@ removed. The duplicated Research executable pair was deduplicated
 with APFS clones after measurement and its hashes were rechecked.
 System-volume free space after cleanup exceeded the reading taken
 before the first disk trial.
+
+The post-G9e session carried forward the stress and fault outcomes and
+repeated the instrumentation comparisons on a single source revision.
+[G9b completion record](G9b-completion.md).

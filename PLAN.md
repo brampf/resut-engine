@@ -22,10 +22,9 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9e is done. G9b is finishing with unchanged budgets and Claude reviews
-it at review; G9c follows. Hosted CI is not starting because of an account
-billing or spending limit, which the user resolves. Deliberate physical pressure refusal
-remains unqualified. [Restart results](docs/validation/G9b-restart.md). E2 and Studio
+**Next action:** Claude reviews the G9b candidate `6f17747`, then G9c follows.
+Hosted CI is pending because of an account limit. Deliberate physical pressure
+refusal remains unqualified. [G9b completion results](docs/validation/G9b-completion.md). E2 and Studio
 S1–S3 are done; Studio S4 waits for a real signed release (G10) and S5 is deferred
 (unsigned, no Sparkle, user 2026-12-18). Optional
 follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
@@ -748,27 +747,30 @@ user's own account is untouched.
 
 #### G9b — Physical qualification on the reference Mac
 
-- **Status:** in-progress (finishing since 2026-12-18 after G9e; frozen budgets unchanged; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
-- **Restart stop on `f7b9139`:** the first 512² Z-Image Research job at
-  trace capacity 128 retained 128 events and reported 264 drops against
-  a budget of zero. It succeeded with zero collector failures and its
-  expected PNG. The read-only job database and artifact checks passed.
-  The bounded pressure ramp reached 8 GiB while macOS stayed at normal
-  pressure, leaving physical refusal unqualified.
-  [Restart results](docs/validation/G9b-restart.md).
-- **Original stop:** the first 512² BF16 switch to Z-Image-Turbo on clean
-  Standard build `773eaa6` returned a terminal `resource_refused` at
-  macOS pressure level 2. Two prior Klein jobs succeeded. Read-only SQLite
-  and artifact checks passed, and both BF16 models passed a full store rehash.
-  [Frozen budgets](docs/validation/G9b-budgets.md) ·
+- **Status:** review · **Candidate:** `6f17747` · **Role:** Codex implementation session · **Branch:** `m/g9b-physical` · Reference Mac GPU under `lockf -k "$RESUT_GPU_LOCK"`
+- **Reference Mac GPU/model tier, clean build `6aae365`:** native preflight
+  and all three release builds passed. Both models completed separate
+  Standard and Research ABBA comparisons against Minimal and capacity-1
+  saturation, 114 successful jobs in 22 daemon epochs. Standard warm time
+  and footprint met the frozen limits for both models. Research overhead
+  was diagnostic. All capacity-128 Standard and Research traces had zero
+  drops and failures. Both models passed saturation and reproduced their
+  pinned PNGs. Five Standard release daemon opt-ins and the separate Minimal
+  and Research observability opt-ins passed. [Completion results](docs/validation/G9b-completion.md).
+- **Pure tier, same source revision:** formatting, default, no-default and
+  diagnostics Clippy, and the locked default and diagnostics workspace
+  suites passed locally. Hosted CI remains pending due to the account limit.
+- **Retained reference Mac evidence, `f7b9139`:** all 72 AT-17 stress jobs,
+  three disk-full trials, crash recovery, and missing and corrupted model
+  refusals. Git verified that only collectors and their tests changed
+  after the restart. [Restart results](docs/validation/G9b-restart.md).
+- **Known limits:** deliberate physical pressure refusal remains unqualified
+  within the frozen 8 GiB cap. Default BF16 stress switched by eviction
+  under ADR 0023. Numeric CPU speed and scheduler limits were unavailable.
+  The two release daemon tests containing intentional crashes were excluded
+  from the new GPU checks. The earlier G9d suite and G9b restart supply the
+  historical crash evidence. [Frozen budgets](docs/validation/G9b-budgets.md) ·
   [Original physical results](docs/validation/G9b-physical.md).
-- **Restart checks:** native preflight, three release builds and formatting
-  passed. The reference Mac passed all 72 AT-17 jobs across six epochs,
-  all three disk-full trials, crash reconciliation, and missing and
-  corrupted model refusals. Both Standard overhead comparisons and the
-  Klein loss checks passed. Z-Image Research comparison and Z-Image
-  capacity-1 checks remain incomplete. Both Clippy configurations, the
-  workspace suite and the GPU opt-in review suite remain pending.
 - **Do:** freeze budgets before measuring (memory, swap, temperature or throttling
   indicators, duration). Resource stress (AT-17): repeated generations and model
   switches for both models and precisions, checking leaks, swap and throttling. Fault
