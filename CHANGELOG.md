@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Made daemon model residency pressure-aware. The default limits dual
+  residency to plans that fit in half of physical memory. The daemon
+  releases idle models and rechecks memory pressure before refusing work.
+  An explicit memory budget still controls dual residency where it fits.
+
 - Recorded the G9b physical qualification stop after a BF16 model switch
   returned a macOS memory-pressure refusal. The prior job records, stored
   PNG and verified model bundles passed post-stop integrity checks.

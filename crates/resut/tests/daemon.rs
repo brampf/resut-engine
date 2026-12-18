@@ -1090,6 +1090,8 @@ fn public_two_model_daemon_acceptance() {
     const Z_BYTES: f64 = 20_252_118_470.0;
     let mut fixture = Fixture::new(false);
     fixture.model_store = Some(repo().join("build/g6a-model-store"));
+    // Exercise explicit dual residence. Default BF16 switching is qualified by G9d.
+    fixture.budget = Some(48 << 30);
     let flux = repo().join("tests/fixtures/g5c/pear.json");
     let z = repo().join("tests/fixtures/g6c/pear-z-image.json");
     host_memory("Before Z-Image serving runs");
