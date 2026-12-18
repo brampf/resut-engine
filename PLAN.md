@@ -845,7 +845,7 @@ user's own account is untouched.
 
 #### G9e — Complete Research traces (fix for the second G9b stop)
 
-- **Status:** planned (2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace` · GPU, unsandboxed with the user's confirmation
+- **Status:** in-progress (started 2026-12-18; user confirmed the unsandboxed GPU session) · **Role:** Codex implementation session · **Branch:** `m/g9e-research-trace` · GPU, unsandboxed with the user's confirmation
 - **Why:** a 512² nine-step Z-Image job with Research diagnostics produced 392 trace
   events. The list kept 128 and reported 264 drops, against the frozen G9b budget of
   zero at capacity 128. Retention is first-come, so the later part of the job is the
