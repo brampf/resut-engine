@@ -63,6 +63,19 @@ kit. A preliminary one-package smoke test exposed an optional lease
 field that the helper initially required. The kit run passed with that
 field treated as optional.
 
+The independent reviewer ran native preflight, setup, formatting, both
+Clippy configurations and the full workspace suite outside the sandbox
+on `b5ac680`. All 67 tests passed and 21 GPU/model opt-ins were ignored.
+The BF16 mapped-view test passed there. The earlier sandbox run failed
+because the sandbox denied Metal access.
+
+The reviewer also reproduced a paste failure in interactive macOS
+`/bin/sh` when `read` consumed the following pasted command. The revised
+README accepts edited values in assignments and chains dependent commands
+within each block. It records the model store path and reconstructs the
+managed session after the shell closes. See PLAN for the follow-up
+pseudo-terminal rehearsal and the exact kit candidate.
+
 | Step | Local result and scope |
 | --- | --- |
 | Verify kit, tools and all archives | Checked the kit SHA-256 list. The copied verifier and OpenSSL ran. Verified all eight archive signatures, size and SHA-256. Extracted each only after verification and matched CLI, daemon and optional MCP digests. Minimal and Standard omitted MCP. |
@@ -70,7 +83,7 @@ field treated as optional.
 | Install and configure | Standard 0.1.0 started its packaged daemon over the private Unix socket. CLI version, health and capabilities matched the receipt. The offline Klein rehash reported `available` at 30,058,708,839 bytes. The separately configured store contained no Z-Image conversion. Job list and model list returned normally. |
 | Upgrade and roll back | Standard 0.1.1 became healthy after the switch. Verified rollback to 0.1.0 came back ready and left sequence 2 at the checkpoint. Re-offering 0.1.1 was rejected as `Replay`. |
 | Recover and uninstall | Simulated an interruption after a link switch by supplying the corresponding recorded target state. Recovery authenticated both retained releases, restored the prior version and passed health. Uninstall stopped the daemon and removed both installed versions and the active link. Receipts, sequence 2, the model store and daemon data remained. |
-| GPU and first PNG | No GPU opt-ins, Metal execution, generation, model import/conversion, PNG export or quarantine/Gatekeeper qualification were performed. The package tier built the Metal library. The local daemon exercise covered socket transport, lifecycle and offline file verification. |
+| GPU and first PNG | The initial rehearsal covered socket transport, lifecycle and offline file verification. The package tier built the Metal library. The locally copied kit carried no quarantine attribute, so ad-hoc-signed binaries under Gatekeeper quarantine remain unqualified. Generation and PNG export await the clean-account reviewer. |
 
 Independent clean-account install and generation are pending. It is the
 reviewer's first opportunity to exercise the exact README sequence with

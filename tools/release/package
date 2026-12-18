@@ -102,7 +102,7 @@ File.open(File.join(output, '.package.lock'), File::RDWR | File::CREAT | File::N
     build_env = {
       'CARGO_ENCODED_RUSTFLAGS' => rust_flags.join("\x1f"),
       'CFLAGS' => c_flags, 'CXXFLAGS' => c_flags, 'CC_SHELL_ESCAPED_FLAGS' => '1',
-    'MACOSX_DEPLOYMENT_TARGET' => MINIMUM_OS, 'RESUT_PACKAGE_BUILD' => '1'
+      'MACOSX_DEPLOYMENT_TARGET' => MINIMUM_OS, 'RESUT_PACKAGE_BUILD' => '1'
     }
     build_records = capture(build_env, 'cargo', 'build', '--message-format=json', *cargo_flags)
       .lines.map { |line| JSON.parse(line) }

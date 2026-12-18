@@ -19,31 +19,50 @@ Open Terminal and start a clean POSIX shell with the system PATH.
 env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh
 ```
 
-In that shell, enter the path of the copied kit when prompted. Keep the
-same shell for the rest of the procedure. Verify the SHA-256 of
+Replace each `REPLACE_WITH_…` value in the command blocks before pasting.
+Paste one whole block at a time into the clean shell and continue only
+after it succeeds. Keep the same shell for the rest of the procedure.
+Verify the SHA-256 of
 `SHA256SUMS` against the value supplied independently before running the
 checksum list. Use a private copy and keep it private through installation.
 
 ```sh
-set -eu
-umask 077
-printf 'Path to the install kit: '
-IFS= read -r kit
-kit=$(cd "$kit" && pwd -P)
-cd "$kit"
-shasum -a 256 SHA256SUMS
-printf 'Independently supplied SHA256SUMS digest: '
-IFS= read -r expected
-test "$(shasum -a 256 SHA256SUMS | cut -d ' ' -f 1)" = "$expected"
-shasum -a 256 -c SHA256SUMS
-test -x /usr/bin/ruby
-export OPENSSL="$kit/tools/openssl"
-export RESUT_RELEASE="$kit/tools/resut-release"
-export RESUT_RELEASE_PIN="$kit/untrusted-primary.json"
-export RESUT_FIXTURE_AT=1800000001
-installer="$kit/tools/install"
-"$OPENSSL" version
-"$RESUT_RELEASE" --help
+{
+  kit='REPLACE_WITH_COPIED_KIT_PATH'
+  expected='REPLACE_WITH_INDEPENDENT_SHA256SUMS_DIGEST'
+  failed() { printf '%s failed. Stop here.\n' "$1" >&2; return 1; }
+  managed_paths() {
+    home_dir=$(cd "$HOME" && pwd -P) &&
+    export RESUT_INSTALL_ROOT="$home_dir/Library/Application Support/de.brampf.resut.engine.g9c" &&
+    export RESUT_DATA_ROOT="$RESUT_INSTALL_ROOT/data" &&
+    resut_cli="$RESUT_INSTALL_ROOT/current/bin/resut" &&
+    exports="$RESUT_INSTALL_ROOT/exports"
+  }
+  pear_artifact_id() {
+    plutil -extract outcome.outputs.0.id raw -o - "$RESUT_DATA_ROOT/pear-result.json"
+  }
+  check_pear_export() {
+    artifact_id=$(pear_artifact_id) && test -s "$exports/$artifact_id.png"
+  }
+  unset installer OPENSSL RESUT_RELEASE RESUT_RELEASE_PIN RESUT_FIXTURE_AT &&
+  umask 077 &&
+  test "$kit" != 'REPLACE_WITH_COPIED_KIT_PATH' &&
+  test "$expected" != 'REPLACE_WITH_INDEPENDENT_SHA256SUMS_DIGEST' &&
+  kit=$(cd "$kit" && pwd -P) &&
+  actual=$(cd "$kit" && shasum -a 256 SHA256SUMS) &&
+  test "${actual%% *}" = "$expected" &&
+  (cd "$kit" && shasum -a 256 -c SHA256SUMS) &&
+  test -x /usr/bin/ruby &&
+  "$kit/tools/openssl" version &&
+  "$kit/tools/resut-release" --help &&
+  export OPENSSL="$kit/tools/openssl" RESUT_RELEASE="$kit/tools/resut-release" &&
+  export RESUT_RELEASE_PIN="$kit/untrusted-primary.json" RESUT_FIXTURE_AT=1800000001 &&
+  installer="$kit/tools/install" &&
+  base="$kit/offer-0.1.0" &&
+  upgrade="$kit/offer-0.1.1" &&
+  model=black-forest-labs/FLUX.2-klein-4B &&
+  revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
+} || failed 'Kit verification (check the path and independently supplied digest)'
 ```
 
 The kit supplies the offline reference verifier and a standalone OpenSSL 3
@@ -54,18 +73,28 @@ architecture and macOS version. System LibreSSL is unnecessary.
 For a future production release, download `release-manifest.json`,
 `release-manifest.sig` and the selected archive with its exact signed name
 from one tag in the [official GitHub Releases](https://github.com/brampf/resut-engine/releases).
-For example, once a stable tag is published, enter its version without
+For example, once a stable tag is published, use its version without
 the leading `v` to fetch the Standard offer.
 
 ```sh
-printf 'Published Engine version: '
-IFS= read -r version
-case "$version" in ''|*[!0-9.]*) exit 1 ;; esac
-offer=$(mktemp -d)
-url="https://github.com/brampf/resut-engine/releases/download/v$version"
-for asset in release-manifest.json release-manifest.sig "resut-engine-$version-macos-arm64-standard.tar.gz"; do
-  /usr/bin/curl --disable --fail --location --proto '=https' --proto-redir '=https' +    --output "$offer/$asset" "$url/$asset"
-done
+{
+  version='REPLACE_WITH_PUBLISHED_VERSION'
+  case "$version" in
+    ''|*[!0-9.]*) printf 'Set the published version without the leading v.\n' >&2; false ;;
+    *) true ;;
+  esac &&
+  unset offer &&
+  download_dir=$(mktemp -d) &&
+  url="https://github.com/brampf/resut-engine/releases/download/v$version" &&
+  (
+    for asset in release-manifest.json release-manifest.sig "resut-engine-$version-macos-arm64-standard.tar.gz"; do
+      /usr/bin/curl --disable --fail --location --proto '=https' --proto-redir '=https' \
+        --output "$download_dir/$asset" "$url/$asset" || exit 1
+    done
+  ) &&
+  offer="$download_dir" &&
+  printf 'Offer saved at %s\n' "$offer"
+} || (printf 'Production offer download failed. Stop here.\n' >&2; exit 1)
 ```
 
 Obtain the production publisher pin and trusted copies of the reference
@@ -92,24 +121,22 @@ the separate daemon data directory. Keep unmanaged installs and their
 endpoints outside these paths. Use a fresh root for this reviewer exercise.
 
 ```sh
-home_dir=$(cd "$HOME" && pwd -P)
-export RESUT_INSTALL_ROOT="$home_dir/Library/Application Support/de.brampf.resut.engine.g9c"
-test ! -e "$RESUT_INSTALL_ROOT"
-export RESUT_DATA_ROOT="$RESUT_INSTALL_ROOT/data"
-temp_dir=$(cd "$(getconf DARWIN_USER_TEMP_DIR)" && pwd -P)
-RESUT_RUNTIME_ROOT=$(mktemp -d "$temp_dir/de.brampf.resut.engine.XXXXXX")
-export RESUT_RUNTIME_ROOT
-mkdir -p "$RESUT_DATA_ROOT"
-printf '%s\n' "$RESUT_RUNTIME_ROOT" > "$RESUT_INSTALL_ROOT/runtime-root"
-export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT"
-base="$kit/offer-0.1.0"
-upgrade="$kit/offer-0.1.1"
-resut_cli="$RESUT_INSTALL_ROOT/current/bin/resut"
-
-"$installer" verify "$base" standard
-"$installer" check "$base" minimal
-"$installer" check "$base" observable
-"$installer" check "$base" research
+{
+  test -n "${installer:-}" &&
+  managed_paths &&
+  test ! -e "$RESUT_INSTALL_ROOT" && test ! -L "$RESUT_INSTALL_ROOT" &&
+  "$installer" verify "$base" standard &&
+  "$installer" check "$base" minimal &&
+  "$installer" check "$base" observable &&
+  "$installer" check "$base" research &&
+  user_temp=$(getconf DARWIN_USER_TEMP_DIR) &&
+  temp_dir=$(cd "$user_temp" && pwd -P) &&
+  RESUT_RUNTIME_ROOT=$(mktemp -d "$temp_dir/de.brampf.resut.engine.XXXXXX") &&
+  export RESUT_RUNTIME_ROOT &&
+  mkdir -p "$RESUT_INSTALL_ROOT" &&
+  mkdir "$RESUT_DATA_ROOT" &&
+  printf '%s\n' "$RESUT_RUNTIME_ROOT" > "$RESUT_INSTALL_ROOT/runtime-root"
+} || failed 'Offer checks or managed directory setup (use a fresh install root)'
 ```
 
 `verify` authenticates and checks the selected archive without extraction.
@@ -142,17 +169,19 @@ models/flux2-klein-4b/e7b7dc27f91deacad38e78976d1f2b499d76a294/
   converted/vae/diffusion_pytorch_model.safetensors
 ```
 
-Enter the **store root containing `models/`**. Keep the store available at
+Set the **store root containing `models/`**. Keep the store available at
 the same physical path throughout the journey.
 
 ```sh
-model=black-forest-labs/FLUX.2-klein-4B
-revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
-printf 'Path to the separately supplied BF16 store: '
-IFS= read -r supplied_store
-RESUT_MODEL_STORE_ROOT=$(cd "$supplied_store" && pwd -P)
-export RESUT_MODEL_STORE_ROOT
-test -f "$RESUT_MODEL_STORE_ROOT/models/flux2-klein-4b/$revision/converted/manifest.json"
+{
+  supplied_store='REPLACE_WITH_BF16_STORE_PATH'
+  test "$supplied_store" != 'REPLACE_WITH_BF16_STORE_PATH' &&
+  test -f "$RESUT_INSTALL_ROOT/runtime-root" &&
+  store_path=$(cd "$supplied_store" && pwd -P) &&
+  test -f "$store_path/models/flux2-klein-4b/$revision/converted/manifest.json" &&
+  printf '%s\n' "$store_path" > "$RESUT_INSTALL_ROOT/model-store-root" &&
+  export RESUT_MODEL_STORE_ROOT="$store_path"
+} || failed 'Klein store setup (check the path to the store containing models/)'
 ```
 
 If you receive the **original bundle** instead, use the following exact
@@ -183,23 +212,26 @@ vae/diffusion_pytorch_model.safetensors
 ```
 
 For originals, use this block instead of the preconverted store block.
-Set the model and revision here, install with the empty store, then
+Install with the empty store, then
 import and convert with the daemon stopped. Allow about 28 GiB when the
 originals require a full copy plus the BF16 conversion. Continue at the
 model verification command in the next section.
 
 ```sh
-model=black-forest-labs/FLUX.2-klein-4B
-revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
-printf 'Path to the pinned original snapshot: '
-IFS= read -r snapshot
-snapshot=$(cd "$snapshot" && pwd -P)
-export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT"
-"$installer" install "$base" standard
-"$resut_cli" stop --json
-"$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" --json
-"$resut_cli" model convert "$model" --revision "$revision" --json
-"$resut_cli" start --json
+{
+  snapshot='REPLACE_WITH_PINNED_SNAPSHOT_PATH'
+  test "$snapshot" != 'REPLACE_WITH_PINNED_SNAPSHOT_PATH' &&
+  test -f "$RESUT_INSTALL_ROOT/runtime-root" &&
+  snapshot=$(cd "$snapshot" && pwd -P) &&
+  test -f "$snapshot/model_index.json" &&
+  printf '%s\n' "$RESUT_DATA_ROOT" > "$RESUT_INSTALL_ROOT/model-store-root" &&
+  export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT" &&
+  "$installer" install "$base" standard &&
+  "$resut_cli" stop --json &&
+  "$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" --json &&
+  "$resut_cli" model convert "$model" --revision "$revision" --json &&
+  "$resut_cli" start --json
+} || failed 'Klein snapshot setup, install, import or conversion'
 ```
 
 ### Activate and generate a PNG
@@ -207,7 +239,9 @@ export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT"
 For the preconverted store, install and activate Standard.
 
 ```sh
-"$installer" install "$base" standard
+test -n "${RESUT_MODEL_STORE_ROOT:-}" &&
+"$installer" install "$base" standard ||
+failed 'Standard activation (configure the model store first)'
 ```
 
 Verify the model store and check that the daemon is ready. The model
@@ -217,9 +251,10 @@ Inspect with `--rehash` to verify the stored files even if a cached
 verification receipt exists. A load also verifies the model assets.
 
 ```sh
-"$resut_cli" model inspect "$model" --revision "$revision" --store-root "$RESUT_MODEL_STORE_ROOT" --rehash --json
-"$resut_cli" maintenance health --json
-"$resut_cli" capabilities --json
+"$resut_cli" model inspect "$model" --revision "$revision" --store-root "$RESUT_MODEL_STORE_ROOT" --rehash --json &&
+"$resut_cli" maintenance health --json &&
+"$resut_cli" capabilities --json ||
+failed 'Model verification or daemon health'
 ```
 
 Generate with this fixed-seed 256 × 256 BF16
@@ -228,7 +263,9 @@ job ID, image dimensions, byte length and SHA-256. Export the PNG from
 the daemon to an existing, owned physical directory.
 
 ```sh
-cat > "$RESUT_DATA_ROOT/pear.json" <<'JSON'
+{
+  test -n "${RESUT_DATA_ROOT:-}" &&
+  cat > "$RESUT_DATA_ROOT/pear.json" <<'JSON'
 {
   "request_revision": 1,
   "task": "text_to_image",
@@ -242,14 +279,18 @@ cat > "$RESUT_DATA_ROOT/pear.json" <<'JSON'
   "parameters": {"steps": 4, "guidance": 1, "scheduler": "flux2_euler", "precision": "bf16"}
 }
 JSON
-"$resut_cli" generate --request "$RESUT_DATA_ROOT/pear.json" --json > "$RESUT_DATA_ROOT/pear-result.json"
-artifact_id=$(plutil -extract outcome.outputs.0.id raw -o - "$RESUT_DATA_ROOT/pear-result.json")
-exports="$RESUT_INSTALL_ROOT/exports"
-mkdir -p "$exports"
-"$resut_cli" artifact export "$artifact_id" --directory "$exports" --json
-test -s "$exports/$artifact_id.png"
-shasum -a 256 "$exports/$artifact_id.png"
-printf 'PNG saved at %s\n' "$exports/$artifact_id.png"
+} || failed 'Writing the pear request'
+```
+
+```sh
+"$resut_cli" generate --request "$RESUT_DATA_ROOT/pear.json" --json > "$RESUT_DATA_ROOT/pear-result.json" &&
+artifact_id=$(pear_artifact_id) &&
+mkdir -p "$exports" &&
+"$resut_cli" artifact export "$artifact_id" --directory "$exports" --json &&
+check_pear_export &&
+shasum -a 256 "$exports/$artifact_id.png" &&
+printf 'PNG saved at %s\n' "$exports/$artifact_id.png" ||
+failed 'Pear generation or PNG export'
 ```
 
 ### Upgrade, roll back and recover
@@ -264,13 +305,13 @@ interface revisions. The checkpoint advances only after the new version
 is healthy.
 
 ```sh
-"$installer" install "$upgrade" standard
-"$resut_cli" --version --json
-"$resut_cli" maintenance health --json
-"$installer" rollback 0.1.0
-"$resut_cli" --version --json
-"$resut_cli" maintenance health --json
-test -s "$exports/$artifact_id.png"
+"$installer" install "$upgrade" standard &&
+"$resut_cli" --version --json &&
+"$resut_cli" maintenance health --json &&
+"$installer" rollback 0.1.0 &&
+"$resut_cli" --version --json &&
+"$resut_cli" maintenance health --json ||
+failed 'Upgrade or rollback'
 ```
 
 Rollback reauthenticates the retained archive and compares the installed
@@ -287,27 +328,33 @@ version, or an inactive endpoint after a failed first install. The
 checkpoint is preserved if it already advanced.
 
 If the shell also closed, reopen the clean shell and repeat the kit
-checksum and trust setup. Restore the existing roots with the following
-commands, then configure the same model store path as before.
+checksum and trust setup. That block restores the model and revision,
+both offers and the functions used below. Restore the existing paths with
+the following commands. The model store path comes from the saved copy.
+The PNG check reads the artifact ID from the saved generation result.
 
 ```sh
-home_dir=$(cd "$HOME" && pwd -P)
-export RESUT_INSTALL_ROOT="$home_dir/Library/Application Support/de.brampf.resut.engine.g9c"
-export RESUT_DATA_ROOT="$RESUT_INSTALL_ROOT/data"
-RESUT_RUNTIME_ROOT=$(cat "$RESUT_INSTALL_ROOT/runtime-root")
-export RESUT_RUNTIME_ROOT
-export RESUT_MODEL_STORE_ROOT="$RESUT_DATA_ROOT"
-resut_cli="$RESUT_INSTALL_ROOT/current/bin/resut"
+{
+  test -n "${installer:-}" &&
+  managed_paths &&
+  RESUT_RUNTIME_ROOT=$(cat "$RESUT_INSTALL_ROOT/runtime-root") &&
+  RESUT_MODEL_STORE_ROOT=$(cat "$RESUT_INSTALL_ROOT/model-store-root") &&
+  test -d "$RESUT_RUNTIME_ROOT" && test -d "$RESUT_MODEL_STORE_ROOT" &&
+  export RESUT_RUNTIME_ROOT RESUT_MODEL_STORE_ROOT
+} || failed 'Restoring the managed environment'
 ```
 
 ```sh
-if test -f "$RESUT_INSTALL_ROOT/activation/transaction.json"; then
-  "$installer" recover
-fi
-if test -L "$RESUT_INSTALL_ROOT/current"; then
-  "$resut_cli" --version --json
-  "$resut_cli" maintenance health --json
-fi
+{
+  test -n "${RESUT_RUNTIME_ROOT:-}" &&
+  if test -f "$RESUT_INSTALL_ROOT/activation/transaction.json"; then
+    "$installer" recover
+  fi &&
+  if test -L "$RESUT_INSTALL_ROOT/current"; then
+    "$resut_cli" --version --json &&
+    "$resut_cli" maintenance health --json
+  fi
+} || failed 'Activation recovery or daemon health'
 ```
 
 ### Uninstall
@@ -319,12 +366,18 @@ model assets, job records, exported PNGs and settings. Remove any launcher
 or PATH entry you added for this managed CLI.
 
 ```sh
-"$installer" uninstall 0.1.0 0.1.1
-test ! -L "$RESUT_INSTALL_ROOT/current"
-test ! -e "$RESUT_INSTALL_ROOT/versions/0.1.0/standard"
-test ! -e "$RESUT_INSTALL_ROOT/versions/0.1.1/standard"
-test -f "$RESUT_INSTALL_ROOT/release-policy.json"
-test -s "$exports/$artifact_id.png"
+"$installer" uninstall 0.1.0 0.1.1 &&
+test ! -L "$RESUT_INSTALL_ROOT/current" &&
+test ! -e "$RESUT_INSTALL_ROOT/versions/0.1.0/standard" &&
+test ! -e "$RESUT_INSTALL_ROOT/versions/0.1.1/standard" &&
+test -f "$RESUT_INSTALL_ROOT/release-policy.json" ||
+failed 'Uninstall or checkpoint check'
+```
+
+Check that the exported PNG survived the upgrade, rollback and uninstall.
+
+```sh
+check_pear_export || failed 'Checking the retained PNG'
 ```
 
 ## Supported models and CLI examples
@@ -347,11 +400,17 @@ With an active installation and the environment above, try these
 commands after the first generation, before uninstalling.
 
 ```sh
-"$resut_cli" --version --json
-"$resut_cli" status --json
-"$resut_cli" job list --json
-"$resut_cli" artifact inspect "$artifact_id" --json
-"$resut_cli" model list --json
+"$resut_cli" --version --json &&
+"$resut_cli" status --json &&
+"$resut_cli" job list --json &&
+"$resut_cli" model list --json ||
+failed 'CLI inspection'
+```
+
+```sh
+artifact_id=$(pear_artifact_id) &&
+"$resut_cli" artifact inspect "$artifact_id" --json ||
+failed 'Artifact inspection'
 ```
 
 Use `generate --detach` for the job ID and `job status ID`, `job wait ID`

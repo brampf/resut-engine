@@ -349,10 +349,11 @@ class Installer
                 'rollback requires a retained release at or below the checkpoint')
         activate(old, previous, target, installed, policy(variant))
       else
+        matches(File.file?(@policy), 'no accepted release policy; uninstall requires an accepted installation')
+        variant = read_json(@policy).fetch('variant')
         activate(old, previous, nil, nil, nil) if old
         # Remove only verified version directories for this managed variant.
         Array(version).each do |item|
-          variant = read_json(@policy).fetch('variant')
           target = "versions/#{item}/#{variant}"
           receipt(target)
           FileUtils.remove_entry_secure(absolute(target))
