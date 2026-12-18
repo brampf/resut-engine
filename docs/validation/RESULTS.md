@@ -831,7 +831,7 @@ and Rust 1.99.1. GPU commands ran under `lockf -n -k "$RESUT_GPU_LOCK"`.
 | --- | --- | --- |
 | Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` with defaults and with `--no-default-features`, and `cargo test --locked --workspace` | Passed. The workspace ran 53 tests, including 6 MCP tests and the existing schema conformance checks. No published Rust contract or schema changed. |
 | Pure, stdio | Launch and negotiate, list five read-only tools, check both bundle revisions and unknown versions, reject malformed fixtures, traversal, symlink and hard-link escapes and arbitrary arguments | Passed. Long pages continued without dropping entries. Missing remained unavailable with null value and measured zero remained numeric. A concurrent writer replaced terminal job snapshots while the reader verified complete metric sets. |
-| Reference GPU | All five [README opt-in commands](../../README.md#development-checks) | Passed, including synthetic Metal, both G3a acceptance suites, Z-Image library checks, TF32-off FP32 replay and all five release daemon tests. The 573 G3a rows, including 555 gated values, matched the accepted G8a/G7b ledger byte for byte. Both models' serving PNG digests matched G7b. |
+| Reference GPU | All five [README opt-in commands](engine-development.md#development-checks) | Passed, including synthetic Metal, both G3a acceptance suites, Z-Image library checks, TF32-off FP32 replay and all five release daemon tests. The 573 G3a rows, including 555 gated values, matched the accepted G8a/G7b ledger byte for byte. Both models' serving PNG digests matched G7b. |
 | Reference GPU, OBS-002 | Minimal and Observable generation without MCP and process kill during a job | The Minimal binary pair ran from a directory without `resut-mcp`. The no-MCP Observable controls passed. Job `job-0418daf9902a932cea807a4a0eaa3386` was observed running before MCP received SIGKILL and completed with the expected PNG. |
 | Daemon stopped, MCP-001/005 | Read Engine and independent Benchmark evidence over stdio | An MCP client listed the five read tools, inspected the completed kill-test job, listed all 84 external trial manifests, read a measurement from one trial in each root and verified that trial's output SHA-256. |
 
@@ -2182,7 +2182,7 @@ configuration pointed to all five extracted source directories under the
 native input lock's SHA-256-addressed path. The committed Metal wrapper
 produced a Metal library with the same SHA-256 recorded above. The proof
 ran on the same reference Mac and used only the
-[README setup and test commands](../../README.md#development-checks).
+[README setup and test commands](engine-development.md#development-checks).
 
 | Tier | Fresh-target check | Result |
 | --- | --- | --- |

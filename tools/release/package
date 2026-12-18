@@ -7,6 +7,7 @@ require 'open3'
 require 'shellwords'
 require 'tmpdir'
 require 'zlib'
+require_relative 'notices'
 
 VARIANTS = {'minimal' => [], 'standard' => %w[telemetry],
             'observable' => %w[telemetry profiling], 'research' => %w[telemetry profiling diagnostics]}.freeze
@@ -43,49 +44,6 @@ def check_binary(path)
   unless minimum && Gem::Version.new(minimum) <= Gem::Version.new(MINIMUM_OS)
     abort 'binary deployment target exceeds the manifest minimum OS'
   end
-end
-
-def notices(payload, selection, native)
-  packages = JSON.parse(capture('cargo', 'metadata', '--locked', '--offline',
-    '--filter-platform', TARGET, '--format-version', '1')).fetch('packages')
-  tree = capture('cargo', 'tree', '--locked', '--offline', '--target', TARGET,
-    '-e', 'normal,build', '--prefix', 'none', *selection)
-  included = tree.lines.map { |line| line.split.take(2).join(' ') }.uniq
-  rows = packages.select do |item|
-    item['source'] && included.include?("#{item.fetch('name')} v#{item.fetch('version')}")
-  end.sort_by { |item| [item.fetch('name'), item.fetch('version')] }.map do |item|
-    identifier = "#{item.fetch('name')}-#{item.fetch('version')}"
-    base = File.dirname(item.fetch('manifest_path'))
-    paths = Dir.glob(File.join(base, '{LICENSE,LICENCE,COPYING,NOTICE,COPYRIGHT}*'), File::FNM_CASEFOLD)
-    paths << File.join(base, item['license_file']) if item['license_file']
-    if identifier.start_with?('mlx-sys-')
-      # The crate vendors the pinned MLX C wrapper.
-      paths.concat(Dir.glob(File.join(base, 'src', '**', '{LICENSE,NOTICE}*')))
-    end
-    license = item['license'] || item['license_file']
-    abort "missing license declaration for #{identifier}" unless license
-    paths.uniq.sort.each do |path|
-      install(path, File.join(payload, 'licenses', identifier, path.delete_prefix("#{base}/"))) if File.file?(path)
-    end
-    "| #{identifier} | #{license} |"
-  end
-  {'mlx' => ['MIT', 'LICENSE'], 'fmt' => ['MIT', 'LICENSE'],
-   'json' => ['MIT', 'LICENSE.MIT'], 'gguflib' => ['MIT', 'LICENSE'],
-   'metal_cpp' => ['Apache-2.0', 'LICENSE.txt']}.each do |name, (license, file)|
-    install(File.join(native, name, file), File.join(payload, 'licenses', name, file))
-    rows << "| #{name} (native input lock) | #{license} |"
-  end
-  File.write(File.join(payload, 'THIRD_PARTY_NOTICES.md'), <<~TEXT)
-    # Third-party notices
-
-    Native dynamic system libraries are provided by macOS. This package includes
-    the Engine's MIT license and the license files supplied by the Rust and native
-    build inputs listed below. No model weights are distributed.
-
-    | Component | Declared license |
-    | --- | --- |
-    #{rows.join("\n")}
-  TEXT
 end
 
 def archive_tree(tree, archive, listing)

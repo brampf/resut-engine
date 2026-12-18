@@ -8,11 +8,15 @@ fn output(program: &str, args: &[&str]) -> String {
 }
 
 fn main() {
-    // Metadata also changes when tracked source or an untracked input changes.
+    // Resolve Git's files for both ordinary checkouts and linked worktrees.
+    for name in ["HEAD", "refs", "index", "packed-refs"] {
+        let path = output(
+            "git",
+            &["rev-parse", "--path-format=absolute", "--git-path", name],
+        );
+        println!("cargo:rerun-if-changed={path}");
+    }
     for path in [
-        "../../.git/HEAD",
-        "../../.git/refs",
-        "../../.git/index",
         "../../Cargo.lock",
         "../contracts",
         "../flux",

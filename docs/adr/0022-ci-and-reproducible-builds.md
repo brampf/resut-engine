@@ -33,7 +33,7 @@ after `cargo build --locked -p resut-release` to reproduce the check.
 
 ## Native build and archive
 
-Use the [checked-in native setup](../../README.md#development-checks) from
+Use the [checked-in native setup](../validation/engine-development.md#development-checks) from
 ADR 0005 and the pinned Rust version, Cargo lockfile and hash-verified native
 input lock. On the runner, download Xcode's Metal component if preflight
 cannot launch the compiler. Preflight invokes the same wrapper used by
