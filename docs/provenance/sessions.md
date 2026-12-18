@@ -1302,3 +1302,23 @@ on each line.
   for inspection and no MLX implementation source was exposed.
 - **Handoff** See [G9a validation](../validation/G9a-ci-reproducible.md) and
   the candidate recorded in PLAN for observed checks and package hashes.
+
+## G9b implementation session, 2026-12-18
+
+- **Session ID** `g9b-implementation-2026-12-18`. Codex IMPLEMENTATION on
+  `m/g9b-physical` from `c2377f1`. The user authorized unsandboxed
+  reference-Mac qualification under `lockf -k "$RESUT_GPU_LOCK"`.
+- **Inputs** User assignment and AGENTS.md, Engine PLAN, README,
+  requirements AT-17, NFR-004, NFR-009 and RUN-004/005, ADRs 0012, 0015,
+  0017, 0019, 0020 and 0022, G5c/G6c/G7/G8 validation, two tracked pear
+  requests, Engine source and tests, native setup and measurement tools,
+  and the verified BF16 store. Other retained store roots were checked for
+  availability. The native input lock SHA-256 is
+  `dcd5865c2a0b3e7b87e402ed62f93cb6db222168ac3b86d87a4646a0a570aa06`.
+- **Boundary** GPU serving and the read-only post-stop model verification
+  held the shared lock. Runtime and job data were isolated under `build/`.
+  No model downloads, Hugging Face cache reads, other worktree or client
+  repository reads, research corpus access or third-party source inspection.
+- **Handoff** Frozen budgets in `773eaa6`. The
+  [qualification stop record](../validation/G9b-physical.md) binds the
+  build pairs, run ledger, test harness and verification receipts by digest.
