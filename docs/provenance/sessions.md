@@ -1677,3 +1677,45 @@ febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb  docs/specs/flu
 0a8ebdf4defe116529797ca7bd70c554de4950c6b3efbad58068e64d0943111a  docs/validation/N2-model-registry.md
 a0453b446080cdae330fae979b1ac6a3ef76fd1a4b677a621b69fa8e94dba8e3  PLAN.md
 ```
+
+## N3 · FLUX 3 Image Klein store and CPU inputs · 2026-12-19
+
+- **Session** `n3-flux3-store-2026-12-19`, Codex implementer and tester on
+  `m/n3-flux3-store` from `84268e50bb9be84625d7e84ddc736b315b3ca389`.
+  Claude owns independent review and the full conversion.
+- **Inputs** User assignment, AGENTS, PLAN, README build instructions,
+  requirements MOD-001–007, GOV, RUN-007 and NFR-002, ADRs 0009, 0012,
+  0013, 0016, 0019, 0022 and 0025, N1 license inventory and input notes,
+  N2 validation, prior session records, G5a/G6a validation, development
+  and schema guides, N1 frozen profile and the handoffs below. Inspected
+  Engine manifests, native and CI setup, contracts, store, CLI, adapter
+  wiring, existing model inputs and tests. The build used locked dependencies
+  and prepared native inputs. The ordinary suite read repository fixtures.
+- **Boundary** Read snapshot and blob link metadata, file lengths, five
+  Safetensors headers and the 21 small files for
+  `black-forest-labs/flux-3-image-klein@3b767ff9b5261d71645e2ec49d87d298d955238d`.
+  Checked the tokenizer through its Rust interface. Derived and tested the
+  host draw using standard MT19937 and Box–Muller arithmetic against the
+  supplied samples and digests. No research corpus, oracle or third-party
+  inference source, credentials, weight payloads, GPU execution or model
+  runs. No accidental exposure observed.
+- **Handoff** [N3 review record](../validation/N3-flux3-store.md).
+  The uncommitted implementation patch combines `git diff --binary HEAD --
+  Cargo.lock Cargo.toml crates` with Git new-file diffs for untracked
+  crate files in path order. SHA-256 values exclude this register.
+
+```text
+4124d300a91743b583af692548caaf3b15b6a2d8ed2d45d88516afab9d381930  docs/specs/flux3-image-klein-assets.json
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+5f4f1dd78e39aa411239ec8405e11bd365487b12a66751f4f5b7e7e876f1b177  tests/fixtures/reference/flux3-image-klein-boat-noise.bin
+78da191278ff446d6a5a6ba522245c1aaaea827b96fa4e6d471eea3b2ade6ba0  tests/fixtures/reference/flux3-image-klein-inputs.json
+5a0b13cbb768198229377a4ea0bb3901700aa3939073f28db3ba62d1191931e9  tests/fixtures/reference/flux3-image-klein-pear-noise.bin
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+227bc04c05afe7c95fe893d8012d40e1ee821084d2c140b29b484fcaa5b0da74  docs/validation/N2-model-registry.md
+00804fb8199fd474167e5e8dfe5244a6b072533a7c48805b4a1d3c188ce9c172  crates/model-store/src/flux3-assets.json
+33028759c87836546e79d70bbaea4fa8bed9e6e74e5ffd0cc063589f1a5ec922  build/n3/implementation.patch
+9e11df7cbde2c1a90c757a0a4cb8f1f1223a5b2d1ae7452f86db82b46a45a25c  docs/adr/0026-flux3-local-store.md
+68f16356b3f65526d8c828a1b86bb0c1d5c32a7f72c2ec28a2cd8e809c525a5f  docs/validation/N3-flux3-store.md
+d4a0a6e884776475bd3b334ce497fdf6ed289ee6b403ff152ec82fcef88ca2e8  PLAN.md
+```

@@ -9,7 +9,12 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N3 FLUX 3 Image Klein store — in-progress** on `m/n3-flux3-store`.
+**N3 FLUX 3 Image Klein store and CPU inputs — review** on `m/n3-flux3-store`.
+Uncommitted candidate on `84268e5`, implementation patch `33028759c878`.
+Formatting, Clippy, 91 CPU tests, the authorized header and tokenizer
+checks, unchanged schemas and four builds passed. Claude reviews and runs
+the [full offline conversion and rehash](docs/validation/N3-flux3-store.md#coordinator-conversion).
+No GPU or inference run. Registration waits for the N4 adapter.
 
 **N2 model registry — done.** Candidate `a818632` on `m/n2-model-registry`.
 [Review and GPU regression](docs/validation/N2-model-registry.md#independent-review)
