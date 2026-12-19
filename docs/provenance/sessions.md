@@ -1558,6 +1558,9 @@ on each line.
   `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
   P2 report
   `516a3bd107f6ba776c6aa0c2f0916d2f2601e48e5115039fbc01d71da5af47d9`.
-- **Handoff.** Decoder `3ddf077`, test path correction `4a4cd03`. GPU acceptance
-  blocked by the safety stop. [Validation record](../validation/P3-decoder-peak.md)
-  SHA-256 `c4c74fe34d62a25dc2dcc22aa3b17fdba312cb7c410e2d50c696c757283c53a0`.
+- **Follow-up.** Same session, using the review finding, prior host
+  samples, Engine allocator setup and the pinned MLX Metal allocator.
+  Test-only change `67c549d` follows decoder `3ddf077` and test path fix
+  `4a4cd03`. Preflight blocked GPU reruns. No exposure incident.
+- **Handoff.** [Validation record](../validation/P3-decoder-peak.md)
+  SHA-256 `9b832e6f3fb089a562b1dc1347fe1ddda6ee92dbc8c20e7ae8ed17ea888418c9`.
