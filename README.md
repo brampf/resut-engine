@@ -371,8 +371,8 @@ first run and met it on retry. [P4 measurements](docs/validation/P4-qhd.md).
 
 **Z-Image quality drops at QHD.** In all five reviewed prompts, detail broke
 down towards the right edge in landscape or the bottom in portrait. The
-cause is unknown. Prefer Klein at QHD, or use Z-Image at 1920×1088, where
-the review did not show this. [Image review](docs/validation/P4-qhd.md#independent-review).
+original Diffusers implementation shows the same defects. Prefer Klein at QHD, or use Z-Image at 1920×1088, where
+the review did not show this. [Image review](docs/validation/P4-qhd.md#independent-review) · [Reference comparison](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
 
 Earlier 2048² runs used explicit larger budgets. P4 did not retest
 2048² or qualify other new shapes, hardware or packed modes.

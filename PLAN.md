@@ -19,7 +19,8 @@ two-model acceptance passed. Claude's review of the code, images and
 [measurements](docs/validation/P4-qhd.md) found no blocking code defect.
 The user chose QHD for both models with Z-Image's
 [edge deterioration](docs/validation/P4-qhd.md#independent-review)
-documented. Its cause is open.
+documented. R4 found the same defects in the
+[original implementation](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
 
 **P3 shared decoder peak — done, goal unmet.** The physical footprint goal was
 not reached. No schedule saved 1 GiB over `f35aa62` on both models. Its

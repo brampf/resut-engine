@@ -1587,5 +1587,17 @@ on each line.
   `a6e6c77844c39166b5e7bf77911d5a3fd7ea7b1690c71b22791e5414cb853ca7`.
 - **Handoff.** Candidate `a89106a`.
   [Validation record](../validation/P4-qhd.md) SHA-256
-  `b6fda42d96655dbbb8562c10edcaf0ff7920bdeb924996f1ae81004469f75999`,
+  `a6c0287502eb36a893ca1455923603bad1f45c0ebbedf103b252e7dca58a1d5c`,
   including Claude's independent review and the user's QHD decision.
+
+## R4 Z-Image QHD reference · 2026-12-19
+
+- **Role and inputs.** Codex research session, black-box Diffusers runs.
+  Z-Image specification, reference runner, P4 record, requests and PNGs,
+  G3 reference material and the pinned original snapshot. The assignment
+  excluded Engine product source, and the session reported reading none.
+  Unsandboxed for Metal. No repository changes by the session.
+- **Handoff.** Local report SHA-256
+  `4f8c7d93c9a941b4b6fe5848ebc5d8772cd20510e27b5c50924a279285183bac`.
+  Claude reviewed it and wrote the summary in the
+  [validation record](../validation/P4-qhd.md#reference-comparison-at-qhd).

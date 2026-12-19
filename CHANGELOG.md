@@ -10,7 +10,8 @@ First source release. Build it from a Git clone of the tag; there are no binarie
   Mac at the default budget. The decoder releases large temporaries earlier.
   [P4 results and timing caveat](docs/validation/P4-qhd.md).
 - Known limitation: Z-Image images deteriorate towards the right or bottom
-  edge at QHD. [Image review](docs/validation/P4-qhd.md#independent-review).
+  edge at QHD, as they do in the original implementation.
+  [Reference comparison](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
 - Side limits now reach 2560 with a 4,194,304-pixel area cap. Capabilities
   report optional `max_image_area`. Refresh strict revision 1 capabilities
   and server-hello schema copies before connecting to the new daemon.

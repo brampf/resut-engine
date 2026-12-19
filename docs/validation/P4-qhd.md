@@ -219,12 +219,41 @@ Claude reviewed all five prompts per model at both sizes on 19 December 2026.
   has a smudge at the lower right. The 1920×1088 and 1088×1920 images do
   not show this pattern.
 
-The cause is unknown. The model may be outside its usual size range, but
-no reference implementation was run at QHD, so an Engine error at this
-size is not excluded. The evidence is one seed per prompt.
+The [reference comparison](#reference-comparison-at-qhd) found the same
+defects in the original implementation. The evidence is one seed per prompt.
 
 The user decided on 19 December 2026 to offer QHD for both models with
 this limitation documented.
+
+### Reference comparison at QHD
+
+Research run R4 on 19 December 2026 generated the same images with
+Diffusers 0.43.0 and PyTorch 2.15.0 on MPS, from the original BF16-cast
+weights with the same prompts, nine-step schedule and seeded noise. Each
+PNG was compared with the retained Engine PNG at full size. MAE is in
+0–255 channel levels.
+
+| Image | PSNR (dB) | MAE |
+|---|---:|---:|
+| Valley, 1920×1088 (control) | 34.50 | 2.13 |
+| Valley, 2560×1440 | 36.12 | 2.01 |
+| Pear, 2560×1440 | 42.97 | 1.05 |
+| Bench, 2560×1440 | 25.18 | 5.74 |
+| Fisherman, 1440×2560 | 23.01 | 7.82 |
+| Coffee, 2560×1440 | 20.55 | 11.93 |
+
+**The edge deterioration is a model limitation at this operating point.**
+The reference shows the same grid and malformed buildings in the valley,
+the same object at the bottom of the portrait and the same smudge by the
+pear. Its bench also has malformed tools on the right, with different
+shapes. The coffee scenes differ in pedestrians and small signs but share
+the odd window on the right. Across all pairs, the difference between the
+implementations does not consistently grow towards the far edge. Only the
+bench shows such a trend.
+
+This covers one seed and one machine. It does not identify the mechanism
+inside the model or exclude unrelated Engine defects. Claude recomputed
+the table from the PNGs and reviewed the pairs.
 
 ## Interface and test changes
 
