@@ -9,7 +9,8 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P4 QHD — needs-user (merge approval).** Candidate `a89106a` includes decoder `bdbcfc1`.
+**P4 QHD — done.** The user approved the local merge into
+`release/0.1.0` on 2026-12-19. Candidate `a89106a` includes decoder `bdbcfc1`.
 Both BF16 models ran 2560×1440 and 1440×2560 at the reference Mac's
 default budget. Klein met the timing and footprint criteria. Z-Image
 missed the initial warm timing limit and met it on retry.
@@ -20,9 +21,9 @@ The user chose QHD for both models with Z-Image's
 [edge deterioration](docs/validation/P4-qhd.md#independent-review)
 documented. Its cause is open.
 
-**P3 shared decoder peak — blocked.** The physical footprint goal is
-unmet. No schedule saved 1 GiB over `f35aa62` on both models. Merge of
-`67c549d` remains on hold. [Experiment](docs/validation/P3-decoder-peak.md#physical-footprint-experiment).
+**P3 shared decoder peak — done, goal unmet.** The physical footprint goal was
+not reached. No schedule saved 1 GiB over `f35aa62` on both models. Its
+commits through `67c549d` merged with P4, which builds on them for QHD. [Experiment](docs/validation/P3-decoder-peak.md#physical-footprint-experiment).
 
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
