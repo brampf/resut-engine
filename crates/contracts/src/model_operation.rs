@@ -19,6 +19,7 @@ pub struct DownloadPlan {
     pub original_bytes_needed: u64,
     pub conversion_bytes_needed: u64,
     pub free_bytes: u64,
+    /// Estimated peak additional disk space for transfer, import and conversion, accounting for expected same-volume clones.
     pub required_free_bytes: u64,
 }
 

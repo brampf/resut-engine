@@ -1,5 +1,5 @@
 //! Offline store and converter for pinned model bundles.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod affine;
 mod catalog;
@@ -9,6 +9,7 @@ mod progress;
 mod safetensors;
 mod store;
 mod verification;
+mod volume;
 
 use std::path::{Path, PathBuf};
 

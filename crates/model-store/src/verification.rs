@@ -49,6 +49,26 @@ pub(crate) fn record(file: &mut File, fingerprint: &[u8; 32]) {
         .and_then(|()| file.write_all(fingerprint));
 }
 
+pub(crate) fn hash_stable<T>(
+    before: [u8; 32],
+    mut snapshot: impl FnMut(bool) -> Result<(T, [u8; 32])>,
+) -> Result<(T, [u8; 32])> {
+    let first = snapshot(true)?;
+    if first.1 == before {
+        return Ok(first);
+    }
+    // APFS can update a file's ctime after a clone sibling is deleted.
+    let (_, fresh) = snapshot(false)?;
+    let second = snapshot(true)?;
+    if second.1 != fresh {
+        return Err(Failure::integrity(
+            "manifest.json",
+            "store changed during verification",
+        ));
+    }
+    Ok(second)
+}
+
 pub(crate) fn fingerprint(
     entry: &Directory,
     catalog: &Catalog,
@@ -106,4 +126,34 @@ pub(crate) fn fingerprint(
         }
     }
     Ok(hash.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_with_a_fresh_fingerprint_and_refuses_a_second_change() {
+        for last in [3, 4] {
+            let mut snapshots = [(true, 2), (false, 3), (true, last)].into_iter();
+            let result = hash_stable([1; 32], |rehash| {
+                let (expected, fingerprint) = snapshots.next().unwrap();
+                assert_eq!(rehash, expected);
+                Ok((fingerprint, [fingerprint; 32]))
+            });
+            assert!(snapshots.next().is_none());
+            if last == 3 {
+                assert_eq!(result.unwrap(), (3, [3; 32]));
+            } else {
+                let error = result.unwrap_err().structured();
+                assert_eq!(error.code, resut_contracts::ErrorCode::IntegrityFailed);
+                assert!(
+                    error
+                        .message
+                        .as_str()
+                        .contains("store changed during verification")
+                );
+            }
+        }
+    }
 }

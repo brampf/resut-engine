@@ -43,6 +43,7 @@
       }
     },
     "required_free_bytes": {
+      "description": "Estimated peak additional disk space for transfer, import and conversion, accounting for expected same-volume clones.",
       "type": "integer",
       "format": "uint64",
       "minimum": 0

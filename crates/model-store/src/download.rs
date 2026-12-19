@@ -16,6 +16,7 @@ use crate::{
     files::{Deadline, Directory, Source},
     progress::{self, Phase},
     safetensors, store,
+    volume::Volume,
 };
 
 pub struct Acquisition {
@@ -132,6 +133,10 @@ impl Acquisition {
             .transpose()?
             .flatten();
         let entry = store::open_entry(models.as_ref(), bundle)?;
+        let volume = match root_dir {
+            Some(root) => root.volume()?,
+            None => store_volume(root)?,
+        };
         let mut plan = DownloadPlan {
             supported: true,
             model: ModelId::new(bundle.model.into()).unwrap(),
@@ -145,7 +150,7 @@ impl Acquisition {
             staged_bytes: 0,
             original_bytes_needed: 0,
             conversion_bytes_needed: 0,
-            free_bytes: free_bytes(root)?,
+            free_bytes: volume.free_bytes,
             required_free_bytes: 0,
         };
         for &precision in &self.precisions {
@@ -212,6 +217,8 @@ impl Acquisition {
             .filter(|_| needs_originals)
             .map(|hub| Source::cache(hub, bundle));
         let mut sources = Vec::new();
+        let mut copy_bytes = 0;
+        let mut staging_released = 0;
         for (index, asset) in catalog.assets.iter().enumerate() {
             progress::check()?;
             let mut file = PlannedFile {
@@ -246,6 +253,12 @@ impl Acquisition {
                     file.staged_bytes = if length < asset.bytes { length } else { 0 };
                     file.transfer_bytes = asset.bytes - file.staged_bytes;
                 }
+                if volume.copies_from(source.as_ref())? {
+                    copy_bytes += asset.bytes;
+                    if file.cache_bytes == 0 {
+                        staging_released += asset.bytes;
+                    }
+                }
                 sources.push(source);
                 plan.original_bytes_needed += asset.bytes;
             }
@@ -254,8 +267,12 @@ impl Acquisition {
             plan.staged_bytes += file.staged_bytes;
             plan.files.push(file);
         }
-        plan.required_free_bytes =
-            plan.original_bytes_needed + plan.transfer_bytes.max(plan.conversion_bytes_needed);
+        plan.required_free_bytes = required_free_bytes(
+            plan.transfer_bytes,
+            copy_bytes,
+            staging_released,
+            plan.conversion_bytes_needed,
+        );
         Ok((plan, sources))
     }
 }
@@ -372,18 +389,25 @@ fn cache_root() -> Option<PathBuf> {
         })
 }
 
-fn free_bytes(root: &Path) -> Result<u64> {
+fn store_volume(root: &Path) -> Result<Volume> {
     for parent in root.ancestors() {
         if parent == Path::new("/") {
-            let stat = rustix::fs::statvfs(parent)
-                .map_err(|error| Failure::io("check free disk space", error))?;
-            return Ok(stat.f_bavail.saturating_mul(stat.f_frsize));
+            let directory =
+                File::open(parent).map_err(|error| Failure::io("open filesystem root", error))?;
+            return Volume::read(&directory);
         }
         if let Some(directory) = Directory::absolute(parent, false)? {
-            return directory.free_bytes();
+            return directory.volume();
         }
     }
     unreachable!("an absolute store has a filesystem root")
+}
+
+fn required_free_bytes(transfer: u64, copy: u64, staging_released: u64, conversion: u64) -> u64 {
+    let import_peak = transfer + copy;
+    // Only copied staging blocks can be released before conversion. Cloned
+    // staging blocks are still used by the committed originals.
+    import_peak.max(import_peak - staging_released + conversion)
 }
 
 fn matching(input: &mut File, asset: &Asset) -> Result<bool> {
@@ -595,6 +619,15 @@ pub(crate) mod tests {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
+    #[test]
+    fn free_space_covers_the_import_and_conversion_peaks() {
+        assert_eq!(required_free_bytes(0, 0, 0, 128), 128); // same-volume cache
+        assert_eq!(required_free_bytes(16, 0, 0, 128), 144); // resumed, then cloned
+        assert_eq!(required_free_bytes(0, 32, 0, 128), 160); // cross-volume cache
+        assert_eq!(required_free_bytes(32, 32, 32, 16), 64); // copy peak
+        assert_eq!(required_free_bytes(32, 32, 32, 128), 160); // conversion peak
+    }
+
     pub(crate) fn assert_existing_precisions_need_no_originals(root: &Path, catalog: &Catalog) {
         let acquisition = Acquisition {
             catalog: Catalog {
@@ -668,6 +701,7 @@ pub(crate) mod tests {
         });
         let plan = acquisition.plan(&root).unwrap();
         assert_eq!((plan.staged_bytes, plan.transfer_bytes), (3, 3));
+        assert_eq!(plan.required_free_bytes, plan.conversion_bytes_needed + 3);
         assert!(!root.join("models").exists());
 
         let resume = r#"
@@ -744,6 +778,17 @@ exit 99
         let second = base.join("second-store");
         let plan = acquisition.plan(&second).unwrap();
         assert_eq!((plan.cache_bytes, plan.transfer_bytes), (6, 0));
+        let directory = Directory::absolute(&base, false).unwrap().unwrap();
+        let cached = File::open(&blob).unwrap();
+        let extra = match directory.clone_asset(&cached, "clone-probe") {
+            Ok(_) => 0,
+            Err(error) if crate::files::clone_unavailable(&error) => 6,
+            Err(error) => panic!("clone probe failed: {error}"),
+        };
+        assert_eq!(
+            plan.required_free_bytes,
+            plan.conversion_bytes_needed + extra
+        );
         acquisition
             .stage_with(&second, &base.join("no-curl"))
             .unwrap()

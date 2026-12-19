@@ -49,7 +49,7 @@
               "original_bytes_needed": 32,
               "conversion_bytes_needed": 128,
               "free_bytes": 1024,
-              "required_free_bytes": 160
+              "required_free_bytes": 144
             },
             "response": {
               "ipc_revision": 1,

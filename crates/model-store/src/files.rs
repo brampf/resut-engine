@@ -252,10 +252,8 @@ impl Directory {
         Ok(total)
     }
 
-    pub fn free_bytes(&self) -> Result<u64> {
-        let stat =
-            fs::fstatvfs(&self.0).map_err(|error| Failure::io("check free disk space", error))?;
-        Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+    pub fn volume(&self) -> Result<crate::volume::Volume> {
+        crate::volume::Volume::read(&self.0)
     }
 
     pub fn append(&self, name: &str) -> Result<File> {

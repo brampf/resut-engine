@@ -524,6 +524,30 @@ fn cross_volume_fallback_copies_verifies_and_seals() {
         0o400
     );
 
+    let mut source = File::open(fixture.source.join(SHARD)).unwrap();
+    let failure = publish(
+        &directory,
+        "pending",
+        "committed",
+        Deadline::start(),
+        |stage| {
+            stage_original(
+                stage,
+                "copied",
+                &mut source,
+                asset,
+                &fixture.catalog,
+                Deadline::start(),
+                |_, _, _| Err(rustix::io::Errno::NOTSUP.into()),
+            )?;
+            Err(Failure::io("write next original", rustix::io::Errno::NOSPC))
+        },
+    )
+    .unwrap_err();
+    assert_eq!(failure.structured().code, ErrorCode::ResourceRefused);
+    assert!(directory.private_child("pending").unwrap().is_none());
+    assert!(directory.private_child("committed").unwrap().is_none());
+
     let mut corrupted = wire(HEADER);
     *corrupted.last_mut().unwrap() ^= 1;
     fs::write(fixture.source.join(SHARD), corrupted).unwrap();

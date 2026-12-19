@@ -96,10 +96,15 @@ offline. It lists the license, pinned files, sizes and digests, and the planned
 transfer, cache reuse and staged bytes for each file and in total. Partial
 prefixes count provisionally toward staged bytes and the completed file must
 still pass SHA-256. `conversion_bytes_needed` estimates missing conversions
-with header and manifest allowance. `required_free_bytes` includes the
-temporary transfer and potential full-copy import. `free_bytes` is measured on
-the selected store volume. If all requested precisions are installed, the
-plan reports zero transfer, original and conversion bytes needed even after
+with header and manifest allowance. `required_free_bytes` estimates peak
+additional disk space across transfer, import and conversion. It charges an
+import copy for sources on another device or when the store volume lacks
+advertised clone support. Same-volume clones share blocks, so a transfer
+and its imported clone count once. If an unexpected copy fills the disk,
+import stops before publishing the originals. `original_bytes_needed`
+still reports the full logical size of missing originals. `free_bytes` is
+measured on the selected store volume. If all requested precisions are
+installed, the plan reports zero transfer, original and conversion bytes needed even after
 originals-only removal. Cache lookup uses `HF_HUB_CACHE`, then `HF_HOME/hub`,
 then `~/.cache/huggingface/hub`. A download checks the estimate before transfer.
 Its [JSON result](v1/model-download-result.schema.json) contains the preflight

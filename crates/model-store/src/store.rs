@@ -395,31 +395,28 @@ fn inspect_offline(
     deadline: Deadline,
     cache: Option<&Cache<'_>>,
 ) -> Result<(ModelSummary, ModelManifest)> {
-    if let Some(entry) = entry
-        && let Some(cache) = cache
-        && let Some(mut receipt) = cache.open(catalog.bundle.pipeline)
-    {
-        let current = inspect(Some(entry), catalog, expected.clone(), deadline, false)?;
-        let before = verification::fingerprint(entry, catalog, &current.1)?;
-        if !cache.rehash && verification::matches(&mut receipt, &before) {
+    let Some(entry) = entry else {
+        return inspect(None, catalog, expected, deadline, true);
+    };
+    let snapshot = |rehash| {
+        let current = inspect(Some(entry), catalog, expected.clone(), deadline, rehash)?;
+        let fingerprint = verification::fingerprint(entry, catalog, &current.1)?;
+        Ok((current, fingerprint))
+    };
+    let mut receipt = cache.and_then(|cache| cache.open(catalog.bundle.pipeline));
+    let (current, before) = snapshot(false)?;
+    if let Some(receipt) = &mut receipt {
+        if cache.is_some_and(|cache| !cache.rehash) && verification::matches(receipt, &before) {
             return Ok(current);
         }
-
-        // An explicitly retried verification must supersede the old receipt
-        // even when hashing fails.
+        // An attempted verification supersedes the old receipt even if hashing fails.
         let _ = receipt.set_len(0);
-        let verified = inspect(Some(entry), catalog, expected.clone(), deadline, true)?;
-        let after = verification::fingerprint(entry, catalog, &verified.1)?;
-        if before != after {
-            return Err(Failure::integrity(
-                MANIFEST,
-                "store changed during verification",
-            ));
-        }
-        verification::record(&mut receipt, &after);
-        return Ok(verified);
     }
-    inspect(entry, catalog, expected, deadline, true)
+    let (verified, after) = verification::hash_stable(before, snapshot)?;
+    if let Some(receipt) = &mut receipt {
+        verification::record(receipt, &after);
+    }
+    Ok(verified)
 }
 
 fn inspect(
