@@ -11,6 +11,8 @@ const TEXT_INDEX: &str = "text_encoder/model.safetensors.index.json";
 
 pub struct Bundle {
     pub tokenizer: &'static str,
+    extra_runtime: &'static [&'static str],
+    pub(crate) local_only: bool,
     pub precisions: &'static [DType],
     pub(crate) affine_prefixes: &'static [&'static str],
     pub model: &'static str,
@@ -26,6 +28,8 @@ pub struct Bundle {
 }
 
 pub static FLUX: Bundle = Bundle {
+    extra_runtime: &[],
+    local_only: false,
     tokenizer: "tokenizer/tokenizer.json",
     precisions: &[DType::Bf16, DType::U8, DType::U4],
     affine_prefixes: &["transformer_blocks.", "single_transformer_blocks."],
@@ -42,6 +46,8 @@ pub static FLUX: Bundle = Bundle {
 };
 
 pub static Z_IMAGE: Bundle = Bundle {
+    extra_runtime: &[],
+    local_only: false,
     tokenizer: "tokenizer/tokenizer.json",
     precisions: &[DType::Bf16, DType::U8, DType::U4],
     affine_prefixes: &["noise_refiner.", "context_refiner.", "layers."],
@@ -58,6 +64,47 @@ pub static Z_IMAGE: Bundle = Bundle {
         "transformer/diffusion_pytorch_model.safetensors.index.json",
     ],
     cast_component: Some(ComponentRole::Transformer),
+};
+
+/// Store pin only. Registration requires a working inference adapter.
+pub static FLUX3: Bundle = Bundle {
+    tokenizer: "text_encoder/tokenizer.json",
+    extra_runtime: &[
+        "config.json",
+        "text_encoder/config.json",
+        "text_encoder/tokenizer_config.json",
+        "transformer/config.json",
+        "vae/config.json",
+        "LICENSE.md",
+        "NOTICE.md",
+        "README.md",
+        "text_encoder/LICENSE",
+        "text_encoder/README.md",
+    ],
+    local_only: true,
+    precisions: &[DType::Bf16],
+    affine_prefixes: &[],
+    model: "black-forest-labs/flux-3-image-klein",
+    revision: "3b767ff9b5261d71645e2ec49d87d298d955238d",
+    pipeline: "flux3-image-klein",
+    cache_repository: "models--black-forest-labs--flux-3-image-klein",
+    conversion_revision: 3,
+    license: concat!(
+        "FLUX Kommunity License v1.0 (Black Forest Labs, gated, local import only) ",
+        "https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md ",
+        "Limited non-commercial use. Commercial output generation only for qualifying users below ",
+        "USD 5 million gross annualized revenue including affiliates, subject to section 2(e) ",
+        "review/filtering and disclosure conditions. Text encoder and tokenizer under Apache-2.0. ",
+        "Notice https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/NOTICE.md ",
+        "Acceptable Use Policy https://bfl.ai/legal/usage-policy",
+    ),
+    receipt: include_bytes!("flux3-assets.json"),
+    roles: include_str!("../../../docs/specs/flux3-image-klein-tensor-roles.tsv"),
+    indexes: &[
+        TEXT_INDEX,
+        "transformer/diffusion_pytorch_model.safetensors.index.json",
+    ],
+    cast_component: None,
 };
 
 // One ordered list for the offline catalog and the daemon's typed adapters.
@@ -80,6 +127,13 @@ macro_rules! catalog {
 pinned_models!(catalog);
 
 impl Bundle {
+    pub(crate) fn import_help(&self) -> String {
+        format!(
+            "Review and accept the terms yourself at https://huggingface.co/{0} and obtain revision {1}. Use resut model import {0} --revision {1} --directory PATH or resut model download {0} --offline --precision bf16 with an authorized cache snapshot. {2}",
+            self.model, self.revision, self.license
+        )
+    }
+
     pub fn require_precision(&self, precision: DType) -> crate::Result<()> {
         if self.precisions.contains(&precision) {
             return Ok(());
@@ -98,6 +152,8 @@ impl Bundle {
 
 #[cfg(test)]
 pub(crate) static TEST: Bundle = Bundle {
+    extra_runtime: &[],
+    local_only: false,
     model: "test/fixture",
     revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     pipeline: "fixture",
@@ -149,6 +205,13 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
+    pub fn runtime_assets(&self) -> impl Iterator<Item = &Asset> {
+        self.assets.iter().filter(|asset| {
+            asset.path == self.bundle.tokenizer
+                || self.bundle.extra_runtime.contains(&asset.path.as_str())
+        })
+    }
+
     pub fn pinned(bundle: &'static Bundle) -> Self {
         #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]

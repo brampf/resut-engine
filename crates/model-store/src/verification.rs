@@ -86,12 +86,12 @@ pub(crate) fn fingerprint(
                 .iter()
                 .map(|file| file.path.as_str().to_owned()),
         );
-    } else if catalog
-        .assets
-        .iter()
-        .any(|asset| asset.path == catalog.bundle.tokenizer)
-    {
-        paths.push(format!("runtime/{}", catalog.bundle.tokenizer));
+    } else {
+        paths.extend(
+            catalog
+                .runtime_assets()
+                .map(|asset| format!("runtime/{}", asset.path)),
+        );
     }
     for name in crate::store::VARIANTS {
         if entry.private_child(name)?.is_some() {

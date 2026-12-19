@@ -617,3 +617,55 @@ pub(crate) fn finish_hash(digest: Hasher) -> Sha256 {
     }
     Sha256::new(hex).expect("SHA-256 encoding")
 }
+
+#[test]
+#[ignore = "set RESUT_FLUX3_SNAPSHOT to the pinned authorized snapshot (headers and small files only)"]
+fn flux3_snapshot_headers() {
+    use crate::{FLUX3, catalog::Catalog, files::Source};
+    let snapshot = std::path::PathBuf::from(std::env::var_os("RESUT_FLUX3_SNAPSHOT").unwrap());
+    let source = Source::open(&snapshot, &FLUX3).unwrap();
+    let catalog = Catalog::pinned(&FLUX3);
+    let mut payload = 0;
+    let mut overhead = 0;
+    let mut indexes = 0;
+    for asset in &catalog.assets {
+        let mut file = source.read(asset).unwrap();
+        require_size(&file, &asset.path, asset.bytes).unwrap();
+        if !asset.path.ends_with(".safetensors") {
+            assert!(asset.bytes < 8 * 1024 * 1024);
+            let mut data = Vec::new();
+            import(&mut file, &mut data, asset, &catalog, Deadline::start()).unwrap();
+            if catalog.is_index(&asset.path) {
+                indexes += 1;
+                let mut index: serde_json::Value = serde_json::from_slice(&data).unwrap();
+                let rejected = |index: &serde_json::Value| {
+                    let bytes = serde_json::to_vec(index).unwrap();
+                    assert!(catalog.index_matches(&asset.path, &bytes).is_err());
+                };
+                let mut wrong_size = index.clone();
+                wrong_size["metadata"]["total_size"] = 0.into();
+                rejected(&wrong_size);
+                let map = index["weight_map"].as_object_mut().unwrap();
+                *map.values_mut().next().unwrap() = "wrong.safetensors".into();
+                rejected(&index);
+            }
+            continue;
+        }
+        let header = Header::read(&mut file, asset.bytes, asset, false).unwrap();
+        if asset.has_active_tensors() {
+            let bytes: u64 = header
+                .tensors
+                .iter()
+                .filter(|t| t.active)
+                .map(TensorRange::bytes)
+                .sum();
+            let prefix = header.converted_json().len() as u64 + 8;
+            println!("{}: {bytes} payload + {prefix} header", asset.path);
+            payload += bytes;
+            overhead += prefix;
+        }
+    }
+    assert_eq!(indexes, 2);
+    assert_eq!(payload, 17_192_461_452);
+    assert_eq!(payload + overhead, 17_192_561_420);
+}

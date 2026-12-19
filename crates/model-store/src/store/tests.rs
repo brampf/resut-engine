@@ -11,7 +11,7 @@ use resut_contracts::{
 use sha2::{Digest, Sha256 as Hasher};
 
 use super::*;
-use crate::catalog::{Asset, FLUX, TEST, TensorSpec, Z_IMAGE};
+use crate::catalog::{Asset, FLUX, FLUX3, TEST, TensorSpec, Z_IMAGE};
 
 const TOKENIZER: &str = FLUX.tokenizer;
 const SHARD: &str = "transformer/test.safetensors";
@@ -820,11 +820,11 @@ fn check_affine_conversion(bits: QuantizedBits) {
 }
 
 #[test]
-fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
+fn flux3_local_import_preserves_fp32_and_retains_runtime_assets() {
     let payload = 1.234567_f32.to_le_bytes();
     let header = r#"{"keep":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#;
     let mut fixture = Fixture::with_shard(
-        &TEST,
+        &FLUX3,
         wire_payload(header, &payload),
         DType::F32,
         &[("keep", 1, true)],
@@ -834,21 +834,40 @@ fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
     fs::rename(fixture.source.join(SHARD), fixture.source.join(decoder)).unwrap();
     fixture.catalog.assets[0].role = ComponentRole::Vae;
     fixture.catalog.assets[0].path = decoder.into();
+    let mut inactive = fixture.catalog.assets[0].clone();
+    inactive.path = "vae/unused.safetensors".into();
+    inactive.tensors.get_mut("keep").unwrap().active = false;
+    fs::copy(
+        fixture.source.join(decoder),
+        fixture.source.join(&inactive.path),
+    )
+    .unwrap();
+    fixture.catalog.assets.push(inactive);
     let tokenizer = b"tokenizer data";
+    let config = "text_encoder/config.json";
     fs::create_dir(fixture.source.join("text_encoder")).unwrap();
-    fs::write(fixture.source.join(TEST.tokenizer), tokenizer).unwrap();
-    fixture.catalog.assets.push(Asset {
-        path: TEST.tokenizer.into(),
-        role: ComponentRole::Tokenizer,
-        bytes: tokenizer.len() as u64,
-        sha256: hash(tokenizer),
-        blob: hash(tokenizer).as_str().into(),
-        xet: None,
-        tensors: BTreeMap::new(),
-    });
+    for (path, role, data) in [
+        (
+            FLUX3.tokenizer,
+            ComponentRole::Tokenizer,
+            tokenizer.as_slice(),
+        ),
+        (config, ComponentRole::TextEncoder, b"{}"),
+    ] {
+        fs::write(fixture.source.join(path), data).unwrap();
+        fixture.catalog.assets.push(Asset {
+            path: path.into(),
+            role,
+            bytes: data.len() as u64,
+            sha256: hash(data),
+            blob: hash(data).as_str().into(),
+            xet: None,
+            tensors: BTreeMap::new(),
+        });
+    }
 
-    let model = ModelId::new(TEST.model.into()).unwrap();
-    let revision = GitHash::new(TEST.revision.into()).unwrap();
+    let model = ModelId::new(FLUX3.model.into()).unwrap();
+    let revision = GitHash::new(FLUX3.revision.into()).unwrap();
     for bits in [QuantizedBits::Int8, QuantizedBits::Int4] {
         let error = execute_with_packer(
             &fixture.root,
@@ -863,7 +882,7 @@ fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
         )
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedCapability);
-        assert!(error.message.contains(TEST.model));
+        assert!(error.message.contains(FLUX3.model));
         assert!(!fixture.root.exists());
     }
     fixture.import().unwrap();
@@ -878,8 +897,10 @@ fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
         panic!()
     };
     let conversion = manifest.conversion.unwrap();
+    assert_eq!(conversion.files.len(), 1);
     assert_eq!(conversion.files[0].tensors[0].dtype, DType::F32);
-    let (dir, original) = runtime_paths(&fixture.root, &TEST, None).unwrap();
+    let (dir, original) = runtime_paths(&fixture.root, &FLUX3, None).unwrap();
+    assert!(!dir.join("vae/unused.safetensors").exists());
     assert_eq!(
         original,
         fixture.entry().join("original/text_encoder/tokenizer.json")
@@ -896,7 +917,7 @@ fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
         Removal::Originals,
     )
     .unwrap();
-    let (_, retained) = runtime_paths(&fixture.root, &TEST, None).unwrap();
+    let (_, retained) = runtime_paths(&fixture.root, &FLUX3, None).unwrap();
     assert_eq!(
         retained,
         fixture.entry().join("runtime/text_encoder/tokenizer.json")
@@ -921,9 +942,15 @@ fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
         )
     };
     inspect().unwrap();
+    let retained_config = retained.with_file_name("config.json");
+    fs::set_permissions(&retained_config, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&retained_config, b"[]").unwrap();
+    assert_integrity(inspect().unwrap_err(), config, "SHA-256");
+    fs::write(retained_config, b"{}").unwrap();
+    inspect().unwrap();
     fs::set_permissions(&retained, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(retained, b"tokenizer edit").unwrap();
-    assert_integrity(inspect().unwrap_err(), TEST.tokenizer, "SHA-256");
+    assert_integrity(inspect().unwrap_err(), FLUX3.tokenizer, "SHA-256");
 }
 
 #[test]

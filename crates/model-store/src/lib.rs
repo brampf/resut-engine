@@ -18,7 +18,7 @@ use resut_contracts::{
 };
 
 pub use affine::Packer;
-pub use catalog::{BUNDLES, Bundle, FLUX, Z_IMAGE};
+pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, Z_IMAGE};
 pub use download::Acquisition;
 pub use progress::{Observer, Phase, observe};
 pub use safetensors::{Bf16Shard, Bf16TensorRange};

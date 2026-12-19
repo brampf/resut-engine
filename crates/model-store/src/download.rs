@@ -89,6 +89,13 @@ impl Acquisition {
     }
 
     fn stage_with(&self, root: &Path, curl: Option<&Path>) -> Result<Staged<'_>> {
+        let bundle = self.catalog.bundle;
+        if bundle.local_only && curl.is_some() {
+            return Err(Failure::new(
+                ErrorCode::UnsupportedCapability,
+                format!("Network download is disabled. A complete authorized local snapshot is required. {}", bundle.import_help()),
+            ).at("/source"));
+        }
         if self
             .cache_root
             .as_ref()
@@ -133,7 +140,7 @@ impl Acquisition {
                     &index.to_string(),
                     self.catalog.bundle,
                     asset,
-                    curl.ok_or_else(|| download_required(&asset.path))?,
+                    curl.ok_or_else(|| download_required(bundle, &asset.path))?,
                 )?);
             }
         }
@@ -293,19 +300,31 @@ impl Acquisition {
                 };
                 if source.is_some() {
                     file.staged_bytes = asset.bytes;
-                } else if let Some(mut input) =
-                    cache.as_ref().and_then(|source| source.read_cached(asset))
-                    && matching(&mut input, asset)?
+                } else if let Some(mut input) = cache.as_ref().and_then(|source| {
+                    if bundle.local_only {
+                        // Require the pinned snapshot, not loose blobs in the shared cache.
+                        source.read(asset).ok()
+                    } else {
+                        source.read_cached(asset)
+                    }
+                }) && matching(&mut input, asset)?
                 {
                     file.cache_bytes = asset.bytes;
                     source = Some(input);
                 } else if offline {
-                    return Err(download_required(&asset.path));
+                    return Err(download_required(bundle, &asset.path));
+                } else if bundle.local_only {
+                    // Report every expected file, but never promise a transfer.
+                    // Reserve a full copy for a user-supplied source on another volume.
+                    plan.supported = false;
+                    copy_bytes += asset.bytes;
                 } else {
                     file.staged_bytes = if length < asset.bytes { length } else { 0 };
                     file.transfer_bytes = asset.bytes - file.staged_bytes;
                 }
-                if volume.copies_from(source.as_ref())? {
+                if (source.is_some() || !bundle.local_only)
+                    && volume.copies_from(source.as_ref())?
+                {
                     copy_bytes += asset.bytes;
                     if file.cache_bytes == 0 {
                         staging_released += asset.bytes;
@@ -373,7 +392,7 @@ impl Staged<'_> {
                     && let Some(file) = &error.field
                     && self.catalog.assets.iter().any(|asset| &asset.path == file)
                 {
-                    download_required(file)
+                    download_required(bundle, file)
                 } else {
                     error
                 }
@@ -384,13 +403,15 @@ impl Staged<'_> {
     }
 }
 
-fn download_required(file: &str) -> Failure {
-    Failure::new(
-        ErrorCode::Unavailable,
-        format!("no verified local copy of {file}"),
-    )
-    .resource("download_required")
-    .at(file)
+fn download_required(bundle: &Bundle, file: &str) -> Failure {
+    let mut message = format!("no verified local copy of {file}");
+    if bundle.local_only {
+        message.push_str(". ");
+        message.push_str(&bundle.import_help());
+    }
+    Failure::new(ErrorCode::Unavailable, message)
+        .resource("download_required")
+        .at(file)
 }
 
 fn resolve(input: &str) -> Result<(&'static Bundle, bool)> {
@@ -1004,3 +1025,6 @@ exit 99
         assert_eq!(fs::read(blob).unwrap(), b"abcdef");
     }
 }
+
+#[cfg(test)]
+mod flux3_tests;

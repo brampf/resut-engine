@@ -248,7 +248,7 @@ pub(crate) fn execute_with_packer(
             model_reply(model, Some(manifest))
         }
         Command::ModelConvert { .. } => {
-            let entry = entry.as_ref().ok_or_else(originals_missing)?;
+            let entry = entry.as_ref().ok_or_else(|| originals_missing(bundle))?;
             let bits = packer.map(|(bits, _)| bits);
             let name = match conversion_dir(entry, bits)? {
                 Some(name) => {
@@ -258,7 +258,7 @@ pub(crate) fn execute_with_packer(
                 }
                 None => {
                     if entry.private_child("original")?.is_none() {
-                        return Err(originals_missing());
+                        return Err(originals_missing(bundle));
                     }
                     let name = if entry.private_child("converted")?.is_none() {
                         "converted"
@@ -284,7 +284,7 @@ pub(crate) fn execute_with_packer(
                 deadline.check()?;
                 match removal {
                     Removal::Originals if current.private_child("original")?.is_some() => {
-                        retain_tokenizer(current, catalog, deadline)?;
+                        retain_runtime(current, catalog, deadline)?;
                         remove_child(current, "original")?;
                     }
                     Removal::Precision(precision) => {
@@ -517,10 +517,14 @@ fn model_reply(model: ModelSummary, manifest: Option<ModelManifest>) -> Reply {
     Reply::Model { model, manifest }
 }
 
-fn originals_missing() -> Failure {
+fn originals_missing(bundle: &Bundle) -> Failure {
     Failure::new(
         ErrorCode::NotFound,
-        "originals are missing; download the pinned originals again",
+        if bundle.local_only {
+            format!("Originals are missing. {}", bundle.import_help())
+        } else {
+            "originals are missing; download the pinned originals again".into()
+        },
     )
     .resource("originals_required")
 }
@@ -530,16 +534,15 @@ fn remove_child(parent: &Directory, name: &str) -> Result<()> {
     parent.discard(PENDING_REMOVE)
 }
 
-fn retain_tokenizer(entry: &Directory, catalog: &Catalog, deadline: Deadline) -> Result<()> {
+fn retain_runtime(entry: &Directory, catalog: &Catalog, deadline: Deadline) -> Result<()> {
     if entry.private_child("runtime")?.is_some() {
         return verify_runtime(entry, catalog, deadline, true);
     }
     let original = original_dir(entry)?;
-    let tokenizer = catalog.bundle.tokenizer;
     publish(entry, PENDING_CONVERSION, "runtime", deadline, |stage| {
-        if let Some(asset) = catalog.assets.iter().find(|asset| asset.path == tokenizer) {
-            let mut input = original.read(tokenizer)?;
-            let (parent, name) = stage.asset_parent(tokenizer)?;
+        for asset in catalog.runtime_assets() {
+            let mut input = original.read(&asset.path)?;
+            let (parent, name) = stage.asset_parent(&asset.path)?;
             stage_original(
                 &parent,
                 name,
@@ -812,18 +815,17 @@ fn verify_runtime(
     deadline: Deadline,
     verify_bytes: bool,
 ) -> Result<()> {
-    let tokenizer = catalog.bundle.tokenizer;
     let runtime = entry.private_child("runtime")?.ok_or_else(|| {
         Failure::integrity("original", "committed originals directory is missing")
     })?;
-    if let Some(asset) = catalog.assets.iter().find(|asset| asset.path == tokenizer) {
-        let mut input = runtime.read(tokenizer)?;
-        safetensors::require_size(&input, tokenizer, asset.bytes)?;
+    for asset in catalog.runtime_assets() {
+        let mut input = runtime.read(&asset.path)?;
+        safetensors::require_size(&input, &asset.path, asset.bytes)?;
         if verify_bytes {
-            progress::begin(Phase::Rehash, tokenizer, asset.bytes);
+            progress::begin(Phase::Rehash, &asset.path, asset.bytes);
             safetensors::verify(
                 &mut input,
-                tokenizer,
+                &asset.path,
                 asset.bytes,
                 &asset.sha256,
                 None,
@@ -1121,7 +1123,9 @@ impl ReadLease {
     ) -> Result<()> {
         let (catalog, entry) = self.entry(model, revision)?;
         catalog.bundle.require_precision(precision(bits))?;
-        let entry = entry.as_ref().ok_or_else(originals_missing)?;
+        let entry = entry
+            .as_ref()
+            .ok_or_else(|| originals_missing(catalog.bundle))?;
         let name = conversion_dir(entry, bits)?.ok_or_else(|| {
             Failure::new(ErrorCode::Unavailable, "requested conversion is missing")
         })?;
