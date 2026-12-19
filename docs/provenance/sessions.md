@@ -1561,7 +1561,11 @@ on each line.
 - **Follow-up.** Same session, using the review finding, prior host
   samples, Engine allocator setup and the pinned MLX Metal allocator.
   Test-only change `67c549d` follows decoder `3ddf077` and test path fix
-  `4a4cd03`. Used the approved one-time swap baseline correction for
+  `4a4cd03`. The reviewing session corrected the swap baseline rule for
   CLI, frozen BF16 and daemon acceptance. No exposure incident.
-- **Handoff.** Candidate `67c549d`. [Validation record](../validation/P3-decoder-peak.md)
-  SHA-256 `c085959088c1122bf8160a21aa353eb39790033c8df830f2469d55bd155f85dc`.
+- **Footprint experiment.** Same role. Used the review question, `4d12bd8`,
+  the pinned MLX allocator and Metal evaluation sources, R0 settings and
+  verified stores. Diagnostic copies stayed outside the product. No
+  schedule qualified and no product code changed. No exposure incident.
+- **Handoff.** [Validation record](../validation/P3-decoder-peak.md)
+  SHA-256 `b02dbf0d430c2368c4ec16c20a33ee38ae63af557781f7fa3eb209fdc70a9da8`.

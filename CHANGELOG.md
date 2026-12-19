@@ -6,10 +6,10 @@ First source release. Build it from a Git clone of the tag; there are no binarie
 
 ### Generation
 
-- Lower peak active MLX memory during VAE decoding. On the reference Mac,
-  both models used 4.17 GiB less at 1920×1088 with identical BF16 PNGs.
-  Peak daemon footprint increased. Admission and size limits are unchanged.
-  [Measurements](docs/validation/P3-decoder-peak.md).
+- Decoder experiment on hold. At 1920×1088 the six waits reduced the
+  MLX active peak by 4.17 GiB on both models, but peak daemon footprint
+  rose about 0.9 GiB. No tested schedule met the physical memory goal.
+  [Measurements](docs/validation/P3-decoder-peak.md#physical-footprint-experiment).
 - Local text-to-image generation on Apple Silicon with FLUX.2 Klein 4B and
   Z-Image-Turbo in BF16, deterministic for the same build, model conversion and request.
 - Explicit 8-bit (`u8`) and 4-bit (`u4`) generation alongside BF16 in the same store.

@@ -3,7 +3,7 @@
 19 December 2026 · M5 Pro, 64 GiB, macOS 27.3, Xcode 27.3, Rust 1.99.1,
 MLX 0.32.2 and mlx-rs 0.34.0. [ADR 0014](../adr/0014-z-image-bf16-pipeline.md#shared-decoder-memory-p3).
 
-## Whole-job results
+## Whole-job results for the six waits
 
 The six waits in `3ddf077` lowered the MLX peak by **4.171 GiB** at
 1920×1088 and **0.514 GiB** at 512² for both models, cold and warm.
@@ -71,9 +71,50 @@ reports only the whole-job high-water mark.
 
 All GPU cohorts ran serially under `lockf -k "$RESUT_GPU_LOCK"` after
 quiet checks. The original 758.19 MiB swap baseline predated the stop.
-With approval, we retook it once because old swap remained allocated,
-after two idle minutes at normal pressure with no change. All seven
-cohorts started and stayed at 926.50 MiB, with normal pressure and
-nominal thermals. The growth limit remained 128 MiB. One-minute load
-ranged from 1.04 to 3.06. The largest within-cohort sampling gap was
-0.308 s. Lock time was at most 712.0 of 1,800 s including the earlier 63.5 s.
+The reviewing session corrected the baseline rule because old swap
+remained allocated. We retook it once after two idle minutes at normal
+pressure with no change. All seven cohorts started and stayed at
+926.50 MiB, with normal pressure and nominal thermals. The growth limit
+remained 128 MiB. One-minute load ranged from 1.04 to 3.06. The largest
+within-cohort sampling gap was 0.308 s. Lock time was at most 712.0 of
+1,800 s including the earlier 63.5 s.
+
+## Physical footprint experiment
+
+**No variant qualified.** None beat A by 1 GiB on either model. We left
+the branch code unchanged and skipped the conditional CPU, CLI and frozen
+reruns. Size forecasts based on MLX active peaks do not predict physical use.
+
+Each 1920×1088 replay used a fresh process, daemon allocator defaults,
+VAE weights and a BF16 latent captured with the R0 pear settings. All
+raw outputs matched A byte for byte. Values are **Klein / Z-Image**,
+medians of three quiet runs each. Memory is GiB. Rise is relative to
+the pre-decode footprint. Cache peaks include transient overshoot.
+
+| Schedule | MLX peak | Cache peak | Physical peak | Rise | Decode (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · f35aa62 | 17.310 / 17.307 | 1.992 / 2.296 | 9.556 / 9.551 | 9.449 / 9.447 | 3.451 / 3.491 |
+| B · Six SiLU waits | 13.139 / 13.136 | 1.992 / 2.296 | 10.406 / 10.437 | 10.299 / 10.333 | 3.889 / 3.629 |
+| C · B + clear after each wait | 13.139 / 13.136 | 1.992 / 2.296 | 10.406 / 10.457 | 10.299 / 10.353 | 3.831 / 3.600 |
+| D · A + clear after each stage 3 block | 17.310 / 17.307 | 1.992 / 2.296 | 9.556 / 9.551 | 9.449 / 9.447 | 3.669 / 3.481 |
+| E · B + three earlier waits | 8.945 / 8.942 | 1.992 / 2.296 | 9.556 / 9.551 | 9.449 / 9.447 | 3.857 / 3.624 |
+
+MLX recycled a 1.992 GiB cast buffer into the 384 MiB cache because
+the limit is checked before insertion. B delayed the next allocation
+and trim from 41 / 42 ms to 225 / 214 ms. By C’s first clear, footprint
+had already exceeded A. This supports cache retention during the first
+stage 3 residual as a contributor. The trace cannot isolate driver delays.
+
+E targeted that overlap by evaluating the first block’s existing gain
+cast, variance and first convolution separately. It returned to A’s
+physical peak. At stage 3 entry about 7.56 GiB was still charged against
+1.19 GiB active and 0.75 GiB cached. The first 1.99 GiB cast then set
+the peak. Conversely, at A’s 17.31 GiB active peak, physical use was
+only 5.34 / 5.23 GiB.
+
+This experiment used 232.5 of 600 lock seconds including input capture
+and repeats for seven contended trials. We verified a separate daemon
+was asleep before starting. Allocator events and independent samples
+(typically 2.6 ms apart) agreed on all 37 lifetime peaks. One-minute
+load was 1.67–2.72. Pressure stayed at 1, thermals nominal and swap
+below the fixed 926.50 MiB idle baseline.

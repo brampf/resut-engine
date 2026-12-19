@@ -9,10 +9,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P3 shared decoder peak — review.** Candidate `67c549d` includes the
-six waits, test path fix and allocator setup. CPU checks, both frozen
-BF16 suites, 12 CLI comparisons and two-model daemon acceptance passed.
-[Results and limits](docs/validation/P3-decoder-peak.md). Claude reviews next.
+**P3 shared decoder peak — blocked.** The physical footprint goal is
+unmet. No schedule saved 1 GiB over `f35aa62` on both models. Merge of
+`67c549d` remains on hold. [Experiment](docs/validation/P3-decoder-peak.md#physical-footprint-experiment).
 
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
