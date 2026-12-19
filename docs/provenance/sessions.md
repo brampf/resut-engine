@@ -1632,3 +1632,15 @@ a933b03c7f3e4a59fa20abc948b4f29baea5f3ba571c2c512fe11e5806c3f08b  tools/oracle/f
   all 1,323 tensors by name, shape and dtype and the active payload of 17,192,461,452 bytes, and
   confirmed the FLUX.2 VAE equality after rounding. The text encoder was reviewed by reading only.
   The full-model run and tolerance approval remain open.
+
+### N1 follow-up · FP32 case isolation · 2026-12-19
+
+- **Session** `n1-flux3-reference-2026-12-19` continued as researcher / specifier on `r/n1-flux3-reference` at `1d5b2368a91e4668f74a12beb20f656e62a7d45a`. The coordinator owns commit and GPU replay. The accepted specification and historical hashes above remain unchanged.
+- **Inputs** Follow-up assignment, prior N1 oracle, helper interfaces, package environment, validation and review record, existing CPU miniature boat evidence, pinned cache for offline verification, coordinator's attempt-1 environments, receipts, memory samples, console logs and checksums of the 11 completed tensor/PNG pairs. Console SHA-256 for BF16, repeat and FP32 respectively was `0686d415c0da01b7953e01b0f778c8a7bda8e2badef7b7456048734b444e1668`, `3a5e9941500ee2baa1c40bb562e06009d5dd480e4195bf8a1edf0fc4e962cc9a` and `f67c8d8d7d3da949561fa8ecd500f3c59b45d39406b03e50ef4bd4f63d7e5155`.
+- **Source boundary** Checked the PyTorch BSD-3-Clause license at `449b1768410104d3ed79d3bcfe4ba1d65c7f22c0` before reading that revision's MPS allocator accounting and retry behavior, graph cache lifetime and attention dispatch. Consulted PyTorch 2.10 public memory API documentation. The license and four research files total 111,442 bytes and remain outside Git. Only functional findings cross into the [validation record](../validation/N1-flux3-reference.md). No product changes, GPU execution, new weights or credential access. Accidental exposure none observed.
+- **Checks and disposition** Offline verification and two-case CPU miniature suite passed. Previous boat captures matched byte-for-byte in all passes. Mixed worker and summary environments were rejected. Full-model memory and parity remain pending on the reference Mac. The two hashes below supersede only the corresponding files in the prior handoff for this follow-up. Exclude the register itself.
+
+```text
+50cda8036de74504a5659eb1d5fcfc0b8d246a3d71487f9e871e496795f35b9c  docs/validation/N1-flux3-reference.md
+e02ac86942e94e0969dd4263d6bffcbee1b555071c5863ebaad53b15f6cbe2c0  tools/oracle/flux3.py
+```

@@ -1,6 +1,6 @@
 # N1 · FLUX 3 Image Klein reference
 
-**CPU evidence complete. Full-model MPS measurements, independent review and tolerance approval pending.**
+**Specification and sanitization accepted. First MPS attempt incomplete. Revised oracle verified on CPU. Full rerun and tolerance approval pending.**
 This is a research handoff for MOD-004, RUN-007, NFR-002, §14.1 and AT-02.
 [Contract](../specs/flux3-image-klein.md) · [Tensor inventory](../specs/flux3-image-klein-tensor-roles.tsv) ·
 [Assets](../specs/flux3-image-klein-assets.json) · [CPU inputs](../../tests/fixtures/reference/flux3-image-klein-inputs.json) ·
@@ -47,7 +47,7 @@ P=build/oracle-n1/env/bin/python
 
 `verify` streams all asset hashes, then regenerates the JSON and two small binary fixtures under ignored `build/n1-inputs/`. It uses the actual tokenizer and preparation blocks with a synthetic text observer. No trained network runs. Compare with `tests/fixtures/reference/flux3-image-klein-*`. JSON stores IDs, masks and Qwen positions without the singleton batch axis, 16 FP32 times, 17 FP32 sigmas and 17 BF16 model times including zero. Position digests cover contiguous little-endian FP32 [S,4] and [T,4]. Noise digests and the pear/boat binaries cover contiguous little-endian BF16 [1,S,128] after packing. Large noise is regenerated, then retained in the private full captures. These are deterministic research inputs from project captions and seeded noise. No weight, template body, reference image or trained activation is in Git. Review the fixture handoff and publication rights before distribution.
 
-`self-test` writes fresh ignored `build/n1-test-*` evidence with miniature random checkpoints and captures. It preserves 36 language blocks and the eight taps at small width, one early block per mode, one joint block, the flow-map head, 32 latent channels and all four VAE scales. It reloads each component via the same loaders used by the full run. Its 48 × 32 boat is a mechanics test. Never import miniature distances as tolerance evidence.
+`self-test` writes fresh ignored `build/n1-test-*` evidence with miniature random checkpoints and captures. It preserves 36 language blocks and the eight taps at small width, one early block per mode, one joint block, the flow-map head, 32 latent channels and all four VAE scales. It reloads each component via the same loaders used by the full run. Its 48 × 32 boat and repairs cases exercise both caption lengths and separate FP32 processes. Never import miniature distances as tolerance evidence.
 
 ## Checks completed on CPU
 
@@ -56,38 +56,78 @@ P=build/oracle-n1/env/bin/python
 - Independent literal rendering plus the low-level bundled BPE matched the processor and distilled text block exactly for all four cases, including all IDs, masks and padding positions. Additional probes covered empty input, Unicode, whitespace, a literal special token, lengths 79/80/81, 8160/8161, 8192, 8193 and beyond. The right edge including the assistant suffix can be cut. A miniature forward hook checked the causal/key-validity mask including padded queries and exact concatenation of the eight selected block outputs.
 - Independent row/column and slot enumeration matched every position. A misaligned 255-pixel side was rejected. An independent FP32 scalar calculation with rounding after each operation reproduced the scheduler's entire sigma and time arrays. An independent host draw and index permutation matched all packed BF16 samples. All three regenerated tracked files compared byte-for-byte.
 - The complete miniature BF16, repeat and FP32 run, serialization and summary passed. All five repeat distances were zero at all 13 measured stages. Independent arithmetic reproduced 15 observed Euler results and three unpacked decoder inputs and RGB outputs. Corruptions of times, token data, predictions, decoder input and RGB were rejected. A loader warning during promotion asks for FP32 Q/K gains. The oracle explicitly checks every parameter, including these gains, and the Qwen rotary frequency dtype. Only the FP32 witness promotes all parameters.
-- No full model was instantiated with trained weights. No GPU or Engine tests ran. CPU checks cannot establish MPS determinism, memory, full-case feasibility, quality or numerical limits.
+- The research session ran CPU checks only. The coordinator supplied the following full-model evidence separately.
+
+## First MPS attempt · 2026-12-19
+
+The coordinator ran the reviewed oracle on the M5 Pro, 64 GB, macOS 27.3. Evidence remains under `artifacts/n1-attempt1/flux3-image-klein/` with separate research console logs. The recorded script SHA-256 was `a933b03c7f3e4a59fa20abc948b4f29baea5f3ba571c2c512fe11e5806c3f08b`. All 11 completed tensor files and PNGs matched their receipts. The BF16 and repeat files matched byte-for-byte in every case.
+
+| Pass | Wall seconds | Peak process footprint, bytes | Result |
+| --- | ---: | ---: | --- |
+| BF16 | 219.99 | 28,636,514,296 | Four complete |
+| Repeat | 215.31 | 28,630,943,640 | Four complete |
+| FP32 | 242.40 | 45,514,984,880 | Boat, pear and pitcher complete. Repairs failed in joint attention before its first update. |
+
+The FP32 allocation failure reported 23.02 GiB of allocator heaps and 14.81 GiB of other Metal allocations against the 37 GiB cap. The next 50.81 MiB request matches the size of one [1,4336,3072] FP32 tensor. The two reported categories already sum to about 37.83 GiB. Metal framework allocations can raise total usage above the allocator's limit before its next allocation check. The observed peak footprint stayed below 48 GiB. The oracle separately checks sampled driver allocation, live buffers and peak RSS.
+
+### What persisted between cases
+
+The following synchronized samples are in GiB. Each pair is live PyTorch buffers / total Metal driver allocation. The driver figure includes allocator caches and framework memory. Subtracting the two readings also includes idle allocator capacity, so it overstates the error's “other allocations” category when capacity is idle. See the [PyTorch 2.10 live memory](https://docs.pytorch.org/docs/2.10/generated/torch.mps.current_allocated_memory.html) and [driver memory](https://docs.pytorch.org/docs/2.10/generated/torch.mps.driver_allocated_memory.html) contracts.
+
+| Pass and case | Transformer loaded | After update 0 | After update 15 | VAE loaded after cache release |
+| --- | ---: | ---: | ---: | ---: |
+| FP32 pear | 20.677 / 21.166 | 20.678 / 22.233 | 20.679 / 22.155 | 0.321 / 1.155 |
+| FP32 pitcher | 20.677 / 21.196 | 20.687 / 32.376 | 20.692 / 33.943 | 0.327 / 9.814 |
+| BF16 pitcher | 10.338 / 11.140 | 10.341 / 23.107 | 10.342 / 23.107 | 0.318 / 10.318 |
+| BF16 repairs | 10.344 / 20.756 | 10.347 / 28.673 | 10.348 / 28.673 | 0.324 / 15.831 |
+
+At the pinned PyTorch revision, the failure counter subtracts all PyTorch MPS allocator heaps from Metal's process allocation. Reusable buffers in those heaps are counted on the allocator side. Before raising this error the allocator synchronizes, releases cached buffers and retries. This places the 14.81 GiB outside the reusable PyTorch buffer cache. The MPS attention path for these lengths uses a process-wide graph cache keyed in part by tensor shape. The two joint sequences have 4176 and 4336 tokens. A single dense FP32 score array for 24 heads would occupy 1.56 and 1.68 GiB respectively.
+
+The FP32 pitcher driver total was constant from zero-based update 1 through 15. After releasing its transformer and clearing the cache, driver usage still exceeded live buffers by 9.49 GiB at VAE load. In BF16, nearly identical live transformer sizes started repairs with 9.62 GiB more driver memory than pitcher. This supports prior-case retention plus new shape-specific working memory as the likely cause. There is no saved FP32 repairs receipt. The logs cannot apportion the 14.81 GiB among prior graph resources, current workspaces and other driver allocations. No leak or graph-specific byte count is established.
+
+### Remedy and CPU regression checks
+
+The FP32 pass now starts one fresh interpreter per case, sequentially. Exit releases process-scoped Metal state before the next case. A release after the first update would come too late for repairs. BF16 and repeat retain their original execution pattern. No attention slicing, chunking, dtype, solver, observation or metric changes. Every worker sets the same 37 GiB allocation limit and keeps the 48 GiB stop check. It verifies its environment, including script digest, against the parent before loading a model. A failed worker stops the pass. Summary still requires all cases and matching environments across the three passes, allowing only the prescribed precision change.
+
+The revised `verify` and `self-test` passed on CPU. Regenerated inputs matched all three tracked files byte-for-byte. Six miniature captures contained 67 tensors each, with zero repeat distances. Boat tensors and PNGs matched the previous script byte-for-byte for all three passes. Negative probes rejected a mismatched worker digest and mixed summary inputs for script, Python version and PyTorch revision. No revised MPS result is claimed.
 
 ## Follow-up on the reference Mac
 
-Use a fresh output root on the M5 Pro, 64 GB, with the CPU environment above. Set the existing project GPU lock variable. Each precision command starts a fresh process, verifies the assets and exact inputs, and runs all four cases. Save console output in research-only logs. On macOS, `time -l` reports process resource use. Review peak footprint as well as the per-step MPS samples. The script refuses an existing run directory. For a replay give **all four** commands the same fresh `--out` directory under ignored artifacts. Preserve any partial evidence.
+Rerun all three passes from the worktree root on the reference Mac under the project GPU lock. Preserve attempt 1. Use the same fresh output root for all commands. Each pass verifies assets and exact inputs once. Save console output including stderr in research-only logs. FP32 prints one internal `time -l` report per worker in addition to the outer command's report. Inspect each worker's peak footprint and per-step samples separately. The parent alone cannot establish the worker peak. Compare the 11 previously completed tensor files and PNGs against the rerun before accepting it. Investigate any divergence. Do not combine passes across attempts.
 
 ```sh
 set -e
 P=build/oracle-n1/env/bin/python
-lockf -k "${RESUT_GPU_LOCK:?set the project GPU lock}" /usr/bin/time -l "$P" tools/oracle/flux3.py bf16
-lockf -k "$RESUT_GPU_LOCK" /usr/bin/time -l "$P" tools/oracle/flux3.py repeat
-lockf -k "$RESUT_GPU_LOCK" /usr/bin/time -l "$P" tools/oracle/flux3.py fp32
-"$P" tools/oracle/flux3.py summarize
+OUT=artifacts/n1-attempt2
+for pass in bf16 repeat fp32; do
+  lockf -k "${RESUT_GPU_LOCK:?set the project GPU lock}" /usr/bin/time -l "$P" tools/oracle/flux3.py "$pass" --out "$OUT"
+done
+"$P" tools/oracle/flux3.py summarize --out "$OUT"
+for old in artifacts/n1-attempt1/flux3-image-klein/*/*; do
+  [ -d "$old" ] || continue
+  for file in tensors.safetensors image.png; do
+    cmp "$old/$file" "$OUT/${old#artifacts/n1-attempt1/}/$file"
+  done
+done
 ```
 
-**Planning estimates only**, including component reloads. Times extrapolate from G3a's 1024² FLUX.2 timings, four times as many evaluations, more joint blocks and two large cases. Allocator behavior and FP32 throughput can change these ranges substantially.
+**Planning estimates only.** Allow 14–23 minutes for the three passes and summary. The FP32 estimate adds a second large case to the partial run (pitcher took 180.62 s) and allows for four cold interpreter starts. FP32 memory estimates refer to the largest worker. Isolated repairs feasibility and numerical equivalence on MPS remain unverified.
 
 | Command | Wall time | Peak memory budget estimate | Additional disk allowance |
 | --- | ---: | ---: | ---: |
 | Provision environment | 1–5 min | 1–3 GiB | 1.6 GiB including cache |
 | verify | 15–90 s | 1–3 GiB | 1 MiB |
-| self-test | 10–60 s | 1–3 GiB | 20 MiB |
-| bf16 | 5–12 min | 18–32 GiB | 0.30 GiB |
-| repeat | 5–12 min | 18–32 GiB | 0.30 GiB |
-| fp32 | 20–60 min | 28–45 GiB | 0.50 GiB |
+| self-test | 20–90 s | 1–3 GiB | 25 MiB |
+| bf16 | 3.5–5 min | 25–30 GiB | 0.30 GiB |
+| repeat | 3.5–5 min | 25–30 GiB | 0.30 GiB |
+| fp32 | 7–11 min | 35–46 GiB | 0.50 GiB |
 | summarize, CPU | 15–120 s | 2–5 GiB | 0.10 GiB |
 
 Allow 1.2 GiB for one evidence set beyond the installed environment and cache. Expected tensor payloads by shape are 235,584,432 bytes per BF16 pass and 411,909,120 for FP32. PNGs, headers and JSON are extra. The largest model stage is the 5,548,681,984-parameter transformer, about 20.67 GiB promoted. The oracle loads original BF16 parameters on the host and transfers to the requested device precision without a full host FP32 duplicate. It releases each component and clears the MPS cache before the next, retaining only boundary data. There is a per-process 37 GiB MPS allocator cap and a 48 GiB sampled stop check. Driver allocation and RSS can overlap. Neither the cap nor boundary sampling proves total peak footprint. Require observed peak below 48 GiB, investigate any failure or missing peak evidence, and keep the result unverified until then. Never increase the cap or change a precision to obtain a pass without a new assessment.
 
 ## Evidence contract and proposed tolerances
 
-Default evidence root is `artifacts/n1/flux3-image-klein/`. Each run has environment metadata and one directory per case with checksummed Safetensors, PNG and invocation receipt including times, devices and memory samples. Summarization writes `fixtures.json`, `measurements.json`, `proposal.json` and a relative-path SHA-256 manifest. Resolve fixture tensor paths from `artifacts/n1/`. The N1 proposal is isolated JSON. It never edits the frozen TOML. Retain the checked hashes and command environment with the subsequent session record.
+The rerun writes `artifacts/n1-attempt2/flux3-image-klein/`. Each run has environment metadata and one directory per case with checksummed Safetensors, PNG and invocation receipt including times, devices and memory samples. Summarization writes `fixtures.json`, `measurements.json`, `proposal.json` and a relative-path SHA-256 manifest. Resolve fixture tensor paths from the selected `--out` root. The N1 proposal is isolated JSON. It never edits the frozen TOML. Retain the checked hashes and command environment with the subsequent session record.
 
 | Stage | Fixed BF16-run inputs for isolated replay | Expected boundary |
 | --- | --- | --- |

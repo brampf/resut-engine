@@ -7,6 +7,8 @@ from importlib.metadata import version
 import os
 from pathlib import Path
 import platform
+import subprocess
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
@@ -229,7 +231,8 @@ def measure(component, model, state, tensors, devices, samples, device):
 
 def cases(tiny):
     if tiny:
-        return {"boat": dict(INPUTS["cases"]["boat"]["inputs"], width=48, height=32)}
+        return {name: dict(INPUTS["cases"][name]["inputs"], width=48, height=32)
+                for name in ("boat", "repairs")}
     return {name: row["inputs"] for name, row in INPUTS["cases"].items()}
 
 
@@ -237,12 +240,9 @@ def profile(run):
     return {key: "float32" if key == "vae" or run == "fp32" else "bfloat16" for key in COMPONENTS}
 
 
-@torch.no_grad()
-def run_suite(root, run, tiny=False):
+def environment(run, tiny):
     device = "cpu" if tiny else "mps"
-    directory = root / run
-    directory.mkdir(parents=True, exist_ok=False)
-    write_json(directory / "environment.json", {
+    return {
         "mps_recommended_max_bytes": None if tiny else torch.mps.recommended_max_memory(),
         "model_tier": not tiny, "mps_allocator_cap_bytes": None if tiny else 37 * GIB,
         "model_id": ASSETS["model"], "revision": ASSETS["revision"], "device": device,
@@ -251,40 +251,62 @@ def run_suite(root, run, tiny=False):
         "torch_revision": torch.version.git_version, "python": platform.python_version(),
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
         "oracle_sha256": digest(Path(__file__)), "assets_sha256": digest(ROOT / "docs/specs/flux3-image-klein-assets.json"),
-    })
-    for name, case in cases(tiny).items():
-        start = time.monotonic()
-        tensors, devices, samples = {}, {}, {}
-        state = PipelineState(dict(prompt=case["prompt"], width=case["width"], height=case["height"],
-                                   output_type="np", num_inference_steps=16, num_images_per_prompt=1,
-                                   generator=torch.Generator(device="cpu").manual_seed(case["seed"])))
+    }
+
+
+def run_suite(root, run, tiny=False):
+    directory = root / run
+    directory.mkdir(parents=True, exist_ok=False)
+    write_json(directory / "environment.json", environment(run, tiny))
+    for name in cases(tiny):
         if run == "fp32":
-            baseline, _ = load_case(root / "bf16", name)
-            state.set("latents", baseline["initial_noise"].float().transpose(1, 2).reshape(
-                1, 128, case["height"] // 16, case["width"] // 16).contiguous())
-            del baseline
-        for component in COMPONENTS:
-            print(run, name, component, flush=True)
-            folder = (root / "miniature" if tiny else SNAPSHOT) / component
-            model = component_model(component, getattr(torch, profile(run)[component]), device, folder)
-            measure(component, model, state, tensors, devices, samples, device)
-            del model
-            gc.collect()
+            # A process boundary releases Metal resources retained across sequence shapes.
+            command = [sys.executable, str(Path(__file__).resolve()), "self-test" if tiny else "fp32",
+                       "--out", str(root.parent), "--fp32-case", name]
             if not tiny:
-                torch.mps.synchronize()
-                torch.mps.empty_cache()
-        del state
-        validate(name, case, run, tensors, tiny)
-        folder = directory / name
-        folder.mkdir()
-        save_file(tensors, folder / "tensors.safetensors")
-        Image.fromarray((tensors["final_image"][0].numpy() * 255).round().astype("uint8")).save(folder / "image.png")
-        write_json(folder / "run.json", {
-            "inputs": case, "steps": 16, "guidance_scale": None, "guidance_active": False,
-            "observed_devices": devices, "memory_samples": samples, "wall_seconds": time.monotonic() - start,
-            "tensor_file_sha256": digest(folder / "tensors.safetensors"), "image_sha256": digest(folder / "image.png"),
-        })
-        del tensors
+                command = ["/usr/bin/time", "-l", *command]
+            subprocess.run(command, check=True)
+        else:
+            run_case(root, run, name, tiny)
+
+
+@torch.no_grad()
+def run_case(root, run, name, tiny):
+    device = "cpu" if tiny else "mps"
+    directory = root / run
+    case = cases(tiny)[name]
+    start = time.monotonic()
+    tensors, devices, samples = {}, {}, {}
+    state = PipelineState(dict(prompt=case["prompt"], width=case["width"], height=case["height"],
+                               output_type="np", num_inference_steps=16, num_images_per_prompt=1,
+                               generator=torch.Generator(device="cpu").manual_seed(case["seed"])))
+    if run == "fp32":
+        baseline, _ = load_case(root / "bf16", name)
+        state.set("latents", baseline["initial_noise"].float().transpose(1, 2).reshape(
+            1, 128, case["height"] // 16, case["width"] // 16).contiguous())
+        del baseline
+    for component in COMPONENTS:
+        print(run, name, component, flush=True)
+        folder = (root / "miniature" if tiny else SNAPSHOT) / component
+        model = component_model(component, getattr(torch, profile(run)[component]), device, folder)
+        measure(component, model, state, tensors, devices, samples, device)
+        del model
+        gc.collect()
+        if not tiny:
+            torch.mps.synchronize()
+            torch.mps.empty_cache()
+    del state
+    validate(name, case, run, tensors, tiny)
+    folder = directory / name
+    folder.mkdir()
+    save_file(tensors, folder / "tensors.safetensors")
+    Image.fromarray((tensors["final_image"][0].numpy() * 255).round().astype("uint8")).save(folder / "image.png")
+    write_json(folder / "run.json", {
+        "inputs": case, "steps": 16, "guidance_scale": None, "guidance_active": False,
+        "observed_devices": devices, "memory_samples": samples, "wall_seconds": time.monotonic() - start,
+        "tensor_file_sha256": digest(folder / "tensors.safetensors"), "image_sha256": digest(folder / "image.png"),
+    })
+    del tensors
 
 
 def teacher_forced():
@@ -406,19 +428,36 @@ def summarize(root, tiny=False):
                for p in sorted(root.rglob("*")) if p.is_file() and p.name != "manifest.json"})
 
 
+def configure_mps():
+    if not torch.backends.mps.is_available():
+        raise RuntimeError("Reference MPS device required")
+    torch.mps.set_per_process_memory_fraction(37 * GIB / torch.mps.recommended_max_memory())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("verify", "self-test", *RUNS, "summarize"))
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/n1")
+    parser.add_argument("--fp32-case", choices=cases(False), help=argparse.SUPPRESS)
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     root = args.out / MODEL
+    if args.fp32_case is not None:
+        tiny = args.action == "self-test"
+        if args.action not in ("self-test", "fp32") or args.fp32_case not in cases(tiny):
+            parser.error("Unexpected FP32 worker request")
+        if not tiny:
+            configure_mps()
+        if environment("fp32", tiny) != read_json(root / "fp32/environment.json"):
+            raise ValueError("FP32 worker environment differs from its parent")
+        run_case(root, "fp32", args.fp32_case, tiny)
+        return
     if args.action == "verify":
         verify_assets()
         verify_inputs()
     elif args.action == "self-test":
-        directory = Path(tempfile.mkdtemp(prefix="n1-test-", dir=ROOT / "build"))
+        directory = Path(tempfile.mkdtemp(prefix="n1-test-", dir=ROOT / "build")) / MODEL
         torch.random.default_generator.manual_seed(29)
         for component in COMPONENTS:
             model = miniature(component)
@@ -429,17 +468,16 @@ def main():
         for run in RUNS:
             run_suite(directory, run, tiny=True)
         summarize(directory, tiny=True)
-        for stage in read_json(directory / "measurements.json")["cases"]["boat"]["metrics"].values():
-            if any(stage["repeat"].values()):
-                raise ValueError("Miniature repeat changed")
+        for case in read_json(directory / "measurements.json")["cases"].values():
+            for stage in case["metrics"].values():
+                if any(stage["repeat"].values()):
+                    raise ValueError("Miniature repeat changed")
     elif args.action == "summarize":
         summarize(root)
     else:
-        if not torch.backends.mps.is_available():
-            raise RuntimeError("Reference MPS device required")
+        configure_mps()
         verify_assets()
         verify_inputs()
-        torch.mps.set_per_process_memory_fraction(37 * GIB / torch.mps.recommended_max_memory())
         run_suite(root, args.action)
     print(f"{args.action} complete")
 
