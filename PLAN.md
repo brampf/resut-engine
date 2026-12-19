@@ -1190,7 +1190,7 @@ user's own account is untouched.
 ### E4 — Model management (for Studio S9)
 
 - **Status:** review (2026-12-19) · **Role:** Codex implementation session ·
-  **Branch:** `m/e4-model-management` · **Candidate:** `f2802a9`
+  **Branch:** `m/e4-model-management` · **Candidate:** `f46f1d2`
 - **Why:** on 2026-12-19 the user asked for a model manager in Studio before the first
   public release: download by link, a choice of precision, disk use and removal. The CLI
   has no `model download` yet (MOD-001), a store holds one conversion per model, and
@@ -1212,13 +1212,12 @@ user's own account is untouched.
   download of both models, all three precisions in one store, unchanged BF16, 8-bit and
   4-bit reference images, interruption and resume, and removal.
 - **Checks:** formatting and both all-target Clippy configurations passed on
-  `f2802a9`. The CPU-only workspace suite passed 64 tests with 21 opt-ins
+  `f46f1d2`. The CPU-only workspace suite passed 67 tests with 21 opt-ins
   ignored and four socket tests filtered. The Standard and Minimal Metal-enabled
-  release builds passed on the initial candidate `716c4bb`. Review accepted its
-  design and reported one workspace test failure, addressed in the follow-up.
-- **Next:** Claude reviews the candidate. Rerun the four socket tests where Unix
-  sockets are available and run the [reference Mac procedure](docs/validation/E4-model-management.md)
-  for real acquisition, precision switching, PNG digests and removal.
+  release builds passed on `716c4bb`. Review of `f2802a9` confirmed real
+  acquisition and resume, serving digests, removal and read-only cache reuse.
+- **Next:** Claude reviews the fingerprint retry and clone-aware disk estimate
+  and reruns the socket tests. See the [E4 verification record](docs/validation/E4-model-management.md#apfs-review-follow-up).
 - **Stop:** no new models, no change to numerical results, no browsing of Hugging Face,
   no writing to the shared Hugging Face cache.
 

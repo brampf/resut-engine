@@ -34,6 +34,34 @@ retry and zero-byte cases. Worker inspection confirmed the active model
 is unset on dispatch refusal, cleared after terminal outcomes including
 unload and pressure errors, and cleared when a fatal error ends the worker.
 
+## APFS review follow-up
+
+The reviewer reported a successful real Klein download with two interruptions
+and resumes on `f2802a9` (built from `376fdf3`). Three precisions served
+with PNG digests matching Engine 0.1.0, targeted removal worked, and Z-Image
+installed from a read-only Hugging Face cache. The reviewer observed a
+transient verification failure after originals-only removal. Removing the
+last APFS clone sibling changed the retained tokenizer's ctime 3–413 ms
+later in isolation. Z-Image also reserved 79.0 GB for an installation
+that used 46.3 GB.
+
+Candidate `f46f1d2` retries one full hash after a fingerprint change.
+Each new receipt requires matching fingerprints around the successful
+hash. The disk estimate uses source device IDs and the store volume's
+clone capability, and covers the larger of the import and conversion
+peaks. Synthetic checks covered one and two fingerprint changes, a
+same-volume cache and resumed transfer, copy charges, and cleanup after
+simulated disk exhaustion. Formatting and both Metal-enabled Clippy
+configurations passed. The CPU-only `cargo test --locked --workspace`
+run passed 67 tests with 21 opt-ins ignored and four socket tests filtered
+for reviewer rerun.
+
+For review, run `model inspect --rehash` immediately after originals-only
+removal and confirm the remaining precisions are verified. Plan an install
+from a complete cache on the same clone-capable volume and confirm
+`required_free_bytes` matches `conversion_bytes_needed`. A cross-volume
+cache should still reserve room for copying the originals.
+
 ## Reference Mac procedure
 
 Use the Standard release build and the shared GPU lock. Build with

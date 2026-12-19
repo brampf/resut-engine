@@ -1524,3 +1524,13 @@ on each line.
   [verification record](../validation/E4-model-management.md) SHA-256
   `de978eca091b3e1675f744c58772acf53e3c1d7972f26191ca8c564de4e2ffe4`.
   The four socket tests and reference Mac checks remain for review.
+
+### E4 APFS review follow-up
+
+- **Role and inputs.** Same implementer and tester session. Read the
+  reference Mac review findings for `f2802a9`, relevant Engine code,
+  contracts and tests, and the installed SDK volume-capability API.
+  Verification used synthetic stores. No exposure incident.
+- **Handoff.** Candidate `f46f1d2`.
+  [Verification record](../validation/E4-model-management.md) SHA-256
+  `6a625390556db622bc5757913305d479cd0ad74d5230a51b593f804da3a8115c`.
