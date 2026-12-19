@@ -23,10 +23,19 @@ use resut_contracts::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-const MODEL: &str = resut_model_store::MODEL;
-const REVISION: &str = resut_model_store::REVISION;
+const MODEL: &str = resut_model_store::FLUX.model;
+const REVISION: &str = resut_model_store::FLUX.revision;
 const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+
+fn pinned<'a>(document: &'a Value, model: &str, revision: &str) -> &'a Value {
+    document["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["model"] == model && row["revision"] == revision)
+        .expect("pinned model and revision")
+}
 
 fn repo() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -598,11 +607,43 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
 }
 
 #[test]
+fn live_and_offline_model_pages_agree() {
+    let fixture = Fixture::new(false);
+    fixture.start();
+    let root = fixture.path("models");
+    let mut cursor = None;
+    for bundle in resut_model_store::BUNDLES {
+        let mut args = vec!["model", "list", "--limit", "1", "--json"];
+        if let Some(after) = cursor.as_deref() {
+            args.extend(["--cursor", after]);
+        }
+        let live = fixture.json(&args, 0, "ipc-response");
+        args.extend(["--store-root", root.to_str().unwrap()]);
+        assert_eq!(live, fixture.json(&args, 0, "ipc-response"));
+        let page = &live["reply"];
+        assert_eq!(page["models"].as_array().unwrap().len(), 1);
+        pinned(page, bundle.model, bundle.revision);
+        cursor = page["next_cursor"].as_str().map(str::to_owned);
+    }
+    assert!(cursor.is_none());
+    let invalid = fixture.json(
+        &["model", "list", "--cursor", "unknown", "--json"],
+        2,
+        "structured-error",
+    );
+    assert_eq!(invalid["code"], "invalid_input");
+    fixture.stop();
+}
+
+#[test]
 fn dimensions_and_area_are_checked_before_model_availability() {
     let fixture = Fixture::new(false);
     fixture.start();
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
-    for model in capabilities["models"].as_array().unwrap() {
+    for model in [
+        pinned(&capabilities, MODEL, REVISION),
+        pinned(&capabilities, Z_MODEL, Z_REVISION),
+    ] {
         assert_eq!(model["max_image_area"], 4_194_304);
         assert_eq!(
             model["width"],
@@ -853,7 +894,10 @@ fn public_flux_daemon_acceptance() {
         json!([])
     );
     let state = fixture.json(&["model", "list", "--json"], 0, "ipc-response");
-    assert_eq!(state["reply"]["models"][0]["state"], "available");
+    assert_eq!(
+        pinned(&state["reply"], MODEL, REVISION)["state"],
+        "available"
+    );
 
     let mut first_client = fixture
         .cli(&[
@@ -1169,9 +1213,12 @@ fn public_two_model_daemon_acceptance() {
 
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
     assert_eq!(capabilities["interfaces"]["evidence_bundle"], json!([1, 2]));
-    assert_eq!(capabilities["models"][0]["admissible_max_square"], 2048);
-    assert_eq!(capabilities["models"][1]["admissible_max_square"], 2000);
-    let z_capability = &capabilities["models"][1];
+    assert_eq!(
+        pinned(&capabilities, MODEL, REVISION)["admissible_max_square"],
+        2048
+    );
+    let z_capability = pinned(&capabilities, Z_MODEL, Z_REVISION);
+    assert_eq!(z_capability["admissible_max_square"], 2000);
     assert_eq!(z_capability["model"], Z_MODEL);
     assert_eq!(z_capability["revision"], Z_REVISION);
     assert_eq!(z_capability["state"], "available");
@@ -1615,13 +1662,6 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
     fixture.budget = Some(20 << 30);
     fixture.start();
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
-    let modes = capabilities["models"].as_array().unwrap();
-    assert_eq!(modes.len(), 2);
-    for mode in modes {
-        assert_eq!(mode["precision"], json!([dtype]));
-        assert_eq!(mode["profiles"], json!(["optimized"]));
-        assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
-    }
     for (index, request) in [
         "tests/fixtures/g5c/pear.json",
         "tests/fixtures/g6c/pear-z-image.json",
@@ -1639,6 +1679,14 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
 
         let packed_request = fixture.path(&format!("{dtype}-{index}.json"));
         let mut document: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let mode = pinned(
+            &capabilities,
+            document["model"].as_str().unwrap(),
+            document["revision"].as_str().unwrap(),
+        );
+        assert_eq!(mode["precision"], json!([dtype]));
+        assert_eq!(mode["profiles"], json!(["optimized"]));
+        assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
         document["profile"] = json!("optimized");
         document["parameters"]["precision"] = json!(other_dtype);
         fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
@@ -1675,8 +1723,11 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
             outcome["outputs"][0]["sha256"]
         );
 
-        let admitted = modes[index]["admissible_max_square"].as_u64().unwrap();
-        let max = modes[index]["width"]["max"].as_u64().unwrap();
+        let admitted = mode["admissible_max_square"].as_u64().unwrap();
+        let max = mode["width"]["max"]
+            .as_u64()
+            .unwrap()
+            .min(mode["max_image_area"].as_u64().unwrap().isqrt());
         assert!(admitted < max);
         document["width"] = json!(max);
         document["height"] = json!(max);

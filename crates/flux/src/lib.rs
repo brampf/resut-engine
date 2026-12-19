@@ -74,14 +74,14 @@ impl Pipeline {
     }
 
     fn open(root: &Path, packed: Option<QuantizedBits>) -> Result<Self> {
-        let (converted, tokenizer_path) = resut_model_store::runtime_paths(
-            root,
-            service::PROFILE.model,
-            service::PROFILE.revision,
-            packed,
-        )?;
+        let (converted, tokenizer_path) =
+            resut_model_store::runtime_paths(root, &resut_model_store::FLUX, packed)?;
         let tokenizer = PromptTokenizer::load(&tokenizer_path)?;
-        let text = match resut_model_store::open_klein_text_weights_for(root, packed)? {
+        let text = match resut_model_store::open_bf16_text_weights(
+            root,
+            &resut_model_store::FLUX,
+            packed,
+        )? {
             Some(shards) => mapped::load(&shards)?,
             None => Weights::load(&converted, TEXT_ASSETS, ROLES, Dtype::Bfloat16)?,
         };

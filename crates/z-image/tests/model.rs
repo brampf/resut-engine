@@ -623,9 +623,9 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
                     .get(stage)
                     .cloned()
                     .unwrap_or_else(|| toml::Value::String("diagnostic".into()));
-                let axis = if MODEL == "z-image-turbo" && stage.starts_with("denoiser_") {
+                let axis = if stage.starts_with("denoiser_") {
                     0
-                } else if MODEL == "z-image-turbo" && stage.starts_with("scheduler_") {
+                } else if stage.starts_with("scheduler_") {
                     1
                 } else {
                     case["stages"]

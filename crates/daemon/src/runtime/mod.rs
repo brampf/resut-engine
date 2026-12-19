@@ -7,6 +7,13 @@ mod sqlite;
 mod store;
 #[cfg(feature = "telemetry")]
 mod telemetry;
+#[cfg(test)]
+mod tests;
+
+#[cfg(not(test))]
+use host::check_pressure;
+#[cfg(test)]
+use tests::check_pressure;
 
 use std::{
     fs::File,
@@ -42,7 +49,8 @@ fn packed(precision: DType) -> Option<QuantizedBits> {
     match precision {
         DType::U8 => Some(QuantizedBits::Int8),
         DType::U4 => Some(QuantizedBits::Int4),
-        _ => None,
+        DType::Bf16 => None,
+        _ => unreachable!("unsupported generation precision"),
     }
 }
 
@@ -62,7 +70,7 @@ struct Config {
     capabilities: Capabilities,
     hardware: Environment,
     memory: MemoryLimits,
-    models: [ModelEntry; 2],
+    models: Vec<ModelEntry>,
     weights: [Option<u64>; SLOTS],
     store: ReadLease,
 }
@@ -152,17 +160,10 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let model_root =
         std::env::var_os("RESUT_MODEL_STORE_ROOT").map_or(root, std::path::PathBuf::from);
     let lease = ReadLease::open(&model_root)?;
-    let [first, second] = Model::ALL.map(|model| ModelEntry::open(&lease, model));
-    let models = [first?, second?];
-    let mut weights = [None; SLOTS];
-    let mut model_states = [ModelState::Absent; SLOTS];
-    for (model, entry) in Model::ALL.into_iter().zip(&models) {
-        for variant in entry.summary.installed_precisions.iter().flatten() {
-            let index = slot(model, variant.precision);
-            weights[index] = Some(variant.store_bytes.get());
-            model_states[index] = variant.state;
-        }
-    }
+    let models = Model::ALL
+        .iter()
+        .map(|&model| ModelEntry::open(&lease, model))
+        .collect::<backend::Result<Vec<_>>>()?;
     let hardware = host::environment()?;
     let default_budget = hardware.memory_bytes.get() / 4 * 3;
     let budget = setting(
@@ -188,51 +189,9 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         )?),
         ..ProtocolLimits::default()
     };
-    let capabilities = Capabilities {
-        discovery_revision: Revision1::V1,
-        engine: build_identity()?,
-        interfaces: InterfaceSupport {
-            cli: vec![InterfaceRevision::new(1).unwrap()],
-            ipc: vec![InterfaceRevision::new(1).unwrap()],
-            evidence_bundle: [1, 2]
-                .map(|revision| InterfaceRevision::new(revision).unwrap())
-                .into(),
-            mcp_tools: vec![],
-        },
-        models: Model::ALL
-            .into_iter()
-            .map(|model| {
-                let entry = &models[model as usize];
-                model.capability(entry.summary.state, entry.packed)
-            })
-            .collect(),
-        limits,
-    };
-    let shared = Arc::new(Runtime {
-        state: Mutex::new(State {
-            jobs: Jobs::new(store),
-            phase: DaemonState::Ready,
-            lease: None,
-            models: model_states,
-            active_model: None,
-            stop: false,
-            fatal: false,
-            reclaim_requested: false,
-        }),
-        config: Config {
-            #[cfg(feature = "telemetry")]
-            telemetry: telemetry::Config::from_env()?,
-            capabilities,
-            hardware,
-            memory,
-            models,
-            weights,
-            store: lease,
-        },
-        changed: Condvar::new(),
-        connections: AtomicUsize::new(0),
-        rejecting: AtomicUsize::new(0),
-    });
+    let shared = Arc::new(Runtime::new(
+        store, lease, models, hardware, memory, limits,
+    )?);
     thread::scope(|scope| {
         let worker = scope.spawn(|| {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -379,10 +338,81 @@ impl Drop for Slot<'_> {
 }
 
 impl Runtime {
+    fn new(
+        store: store::Store,
+        lease: ReadLease,
+        models: Vec<ModelEntry>,
+        hardware: Environment,
+        memory: MemoryLimits,
+        limits: ProtocolLimits,
+    ) -> io::Result<Self> {
+        let mut weights = [None; SLOTS];
+        let mut model_states = [ModelState::Absent; SLOTS];
+        for (model, entry) in Model::ALL.iter().copied().zip(&models) {
+            for variant in entry.summary.installed_precisions.iter().flatten() {
+                let index = slot(model, variant.precision);
+                weights[index] = Some(variant.store_bytes.get());
+                model_states[index] = variant.state;
+            }
+        }
+        let capabilities = Capabilities {
+            discovery_revision: Revision1::V1,
+            engine: build_identity()?,
+            interfaces: InterfaceSupport {
+                cli: vec![InterfaceRevision::new(1).unwrap()],
+                ipc: vec![InterfaceRevision::new(1).unwrap()],
+                evidence_bundle: [1, 2]
+                    .map(|revision| InterfaceRevision::new(revision).unwrap())
+                    .into(),
+                mcp_tools: vec![],
+            },
+            models: Model::ALL
+                .iter()
+                .copied()
+                .map(|model| {
+                    let entry = &models[model as usize];
+                    model
+                        .profile()
+                        .capability(entry.summary.state, entry.packed)
+                })
+                .collect(),
+            limits,
+        };
+        Ok(Self {
+            state: Mutex::new(State {
+                jobs: Jobs::new(store),
+                phase: DaemonState::Ready,
+                lease: None,
+                models: model_states,
+                active_model: None,
+                stop: false,
+                fatal: false,
+                reclaim_requested: false,
+            }),
+            config: Config {
+                #[cfg(feature = "telemetry")]
+                telemetry: telemetry::Config::from_env()?,
+                capabilities,
+                hardware,
+                memory,
+                models,
+                weights,
+                store: lease,
+            },
+            changed: Condvar::new(),
+            connections: AtomicUsize::new(0),
+            rejecting: AtomicUsize::new(0),
+        })
+    }
+
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.config.capabilities.clone();
         let state = self.state.lock().unwrap();
-        for (capability, model) in capabilities.models.iter_mut().zip(Model::ALL) {
+        for (capability, model) in capabilities
+            .models
+            .iter_mut()
+            .zip(Model::ALL.iter().copied())
+        {
             let summary = self.summary(&state, model);
             capability.state = summary.state;
             capability.original_bytes = summary.original_bytes;
@@ -430,16 +460,9 @@ impl Runtime {
         {
             summary.partial_bytes = Some(bytes);
         }
-        let mut states = [ModelState::Absent; 3];
-        for (position, variant) in summary
-            .installed_precisions
-            .iter_mut()
-            .flatten()
-            .enumerate()
-        {
+        for variant in summary.installed_precisions.iter_mut().flatten() {
             let index = slot(model, variant.precision);
             variant.state = state.models[index];
-            states[position] = variant.state;
             summary.referenced |= self.model_needed(state, index);
         }
         summary.state = [
@@ -450,7 +473,13 @@ impl Runtime {
             ModelState::Error,
         ]
         .into_iter()
-        .find(|state| states.contains(state))
+        .find(|state| {
+            summary
+                .installed_precisions
+                .iter()
+                .flatten()
+                .any(|variant| variant.state == *state)
+        })
         .unwrap_or(ModelState::Absent);
         summary
     }
@@ -466,11 +495,16 @@ impl Runtime {
                 error
             })?;
         let precision = request.parameters.precision.unwrap_or(DType::Bf16);
-        if !PRECISIONS.contains(&precision) {
-            let mut error = failure(
-                ErrorCode::UnsupportedCapability,
-                "requested precision is unsupported; see resut capabilities",
-            );
+        if !PRECISIONS.contains(&precision) || !model.profile().precisions.contains(&precision) {
+            let reason = if PRECISIONS.contains(&precision) {
+                format!(
+                    "{} does not support precision {precision:?}",
+                    model.profile().model
+                )
+            } else {
+                "requested precision is unsupported; see resut capabilities".into()
+            };
+            let mut error = failure(ErrorCode::UnsupportedCapability, &reason);
             error.context.field = Some(crate::message("/parameters/precision"));
             return Err(Box::new(error));
         }
@@ -479,7 +513,8 @@ impl Runtime {
 
     fn model(&self, id: &ModelId, revision: &GitHash) -> Api<Model> {
         Model::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|&model| {
                 let summary = &self.config.models[model as usize].summary;
                 &summary.model == id && &summary.revision == revision
@@ -563,11 +598,11 @@ impl Runtime {
 
     fn await_pressure<'a>(&self, mut state: MutexGuard<'a, State>) -> Api<MutexGuard<'a, State>> {
         let deadline = Instant::now() + PRESSURE_GRACE;
-        if host::check_pressure().is_err() {
+        if check_pressure().is_err() {
             state.reclaim_requested = true;
             self.changed.notify_all();
             while let Some(delay) = admission::recheck(
-                host::check_pressure(),
+                check_pressure(),
                 deadline.saturating_duration_since(Instant::now()),
             )
             .map_err(|reason| Box::new(failure(ErrorCode::ResourceRefused, &reason)))?
@@ -819,27 +854,18 @@ impl Runtime {
                 return Ok(Action::Watch(state.jobs.watch(&job_id)?, events));
             }
             Command::ModelList { page } => {
-                let start = match page.cursor.as_ref().map(Identifier::as_str) {
-                    None => Some(0),
-                    Some(cursor) if cursor == self.config.models[0].manifest.pipeline.as_str() => {
-                        Some(1)
-                    }
-                    _ => None,
-                };
-                let Some(start) = start.filter(|_| page.limit.get() <= 100) else {
-                    return Err(Box::new(failure(
-                        ErrorCode::InvalidInput,
-                        "model list requires a limit from 1 to 100 and a cursor issued by the daemon",
-                    )));
-                };
-                let end = (start + page.limit.get() as usize).min(self.config.models.len());
-                let models = (start..end)
+                let (range, next_cursor) = resut_model_store::model_page(
+                    &page, &self.config.models, |entry| entry.manifest.pipeline.as_str()
+                ).ok_or_else(|| Box::new(failure(
+                    ErrorCode::InvalidInput,
+                    "model list requires a limit from 1 to 100 and a cursor issued by the daemon",
+                )))?;
+                let models = range
                     .map(|index| self.summary(&state, Model::ALL[index]))
                     .collect();
                 Reply::Models {
                     models,
-                    next_cursor: (end < self.config.models.len())
-                        .then(|| self.config.models[end - 1].manifest.pipeline.clone()),
+                    next_cursor,
                 }
             }
             Command::ModelInspect { model, revision } => {
@@ -1175,13 +1201,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 #[cfg(feature = "telemetry")]
                 let load_start = telemetry::start(&trace);
                 model_stage(runtime, &job_id, index, ModelState::Loading, "model_load")?;
-                let profile = model.profile();
-                if let Err(error) =
-                    runtime
-                        .config
-                        .store
-                        .verify_precision(profile.model, profile.revision, packed)
-                {
+                if let Err(error) = backend::verify(&runtime.config.store, model, packed) {
                     error_code = JobFailureCode::IntegrityFailed;
                     return Err(Box::new(error));
                 }
@@ -1320,7 +1340,7 @@ fn settle_pressure(
     mut reclaim: impl FnMut() -> backend::Result<()>,
 ) -> backend::Result<()> {
     check_job()?;
-    let mut pressure = host::check_pressure();
+    let mut pressure = check_pressure();
     if pressure.is_ok() {
         return Ok(());
     }
@@ -1336,7 +1356,7 @@ fn settle_pressure(
         };
         thread::sleep(delay);
         check_job()?;
-        pressure = host::check_pressure();
+        pressure = check_pressure();
         if pressure.is_err() && Instant::now() < deadline {
             reclaim()?;
         }

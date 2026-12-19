@@ -18,6 +18,11 @@ pub(super) struct Config {
 }
 
 impl Config {
+    #[cfg(test)]
+    pub(super) fn disable(&mut self) {
+        self.collectors = Collectors::default();
+    }
+
     pub fn from_env() -> io::Result<Self> {
         fn toggle(name: &str, default: bool) -> io::Result<bool> {
             match std::env::var(name).as_deref() {

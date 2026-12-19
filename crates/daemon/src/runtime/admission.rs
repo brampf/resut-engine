@@ -162,11 +162,8 @@ mod tests {
 
     #[test]
     fn qhd_admission_counts_the_entire_solo_plan() {
-        use super::super::backend::{CACHE_BYTES, Model};
-        for (model, (weights, peak)) in Model::ALL.into_iter().zip([
-            (14_078_577_094, 41_984_330_182),
-            (20_252_118_470, 49_226_370_502),
-        ]) {
+        use super::super::backend::{CACHE_BYTES, QHD_CASES};
+        for &(model, weights, peak) in QHD_CASES {
             let profile = model.profile();
             for (width, height) in [(2560, 1440), (1440, 2560)] {
                 let activation = profile.activation_bytes(width, height, DType::Bf16);

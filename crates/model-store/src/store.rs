@@ -40,7 +40,6 @@ pub(crate) const VARIANTS: [&str; 4] = [
     "converted-q8",
     "converted-q4",
 ];
-const TOKENIZER: &str = "tokenizer/tokenizer.json";
 
 fn precision(packed: Option<QuantizedBits>) -> DType {
     match packed {
@@ -170,6 +169,12 @@ pub(crate) fn execute_with_packer(
             )
         })?;
     let bundle = catalog.bundle;
+    if let Some((bits, _)) = packer {
+        bundle.require_precision(precision(Some(bits)))?;
+    }
+    if let Removal::Precision(precision) = removal {
+        bundle.require_precision(precision)?;
+    }
     let create = matches!(command, Command::ModelImport { .. });
     let mutate = !matches!(command, Command::ModelInspect { .. });
     let mut _store_lock = None;
@@ -329,6 +334,31 @@ fn response(reply: Reply) -> IpcResponse {
     }
 }
 
+/// Page in registry order. Only non-final pipeline IDs can have been issued.
+pub fn model_page<T>(
+    page: &Page,
+    entries: &[T],
+    pipeline: impl Fn(&T) -> &str,
+) -> Option<(std::ops::Range<usize>, Option<Identifier>)> {
+    if page.limit.get() > 100 {
+        return None;
+    }
+    let start = match &page.cursor {
+        None => 0,
+        Some(cursor) => {
+            entries
+                .iter()
+                .take(entries.len().saturating_sub(1))
+                .position(|entry| pipeline(entry) == cursor.as_str())?
+                + 1
+        }
+    };
+    let end = (start + page.limit.get() as usize).min(entries.len());
+    let next =
+        (end < entries.len()).then(|| Identifier::new(pipeline(&entries[end - 1]).into()).unwrap());
+    Some((start..end, next))
+}
+
 fn list(
     root: &Path,
     catalogs: &[Catalog],
@@ -336,25 +366,13 @@ fn list(
     deadline: Deadline,
     cache: Option<&Cache<'_>>,
 ) -> Result<Reply> {
-    let invalid_page = || {
-        Failure::new(
-            ErrorCode::InvalidInput,
-            "model list requires a limit from 1 to 100 and a cursor issued by this store",
-        )
-    };
-    if page.limit.get() > 100 {
-        return Err(invalid_page());
-    }
-    let start = match &page.cursor {
-        None => 0,
-        Some(cursor) => catalogs
-            .iter()
-            .take(catalogs.len().saturating_sub(1))
-            .position(|catalog| catalog.bundle.pipeline == cursor.as_str())
-            .map(|index| index + 1)
-            .ok_or_else(invalid_page)?,
-    };
-    let end = (start + page.limit.get() as usize).min(catalogs.len());
+    let (range, next_cursor) = model_page(page, catalogs, |catalog| catalog.bundle.pipeline)
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorCode::InvalidInput,
+                "model list requires a limit from 1 to 100 and a cursor issued by this store",
+            )
+        })?;
     let mut _store_lock = None;
     let mut models_dir = None;
     let root = Directory::absolute(root, false)?;
@@ -363,8 +381,8 @@ fn list(
         _store_lock = Some(root.lock(deadline, false)?);
         models_dir = root.private_child("models")?;
     }
-    let mut models = Vec::with_capacity(end - start);
-    for catalog in &catalogs[start..end] {
+    let mut models = Vec::with_capacity(range.len());
+    for catalog in &catalogs[range] {
         let entry = open_entry(models_dir.as_ref(), catalog.bundle)?;
         let (mut model, _) =
             inspect_offline(entry.as_ref(), catalog, catalog.manifest(), deadline, cache)?;
@@ -372,8 +390,6 @@ fn list(
             Some(Count::new(partial_bytes(root.as_ref(), catalog.bundle)?).unwrap());
         models.push(model);
     }
-    let next_cursor = (end < catalogs.len())
-        .then(|| Identifier::new(catalogs[end - 1].bundle.pipeline.into()).unwrap());
     Ok(Reply::Models {
         models,
         next_cursor,
@@ -519,10 +535,11 @@ fn retain_tokenizer(entry: &Directory, catalog: &Catalog, deadline: Deadline) ->
         return verify_runtime(entry, catalog, deadline, true);
     }
     let original = original_dir(entry)?;
+    let tokenizer = catalog.bundle.tokenizer;
     publish(entry, PENDING_CONVERSION, "runtime", deadline, |stage| {
-        if let Some(asset) = catalog.assets.iter().find(|asset| asset.path == TOKENIZER) {
-            let mut input = original.read(TOKENIZER)?;
-            let (parent, name) = stage.asset_parent(TOKENIZER)?;
+        if let Some(asset) = catalog.assets.iter().find(|asset| asset.path == tokenizer) {
+            let mut input = original.read(tokenizer)?;
+            let (parent, name) = stage.asset_parent(tokenizer)?;
             stage_original(
                 &parent,
                 name,
@@ -795,17 +812,18 @@ fn verify_runtime(
     deadline: Deadline,
     verify_bytes: bool,
 ) -> Result<()> {
+    let tokenizer = catalog.bundle.tokenizer;
     let runtime = entry.private_child("runtime")?.ok_or_else(|| {
         Failure::integrity("original", "committed originals directory is missing")
     })?;
-    if let Some(asset) = catalog.assets.iter().find(|asset| asset.path == TOKENIZER) {
-        let mut input = runtime.read(TOKENIZER)?;
-        safetensors::require_size(&input, TOKENIZER, asset.bytes)?;
+    if let Some(asset) = catalog.assets.iter().find(|asset| asset.path == tokenizer) {
+        let mut input = runtime.read(tokenizer)?;
+        safetensors::require_size(&input, tokenizer, asset.bytes)?;
         if verify_bytes {
-            progress::begin(Phase::Rehash, TOKENIZER, asset.bytes);
+            progress::begin(Phase::Rehash, tokenizer, asset.bytes);
             safetensors::verify(
                 &mut input,
-                TOKENIZER,
+                tokenizer,
                 asset.bytes,
                 &asset.sha256,
                 None,
@@ -832,6 +850,7 @@ fn read_conversion(
         .ok_or_else(|| Failure::integrity(&manifest_path, "missing conversion"))?;
     let packed = packed(saved.format.as_str())
         .ok_or_else(|| Failure::integrity(&manifest_path, "unknown conversion format"))?;
+    catalog.bundle.require_precision(precision(packed))?;
     if name != "converted"
         && name
             != match packed {
@@ -973,30 +992,28 @@ fn write_manifest(stage: &Directory, manifest: &ModelManifest) -> Result<()> {
 #[cfg(test)]
 mod tests;
 
-/// Open the BF16 encoder shards in a caller-verified Klein conversion.
+/// Open active BF16 encoder shards in a caller-verified conversion.
 /// Returns None for a private writable conversion, which uses buffered reads.
 /// The caller must protect mapped weights from store mutation while in use.
-pub fn open_klein_text_weights(root: &Path) -> Result<Option<Vec<safetensors::Bf16Shard>>> {
-    open_klein_text_weights_for(root, None)
-}
-
-pub fn open_klein_text_weights_for(
+pub fn open_bf16_text_weights(
     root: &Path,
+    bundle: &'static Bundle,
     bits: Option<QuantizedBits>,
 ) -> Result<Option<Vec<safetensors::Bf16Shard>>> {
-    let missing = || Failure::new(ErrorCode::NotFound, "Klein conversion is missing");
+    bundle.require_precision(precision(bits))?;
+    let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
     let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
     root.require_private()?;
     let models = root.private_child("models")?;
-    let entry = open_entry(models.as_ref(), &crate::catalog::FLUX)?.ok_or_else(missing)?;
+    let entry = open_entry(models.as_ref(), bundle)?.ok_or_else(missing)?;
     let name = conversion_dir(&entry, bits)?.ok_or_else(missing)?;
     let converted = entry.private_child(name)?.ok_or_else(missing)?;
-    let catalog = Catalog::pinned(&crate::catalog::FLUX);
+    let catalog = Catalog::pinned(bundle);
     let mut shards = Vec::new();
     for asset in catalog
         .assets
         .iter()
-        .filter(|asset| asset.role == ComponentRole::TextEncoder && !asset.tensors.is_empty())
+        .filter(|asset| asset.role == ComponentRole::TextEncoder && asset.has_active_tensors())
     {
         let Some(shard) = safetensors::Bf16Shard::open(converted.read(&asset.path)?, asset)? else {
             return Ok(None);
@@ -1009,12 +1026,12 @@ pub fn open_klein_text_weights_for(
 /// Resolve the assets of a caller-verified conversion under a store lease.
 pub fn runtime_paths(
     root: &Path,
-    model: &str,
-    revision: &str,
+    bundle: &Bundle,
     bits: Option<QuantizedBits>,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    bundle.require_precision(precision(bits))?;
     let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
-    let path = crate::model_entry_path(root, model, revision).ok_or_else(missing)?;
+    let path = bundle.entry_path(root);
     let entry = Directory::absolute(&path, false)?.ok_or_else(missing)?;
     entry.require_private()?;
     let conversion = conversion_dir(&entry, bits)?.ok_or_else(missing)?;
@@ -1023,7 +1040,10 @@ pub fn runtime_paths(
     } else {
         "runtime"
     };
-    Ok((path.join(conversion), path.join(tokenizer).join(TOKENIZER)))
+    Ok((
+        path.join(conversion),
+        path.join(tokenizer).join(bundle.tokenizer),
+    ))
 }
 
 /// Holds a shared lease against mutations for a daemon epoch. Inspection reads
@@ -1056,14 +1076,8 @@ impl ReadLease {
         })
     }
 
-    pub fn inspect(
-        &self,
-        model: &str,
-        revision: &str,
-        verify_bytes: bool,
-    ) -> Result<(ModelSummary, ModelManifest)> {
-        let (catalog, entry) = self
-            .entries
+    fn entry(&self, model: &str, revision: &str) -> Result<&(Catalog, Option<Directory>)> {
+        self.entries
             .iter()
             .find(|(catalog, _)| {
                 catalog.bundle.model == model && catalog.bundle.revision == revision
@@ -1073,7 +1087,16 @@ impl ReadLease {
                     ErrorCode::UnsupportedCapability,
                     "model and revision are not a pinned bundle",
                 )
-            })?;
+            })
+    }
+
+    pub fn inspect(
+        &self,
+        model: &str,
+        revision: &str,
+        verify_bytes: bool,
+    ) -> Result<(ModelSummary, ModelManifest)> {
+        let (catalog, entry) = self.entry(model, revision)?;
         let (mut summary, manifest) = inspect(
             entry.as_ref(),
             catalog,
@@ -1086,11 +1109,8 @@ impl ReadLease {
     }
 
     pub fn partial_bytes(&self, model: &str, revision: &str) -> Result<Count> {
-        let bundle = BUNDLES
-            .iter()
-            .find(|bundle| bundle.model == model && bundle.revision == revision)
-            .expect("pinned model");
-        Ok(Count::new(partial_bytes(Some(&self.root), bundle)?).unwrap())
+        let (catalog, _) = self.entry(model, revision)?;
+        Ok(Count::new(partial_bytes(Some(&self.root), catalog.bundle)?).unwrap())
     }
 
     pub fn verify_precision(
@@ -1099,13 +1119,8 @@ impl ReadLease {
         revision: &str,
         bits: Option<QuantizedBits>,
     ) -> Result<()> {
-        let (catalog, entry) = self
-            .entries
-            .iter()
-            .find(|(catalog, _)| {
-                catalog.bundle.model == model && catalog.bundle.revision == revision
-            })
-            .expect("pinned model");
+        let (catalog, entry) = self.entry(model, revision)?;
+        catalog.bundle.require_precision(precision(bits))?;
         let entry = entry.as_ref().ok_or_else(originals_missing)?;
         let name = conversion_dir(entry, bits)?.ok_or_else(|| {
             Failure::new(ErrorCode::Unavailable, "requested conversion is missing")

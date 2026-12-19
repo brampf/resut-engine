@@ -17,15 +17,12 @@ use resut_contracts::{
     Command, ErrorCode, ErrorContext, IpcResponse, Message, Revision1, StructuredError,
 };
 
-pub const MODEL: &str = catalog::FLUX.model;
-pub const REVISION: &str = catalog::FLUX.revision;
 pub use affine::Packer;
+pub use catalog::{BUNDLES, Bundle, FLUX, Z_IMAGE};
 pub use download::Acquisition;
 pub use progress::{Observer, Phase, observe};
 pub use safetensors::{Bf16Shard, Bf16TensorRange};
-pub use store::{
-    ReadLease, Removal, open_klein_text_weights, open_klein_text_weights_for, runtime_paths,
-};
+pub use store::{ReadLease, Removal, model_page, open_bf16_text_weights, runtime_paths};
 
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -129,11 +126,11 @@ pub fn default_root(home: &Path) -> PathBuf {
     home.join("Library/Application Support/de.brampf.resut.engine")
 }
 
-/// Locate the original runtime profile's pinned entry. Verify it before loading assets.
-pub fn pinned_entry_path(root: &Path) -> PathBuf {
-    root.join("models")
-        .join(catalog::FLUX.pipeline)
-        .join(REVISION)
+impl Bundle {
+    /// Resolve the pinned entry without opening it. Verify before loading assets.
+    pub fn entry_path(&self, root: &Path) -> PathBuf {
+        root.join("models").join(self.pipeline).join(self.revision)
+    }
 }
 
 /// Run one offline model command under the store lock. Network and GPU access are
@@ -183,17 +180,11 @@ fn catalogs() -> Vec<catalog::Catalog> {
         .collect()
 }
 
-/// Resolve a supported model and revision to its store entry without opening it.
-/// Callers must verify the entry before loading its converted tensors.
-pub fn model_entry_path(root: &Path, model: &str, revision: &str) -> Option<PathBuf> {
-    let bundle = catalog::BUNDLES
+pub fn lookup(model: &str, revision: &str) -> Option<&'static Bundle> {
+    BUNDLES
         .iter()
-        .find(|bundle| bundle.model == model && bundle.revision == revision)?;
-    Some(
-        root.join("models")
-            .join(bundle.pipeline)
-            .join(bundle.revision),
-    )
+        .copied()
+        .find(|bundle| bundle.model == model && bundle.revision == revision)
 }
 
 pub fn remove(root: &Path, command: Command, removal: Removal) -> Result<IpcResponse> {

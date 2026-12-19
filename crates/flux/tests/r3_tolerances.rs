@@ -120,10 +120,10 @@ fn schema_seven_transcribes_r3_and_amends_only_the_recorded_exceedances() {
         else {
             panic!("invalid results row");
         };
-        let model = if *model == "Klein" {
-            "flux2-klein-4b"
-        } else {
-            "z-image-turbo"
+        let model = match *model {
+            "Klein" => "flux2-klein-4b",
+            "Z-Image" => "z-image-turbo",
+            _ => panic!("unknown R3 model"),
         };
         let scope = match *comparison {
             "Free" => format!("free_running.{fixture}"),

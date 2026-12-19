@@ -29,6 +29,14 @@ pub struct Acquisition {
 impl Acquisition {
     pub fn parse(input: &str, precisions: Vec<DType>) -> Result<Self> {
         let (bundle, revision_defaulted) = resolve(input)?;
+        Self::for_bundle(bundle, revision_defaulted, precisions)
+    }
+
+    fn for_bundle(
+        bundle: &'static Bundle,
+        revision_defaulted: bool,
+        precisions: Vec<DType>,
+    ) -> Result<Self> {
         if precisions.is_empty()
             || precisions
                 .iter()
@@ -38,6 +46,9 @@ impl Acquisition {
                 ErrorCode::InvalidInput,
                 "expected at least one supported precision",
             ));
+        }
+        for &precision in &precisions {
+            bundle.require_precision(precision)?;
         }
         Ok(Self {
             catalog: Catalog::pinned(bundle),
@@ -681,6 +692,18 @@ pub(crate) mod tests {
     use super::*;
     use crate::catalog::FLUX;
 
+    #[test]
+    fn rejects_the_whole_acquisition_before_planning_unsupported_precisions() {
+        for precision in [DType::U4, DType::U8] {
+            let error =
+                Acquisition::for_bundle(&crate::catalog::TEST, false, vec![DType::Bf16, precision])
+                    .err()
+                    .expect("unsupported precision");
+            assert_eq!(error.code, ErrorCode::UnsupportedCapability);
+            assert_eq!(error.field.as_deref(), Some("/precision"));
+        }
+    }
+
     fn stub(path: &Path, script: &str) {
         fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -763,7 +786,7 @@ pub(crate) mod tests {
             "download_required"
         );
         assert_eq!(error.context.field.unwrap().as_str(), "third");
-        assert!(!crate::pinned_entry_path(&mixed).exists());
+        assert!(!FLUX.entry_path(&mixed).exists());
         assert_eq!(fs::read(files.join("0")).unwrap(), b"first");
 
         fs::write(blobs.join("third"), b"third").unwrap();
@@ -772,7 +795,7 @@ pub(crate) mod tests {
             (plan.staged_bytes, plan.cache_bytes, plan.transfer_bytes),
             (5, 11, 0)
         );
-        let original = crate::pinned_entry_path(&mixed).join("original");
+        let original = FLUX.entry_path(&mixed).join("original");
         let first = original.join("first");
         assert_eq!(fs::read(&first).unwrap(), b"first");
         fs::remove_file(original.join("second")).unwrap();
@@ -950,7 +973,7 @@ exit 99
             .unwrap()
             .publish()
             .unwrap();
-        let entry = crate::pinned_entry_path(&root);
+        let entry = FLUX.entry_path(&root);
         assert_eq!(fs::read(entry.join("original/example")).unwrap(), b"abcdef");
         assert!(!partial.exists());
         let blob = base

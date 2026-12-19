@@ -89,9 +89,9 @@ pub(crate) fn fingerprint(
     } else if catalog
         .assets
         .iter()
-        .any(|asset| asset.path == "tokenizer/tokenizer.json")
+        .any(|asset| asset.path == catalog.bundle.tokenizer)
     {
-        paths.push("runtime/tokenizer/tokenizer.json".into());
+        paths.push(format!("runtime/{}", catalog.bundle.tokenizer));
     }
     for name in crate::store::VARIANTS {
         if entry.private_child(name)?.is_some() {

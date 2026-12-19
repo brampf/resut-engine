@@ -7,9 +7,11 @@ use std::{
 use resut_contracts::{
     ErrorCode, IpcResponse, ModelManifest, StructuredError, json::decode_object,
 };
-use resut_model_store::{MODEL, REVISION};
+use resut_model_store::BUNDLES;
 use serde_json::Value;
 
+const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
+const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
 const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
 
@@ -238,7 +240,7 @@ fn missing_shard_is_a_machine_integrity_error_with_logical_asset_path() {
 }
 
 #[test]
-fn offline_catalog_pages_both_pinned_bundles() {
+fn offline_catalog_pages_every_pinned_bundle() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap().join("store");
     let run = |args: &[&str]| {
@@ -252,23 +254,36 @@ fn offline_catalog_pages_both_pinned_bundles() {
     };
     let all = reply(run(&["model", "list"]));
     let models = all["models"].as_array().unwrap();
-    assert_eq!(models.len(), 2);
-    for (model, (id, revision)) in models
-        .iter()
-        .zip([(MODEL, REVISION), (Z_MODEL, Z_REVISION)])
-    {
-        assert_eq!(model["model"], id);
-        assert_eq!(model["revision"], revision);
+    assert_eq!(models.len(), BUNDLES.len());
+    // Existing cursor order is part of the CLI contract.
+    assert_eq!(models[0]["model"], MODEL);
+    assert_eq!(models[0]["revision"], REVISION);
+    assert_eq!(models[1]["model"], Z_MODEL);
+    assert_eq!(models[1]["revision"], Z_REVISION);
+    let mut cursor = None;
+    for (index, (model, bundle)) in models.iter().zip(BUNDLES).enumerate() {
+        assert_eq!(model["model"], bundle.model);
+        assert_eq!(model["revision"], bundle.revision);
         assert_eq!(model["state"], "absent");
         assert_eq!(model["store_bytes"], 0);
+        let mut args = vec!["model", "list", "--limit", "1"];
+        if let Some(after) = cursor {
+            args.extend(["--cursor", after]);
+        }
+        let page = reply(run(&args));
+        assert_eq!(page["models"], serde_json::json!([model]));
+        cursor = (index + 1 < models.len()).then_some(bundle.pipeline);
+        assert_eq!(page["next_cursor"], serde_json::json!(cursor));
     }
-
-    let first = reply(run(&["model", "list", "--limit", "1"]));
-    let cursor = first["next_cursor"].as_str().unwrap();
-    assert_eq!(first["models"], serde_json::json!([models[0]]));
-    let second = reply(run(&["model", "list", "--limit", "1", "--cursor", cursor]));
-    assert_eq!(second["models"], serde_json::json!([models[1]]));
-    assert!(second["next_cursor"].is_null());
+    error(
+        run(&[
+            "model",
+            "list",
+            "--cursor",
+            BUNDLES.last().unwrap().pipeline,
+        ]),
+        ErrorCode::InvalidInput,
+    );
 
     let inspected = reply(run(&[
         "model",
@@ -280,7 +295,10 @@ fn offline_catalog_pages_both_pinned_bundles() {
     validate_value("model-manifest", &inspected["manifest"]);
     assert_eq!(inspected["manifest"]["license"], "Apache-2.0");
     assert_eq!(inspected["manifest"]["files"].as_array().unwrap().len(), 19);
-    assert_eq!(inspected["model"], models[1]);
+    assert_eq!(
+        &inspected["model"],
+        models.iter().find(|row| row["model"] == Z_MODEL).unwrap()
+    );
     assert!(!root.exists());
 }
 

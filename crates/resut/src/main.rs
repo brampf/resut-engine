@@ -183,6 +183,16 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOut
             Err(_) => resut_model_store::execute(&root, command),
         }
     } else {
+        let selected = match (&command, removal) {
+            (Command::ModelConvert { model, revision }, _)
+            | (Command::ModelRemove { model, revision }, Removal::Precision(_)) => {
+                resut_model_store::lookup(model.as_str(), revision.as_str())
+            }
+            _ => None,
+        };
+        if let Some(bundle) = selected {
+            bundle.require_precision(precision).map_err(failure)?;
+        }
         let _guard = client::model_mutation_guard()?;
         match command {
             Command::ModelConvert { model, revision } => convert(&root, model, revision, precision),

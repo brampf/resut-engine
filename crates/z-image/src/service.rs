@@ -11,6 +11,9 @@ use crate::{Boundary, Geometry, MODEL, Pipeline, REVISION, Result};
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: MODEL,
     revision: REVISION,
+    precisions: resut_model_store::Z_IMAGE.precisions,
+    vae_dtype: resut_contracts::DType::Bf16,
+    reference_bytes_per_pixel: 7 * 1024,
     dimensions: (256, 2560, 16),
     max_image_area: 2048 * 2048,
     fixed_activation_bytes: 2 << 30,

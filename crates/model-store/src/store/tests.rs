@@ -11,8 +11,9 @@ use resut_contracts::{
 use sha2::{Digest, Sha256 as Hasher};
 
 use super::*;
-use crate::catalog::{Asset, BUNDLES, FLUX, TensorSpec};
+use crate::catalog::{Asset, FLUX, TEST, TensorSpec, Z_IMAGE};
 
+const TOKENIZER: &str = FLUX.tokenizer;
 const SHARD: &str = "transformer/test.safetensors";
 const HEADER: &str = r#"{"drop":{"dtype":"BF16","shape":[1],"data_offsets":[0,2]},"keep":{"dtype":"BF16","shape":[2],"data_offsets":[2,6]}}"#;
 const PAYLOAD: &[u8] = &[1, 2, 0x80, 0x3f, 0xa0, 0xbf];
@@ -77,7 +78,7 @@ impl Fixture {
                         dtype,
                     },
                     active,
-                    cast_to_bf16: active && dtype == DType::F32,
+                    cast_to_bf16: active && bundle.casts(ComponentRole::Transformer, dtype),
                 },
             );
         }
@@ -284,12 +285,7 @@ fn transformer_cast_records_source_precision_and_rounds_once() {
     .flat_map(u32::to_le_bytes)
     .collect();
     let original = wire_payload(FP32_HEADER, &payload);
-    let fixture = Fixture::with_shard(
-        BUNDLES[1],
-        original.clone(),
-        DType::F32,
-        &[("keep", 8, true)],
-    );
+    let fixture = Fixture::with_shard(&Z_IMAGE, original.clone(), DType::F32, &[("keep", 8, true)]);
     fixture.import().unwrap();
     let converted = fixture
         .command(|model, revision| Command::ModelConvert { model, revision })
@@ -821,4 +817,156 @@ fn check_affine_conversion(bits: QuantizedBits) {
     assert!(convert_mode(alternative).is_ok());
     remove(Removal::All);
     assert!(!fixture.entry().exists());
+}
+
+#[test]
+fn reference_only_conversion_preserves_fp32_and_retains_its_tokenizer() {
+    let payload = 1.234567_f32.to_le_bytes();
+    let header = r#"{"keep":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#;
+    let mut fixture = Fixture::with_shard(
+        &TEST,
+        wire_payload(header, &payload),
+        DType::F32,
+        &[("keep", 1, true)],
+    );
+    let decoder = "vae/test.safetensors";
+    fs::create_dir(fixture.source.join("vae")).unwrap();
+    fs::rename(fixture.source.join(SHARD), fixture.source.join(decoder)).unwrap();
+    fixture.catalog.assets[0].role = ComponentRole::Vae;
+    fixture.catalog.assets[0].path = decoder.into();
+    let tokenizer = b"tokenizer data";
+    fs::create_dir(fixture.source.join("text_encoder")).unwrap();
+    fs::write(fixture.source.join(TEST.tokenizer), tokenizer).unwrap();
+    fixture.catalog.assets.push(Asset {
+        path: TEST.tokenizer.into(),
+        role: ComponentRole::Tokenizer,
+        bytes: tokenizer.len() as u64,
+        sha256: hash(tokenizer),
+        blob: hash(tokenizer).as_str().into(),
+        xet: None,
+        tensors: BTreeMap::new(),
+    });
+
+    let model = ModelId::new(TEST.model.into()).unwrap();
+    let revision = GitHash::new(TEST.revision.into()).unwrap();
+    for bits in [QuantizedBits::Int8, QuantizedBits::Int4] {
+        let error = execute_with_packer(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelConvert {
+                model: model.clone(),
+                revision: revision.clone(),
+            },
+            None,
+            Some((bits, |_, _, _| panic!("unsupported conversion"))),
+            Removal::All,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::UnsupportedCapability);
+        assert!(error.message.contains(TEST.model));
+        assert!(!fixture.root.exists());
+    }
+    fixture.import().unwrap();
+    let converted = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    let Reply::Model {
+        manifest: Some(manifest),
+        ..
+    } = converted.reply
+    else {
+        panic!()
+    };
+    let conversion = manifest.conversion.unwrap();
+    assert_eq!(conversion.files[0].tensors[0].dtype, DType::F32);
+    let (dir, original) = runtime_paths(&fixture.root, &TEST, None).unwrap();
+    assert_eq!(
+        original,
+        fixture.entry().join("original/text_encoder/tokenizer.json")
+    );
+    let bytes = fs::read(dir.join(decoder)).unwrap();
+    assert_eq!(&bytes[bytes.len() - 4..], &payload);
+    assert_eq!(hash(&bytes), conversion.files[0].sha256);
+    execute_with_packer(
+        &fixture.root,
+        std::slice::from_ref(&fixture.catalog),
+        Command::ModelRemove { model, revision },
+        None,
+        None,
+        Removal::Originals,
+    )
+    .unwrap();
+    let (_, retained) = runtime_paths(&fixture.root, &TEST, None).unwrap();
+    assert_eq!(
+        retained,
+        fixture.entry().join("runtime/text_encoder/tokenizer.json")
+    );
+    assert_eq!(fs::read(&retained).unwrap(), tokenizer);
+    let cache = Cache {
+        root: &fixture._temp.path().join("cache"),
+        store: &fixture.root,
+        rehash: false,
+    };
+    let inspect = || {
+        execute(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelList {
+                page: Page {
+                    limit: Positive::new(1).unwrap(),
+                    cursor: None,
+                },
+            },
+            Some(&cache),
+        )
+    };
+    inspect().unwrap();
+    fs::set_permissions(&retained, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(retained, b"tokenizer edit").unwrap();
+    assert_integrity(inspect().unwrap_err(), TEST.tokenizer, "SHA-256");
+}
+
+#[test]
+fn offline_pages_follow_pipeline_cursors_in_catalog_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join("absent");
+    let catalogs = [&FLUX, &Z_IMAGE, &TEST].map(Catalog::pinned);
+    let page = |cursor: Option<&str>, limit| {
+        execute(
+            &root,
+            &catalogs,
+            Command::ModelList {
+                page: Page {
+                    limit: Positive::new(limit).unwrap(),
+                    cursor: cursor.map(|text| Identifier::new(text.into()).unwrap()),
+                },
+            },
+            None,
+        )
+    };
+    let mut cursor = None;
+    for bundle in [&FLUX, &Z_IMAGE, &TEST] {
+        let Reply::Models {
+            models,
+            next_cursor,
+        } = page(cursor.as_ref().map(Identifier::as_str), 1)
+            .unwrap()
+            .reply
+        else {
+            panic!()
+        };
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].model.as_str(), bundle.model);
+        assert_eq!(models[0].state, ModelState::Absent);
+        cursor = next_cursor;
+    }
+    assert!(cursor.is_none());
+    for invalid in [TEST.pipeline, "unknown"] {
+        assert_eq!(
+            page(Some(invalid), 1).unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+    }
+    assert_eq!(page(None, 101).unwrap_err().code, ErrorCode::InvalidInput);
+    assert!(!root.exists());
 }

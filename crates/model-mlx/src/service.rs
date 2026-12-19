@@ -9,9 +9,12 @@ pub const CACHE_BYTES: u64 = 384 << 20;
 pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
+    pub precisions: &'static [DType],
+    pub vae_dtype: DType,
     pub dimensions: (u64, u64, u64),
     pub max_image_area: u64,
     pub fixed_activation_bytes: u64,
+    pub reference_bytes_per_pixel: u64,
     pub steps: (u64, u64, u64),
     pub guidance: f64,
     pub scheduler: &'static str,
@@ -21,7 +24,7 @@ impl ReferenceProfile {
     pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
         // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
         let per_pixel = if precision == DType::Bf16 {
-            7 * 1024
+            self.reference_bytes_per_pixel
         } else {
             10_000
         };
@@ -99,14 +102,9 @@ impl ReferenceProfile {
             ),
             (
                 "/parameters/precision",
-                if packed.is_some() {
-                    request.parameters.precision == Some(weight_precision(packed))
-                } else {
-                    request
-                        .parameters
-                        .precision
-                        .is_none_or(|value| value == DType::Bf16)
-                },
+                self.precisions.contains(&weight_precision(packed))
+                    && request.parameters.precision.unwrap_or(DType::Bf16)
+                        == weight_precision(packed),
             ),
             (
                 "/parameters/scheduler",
@@ -167,20 +165,16 @@ impl ReferenceProfile {
             ));
         }
         let precision = [
-            ("text_encoder", DType::Bf16),
-            ("denoiser", DType::Bf16),
-            ("scheduler", DType::F32),
-            ("vae", DType::Bf16),
-            ("pixels", DType::F32),
+            ("text_encoder", DType::Bf16, DType::Bf16),
+            ("denoiser", weight_precision(packed), DType::Bf16),
+            ("scheduler", DType::Bf16, DType::F32),
+            ("vae", self.vae_dtype, self.vae_dtype),
+            ("pixels", DType::Bf16, DType::F32),
         ]
         .into_iter()
-        .map(|(component, arithmetic)| ComponentPrecision {
+        .map(|(component, weights, arithmetic)| ComponentPrecision {
             component: id(component),
-            weights: if component == "denoiser" {
-                weight_precision(packed)
-            } else {
-                DType::Bf16
-            },
+            weights,
             arithmetic,
             accumulator: DType::F32,
         })
