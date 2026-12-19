@@ -1644,3 +1644,8 @@ a933b03c7f3e4a59fa20abc948b4f29baea5f3ba571c2c512fe11e5806c3f08b  tools/oracle/f
 50cda8036de74504a5659eb1d5fcfc0b8d246a3d71487f9e871e496795f35b9c  docs/validation/N1-flux3-reference.md
 e02ac86942e94e0969dd4263d6bffcbee1b555071c5863ebaad53b15f6cbe2c0  tools/oracle/flux3.py
 ```
+
+- **Rerun and review** Claude, 2026-12-19. Reviewed the follow-up at `f72f4cc` and ran all three
+  passes on the reference Mac after the user confirmed the GPU run. Results are in the
+  [validation record](../validation/N1-flux3-reference.md#full-mps-rerun--2026-12-19), which this
+  entry's commit changes after the hash above. Tolerance approval remains open.

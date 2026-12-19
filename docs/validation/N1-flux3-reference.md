@@ -1,6 +1,6 @@
 # N1 · FLUX 3 Image Klein reference
 
-**Specification and sanitization accepted. First MPS attempt incomplete. Revised oracle verified on CPU. Full rerun and tolerance approval pending.**
+**Specification and sanitization accepted. Full MPS rerun complete. Tolerance approval pending.** [Results](#full-mps-rerun--2026-12-19).
 This is a research handoff for MOD-004, RUN-007, NFR-002, §14.1 and AT-02.
 [Contract](../specs/flux3-image-klein.md) · [Tensor inventory](../specs/flux3-image-klein-tensor-roles.tsv) ·
 [Assets](../specs/flux3-image-klein-assets.json) · [CPU inputs](../../tests/fixtures/reference/flux3-image-klein-inputs.json) ·
@@ -124,6 +124,38 @@ done
 | summarize, CPU | 15–120 s | 2–5 GiB | 0.10 GiB |
 
 Allow 1.2 GiB for one evidence set beyond the installed environment and cache. Expected tensor payloads by shape are 235,584,432 bytes per BF16 pass and 411,909,120 for FP32. PNGs, headers and JSON are extra. The largest model stage is the 5,548,681,984-parameter transformer, about 20.67 GiB promoted. The oracle loads original BF16 parameters on the host and transfers to the requested device precision without a full host FP32 duplicate. It releases each component and clears the MPS cache before the next, retaining only boundary data. There is a per-process 37 GiB MPS allocator cap and a 48 GiB sampled stop check. Driver allocation and RSS can overlap. Neither the cap nor boundary sampling proves total peak footprint. Require observed peak below 48 GiB, investigate any failure or missing peak evidence, and keep the result unverified until then. Never increase the cap or change a precision to obtain a pass without a new assessment.
+
+## Full MPS rerun · 2026-12-19
+
+The coordinator ran the revised oracle at `f72f4cc` on the M5 Pro, 64 GB. All three passes and the summary completed. Evidence is under the ignored `artifacts/n1-attempt2/flux3-image-klein/`. Statements above that call the rerun pending describe the state before it.
+
+| Process | Wall seconds | Peak process footprint, bytes |
+| --- | ---: | ---: |
+| BF16, four cases | 214.01 | 28,635,105,200 |
+| Repeat, four cases | 214.25 | 28,638,250,928 |
+| FP32 pear and boat workers, larger of the two | 22.37 | 26,481,560,720 |
+| FP32 pitcher worker | 185.77 | 40,672,463,728 |
+| FP32 repairs worker | 197.47 | 41,204,091,784 |
+
+Every process stayed below 48 GiB, with both limits unchanged. Every repeat distance is zero in all four cases. All 11 tensor files and PNGs completed in attempt 1 are byte-identical in the rerun, including the three FP32 cases, so process isolation did not change results.
+
+Proposed ceilings at 1.25 times the BF16-to-FP32 distance are in `proposal.json`. Selected RMSE and cosine-distance ceilings, rounded for reading only:
+
+| Case | Text RMSE | Denoiser 15 RMSE | Final image RMSE | Final image cosine distance |
+| --- | ---: | ---: | ---: | ---: |
+| pear | 0.248 | 0.0700 | 0.00831 | 0.0000852 |
+| boat | 0.232 | 0.0464 | 0.00669 | 0.0000414 |
+| pitcher | 0.232 | 0.236 | 0.0238 | 0.000635 |
+| repairs | 0.136 | 0.182 | 0.0193 | 0.00139 |
+
+Claude compared the BF16 and FP32 images visually. Pear, boat and pitcher meet their prompts, with one of the three lemons shown cut in half. Repairs shows both adults with their objects, the clock, stools, bicycle and sign. The cat lies in front of the left stool instead of below it, and the sign appears in the doorway instead of on the door. Both precisions show the same content and the same two misses, so these belong to the model and seed, not to the precision.
+
+```text
+af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6  fixtures.json
+fc907a78d6a5598c79c85a32e7924bea24280ab891ecbadab0b719097055bc9b  manifest.json
+9d8a23859630073c1b135fe4472afe5fafaa024ba67debbdd71b39d23c3a5362  measurements.json
+5bd454367f1ad707fd8412bf79767c5dee135738ff02ea1143fde791777975c9  proposal.json
+```
 
 ## Evidence contract and proposed tolerances
 
