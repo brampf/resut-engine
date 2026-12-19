@@ -1569,3 +1569,22 @@ on each line.
   schedule qualified and no product code changed. No exposure incident.
 - **Handoff.** [Validation record](../validation/P3-decoder-peak.md)
   SHA-256 `b02dbf0d430c2368c4ec16c20a33ee38ae63af557781f7fa3eb209fdc70a9da8`.
+
+## P4 QHD · 2026-12-19
+
+- **Role and inputs.** Codex implementer and tester. P4 assignment,
+  Engine `2b53fd4` source, contracts, tests, fixtures and guidance,
+  P1 performance analysis, P2 measurements and R0 PNGs, P3 E replay
+  and guard scripts, verified G5a/G6a stores, approved G3a handoff and
+  retained G6b metrics and images. Read-only inspection of Studio's
+  capability decoder, size presets, warning and tests for client impact.
+  No dependency or client edits. No exposure incident.
+- **SHA-256.** G3a manifest
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
+  P2 report
+  `516a3bd107f6ba776c6aa0c2f0916d2f2601e48e5115039fbc01d71da5af47d9`,
+  P3 variant generator
+  `a6e6c77844c39166b5e7bf77911d5a3fd7ea7b1690c71b22791e5414cb853ca7`.
+- **Handoff.** Candidate `a89106a`.
+  [Validation record](../validation/P4-qhd.md) SHA-256
+  `e973d84d0f460554756399d75c33cd989d785a98d2416387a93bf2801ab8631d`. Independent review pending.

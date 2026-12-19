@@ -40,7 +40,9 @@ and model results apply to the pinned runs in the named records.
 - The default reference budget is 48 GiB for individual jobs and 32 GiB
   for combined residency. Default BF16 switching in G9b evicted models.
   Packed profiles could remain resident in the recorded 512² cohorts.
-  Verified 2048² BF16 runs used 56 GiB for Klein and 61 GiB for Z-Image.
+  [P4](P4-qhd.md) records BF16 generation at 2560×1440 and 1440×2560
+  with default budgets, the timing exception and pending image review.
+  Earlier 2048² BF16 runs used 56 GiB for Klein and 61 GiB for Z-Image.
   [G9b restart](G9b-restart.md#resource-stress-at-17) · [G6c](RESULTS.md#g6c-two-model-daemon-serving).
 - The same-build 8-bit and 4-bit cohorts show memory savings and warm time
   trade-offs for the measured workloads. The 8-bit warm slowdown remains

@@ -9,6 +9,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**P4 QHD — review.** Candidate `a89106a` includes decoder `bdbcfc1`.
+Both BF16 models ran 2560×1440 and 1440×2560 at the reference Mac's
+default budget. Klein met the timing and footprint criteria. Z-Image
+missed the initial warm timing limit and met it on retry.
+CPU tests, schemas, four builds, both frozen BF16 suites and public
+two-model acceptance passed. Claude reviews the
+[measurements](docs/validation/P4-qhd.md), code and images next.
+
 **P3 shared decoder peak — blocked.** The physical footprint goal is
 unmet. No schedule saved 1 GiB over `f35aa62` on both models. Merge of
 `67c549d` remains on hold. [Experiment](docs/validation/P3-decoder-peak.md#physical-footprint-experiment).

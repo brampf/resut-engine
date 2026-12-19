@@ -98,17 +98,19 @@ store. The admission planner still charges the full weight bytes.
 Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
 plan, allowing for the release of idle weights. Zero means no square fits
-the plan. The `width` and `height` ranges describe the static model profile.
+the plan. The `width` and `height` ranges and optional `max_image_area`
+describe the static model geometry. Both sides must be 256–2560 in
+multiples of 16, with width times height at most 4,194,304.
 Submission also checks queue capacity and host memory pressure. At submission
 and worker checkpoints, elevated pressure triggers idle model reclamation
 and a re-check for up to two seconds. Running and queued jobs protect their
 models from eviction. Persistent pressure or a dispatch that cannot fit with
 protected weights returns `resource_refused`. The model states reported in
 capabilities and model queries follow the actual load and unload transitions.
-On the 64 GiB reference Mac, both 2048 × 2048 workloads exceed the default
-admission budget. The registered maximum was verified at explicit budgets
-of 56 GiB for FLUX and 61 GiB for Z-Image.
-[Measured peaks and budget decision](../../docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
+The reference Mac's 48 GiB BF16 plans allow square sides up to 2048
+for Klein and 2000 for Z-Image. These are admission estimates. Earlier
+2048² runs used 56 and 61 GiB respectively.
+[QHD validation](P4-qhd.md) · [Earlier square results](RESULTS.md#g6c-two-model-daemon-serving).
 
 `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
 default limits of 16 waiting jobs and 32 connections.

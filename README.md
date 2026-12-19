@@ -359,9 +359,19 @@ and omits prompts, compiler flags and file contents.
 Physical support is verified on the configuration above. The
 normal-pressure switching, disk-full, crash and damaged-store cases
 have physical evidence. Refusal under deliberate physical memory
-pressure remains unqualified. The 2048² BF16 jobs required explicit
-larger budgets on the reference Mac. The packed-profile speed and
-quality results apply to the measured workloads. The
+pressure remains unqualified.
+
+Both models accept sides from 256 to 2560 in multiples of 16, with at
+most 4,194,304 pixels in total. Check the optional `max_image_area` in
+`resut capabilities --json` as well as both side ranges. Memory admission
+can further restrict size. On the reference Mac the default 48 GiB
+budget admitted **2560×1440 and 1440×2560 in BF16** for both models.
+Klein met the 1920×1088 timing criterion. Z-Image missed it on the
+first run and met it on retry. Image review is pending. [P4 measurements](docs/validation/P4-qhd.md).
+
+Earlier 2048² runs used explicit larger budgets. P4 did not retest
+2048² or qualify other new shapes, hardware or packed modes.
+Packed-profile results apply to the measured workloads. The
 [claims and support matrix](docs/validation/G10-support.md) lists
 the evidence, tested envelopes and outstanding limits.
 

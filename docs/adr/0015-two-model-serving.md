@@ -20,9 +20,9 @@ running the requested model. When the requested peak alone exceeds budget,
 the daemon returns `resource_refused` before allocating or queuing. The
 refusal includes the cost with and without the other model.
 
-The reference Mac envelope allows 10,000 bytes per requested image location
-plus a fixed 1 GiB for FLUX or 2 GiB for Z-Image. These allowances are in
-addition to the resident weights and allocator cache. They cover the measured
+The G6c reference Mac envelope allowed 10,000 bytes per requested image location
+plus a fixed 1 GiB for FLUX or 2 GiB for Z-Image. These allowances were in
+addition to the resident weights and allocator cache. They covered the measured
 workspace with a margin on the tested sizes. [Verification results](../validation/RESULTS.md#g6c-two-model-daemon-serving).
 
 The worker recomputes and persists its plan at FIFO dispatch because intervening
@@ -57,3 +57,5 @@ reserve 7,168 bytes per pixel for BF16. Keep 10,000 for U8 and U4.
 Add 1 GiB plus 5 MiB for Klein or 2 GiB for Z-Image. All plans charge
 the full converted files and the current 384 MiB allocator cache.
 [Residency and pressure policy](0023-pressure-aware-residency.md) still applies.
+
+[Calibration and measured headroom](../validation/P4-qhd.md#how-the-allowance-was-chosen).
