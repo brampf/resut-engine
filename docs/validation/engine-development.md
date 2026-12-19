@@ -451,7 +451,7 @@ cargo fetch --locked --target aarch64-apple-darwin
 ```
 
 Setup verifies and unpacks CMake, MLX and the other archives in
-[`tools/native/inputs.lock`](tools/native/inputs.lock) under
+[`tools/native/inputs.lock`](../../tools/native/inputs.lock) under
 `build/native/`. The environment uses those inputs and makes Cargo and
 CMake FetchContent offline. If Xcode's launcher cannot discover an
 already installed Metal compiler, set `RESUT_METAL_COMPILER` to the

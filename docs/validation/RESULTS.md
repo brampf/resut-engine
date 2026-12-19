@@ -44,7 +44,7 @@ The 255 numeric free-running diagnostics also stayed within their R3
 ceilings. All 12 PNGs passed R3 step 1. The decoder verified RGB8,
 requested dimensions and exact samples against the finite, normalized,
 nonconstant RGB tensors. All six BF16 image digests matched the paired
-G8b controls. The randomized [blind index](../../build/g8c-blind-review/index.json)
+G8b controls. The randomized blind index (local `build/g8c-blind-review/index.json`)
 contains prompt, dimensions, image filename and SHA-256. The mode key
 is stored separately. The independent reviewer passed all six
 BF16/4-bit pairs against R3 steps 2–3. The boat and pear pairs were
@@ -556,7 +556,7 @@ bit patterns, including signed zeros.
 
 All 12 images passed the R3 step 1 RGB8 decode and dimension tests.
 Decoded samples matched the rounding of the finite, normalized,
-nonconstant tensors. The [local blind index](../../build/g8b-blind-review/index.json)
+nonconstant tensors. The local blind index (local `build/g8b-blind-review/index.json`)
 holds the randomized filenames, full SHA-256 digests, prompts and
 dimensions for all six pairs. The mode key is separate at
 `build/g8b-checks/image-key.json`. The eight added images await
