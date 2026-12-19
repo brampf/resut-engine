@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/allocator.rs"]
+mod allocator;
 mod common;
 #[path = "../../../tests/support/r3.rs"]
 mod r3;
@@ -259,6 +261,7 @@ fn g3a_reference_acceptance() {
     let teacher_spec = &fixture["teacher_forced"];
     assert_eq!(teacher_bars.len(), teacher_spec.as_object().unwrap().len());
     with_device(Device::gpu(), || {
+        allocator::configure_default_budget();
         let pipeline = Pipeline::from_verified_store(&root().join(STORE)).unwrap();
         let mut failures = Vec::new();
         for name in ["pear", "boat", "pitcher"] {

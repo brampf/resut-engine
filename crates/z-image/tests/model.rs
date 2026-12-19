@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/allocator.rs"]
+mod allocator;
 mod common;
 #[path = "../../../tests/support/r3.rs"]
 mod r3;
@@ -282,6 +284,7 @@ fn g3a_reference_acceptance() {
             .unwrap();
 
     with_device(Device::gpu(), || {
+        allocator::configure_default_budget();
         let pipeline = Pipeline::from_verified_store(&store).unwrap();
         let mut failures = Vec::new();
 
