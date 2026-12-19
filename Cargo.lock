@@ -1206,6 +1206,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "resut-flux3"
+version = "0.1.0"
+dependencies = [
+ "half",
+ "serde_json",
+ "sha2",
+ "tokenizers",
+]
+
+[[package]]
 name = "resut-mcp"
 version = "0.1.0"
 dependencies = [
