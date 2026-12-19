@@ -1648,4 +1648,4 @@ e02ac86942e94e0969dd4263d6bffcbee1b555071c5863ebaad53b15f6cbe2c0  tools/oracle/f
 - **Rerun and review** Claude, 2026-12-19. Reviewed the follow-up at `f72f4cc` and ran all three
   passes on the reference Mac after the user confirmed the GPU run. Results are in the
   [validation record](../validation/N1-flux3-reference.md#full-mps-rerun--2026-12-19), which this
-  entry's commit changes after the hash above. Tolerance approval remains open.
+  entry's commit changes after the hash above. The user then approved the limits ("Approve and build").

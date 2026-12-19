@@ -1,6 +1,6 @@
 # N1 · FLUX 3 Image Klein reference
 
-**Specification and sanitization accepted. Full MPS rerun complete. Tolerance approval pending.** [Results](#full-mps-rerun--2026-12-19).
+**Specification and sanitization accepted. Full MPS rerun complete. Tolerances frozen by the user on 2026-12-19.** [Results](#full-mps-rerun--2026-12-19).
 This is a research handoff for MOD-004, RUN-007, NFR-002, §14.1 and AT-02.
 [Contract](../specs/flux3-image-klein.md) · [Tensor inventory](../specs/flux3-image-klein-tensor-roles.tsv) ·
 [Assets](../specs/flux3-image-klein-assets.json) · [CPU inputs](../../tests/fixtures/reference/flux3-image-klein-inputs.json) ·
@@ -139,7 +139,7 @@ The coordinator ran the revised oracle at `f72f4cc` on the M5 Pro, 64 GB. All th
 
 Every process stayed below 48 GiB, with both limits unchanged. Every repeat distance is zero in all four cases. All 11 tensor files and PNGs completed in attempt 1 are byte-identical in the rerun, including the three FP32 cases, so process isolation did not change results.
 
-Proposed ceilings at 1.25 times the BF16-to-FP32 distance are in `proposal.json`. Selected RMSE and cosine-distance ceilings, rounded for reading only:
+The user approved the ceilings at 1.25 times the BF16-to-FP32 distance on 2026-12-19. They are frozen in [tolerances-flux3.toml](tolerances-flux3.toml). The reference manifest and tensors stay outside Git because publication rights for model-derived values are unreviewed. Selected RMSE and cosine-distance ceilings, rounded for reading only:
 
 | Case | Text RMSE | Denoiser 15 RMSE | Final image RMSE | Final image cosine distance |
 | --- | ---: | ---: | ---: | ---: |
