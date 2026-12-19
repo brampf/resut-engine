@@ -1189,7 +1189,7 @@ user's own account is untouched.
 
 ### E4 — Model management (for Studio S9)
 
-- **Status:** review (2026-12-19) · **Role:** Codex implementation session ·
+- **Status:** done (approved 2026-12-19) · **Role:** Codex implementation session ·
   **Branch:** `m/e4-model-management` · **Candidate:** `f46f1d2`
 - **Why:** on 2026-12-19 the user asked for a model manager in Studio before the first
   public release: download by link, a choice of precision, disk use and removal. The CLI
@@ -1216,8 +1216,8 @@ user's own account is untouched.
   ignored and four socket tests filtered. The Standard and Minimal Metal-enabled
   release builds passed on `716c4bb`. Review of `f2802a9` confirmed real
   acquisition and resume, serving digests, removal and read-only cache reuse.
-- **Next:** Claude reviews the fingerprint retry and clone-aware disk estimate
-  and reruns the socket tests. See the [E4 verification record](docs/validation/E4-model-management.md#apfs-review-follow-up).
+- **Review:** approved with the real run on the reference Mac. See the
+  [reviewer result](docs/validation/E4-model-management.md#reviewer-result).
 - **Stop:** no new models, no change to numerical results, no browsing of Hugging Face,
   no writing to the shared Hugging Face cache.
 

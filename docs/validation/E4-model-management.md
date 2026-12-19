@@ -62,6 +62,34 @@ from a complete cache on the same clone-capable volume and confirm
 `required_free_bytes` matches `conversion_bytes_needed`. A cross-volume
 cache should still reserve room for copying the originals.
 
+## Reviewer result
+
+Approved on 2026-12-19 for candidate `f46f1d2`. Outside the sandbox, formatting, both
+all-target Clippy configurations, the CPU-only workspace suite (71 passed, 21 opt-ins
+ignored, socket tests included) and the Standard release build passed.
+
+The GPU and transfer run on the reference Mac used the build of `376fdf3`. `f46f1d2`
+changes only the store's verification retry and the disk estimate, so the serving runs
+were not repeated. The comparison build was the 0.1.0 candidate `c611104`.
+
+| Check | Result |
+| --- | --- |
+| Klein download through a `/tree/main` link with an empty cache | 16.0 GB transferred. SIGTERM and SIGINT each ended with exit 6 and kept the partial data. The third run resumed and published all three precisions. |
+| 256² serving digests | BF16, 8-bit and 4-bit equal the comparison build for both models. BF16 also equals the G8c digests. |
+| Daemon running | Removal and publication refused with `daemon_running`. |
+| Removal | One precision, the originals and the whole model removed. BF16 and 4-bit digests were unchanged without the originals. The removed precision was refused. |
+| Z-Image from the Hugging Face cache | Three precisions in 85 s without a transfer, using 46.3 GB. Names, sizes and modification times in the cache were unchanged. |
+| Follow-up with `4a70898`, no GPU | Three cycles of originals removal and immediate rehash passed. The Z-Image plan asks for 46.2 GB instead of 79.0 GB. |
+
+| Model | Precision | PNG SHA-256 prefix |
+| --- | --- | --- |
+| Klein | BF16 / 8-bit / 4-bit | `03355bb3d520294e` / `f6e91b72cc17de44` / `bbc5f0795273f8db` |
+| Z-Image | BF16 / 8-bit / 4-bit | `288d8b89411af7fb` / `4499ac2142b347fc` / `442cb8a980ccc749` |
+
+Not exercised: a real transfer of Z-Image, a store on another volume and a full disk.
+The first attempt at the Z-Image 4-bit comparison image was refused by the comparison
+build under macOS memory pressure and succeeded when repeated.
+
 ## Reference Mac procedure
 
 Use the Standard release build and the shared GPU lock. Build with
