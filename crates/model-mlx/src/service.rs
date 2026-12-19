@@ -10,12 +10,24 @@ pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
     pub dimensions: (u64, u64, u64),
+    pub max_image_area: u64,
+    pub fixed_activation_bytes: u64,
     pub steps: (u64, u64, u64),
     pub guidance: f64,
     pub scheduler: &'static str,
 }
 
 impl ReferenceProfile {
+    pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
+        // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
+        let per_pixel = if precision == DType::Bf16 {
+            7 * 1024
+        } else {
+            10_000
+        };
+        self.fixed_activation_bytes + per_pixel * width * height
+    }
+
     pub fn capability(&self, state: ModelState, packed: Option<QuantizedBits>) -> ModelCapability {
         let (min, max, multiple) = self.dimensions;
         let size = DimensionLimit {
@@ -41,6 +53,7 @@ impl ReferenceProfile {
             optimizations: vec![],
             width: size,
             height: size,
+            max_image_area: Some(positive(self.max_image_area)),
             admissible_max_square: None,
             steps: PositiveRange {
                 min: positive(self.steps.0),
@@ -133,6 +146,16 @@ impl ReferenceProfile {
                     &format!("dimension must be {min} to {max} and divisible by {multiple}"),
                 ));
             }
+        }
+        if request.width.get() * request.height.get() > self.max_image_area {
+            return Err(invalid(
+                "/height",
+                ErrorCode::InvalidInput,
+                &format!(
+                    "width times height must not exceed {} pixels",
+                    self.max_image_area
+                ),
+            ));
         }
         let (min, max, default) = self.steps;
         let steps = request.parameters.steps.unwrap_or(positive(default));

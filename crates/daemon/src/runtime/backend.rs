@@ -52,13 +52,6 @@ impl Model {
     ) -> ModelCapability {
         self.profile().capability(state, packed)
     }
-
-    pub fn activation_bytes(self, width: u64, height: u64) -> u64 {
-        match self {
-            Self::Flux => flux::activation_bytes(width, height),
-            Self::ZImage => z_image::activation_bytes(width, height),
-        }
-    }
 }
 
 enum Pipeline {

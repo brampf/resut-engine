@@ -11,19 +11,14 @@ use crate::{Boundary, Geometry, Pipeline, Result};
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: resut_model_store::MODEL,
     revision: resut_model_store::REVISION,
-    dimensions: (256, 2048, 16),
+    dimensions: (256, 2560, 16),
+    max_image_area: 2048 * 2048,
+    // Include one page per mapped text tensor for alignment prefixes.
+    fixed_activation_bytes: (1 << 30) + (5 << 20),
     steps: (1, 50, 4),
     guidance: 1.0,
     scheduler: "flux2_euler",
 };
-
-pub fn activation_bytes(width: u64, height: u64) -> u64 {
-    // Includes non-weight model load work and a margin over the reference Mac
-    // activation peaks. The allocator cache is budgeted separately.
-    // Reserve the page prefixes of 298 mapped text tensors (2,310,592 bytes
-    // observed, fewer than 5 MiB even at one 16 KiB page per tensor).
-    (1 << 30) + (5 << 20) + 10_000 * width * height
-}
 
 pub fn load(
     root: &std::path::Path,

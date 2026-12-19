@@ -50,3 +50,14 @@ The first source release advertises CLI 1, IPC 1 and discovery 1.
 Evidence and MCP revisions come from their own contracts. Clients configure
 an explicit CLI path and negotiate against the build running at that endpoint.
 [Source-release policy](0024-source-releases.md).
+
+## P4 pixel limit before first publication
+
+As with G7a, the approved addition applies to the unpublished revision 1
+contracts. A model can advertise an optional positive `max_image_area` in
+capabilities, including the copy in the server hello. Absent or null
+means no separate area bound is advertised. Readers that ignore unknown
+members continue to decode both forms. The pre-P4 schemas and generated
+strict decoders reject the additional property under [ADR 0006](0006-schema-conformance.md).
+Refresh both schema copies and use matching CLI and daemon builds.
+An optional field alone would not preserve a published closed contract.

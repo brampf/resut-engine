@@ -172,3 +172,16 @@ See the [plan fixtures](fixtures/model-download-plan.json),
 [download result fixtures](fixtures/model-download-result.json),
 [event fixtures](fixtures/model-operation-event.json) and
 [structured error fixtures](fixtures/structured-error.json).
+
+## Image dimensions
+
+Validate width and height independently against their inclusive bounds
+and multiples. When a model advertises a non-null `max_image_area`, also
+require `width × height <= max_image_area`. This geometry limit applies across
+precisions. `admissible_max_square` estimates a square side under the
+current memory plan. The daemon checks the requested rectangle itself.
+
+P4 adds the optional pixel bound before first publication. Clients that
+ignore extra response fields continue to work. Strict readers must refresh
+both revision 1 capabilities and server-hello schemas and any generated
+types. [Compatibility](../docs/adr/0004-compatibility.md).

@@ -161,6 +161,43 @@ mod tests {
     }
 
     #[test]
+    fn qhd_admission_counts_the_entire_solo_plan() {
+        use super::super::backend::{CACHE_BYTES, Model};
+        for (model, (weights, peak)) in Model::ALL.into_iter().zip([
+            (14_078_577_094, 41_984_330_182),
+            (20_252_118_470, 49_226_370_502),
+        ]) {
+            let profile = model.profile();
+            for (width, height) in [(2560, 1440), (1440, 2560)] {
+                let activation = profile.activation_bytes(width, height, DType::Bf16);
+                let plan = |budget| {
+                    MemoryPlan::new(
+                        weights,
+                        0,
+                        false,
+                        activation,
+                        CACHE_BYTES,
+                        limits(budget),
+                        0,
+                    )
+                };
+                assert_eq!(plan(48 << 30).unwrap().peak_bytes, peak);
+                assert_eq!(plan(peak).unwrap().headroom_bytes, 0);
+                assert_eq!(
+                    plan(peak - 1).err().unwrap().code,
+                    ErrorCode::ResourceRefused
+                );
+                for packed in [DType::U8, DType::U4] {
+                    assert_eq!(
+                        profile.activation_bytes(width, height, packed),
+                        profile.fixed_activation_bytes + 36_864_000_000
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn both_residents_are_charged_at_the_budget_boundary() {
         let keep = MemoryPlan::new(15, 20, false, 6, 1, limits(42), 20).unwrap();
         assert_eq!(keep.residency, Residency::RetainOther);

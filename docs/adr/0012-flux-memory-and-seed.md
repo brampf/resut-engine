@@ -44,3 +44,9 @@ fixture specification supplies realized reference noise via serialized
 samples but no seed-to-bytes algorithm. The public seed mapping therefore
 has a deterministic-repeatability check, while the G3a numerical
 acceptance replays the serialized samples under its frozen bars.
+
+## Later memory decisions
+
+[ADR 0015](0015-two-model-serving.md) supersedes the initial workspace
+formula. P4 uses the BF16 area rate there and retains the 5 MiB allowance
+for prefixes of mapped Klein text tensors. The seed mapping still applies.

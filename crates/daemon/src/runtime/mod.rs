@@ -390,6 +390,7 @@ impl Runtime {
             capability.installed_precisions = summary.installed_precisions;
             for variant in capability.installed_precisions.iter_mut().flatten() {
                 let (min, max, multiple) = model.profile().dimensions;
+                let max = max.min(model.profile().max_image_area.isqrt());
                 let index = slot(model, variant.precision);
                 let largest = (min.div_ceil(multiple)..=max / multiple)
                     .rev()
@@ -500,10 +501,11 @@ impl Runtime {
         height: u64,
         protect_queue: bool,
     ) -> Api<MemoryPlan> {
+        let precision = PRECISIONS[index % PRECISIONS.len()];
         let requested = self.config.weights[index].ok_or_else(|| {
             let entry = &self.config.models[model as usize];
             let installed = entry.summary.state != ModelState::Absent;
-            let precision = match PRECISIONS[index % PRECISIONS.len()] {
+            let precision = match precision {
                 DType::Bf16 => "bf16",
                 DType::U8 => "u8",
                 DType::U4 => "u4",
@@ -548,7 +550,7 @@ impl Runtime {
             requested,
             other_weights,
             state.models[index] == ModelState::Resident,
-            model.activation_bytes(width, height),
+            model.profile().activation_bytes(width, height, precision),
             backend::CACHE_BYTES,
             self.config.memory,
             protected,

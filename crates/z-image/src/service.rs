@@ -11,17 +11,13 @@ use crate::{Boundary, Geometry, MODEL, Pipeline, REVISION, Result};
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: MODEL,
     revision: REVISION,
-    dimensions: (256, 2048, 16),
+    dimensions: (256, 2560, 16),
+    max_image_area: 2048 * 2048,
+    fixed_activation_bytes: 2 << 30,
     steps: (2, 50, 9),
     guidance: 0.0,
     scheduler: "z_image_euler",
 };
-
-pub fn activation_bytes(width: u64, height: u64) -> u64 {
-    // The reference Mac envelope uses a per-area term and a fixed reserve
-    // for caption work, token alignment, and model load overhead.
-    (2 << 30) + 10_000 * width * height
-}
 
 pub fn load(
     root: &std::path::Path,

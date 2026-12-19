@@ -224,6 +224,8 @@ pub struct ModelCapability {
     pub width: DimensionLimit,
     pub height: DimensionLimit,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_image_area: Option<Positive>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admissible_max_square: Option<Count>,
     pub steps: PositiveRange,
     #[serde(default, skip_serializing_if = "Option::is_none")]
