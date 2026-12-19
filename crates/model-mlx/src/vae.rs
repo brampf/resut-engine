@@ -16,7 +16,11 @@ fn conv(w: &Weights, x: &Array, name: &str, padding: i32) -> Result<Array> {
         .add(w.get(&format!("{name}.bias"))?)?)
 }
 
-fn group_norm(w: &Weights, x: &Array, name: &str) -> Result<Array> {
+fn group_norm(w: &Weights, x: &Array, name: &str, split: bool) -> Result<Array> {
+    let gain = w.get(&format!("{name}.weight"))?.as_dtype(Dtype::Float32)?;
+    if split {
+        gain.eval()?;
+    }
     let shape = x.shape();
     let groups = x
         .as_dtype(Dtype::Float32)?
@@ -24,26 +28,38 @@ fn group_norm(w: &Weights, x: &Array, name: &str) -> Result<Array> {
     let mean = groups.mean_axes(&[1, 2, 4], true)?;
     let centered = groups.subtract(mean)?;
     let var = centered.square()?.mean_axes(&[1, 2, 4], true)?;
+    if split {
+        var.eval()?;
+    }
     let norm = centered
         .multiply(var.add(Array::from_f32(1e-6))?.rsqrt()?)?
         .reshape(shape)?;
-    let gain = w.get(&format!("{name}.weight"))?.as_dtype(Dtype::Float32)?;
     let bias = w.get(&format!("{name}.bias"))?.as_dtype(Dtype::Float32)?;
     Ok(norm.multiply(gain)?.add(bias)?.as_dtype(x.dtype())?)
 }
 
-fn residual(w: &Weights, x: &Array, name: &str, eval_after_silu: bool) -> Result<Array> {
+fn residual(
+    w: &Weights,
+    x: &Array,
+    name: &str,
+    full_resolution_block: Option<usize>,
+) -> Result<Array> {
+    // Bound live norm and convolution buffers at full resolution. The first
+    // block also needs separate waits for its wider 256-channel input.
+    let first = full_resolution_block == Some(0);
     let activate = |x: &Array| -> Result<Array> {
         let h = silu(x)?;
-        if eval_after_silu {
-            // Release full-resolution norm temporaries before allocating convolution workspace.
+        if full_resolution_block.is_some() {
             h.eval()?;
         }
         Ok(h)
     };
-    let h = group_norm(w, x, &format!("{name}.norm1"))?;
+    let h = group_norm(w, x, &format!("{name}.norm1"), first)?;
     let h = conv(w, &activate(&h)?, &format!("{name}.conv1"), 1)?;
-    let h = group_norm(w, &h, &format!("{name}.norm2"))?;
+    if first {
+        h.eval()?;
+    }
+    let h = group_norm(w, &h, &format!("{name}.norm2"), false)?;
     let h = conv(w, &activate(&h)?, &format!("{name}.conv2"), 1)?;
     let shortcut = if x.shape()[3] == h.shape()[3] {
         x.clone()
@@ -56,8 +72,8 @@ fn residual(w: &Weights, x: &Array, name: &str, eval_after_silu: bool) -> Result
 fn spatial_attention(w: &Weights, x: &Array) -> Result<Array> {
     let name = "decoder.mid_block.attentions.0";
     let shape = x.shape();
-    let features =
-        group_norm(w, x, &format!("{name}.group_norm"))?.reshape(&[shape[0], -1, shape[3]])?;
+    let features = group_norm(w, x, &format!("{name}.group_norm"), false)?
+        .reshape(&[shape[0], -1, shape[3]])?;
     let q = w
         .affine(&features, &format!("{name}.to_q"))?
         .expand_dims(1)?;
@@ -79,9 +95,9 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
         None => x,
     };
     let x = conv(w, &x, "decoder.conv_in", 1)?;
-    let x = residual(w, &x, "decoder.mid_block.resnets.0", false)?;
+    let x = residual(w, &x, "decoder.mid_block.resnets.0", None)?;
     let x = spatial_attention(w, &x)?;
-    let mut x = residual(w, &x, "decoder.mid_block.resnets.1", false)?;
+    let mut x = residual(w, &x, "decoder.mid_block.resnets.1", None)?;
     x.eval()?;
 
     for stage in 0..4 {
@@ -90,7 +106,7 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
                 w,
                 &x,
                 &format!("decoder.up_blocks.{stage}.resnets.{block}"),
-                stage == 3,
+                (stage == 3).then_some(block),
             )?;
             x.eval()?;
         }
@@ -106,6 +122,6 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
         }
     }
 
-    let x = group_norm(w, &x, "decoder.conv_norm_out")?;
+    let x = group_norm(w, &x, "decoder.conv_norm_out", false)?;
     Ok(conv(w, &silu(&x)?, "decoder.conv_out", 1)?.transpose_axes(&[0, 3, 1, 2])?)
 }

@@ -82,12 +82,13 @@ raises boat’s first denoiser maximum absolute bound from
 1.25 times their measured values. The user also froze the round-3
 teacher-forced limits. [Decision and verification](../validation/RESULTS.md#g6b-schema-5-decision-and-acceptance).
 
-## Shared decoder memory (P3)
+## Shared decoder memory (P3 and P4)
 
-In both pipelines, evaluate each residual SiLU in `decoder.up_blocks.3`
-before its convolution. These six waits let MLX release full-resolution
-normalization temporaries before allocating convolution workspace.
-The tradeoff is synchronization time. Arithmetic and the output head
-are unchanged. The [admission plan](0023-pressure-aware-residency.md)
-is unchanged and becomes more conservative where the peak falls.
-Recalibrating it is separate follow-up work.
+Evaluate each full-resolution residual SiLU before its convolution. In
+the first such block, evaluate the first gain cast before widening the
+input, the variance before normalization and the first convolution before
+the second normalization. This separates the largest temporary buffers
+without changing arithmetic, precision, cache limits or the output head.
+The six SiLU waits alone increased physical memory. The three additional
+waits restored the original physical peak in the
+[variant E replay](../validation/P3-decoder-peak.md#physical-footprint-experiment).
