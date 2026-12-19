@@ -9,10 +9,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P3 shared decoder peak — blocked.** Decoder `3ddf077` and test path
-fix `4a4cd03` accepted in review. Test allocator defaults `67c549d`
-passed CPU checks. Swap remained above the original limit, blocking
-GPU reruns and whole-job measurements. [P3 evidence and remaining checks](docs/validation/P3-decoder-peak.md).
+**P3 shared decoder peak — review.** Candidate `67c549d` includes the
+six waits, test path fix and allocator setup. CPU checks, both frozen
+BF16 suites, 12 CLI comparisons and two-model daemon acceptance passed.
+[Results and limits](docs/validation/P3-decoder-peak.md). Claude reviews next.
 
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The

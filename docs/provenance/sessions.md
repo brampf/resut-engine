@@ -1561,6 +1561,7 @@ on each line.
 - **Follow-up.** Same session, using the review finding, prior host
   samples, Engine allocator setup and the pinned MLX Metal allocator.
   Test-only change `67c549d` follows decoder `3ddf077` and test path fix
-  `4a4cd03`. Preflight blocked GPU reruns. No exposure incident.
-- **Handoff.** [Validation record](../validation/P3-decoder-peak.md)
-  SHA-256 `9b832e6f3fb089a562b1dc1347fe1ddda6ee92dbc8c20e7ae8ed17ea888418c9`.
+  `4a4cd03`. Used the approved one-time swap baseline correction for
+  CLI, frozen BF16 and daemon acceptance. No exposure incident.
+- **Handoff.** Candidate `67c549d`. [Validation record](../validation/P3-decoder-peak.md)
+  SHA-256 `c085959088c1122bf8160a21aa353eb39790033c8df830f2469d55bd155f85dc`.
