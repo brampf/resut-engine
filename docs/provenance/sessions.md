@@ -1546,3 +1546,18 @@ on each line.
 - **Handoff.** Candidate `6762b14`.
   [Verification record](../validation/E4-model-management.md#offline-only-install)
   SHA-256 `cd1c983e174fd112083844fcf911e0ae159b7885f6f3533714484020fc74d162`.
+
+## P3 shared decoder peak · 2026-12-19
+
+- **Role and inputs.** Codex implementer and tester. Used the P3 assignment,
+  Engine `f35aa62` source, tests, fixtures and guidance, the read-only P2
+  diagnostic `4e71ebb`, measurement scripts, report and R0 controls, verified
+  G5a/G6a stores, approved G3a handoff and retained G6b results and images.
+  No exposure incident.
+- **SHA-256.** G3a manifest
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
+  P2 report
+  `516a3bd107f6ba776c6aa0c2f0916d2f2601e48e5115039fbc01d71da5af47d9`.
+- **Handoff.** Decoder `3ddf077`, test path correction `4a4cd03`. GPU acceptance
+  blocked by the safety stop. [Validation record](../validation/P3-decoder-peak.md)
+  SHA-256 `c4c74fe34d62a25dc2dcc22aa3b17fdba312cb7c410e2d50c696c757283c53a0`.
