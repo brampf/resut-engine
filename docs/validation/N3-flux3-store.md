@@ -1,7 +1,7 @@
 # N3 · FLUX 3 Image Klein store and exact CPU inputs
 
-**Review candidate, 2026-12-19.** Uncommitted on `m/n3-flux3-store` from
-`84268e5`. Implementation patch SHA-256
+**Reviewed and accepted, 2026-12-19.** [Review](#independent-review). Built on
+`m/n3-flux3-store` from `84268e5`. Implementation patch SHA-256
 `33028759c87836546e79d70bbaea4fa8bed9e6e74e5ffd0cc063589f1a5ec922`
 covers the workspace manifests and crates. Claude owns independent review
 and the real conversion. The public catalog still contains only the two
@@ -125,3 +125,21 @@ parity covers the four recorded cases on this platform. Seeds differing
 only in the high word share a stream. Use realized noise for stage replay.
 The adapter still needs measured admission and the separate teacher-forced
 decision in the frozen N1 record. No tolerance changed.
+
+## Independent review
+
+Claude reviewed code, tests and records at `2309c3a` and found no blocking defect. On the M5 Pro,
+64 GB, macOS 27.3, 91 workspace tests passed with 24 ignored, and the tokenizer check against the
+authorized file passed for all four prompts. The real import and conversion passed in 43.4 s,
+including both full rehashes and the removal of the originals. Free space fell by about 17.2 GB.
+
+```text
+2cbeecce06dd0465755fe65862cd9758845cd94ce97f1e53bcc69a0999bf91bf  converted/text_encoder/model-00001-of-00002.safetensors
+4ded68c1240209e7837b94a04d5ec5fe80170a3a383d2acff71c567cce1eeda4  converted/text_encoder/model-00002-of-00002.safetensors
+18a03f0d2a2c7e0863fe0edce50fdc57d968680a073fc4251e86b42320e6717b  converted/transformer/diffusion_pytorch_model-00001-of-00002.safetensors
+356b3b3af1e36617101c0d8e8f9a5687d05b070b954cff98726cf6b19541fc55  converted/transformer/diffusion_pytorch_model-00002-of-00002.safetensors
+3713302a385ca14153d02bfe40f21cff741d78f71f4b1803b3bb0738298d8129  converted/vae/diffusion_pytorch_model.safetensors
+```
+
+Open point for N4, not blocking: the contract accepts 64-bit seeds, while the reference draw uses the
+low 32 bits. Document this for users, since two seeds that differ only above bit 31 give the same image.
