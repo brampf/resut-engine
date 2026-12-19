@@ -1,6 +1,6 @@
 # N2 · Built-in model registry
 
-**Review candidate, 2026-12-19.** Base `d7fe61d`, branch `m/n2-model-registry`.
+**Reviewed and accepted, 2026-12-19.** [Review](#independent-review). Base `d7fe61d`, branch `m/n2-model-registry`.
 Git denied the index lock. The uncommitted implementation patch has SHA-256
 `97cfab47067ec8ec3398a7fdc9189f50d6670b36c4c9137306756d442500b6bd`.
 It combines `git diff --binary d7fe61d -- crates` with the new daemon runtime
@@ -61,3 +61,19 @@ and `serialized_small_case_noise_preserves_the_original_bf16_bits`.
 Review the real BF16 mapping, packed selection, output parity and switching
 under the existing GPU regression procedure. No tolerance, fixture, schema,
 conversion format, cache allowance or budget changed.
+
+## Independent review
+
+Claude reviewed the code and tests at `a818632` and found no blocking defect. On the M5 Pro,
+64 GB, macOS 27.3, under the shared GPU lock:
+
+| Check | Result |
+| --- | --- |
+| `cargo test --locked --workspace` | 85 passed, 21 ignored, including the five MLX tests the sandbox blocked |
+| Frozen BF16 suites of both models | Passed |
+| Public two-model daemon acceptance | Passed |
+| Public 8-bit and 4-bit daemon acceptance | Passed |
+| Six 1024 × 1024 BF16 images, three per model | Byte-identical to build `a89106a` |
+
+The changed tensor-axis conditions in the packed model tests were constant before the change, so
+they select the same axes. The packed paired acceptance suites and the 2048 tests did not run.

@@ -9,11 +9,11 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N2 model registry — review.** Candidate on `m/n2-model-registry` (implementation patch
-`97cfab47067e` over `d7fe61d`). The CPU
-run passed 80 tests including live sockets. Five MLX tests need a reference
-Mac rerun. Schemas and all four builds passed. Claude reviews and runs the
-[remaining checks and GPU regression](docs/validation/N2-model-registry.md).
+**N3 FLUX 3 Image Klein store — in-progress** on `m/n3-flux3-store`.
+
+**N2 model registry — done.** Candidate `a818632` on `m/n2-model-registry`.
+[Review and GPU regression](docs/validation/N2-model-registry.md#independent-review)
+passed, with byte-identical images for both models. Not merged to the release branch.
 
 **N1 FLUX 3 Image Klein reference — done.** The user approved the frozen
 ceilings and the build on 2026-12-19. [Reference record](docs/validation/N1-flux3-reference.md).
