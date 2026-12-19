@@ -58,12 +58,12 @@ exclusive coordination lease while the daemon is ready. Job submission
 and processing continue. The holder is an identifier supplied by the
 measurement harness. The TTL is an integer from 1 to 3600 seconds. Both
 leases defer a competing lifecycle lock, drain, resume and stop with
-retryable `unavailable`. While a measurement lease is active, model
-import, convert and remove also defer, including for alternate stores
-when invoked against the same runtime root. The daemon and offline
-mutation commands take conflicting kernel locks on the endpoint's
-stable `measurement.lock` file. The daemon's independent model-store
-read lock still protects the serving store.
+retryable `unavailable`. The endpoint's `measurement.lock` protects the
+measurement lease. Since [E4](0025-model-management.md), offline store
+mutations reserve the stopped endpoint through `daemon.lock`, including
+for alternate stores invoked against the same runtime root. The
+daemon's independent model-store read lock also protects the serving
+store against mutations from other endpoints.
 
 Both CLI lock commands print one successful status JSON line and stay
 running to own the lease. A harness keeps the process alive while it

@@ -1,6 +1,7 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod live_cli;
+mod model_events;
 
 use std::{
     env,
@@ -10,17 +11,21 @@ use std::{
 };
 
 use resut_contracts::{
-    AbsolutePath, Command, ErrorCode, ErrorContext, GitHash, Identifier, IpcResponse, Message,
-    ModelId, Page, Positive, Reply, Revision1, StructuredError,
+    AbsolutePath, Command, DType, DownloadPlan, DownloadResult, ErrorCode, ErrorContext, GitHash,
+    Identifier, IpcResponse, Message, ModelId, ModelOutput, Page, Positive, QuantizedBits, Reply,
+    Revision1, StructuredError,
 };
+use resut_model_store::{Acquisition, Failure, Removal};
 
 const USAGE: &str = "\
 Usage:
-  resut model list [--limit N] [--cursor CURSOR] [--store-root PATH] [--rehash] [--json]
-  resut model inspect MODEL --revision SHA [--store-root PATH] [--rehash] [--json]
-  resut model convert MODEL --revision SHA [--q8 | --q4] [--store-root PATH] [--json]
-  resut model remove MODEL --revision SHA [--store-root PATH] [--json]
-  resut model import MODEL --revision SHA --directory PATH [--store-root PATH] [--json]
+  resut model list [--limit N] [--cursor CURSOR] [--rehash]
+  resut model inspect MODEL --revision SHA [--rehash]
+  resut model download SOURCE [--plan] [--precision bf16|u8|u4]...
+  resut model convert MODEL --revision SHA [--q8 | --q4 | --precision PRECISION]
+  resut model remove MODEL --revision SHA [--precision PRECISION | --originals | --partial]
+  resut model import MODEL --revision SHA --directory PATH
+  Model commands accept [--store-root PATH] [--json | --events jsonl].
 ";
 
 fn main() -> ExitCode {
@@ -44,55 +49,122 @@ fn main() -> ExitCode {
             }
         }
     }
+    let events = args.iter().any(|arg| arg == "--events");
     let result = parse(&args)
         .map_err(|message| Box::new(error(ErrorCode::InvalidInput, message)))
-        .and_then(run_model);
+        .and_then(|operation| model_events::run(events, || run_model(operation)));
 
-    match result {
-        Ok(response) => {
-            let output = if machine {
-                write_json(&response)
-            } else {
-                write_human(&response)
-            };
-            match output {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("write response: {error}");
-                    ExitCode::from(ErrorCode::ExecutionFailed.exit_code())
-                }
+    let code = result
+        .as_ref()
+        .map_or_else(|error| error.code.exit_code(), |_| 0);
+    let output = if events {
+        model_events::finish(result)
+    } else {
+        match result {
+            Ok(output) if machine => write_json(&output),
+            Ok(ModelOutput::Model(response)) => write_human(&response),
+            Ok(ModelOutput::Plan(plan)) => write_plan(&plan),
+            Ok(ModelOutput::Downloaded(result)) => {
+                write_plan(&result.download).and_then(|()| write_human(&result.response))
             }
-        }
-        Err(error) => {
-            if machine {
-                if let Err(write_error) = write_json(&error) {
-                    eprintln!("write structured error: {write_error}");
-                }
-            } else {
+            Err(error) if machine => write_json(&error),
+            Err(error) => {
                 eprintln!("{}", error.message.as_str());
+                Ok(())
             }
-            ExitCode::from(error.code.exit_code())
         }
+    };
+    if let Err(error) = output {
+        eprintln!("write response: {error}");
+        return ExitCode::from(ErrorCode::ExecutionFailed.exit_code());
     }
+    ExitCode::from(code)
 }
 
 struct ModelOperation {
-    command: Command,
+    action: ModelAction,
     root: PathBuf,
     explicit_root: bool,
     rehash: bool,
-    quantized: Option<resut_contracts::QuantizedBits>,
 }
 
-fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcResponse> {
+enum ModelAction {
+    Existing {
+        command: Box<Command>,
+        precision: DType,
+        removal: Removal,
+    },
+    Download {
+        source: String,
+        plan: bool,
+        precisions: Vec<DType>,
+    },
+}
+
+fn convert(
+    root: &Path,
+    model: ModelId,
+    revision: GitHash,
+    precision: DType,
+) -> Result<IpcResponse, Failure> {
+    let bits = match precision {
+        DType::U8 => QuantizedBits::Int8,
+        DType::U4 => QuantizedBits::Int4,
+        DType::Bf16 => {
+            return resut_model_store::execute(root, Command::ModelConvert { model, revision });
+        }
+        _ => unreachable!("CLI precision"),
+    };
+    resut_daemon::runtime::convert_affine(root, model, revision, bits)
+}
+
+fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOutput> {
     use resut_daemon::client;
     let ModelOperation {
-        command,
+        action,
         root,
         explicit_root,
         rehash,
-        quantized,
     } = operation;
+    let failure = |failure: Failure| Box::new(failure.structured());
+    let (command, precision, removal) = match action {
+        ModelAction::Existing {
+            command,
+            precision,
+            removal,
+        } => (*command, precision, removal),
+        ModelAction::Download {
+            source,
+            plan,
+            precisions,
+        } => {
+            let acquisition = Acquisition::parse(&source, precisions).map_err(failure)?;
+            if plan {
+                return acquisition
+                    .plan(&root)
+                    .map(ModelOutput::Plan)
+                    .map_err(failure);
+            }
+            let stage = acquisition.stage(&root).map_err(failure)?;
+            let _guard = client::model_mutation_guard()?;
+            let download = stage.publish().map_err(failure)?;
+            let mut responses = download.precisions.iter().map(|&precision| {
+                convert(
+                    &root,
+                    download.model.clone(),
+                    download.revision.clone(),
+                    precision,
+                )
+                .map_err(failure)
+            });
+            let first = responses.next().expect("at least one precision")?;
+            let response = responses.try_fold(first, |_, response| response)?;
+            return Ok(ModelOutput::Downloaded(DownloadResult {
+                download,
+                response,
+            }));
+        }
+    };
     let result = if matches!(
         command,
         Command::ModelList { .. } | Command::ModelInspect { .. }
@@ -102,7 +174,7 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcRespo
             && client::status()
                 .is_ok_and(|status| status.state != resut_contracts::DaemonState::Stopped)
         {
-            return client::operation(command);
+            return client::operation(command).map(ModelOutput::Model);
         }
         match client::verification_cache_root() {
             Ok(cache) => resut_model_store::execute_cached(&root, command, &cache, rehash),
@@ -111,13 +183,12 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<IpcRespo
     } else {
         let _guard = client::model_mutation_guard()?;
         match command {
-            Command::ModelConvert { model, revision } if let Some(bits) = quantized => {
-                resut_daemon::runtime::convert_affine(&root, model, revision, bits)
-            }
+            Command::ModelConvert { model, revision } => convert(&root, model, revision, precision),
+            Command::ModelRemove { .. } => resut_model_store::remove(&root, command, removal),
             command => resut_model_store::execute(&root, command),
         }
     };
-    result.map_err(|failure| Box::new(failure.structured()))
+    result.map(ModelOutput::Model).map_err(failure)
 }
 
 fn error(code: ErrorCode, message: &'static str) -> StructuredError {
@@ -138,11 +209,10 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         return Err("expected resut model; see resut --help");
     }
     let operation = args.next().transpose()?.ok_or("missing model operation")?;
-    let model = if operation == "list" {
+    let source = if operation == "list" {
         None
     } else {
-        let value = args.next().transpose()?.ok_or("missing model ID")?;
-        Some(ModelId::new(value.into()).map_err(|_| "invalid model ID")?)
+        Some(args.next().transpose()?.ok_or("missing model or source")?)
     };
     let mut revision = None;
     let mut directory = None;
@@ -151,7 +221,10 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
     let mut cursor = None;
     let mut json = false;
     let mut rehash = false;
-    let mut quantized = None;
+    let mut precisions = Vec::new();
+    let mut removal = Removal::All;
+    let mut plan = false;
+    let mut events = false;
     while let Some(flag) = args.next().transpose()? {
         if flag == "--json" && !json {
             json = true;
@@ -161,15 +234,54 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
             rehash = true;
             continue;
         }
-        if matches!(flag, "--q8" | "--q4") && quantized.is_none() && operation == "convert" {
-            quantized = Some(match flag {
-                "--q4" => resut_contracts::QuantizedBits::Int4,
-                _ => resut_contracts::QuantizedBits::Int8,
-            });
+        if flag == "--events" && !events {
+            if args.next().transpose()? != Some("jsonl") {
+                return Err("--events requires jsonl");
+            }
+            events = true;
+            continue;
+        }
+        if flag == "--plan" && operation == "download" && !plan {
+            plan = true;
+            continue;
+        }
+        if matches!(flag, "--originals" | "--partial")
+            && operation == "remove"
+            && matches!(removal, Removal::All)
+            && precisions.is_empty()
+        {
+            removal = if flag == "--originals" {
+                Removal::Originals
+            } else {
+                Removal::Partial
+            };
+            continue;
+        }
+        if (flag == "--precision" && matches!(operation, "download" | "convert" | "remove"))
+            || (matches!(flag, "--q8" | "--q4") && operation == "convert")
+        {
+            let value = if flag == "--precision" {
+                args.next().transpose()?.ok_or("missing precision")?
+            } else {
+                &flag[2..]
+            };
+            let precision = match value {
+                "bf16" => DType::Bf16,
+                "u8" | "q8" | "8-bit" => DType::U8,
+                "u4" | "q4" | "4-bit" => DType::U4,
+                _ => return Err("precision must be bf16, u8 or u4"),
+            };
+            if precisions.contains(&precision)
+                || (operation != "download" && !precisions.is_empty())
+                || !matches!(removal, Removal::All)
+            {
+                return Err("duplicate or conflicting precision or removal");
+            }
+            precisions.push(precision);
             continue;
         }
         let destination = match flag {
-            "--revision" if model.is_some() => &mut revision,
+            "--revision" if source.is_some() && operation != "download" => &mut revision,
             "--directory" if operation == "import" => &mut directory,
             "--store-root" => &mut store_root,
             "--limit" if operation == "list" => &mut limit,
@@ -187,34 +299,59 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         );
     }
 
-    let command = if let Some(model) = model {
-        let revision = GitHash::new(revision.ok_or("missing --revision")?.into())
-            .map_err(|_| "--revision must be a lowercase 40-digit Git hash")?;
-        match operation {
-            "inspect" => Command::ModelInspect { model, revision },
-            "import" => Command::ModelImport {
-                model,
-                revision,
-                directory: AbsolutePath::new(directory.ok_or("missing --directory")?.into())
-                    .map_err(|_| "--directory must be an absolute path")?,
-            },
-            "convert" => Command::ModelConvert { model, revision },
-            "remove" => Command::ModelRemove { model, revision },
-            _ => return Err("unknown model operation; see resut --help"),
+    if json && events {
+        return Err("--json and --events are mutually exclusive");
+    }
+    let action = if operation == "download" {
+        if precisions.is_empty() {
+            precisions.push(DType::Bf16);
+        }
+        ModelAction::Download {
+            source: source.expect("required source").into(),
+            plan,
+            precisions,
         }
     } else {
-        let number = limit
-            .unwrap_or("25")
-            .parse()
-            .map_err(|_| "--limit must be an integer from 1 to 100")?;
-        Command::ModelList {
-            page: Page {
-                limit: Positive::new(number)
-                    .map_err(|_| "--limit must be an integer from 1 to 100")?,
-                cursor: cursor
-                    .map(|value| Identifier::new(value.into()).map_err(|_| "invalid --cursor"))
-                    .transpose()?,
-            },
+        let command = if let Some(model) = source {
+            let model = ModelId::new(model.into()).map_err(|_| "invalid model ID")?;
+            let revision = GitHash::new(revision.ok_or("missing --revision")?.into())
+                .map_err(|_| "--revision must be a lowercase 40-digit Git hash")?;
+            match operation {
+                "inspect" => Command::ModelInspect { model, revision },
+                "import" => Command::ModelImport {
+                    model,
+                    revision,
+                    directory: AbsolutePath::new(directory.ok_or("missing --directory")?.into())
+                        .map_err(|_| "--directory must be an absolute path")?,
+                },
+                "convert" => Command::ModelConvert { model, revision },
+                "remove" => Command::ModelRemove { model, revision },
+                _ => return Err("unknown model operation; see resut --help"),
+            }
+        } else {
+            let number = limit
+                .unwrap_or("25")
+                .parse()
+                .map_err(|_| "--limit must be an integer from 1 to 100")?;
+            Command::ModelList {
+                page: Page {
+                    limit: Positive::new(number)
+                        .map_err(|_| "--limit must be an integer from 1 to 100")?,
+                    cursor: cursor
+                        .map(|value| Identifier::new(value.into()).map_err(|_| "invalid --cursor"))
+                        .transpose()?,
+                },
+            }
+        };
+        if operation == "remove"
+            && let Some(&precision) = precisions.first()
+        {
+            removal = Removal::Precision(precision);
+        }
+        ModelAction::Existing {
+            command: Box::new(command),
+            precision: precisions.first().copied().unwrap_or(DType::Bf16),
+            removal,
         }
     };
     let explicit_root = store_root.is_some();
@@ -234,11 +371,10 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         }
     };
     Ok(ModelOperation {
-        command,
+        action,
         root,
         explicit_root,
         rehash,
-        quantized,
     })
 }
 
@@ -270,7 +406,25 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
             model.model.as_str(),
             model.revision.as_str(),
             model.store_bytes.get()
-        )
+        )?;
+        for variant in model.installed_precisions.iter().flatten() {
+            writeln!(
+                stdout,
+                "  {:?}  {:?}  {} bytes",
+                variant.precision,
+                variant.state,
+                variant.store_bytes.get()
+            )?;
+        }
+        if let (Some(originals), Some(partial)) = (model.original_bytes, model.partial_bytes) {
+            writeln!(
+                stdout,
+                "  {} original bytes, {} partial bytes",
+                originals.get(),
+                partial.get()
+            )?;
+        }
+        Ok::<(), io::Error>(())
     };
     match &response.reply {
         Reply::Models {
@@ -307,4 +461,37 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
         _ => unreachable!("offline model reply"),
     }
     Ok(())
+}
+
+fn write_plan(plan: &DownloadPlan) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    writeln!(
+        stdout,
+        "{} @ {} ({})",
+        plan.model.as_str(),
+        plan.revision.as_str(),
+        plan.license
+    )?;
+    if plan.revision_defaulted {
+        writeln!(stdout, "Using the pinned revision for the repository link.")?;
+    }
+    for file in &plan.files {
+        writeln!(
+            stdout,
+            "{}  {} bytes  {}",
+            file.file,
+            file.size_bytes,
+            file.sha256.as_str()
+        )?;
+    }
+    writeln!(
+        stdout,
+        "{} bytes to transfer, {} bytes from the Hugging Face cache, {} bytes staged",
+        plan.transfer_bytes, plan.cache_bytes, plan.staged_bytes,
+    )?;
+    writeln!(
+        stdout,
+        "{} bytes estimated for new conversions, {} bytes needed free, {} bytes free",
+        plan.conversion_bytes_needed, plan.required_free_bytes, plan.free_bytes,
+    )
 }

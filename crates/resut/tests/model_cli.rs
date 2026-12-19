@@ -444,3 +444,95 @@ fn real_bundle_outputs() {
         15_980_131_745_u64 + total_bytes
     );
 }
+
+#[test]
+fn download_plan_and_catalog_errors_are_machine_readable_offline() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("store");
+    let run = |source: &str, format: &[&str]| {
+        cli()
+            .env("HF_HUB_CACHE", base.join("empty-cache"))
+            .env("RESUT_RUNTIME_ROOT", base.join("r"))
+            .env("RESUT_DATA_ROOT", base.join("data"))
+            .args([
+                "model",
+                "download",
+                source,
+                "--plan",
+                "--precision",
+                "u8",
+                "--precision",
+                "u4",
+                "--store-root",
+            ])
+            .arg(&root)
+            .args(format)
+            .output()
+            .unwrap()
+    };
+    let plan = run(&format!("https://huggingface.co/{MODEL}/"), &["--json"]);
+    assert!(plan.status.success(), "{plan:?}");
+    let plan = validate("model-download-plan", &plan.stdout);
+    assert_eq!(plan["revision"], REVISION);
+    assert_eq!(plan["revision_defaulted"], true);
+    assert_eq!(plan["license"], "Apache-2.0");
+    assert_eq!(plan["precisions"], serde_json::json!(["u8", "u4"]));
+    assert_eq!(plan["transfer_bytes"], 15_980_131_745u64);
+    assert_eq!(plan["cache_bytes"], 0);
+    assert_eq!(plan["files"].as_array().unwrap().len(), 18);
+    assert!(plan["conversion_bytes_needed"].as_u64().unwrap() > 0);
+
+    for (suffix, defaulted) in [
+        ("/tree/main?files=1#readme", true),
+        ("/blob/main/README.md#overview", true),
+        ("/resolve/main/README.md", true),
+        ("/?download=true", true),
+        (
+            &format!("/resolve/{REVISION}/README.md?download=true"),
+            false,
+        ),
+    ] {
+        let output = run(
+            &format!("https://huggingface.co/{MODEL}{suffix}"),
+            &["--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let plan = validate("model-download-plan", &output.stdout);
+        assert_eq!(plan["revision"], REVISION);
+        assert_eq!(plan["revision_defaulted"], defaulted);
+    }
+
+    let stream = run(
+        &format!("https://huggingface.co/{MODEL}/blob/{REVISION}/README.md"),
+        &["--events", "jsonl"],
+    );
+    assert!(stream.status.success(), "{stream:?}");
+    let event = validate("model-operation-event", &stream.stdout);
+    assert_eq!(
+        event["event"]["result"]["output"]["revision_defaulted"],
+        false
+    );
+
+    let unsupported = error(
+        run(
+            &format!("https://huggingface.co/{MODEL}/tree/other"),
+            &["--json"],
+        ),
+        ErrorCode::UnsupportedCapability,
+    );
+    assert_eq!(
+        unsupported["context"]["supported_models"][0]["revision"],
+        REVISION
+    );
+    for source in [
+        "http://huggingface.co/a/b",
+        "https://huggingface.co.example/a/b",
+        "https://huggingface.co/a/b/blob/main",
+        "a/../b",
+        "a/b?query",
+    ] {
+        error(run(source, &["--json"]), ErrorCode::InvalidInput);
+    }
+    assert!(!root.exists());
+}

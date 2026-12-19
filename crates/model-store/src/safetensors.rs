@@ -585,6 +585,7 @@ impl<R: Read> Read for HashReader<R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let bytes = self.inner.read(buffer)?;
         self.digest.update(&buffer[..bytes]);
+        crate::progress::advance(bytes as u64);
         Ok(bytes)
     }
 }

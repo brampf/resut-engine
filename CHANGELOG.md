@@ -8,7 +8,7 @@ First source release. Build it from a Git clone of the tag; there are no binarie
 
 - Local text-to-image generation on Apple Silicon with FLUX.2 Klein 4B and
   Z-Image-Turbo in BF16, deterministic for the same build, model conversion and request.
-- Explicit 8-bit (`u8`) and 4-bit (`u4`) generation from separately converted stores.
+- Explicit 8-bit (`u8`) and 4-bit (`u4`) generation alongside BF16 in the same store.
 - A per-user daemon, `resutd`, with a bounded first-in, first-out queue, live job
   events, cancellation, durable job records and recovery after a crash.
 - Memory admission before allocation, an optional explicit budget, and model residency
@@ -20,7 +20,10 @@ First source release. Build it from a Git clone of the tag; there are no binarie
 
 - Offline `resut model list`, `inspect`, `import`, `convert` and `remove` for the pinned
   model snapshots. Originals are verified by SHA-256 and use APFS clones where possible.
-- The Engine downloads no models itself.
+- Explicit `resut model download` with an offline plan, read-only Hugging Face cache reuse,
+  resumable HTTPS transfers and pinned digest verification. The daemon remains offline.
+- Model operation JSONL progress and cancellation, per-precision size and capability
+  reporting, and removal of selected conversions, originals or staged data.
 
 ### Interfaces
 

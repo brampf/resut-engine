@@ -1229,6 +1229,7 @@ dependencies = [
 name = "resut-model-store"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "resut-contracts",
  "rustix",
  "serde",

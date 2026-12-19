@@ -461,6 +461,10 @@ fn source_links_are_confined_to_pinned_cache_objects() {
     fs::remove_file(&blob).unwrap();
     symlink(format!("../../blobs/ab/{xet}"), &blob).unwrap();
     fixture.import().unwrap();
+
+    fs::remove_file(&shard).unwrap();
+    symlink(format!("../../../../blobs/ab/{xet}"), &shard).unwrap();
+    fixture.import().unwrap();
 }
 
 #[test]
@@ -519,6 +523,30 @@ fn cross_volume_fallback_copies_verifies_and_seals() {
         fs::metadata(&copied).unwrap().permissions().mode() & 0o777,
         0o400
     );
+
+    let mut source = File::open(fixture.source.join(SHARD)).unwrap();
+    let failure = publish(
+        &directory,
+        "pending",
+        "committed",
+        Deadline::start(),
+        |stage| {
+            stage_original(
+                stage,
+                "copied",
+                &mut source,
+                asset,
+                &fixture.catalog,
+                Deadline::start(),
+                |_, _, _| Err(rustix::io::Errno::NOTSUP.into()),
+            )?;
+            Err(Failure::io("write next original", rustix::io::Errno::NOSPC))
+        },
+    )
+    .unwrap_err();
+    assert_eq!(failure.structured().code, ErrorCode::ResourceRefused);
+    assert!(directory.private_child("pending").unwrap().is_none());
+    assert!(directory.private_child("committed").unwrap().is_none());
 
     let mut corrupted = wire(HEADER);
     *corrupted.last_mut().unwrap() ^= 1;
@@ -594,7 +622,8 @@ fn offline_verification_rehashes_on_identity_change_and_on_demand() {
     let entry = Directory::absolute(&fixture.entry(), false)
         .unwrap()
         .unwrap();
-    let forged = verification::fingerprint(&entry, &fixture.catalog.manifest()).unwrap();
+    let forged =
+        verification::fingerprint(&entry, &fixture.catalog, &fixture.catalog.manifest()).unwrap();
     verification::record(&mut cache.open(pipeline).unwrap(), &forged);
     assert!(inspect(&cache).is_ok());
     let full = Cache {
@@ -628,6 +657,18 @@ fn check_affine_conversion(bits: QuantizedBits) {
         .unwrap()
         .tensor
         .shape = [1, 64].map(|n| Count::new(n).unwrap()).into();
+    let tokenizer = b"synthetic tokenizer";
+    fs::create_dir(fixture.source.join("tokenizer")).unwrap();
+    fs::write(fixture.source.join(TOKENIZER), tokenizer).unwrap();
+    fixture.catalog.assets.push(Asset {
+        path: TOKENIZER.into(),
+        role: ComponentRole::Tokenizer,
+        bytes: tokenizer.len() as u64,
+        sha256: hash(tokenizer),
+        blob: hash(tokenizer).as_str().into(),
+        xet: None,
+        tensors: BTreeMap::new(),
+    });
     fixture.import().unwrap();
     let pack: affine::Packer = |bits, bytes, shape| {
         assert_eq!(shape, [1, 64]);
@@ -644,6 +685,7 @@ fn check_affine_conversion(bits: QuantizedBits) {
             },
             None,
             Some((requested, pack)),
+            Removal::All,
         )
     };
     let convert = || convert_mode(bits);
@@ -674,18 +716,34 @@ fn check_affine_conversion(bits: QuantizedBits) {
         codes.shape.iter().map(|n| n.get()).collect::<Vec<_>>(),
         [1, (2 * bits.bits()) as u64]
     );
-    assert_eq!(
-        convert_mode(alternative).unwrap_err().code,
-        ErrorCode::UnsupportedCapability
-    );
     assert_eq!(conversion, convert().unwrap());
+    convert_mode(alternative).unwrap();
+    fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    let inspected = fixture
+        .command(|model, revision| Command::ModelInspect { model, revision })
+        .unwrap();
+    let Reply::Model { model, manifest } = inspected.reply else {
+        panic!("expected model")
+    };
     assert_eq!(
-        fixture
-            .command(|model, revision| Command::ModelConvert { model, revision })
-            .unwrap_err()
-            .code,
-        ErrorCode::UnsupportedCapability
+        manifest.unwrap().conversion.unwrap().format.as_str(),
+        affine::format(bits)
     );
+    let variants = model.installed_precisions.unwrap();
+    assert_eq!(variants.len(), 3);
+    assert!(
+        variants
+            .iter()
+            .all(|variant| variant.state == ModelState::Available)
+    );
+    for requested in [None, Some(bits), Some(alternative)] {
+        let entry = Directory::absolute(&fixture.entry(), false)
+            .unwrap()
+            .unwrap();
+        assert!(conversion_dir(&entry, requested).unwrap().is_some());
+    }
     let manifest = fixture.entry().join("converted/manifest.json");
     let original = fs::read(&manifest).unwrap();
     let mut edited: serde_json::Value = serde_json::from_slice(&original).unwrap();
@@ -710,11 +768,57 @@ fn check_affine_conversion(bits: QuantizedBits) {
         "converted/transformer/test.safetensors",
         "SHA-256 mismatch",
     );
-    fs::write(&shard, original).unwrap();
-    fs::remove_file(shard).unwrap();
+    fs::write(&shard, &original).unwrap();
+    fs::remove_file(&shard).unwrap();
     assert_integrity(
         convert().unwrap_err(),
         "converted/transformer/test.safetensors",
         "required file is missing",
     );
+    fs::write(&shard, original).unwrap();
+    fs::set_permissions(shard, fs::Permissions::from_mode(0o400)).unwrap();
+
+    let remove = |removal| {
+        execute_with_packer(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelRemove {
+                model: ModelId::new(FLUX.model.into()).unwrap(),
+                revision: GitHash::new(FLUX.revision.into()).unwrap(),
+            },
+            None,
+            None,
+            removal,
+        )
+        .unwrap()
+    };
+    remove(Removal::Originals);
+    assert!(!fixture.entry().join("original").exists());
+    assert_eq!(
+        fs::read(fixture.entry().join("runtime").join(TOKENIZER)).unwrap(),
+        tokenizer
+    );
+    crate::download::tests::assert_existing_precisions_need_no_originals(
+        &fixture.root,
+        &fixture.catalog,
+    );
+    assert!(!fixture.entry().join("original").exists());
+    assert!(convert().is_ok());
+    remove(Removal::Precision(DType::Bf16));
+    let error = fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap_err();
+    assert_eq!(
+        error.structured().context.resource.unwrap().as_str(),
+        "originals_required"
+    );
+    fixture.import().unwrap();
+    fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    remove(Removal::Precision(precision(Some(bits))));
+    assert!(!fixture.entry().join("converted").exists());
+    assert!(convert_mode(alternative).is_ok());
+    remove(Removal::All);
+    assert!(!fixture.entry().exists());
 }

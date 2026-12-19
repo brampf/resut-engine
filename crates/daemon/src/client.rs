@@ -288,17 +288,17 @@ impl Lease {
     }
 }
 
-/// Coordinate offline CLI mutations with an active measurement, including
-/// mutations of stores other than the one the daemon has opened.
+/// Reserve the stopped endpoint against daemon startup during store mutation.
 pub fn model_mutation_guard() -> Result<File> {
     let endpoint = Endpoint::from_env().map_err(transport)?;
-    endpoint.measurement_guard(false).map_err(|failure| {
-        if failure.kind() == io::ErrorKind::WouldBlock {
+    endpoint.daemon_guard(false).map_err(|failure| {
+        if failure.kind() == io::ErrorKind::AddrInUse {
             let mut denied = error(
                 ErrorCode::Unavailable,
-                "store maintenance deferred while a measurement lease is held",
+                "stop the daemon before changing the model store",
             );
             denied.retryable = true;
+            denied.context.resource = Some(crate::id("daemon_running"));
             denied
         } else {
             transport(failure)

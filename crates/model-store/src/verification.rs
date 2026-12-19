@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Failure, Result,
+    catalog::Catalog,
     files::{Directory, asset_error},
 };
 
@@ -48,18 +49,65 @@ pub(crate) fn record(file: &mut File, fingerprint: &[u8; 32]) {
         .and_then(|()| file.write_all(fingerprint));
 }
 
-pub(crate) fn fingerprint(entry: &Directory, manifest: &ModelManifest) -> Result<[u8; 32]> {
+pub(crate) fn hash_stable<T>(
+    before: [u8; 32],
+    mut snapshot: impl FnMut(bool) -> Result<(T, [u8; 32])>,
+) -> Result<(T, [u8; 32])> {
+    let first = snapshot(true)?;
+    if first.1 == before {
+        return Ok(first);
+    }
+    // APFS can update a file's ctime after a clone sibling is deleted.
+    let (_, fresh) = snapshot(false)?;
+    let second = snapshot(true)?;
+    if second.1 != fresh {
+        return Err(Failure::integrity(
+            "manifest.json",
+            "store changed during verification",
+        ));
+    }
+    Ok(second)
+}
+
+pub(crate) fn fingerprint(
+    entry: &Directory,
+    catalog: &Catalog,
+    manifest: &ModelManifest,
+) -> Result<[u8; 32]> {
     let mut hash = Sha256::new();
     let metadata =
         serde_json::to_vec(manifest).map_err(|error| Failure::integrity("manifest.json", error))?;
     hash.update(metadata);
-    for path in std::iter::once("manifest.json")
-        .chain(manifest.files.iter().map(|file| file.path.as_str()))
-        .chain(manifest.conversion.iter().flat_map(|conversion| {
-            std::iter::once("converted/manifest.json")
-                .chain(conversion.files.iter().map(|file| file.path.as_str()))
-        }))
+    let mut paths = vec!["manifest.json".to_owned()];
+    if entry.private_child("original")?.is_some() {
+        paths.extend(
+            manifest
+                .files
+                .iter()
+                .map(|file| file.path.as_str().to_owned()),
+        );
+    } else if catalog
+        .assets
+        .iter()
+        .any(|asset| asset.path == "tokenizer/tokenizer.json")
     {
+        paths.push("runtime/tokenizer/tokenizer.json".into());
+    }
+    for name in crate::store::VARIANTS {
+        if entry.private_child(name)?.is_some() {
+            let path = format!("{name}/manifest.json");
+            let manifest = crate::store::read_manifest(entry, &path)?;
+            paths.push(path);
+            paths.extend(manifest.conversion.iter().flat_map(|conversion| {
+                conversion
+                    .files
+                    .iter()
+                    .map(|file| file.path.as_str().to_owned())
+            }));
+        }
+    }
+    for path in &paths {
+        hash.update(path);
         let metadata = entry
             .read(path)?
             .metadata()
@@ -78,4 +126,34 @@ pub(crate) fn fingerprint(entry: &Directory, manifest: &ModelManifest) -> Result
         }
     }
     Ok(hash.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_with_a_fresh_fingerprint_and_refuses_a_second_change() {
+        for last in [3, 4] {
+            let mut snapshots = [(true, 2), (false, 3), (true, last)].into_iter();
+            let result = hash_stable([1; 32], |rehash| {
+                let (expected, fingerprint) = snapshots.next().unwrap();
+                assert_eq!(rehash, expected);
+                Ok((fingerprint, [fingerprint; 32]))
+            });
+            assert!(snapshots.next().is_none());
+            if last == 3 {
+                assert_eq!(result.unwrap(), (3, [3; 32]));
+            } else {
+                let error = result.unwrap_err().structured();
+                assert_eq!(error.code, resut_contracts::ErrorCode::IntegrityFailed);
+                assert!(
+                    error
+                        .message
+                        .as_str()
+                        .contains("store changed during verification")
+                );
+            }
+        }
+    }
 }
