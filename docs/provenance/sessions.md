@@ -1601,3 +1601,25 @@ on each line.
   `4f8c7d93c9a941b4b6fe5848ebc5d8772cd20510e27b5c50924a279285183bac`.
   Claude reviewed it and wrote the summary in the
   [validation record](../validation/P4-qhd.md#reference-comparison-at-qhd).
+
+## 2026-12-19 · N1 FLUX 3 Image Klein
+
+- **Session** `n1-flux3-reference-2026-12-19`, Codex researcher / specifier only. Assigned branch `r/n1-flux3-reference`, base `11ac2580165e9c6162f45bd210b9595b31c3d9b4`. Research payload candidate `05d98bca68c62286b7c623ceb6b3879a14e00b0f` before this register entry. No implementation, acceptance, publication or tolerance decision.
+- **Project inputs** User assignment and AGENTS.md, research guidance, clean-room process and register, README and PLAN excerpts, governance, model and numerical requirements, verification strategy, license inventory, ADR 0009, FLUX.2 and shared Qwen3/VAE specs, FLUX.2 role table and asset records, G3/G3a and R1 validation records, frozen tolerance header, original oracle scripts and lock, FLUX.2 reference case manifest at the base. Read selected I1 model report and N0 comparison excerpts for leads, and N0 prompt data for C6. SHA-256 of those three local inputs in order is `27ce685e51c05c1760c59f64fdd79504619c2fee5772b025617955e4e41d51c4`, `23c96e07da10e297b4487be8d2e3ce1ea20e8249d91ca0d005a6557b243b622d`, `5ce3929ac4e6f0596b9dec47c266b11fd307b3298defeb750636c83d3ee77a03`.
+- **External inputs** [Asset manifest](../specs/flux3-image-klein-assets.json) for `black-forest-labs/flux-3-image-klein@3b767ff9b5261d71645e2ec49d87d298d955238d`. Public Hub metadata, local licenses, notice, cards, configs, indexes, tokenizer assets, streamed asset digests, tensor headers and individual VAE tensor comparisons with `black-forest-labs/FLUX.2-klein-4B@e7b7dc27f91deacad38e78976d1f2b499d76a294`. Public card, file metadata and system-prompt license check for `black-forest-labs/flux-3-image-klein-pup@a57899549f8f6f64c6c4d88db30827d496ff76d0`. Public license and documentation lookups, PyPI package metadata, distribution licenses and [pinned packages](../../tools/oracle/requirements-n1.txt) on 2026-12-19.
+- **Source boundary** Confirmed Apache-2.0 before reading Diffusers 0.43.0 (FLUX 3 distilled block interfaces and operation, transformer, embedding and dtype behavior, scheduler, modular state, VAE and RGB handling) and Transformers 5.27.1 (Qwen3-VL language path, mask, rotary and precision). No BFL inference repository, client implementation, Engine product code or third-party tests consulted. Research-only files and source-bearing receipts stay outside the repository. Isolated installed packages and generated miniature evidence are ignored. The environment permitted broader reads than the assigned inputs. No physical isolation claim. No credentials accessed, model acquisition, full-model execution or GPU work. **Accidental exposure** none observed.
+- **Disposition** [CPU checks and remaining work](../validation/N1-flux3-reference.md). Await independent sanitization review, full MPS evidence and decision-owner approval before use as an accepted baseline. The oracle and package lock are research tooling only. The sanitized technical inputs are the spec, asset and role inventories, deterministic fixture data and validation contracts, subject to review. No target source, model values or raw activation traces are transferred.
+- **Handoff SHA-256** over file bytes, excluding this register.
+
+```text
+7a3f29633eb5599d3f4c18d38a3fbd8662ff82430ea4b15f48672d55babcf750  docs/provenance/license-inventory.md
+4124d300a91743b583af692548caaf3b15b6a2d8ed2d45d88516afab9d381930  docs/specs/flux3-image-klein-assets.json
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+b43c852c0e7152b92e9975224267bd5bf9a8a745a81ded1bcc76dacc969e2f6c  docs/validation/N1-flux3-reference.md
+5f4f1dd78e39aa411239ec8405e11bd365487b12a66751f4f5b7e7e876f1b177  tests/fixtures/reference/flux3-image-klein-boat-noise.bin
+78da191278ff446d6a5a6ba522245c1aaaea827b96fa4e6d471eea3b2ade6ba0  tests/fixtures/reference/flux3-image-klein-inputs.json
+5a0b13cbb768198229377a4ea0bb3901700aa3939073f28db3ba62d1191931e9  tests/fixtures/reference/flux3-image-klein-pear-noise.bin
+a933b03c7f3e4a59fa20abc948b4f29baea5f3ba571c2c512fe11e5806c3f08b  tools/oracle/flux3.py
+6293878105868becf1f6d783c24b0bcce5f8fb2f1afa7515a12be46fb6ab537e  tools/oracle/requirements-n1.txt
+```
