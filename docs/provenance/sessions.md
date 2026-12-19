@@ -1587,4 +1587,5 @@ on each line.
   `a6e6c77844c39166b5e7bf77911d5a3fd7ea7b1690c71b22791e5414cb853ca7`.
 - **Handoff.** Candidate `a89106a`.
   [Validation record](../validation/P4-qhd.md) SHA-256
-  `e973d84d0f460554756399d75c33cd989d785a98d2416387a93bf2801ab8631d`. Independent review pending.
+  `b6fda42d96655dbbb8562c10edcaf0ff7920bdeb924996f1ae81004469f75999`,
+  including Claude's independent review and the user's QHD decision.

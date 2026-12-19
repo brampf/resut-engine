@@ -144,7 +144,7 @@ Klein PNG SHA-256 `0678ef7bfc20ec3453c98a8123d65a05b399d79ce3afc0242f5679b29dd22
 
 Z-Image PNG SHA-256 `9647074c1f9ed16929c63045447148260a17bd40a8fe71f3b11cba178711ab53`.
 
-## Image observations for independent review
+## Image observations
 
 Each comparison uses the same prompt and seed at the two sizes. The
 aspect ratios differ slightly because 1080 is off the grid. Different
@@ -202,7 +202,29 @@ warm. The portrait uses 1440×2560 and 1088×1920, all other pairs
 
 I saw no obvious tile seams or broad tonal bands in the paired views.
 Repeated fine textures were most noticeable on the slopes, in small
-lettering and around tool edges. The image review remains open.
+lettering and around tool edges.
+
+### Independent review
+
+Claude reviewed all five prompts per model at both sizes on 19 December 2026.
+
+- **Klein QHD is accepted.** The images stay coherent across the frame.
+  Malformed tools, stray lettering and unclear fishing gear also occur
+  at the smaller size.
+- **Z-Image QHD has a known quality limitation.** In all five prompts
+  the image deteriorates towards the far edge: the right side in
+  landscape and the bottom in portrait. The valley has malformed
+  buildings and a faint grid, the bench and street have garbled objects,
+  the portrait has an unidentifiable object at the bottom and the pear
+  has a smudge at the lower right. The 1920×1088 and 1088×1920 images do
+  not show this pattern.
+
+The cause is unknown. The model may be outside its usual size range, but
+no reference implementation was run at QHD, so an Engine error at this
+size is not excluded. The evidence is one seed per prompt.
+
+The user decided on 19 December 2026 to offer QHD for both models with
+this limitation documented.
 
 ## Interface and test changes
 
@@ -278,4 +300,5 @@ rules, seed mapping, steps, schedules or precision changed.
   high-water mark on completion. Every reported peak fit the plan.
 - No QHD claims for other hardware, models or precisions. Neither 2048²
   nor every allowed aspect ratio was rerun. No 4K, tiling, packed GPU
-  tests or Studio changes. Claude reviews the code, timing and images.
+  tests or Studio changes. Claude reviewed the code, timing and images
+  and found no blocking defect in the code.

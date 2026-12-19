@@ -367,7 +367,12 @@ most 4,194,304 pixels in total. Check the optional `max_image_area` in
 can further restrict size. On the reference Mac the default 48 GiB
 budget admitted **2560×1440 and 1440×2560 in BF16** for both models.
 Klein met the 1920×1088 timing criterion. Z-Image missed it on the
-first run and met it on retry. Image review is pending. [P4 measurements](docs/validation/P4-qhd.md).
+first run and met it on retry. [P4 measurements](docs/validation/P4-qhd.md).
+
+**Z-Image quality drops at QHD.** In all five reviewed prompts, detail broke
+down towards the right edge in landscape or the bottom in portrait. The
+cause is unknown. Prefer Klein at QHD, or use Z-Image at 1920×1088, where
+the review did not show this. [Image review](docs/validation/P4-qhd.md#independent-review).
 
 Earlier 2048² runs used explicit larger budgets. P4 did not retest
 2048² or qualify other new shapes, hardware or packed modes.
