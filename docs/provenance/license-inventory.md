@@ -405,3 +405,29 @@ The checked-in MLX binding and macro license texts match both the pinned
 [0.34.0 binding and macro revision](https://github.com/oxiglade/mlx-rs/tree/73f6b47647ed5f573407f832ce7b97f9064da301)
 and the [0.7.0 binding revision](https://github.com/oxiglade/mlx-rs/tree/01595fc4e05648175e4b52a5c209955ecdfb7638).
 The separate vendored MLX C MIT text is in the fetched Cargo package.
+
+## N1 · FLUX 3 Image Klein
+
+Research inventory checked 2026-12-19. These are license facts and release questions, not legal advice or publication clearance. [Component hashes](../specs/flux3-image-klein-assets.json) bind the cached assets to `black-forest-labs/flux-3-image-klein@3b767ff9b5261d71645e2ec49d87d298d955238d`.
+
+| Evidence | Scope and implications |
+| --- | --- |
+| [Publisher card][n1-card], [FLUX Kommunity License v1.0][n1-license], [notice][n1-notice] | Gated image transformer, accompanying model materials and FP32 VAE. No separate VAE grant identified in this release. Shared geometry and equality after rounding do not confer the FLUX.2 bundle's Apache grant on this file. The gate also names the [Acceptable Use Policy](https://bfl.ai/legal/usage-policy). User reports prior acceptance. No acceptance or acquisition by the oracle. |
+| [Qwen3-VL-4B-Instruct][n1-text], bundled [license][n1-text-license] | The release explicitly separates this text encoder under Apache-2.0. Preserve the accompanying terms and attribution for the bundled text/tokenizer assets. No independent proof of byte identity with an upstream Qwen export. |
+| [Diffusers 0.43.0](https://pypi.org/project/diffusers/0.43.0/), [Transformers 5.27.1](https://pypi.org/project/transformers/5.27.1/) | Apache-2.0 confirmed from installed distribution licenses before source reading. Research scope includes the distilled modular pipeline, transformer, rotary and precision helpers, scheduling, VAE and Qwen3-VL language behavior. No publisher inference repository read. Tokenizers 0.23.3 (Apache-2.0) and PyTorch 2.10.0 (BSD-3-Clause with third-party notices) used through interfaces. [Isolated dependency lock](../../tools/oracle/requirements-n1.txt). No upstream packages redistributed. |
+| [Optional prompt upsampler][n1-pup] | Public documentation and metadata only, revision `a57899549f8f6f64c6c4d88db30827d496ff76d0`. Apache-2.0 stated for the Qwen3.5-9B fine-tune. The card expressly offers the supplied system prompts for other LLMs. No separate license notice found in the public prompt JSON. Keep those prompts external, verify rights before any bundling. No upsampler weights acquired. |
+
+### What the source-only Engine should say
+
+Identify the upstream model, revision, publisher, gated acquisition, applicable license, notice and policy links, and clearly separate MIT rights in original Engine code from rights in downloaded models, conversions and third-party assets. Users obtain their own authorization. Never imply automatic acceptance, unrestricted commercial use, endorsement or inclusion of weights. Retain the MIT notice. Apache-2.0 redistribution entails the license, applicable notices and attribution, and marking modified files. Its patent and trademark provisions remain applicable. No third-party implementation, copied system prompt or weight is part of this handoff.
+
+- Sections 1–2 grant limited, revocable rights for defined non-commercial purposes. Non-production evaluation can qualify. Commercial output generation is a narrow exception for qualifying users below USD 5 million gross annualized revenue **including affiliates**. Review §2(e) for content filtering or pre-distribution/display review and required AI disclosures. No general commercial distribution, training or service permission follows. BFL claims no ownership of outputs. Users remain responsible.
+- Section 4 includes military, surveillance and related research, biometric, unlawful, unsafe, abusive, rights-infringing and export restrictions. It also restricts improving similar AI models with the model, derivatives or results, defeating protections and removing notices. Sections 7–10 address indemnity, termination, third-party terms and marks. Review the current terms and use case before release.
+- Section 3 applies when distributing a model or derivative. Supply the license, explain the direct BFL grant and prominently preserve the exact attribution in the pinned notice. Derivatives also require modification disclosure, compatible downstream conditions and protective disclaimers, with no suggestion of endorsement. The independent MIT source-only distribution is intended to include neither. The definition of derivative is broad, including works based on the model. Confirm treatment of independent support, converted stores and any proposed fixture or output publication under GOV-006 before release. Keep raw traces, images and conversions private. N1 makes no release determination.
+
+[n1-card]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/README.md
+[n1-license]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md
+[n1-notice]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/NOTICE.md
+[n1-text]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/text_encoder/README.md
+[n1-text-license]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/text_encoder/LICENSE
+[n1-pup]: https://huggingface.co/black-forest-labs/flux-3-image-klein-pup/blob/a57899549f8f6f64c6c4d88db30827d496ff76d0/README.md
