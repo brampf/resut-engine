@@ -483,6 +483,37 @@ fn download_plan_and_catalog_errors_are_machine_readable_offline() {
     assert_eq!(plan["files"].as_array().unwrap().len(), 18);
     assert!(plan["conversion_bytes_needed"].as_u64().unwrap() > 0);
 
+    let conflicting = error(
+        run(MODEL, &["--offline", "--json"]),
+        ErrorCode::InvalidInput,
+    );
+    assert!(
+        conflicting["message"]
+            .as_str()
+            .unwrap()
+            .contains("--offline")
+    );
+    let offline = error(
+        cli()
+            .env("HF_HUB_CACHE", base.join("empty-cache"))
+            .env("RESUT_RUNTIME_ROOT", base.join("r"))
+            .env("RESUT_DATA_ROOT", base.join("data"))
+            .args([
+                "model",
+                "download",
+                MODEL,
+                "--offline",
+                "--json",
+                "--store-root",
+            ])
+            .arg(&root)
+            .output()
+            .unwrap(),
+        ErrorCode::Unavailable,
+    );
+    assert_eq!(offline["context"]["resource"], "download_required");
+    assert_eq!(offline["context"]["field"], plan["files"][0]["file"]);
+
     for (suffix, defaulted) in [
         ("/tree/main?files=1#readme", true),
         ("/blob/main/README.md#overview", true),

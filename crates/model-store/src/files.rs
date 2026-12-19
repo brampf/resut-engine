@@ -211,6 +211,12 @@ impl Directory {
         self.sync()
     }
 
+    pub fn exchange(&self, first: &str, second: &str) -> Result<()> {
+        fs::renameat_with(&self.0, first, &self.0, second, fs::RenameFlags::EXCHANGE)
+            .map_err(|error| Failure::io(&format!("replace {second}"), error))?;
+        self.sync()
+    }
+
     pub fn discard(&self, name: &str) -> Result<()> {
         if let Some(directory) = self.private_child(name)? {
             directory.empty()?;

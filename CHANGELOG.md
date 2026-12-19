@@ -22,6 +22,8 @@ First source release. Build it from a Git clone of the tag; there are no binarie
   model snapshots. Originals are verified by SHA-256 and use APFS clones where possible.
 - Explicit `resut model download` with an offline plan, read-only Hugging Face cache reuse,
   resumable HTTPS transfers and pinned digest verification. The daemon remains offline.
+- `resut model download --offline` installs from verified local assets and
+  reports when a transfer would be required.
 - Model operation JSONL progress and cancellation, per-precision size and capability
   reporting, and removal of selected conversions, originals or staged data.
 

@@ -48,6 +48,14 @@ impl Acquisition {
     }
 
     pub fn plan(&self, root: &Path) -> Result<DownloadPlan> {
+        self.prepare_local(root, false).map(|(plan, _)| plan)
+    }
+
+    fn prepare_local(
+        &self,
+        root: &Path,
+        offline: bool,
+    ) -> Result<(DownloadPlan, Vec<Option<File>>)> {
         let root_dir = Directory::absolute(root, false)?;
         if let Some(directory) = &root_dir {
             directory.require_private()?;
@@ -62,15 +70,14 @@ impl Acquisition {
             .map(|dir| dir.private_child("files"))
             .transpose()?
             .flatten();
-        self.prepare(root, root_dir.as_ref(), files.as_ref())
-            .map(|(plan, _)| plan)
+        self.prepare(root, root_dir.as_ref(), files.as_ref(), offline)
     }
 
-    pub fn stage(&self, root: &Path) -> Result<Staged<'_>> {
-        self.stage_with(root, Path::new("/usr/bin/curl"))
+    pub fn stage(&self, root: &Path, offline: bool) -> Result<Staged<'_>> {
+        self.stage_with(root, (!offline).then(|| Path::new("/usr/bin/curl")))
     }
 
-    fn stage_with(&self, root: &Path, curl: &Path) -> Result<Staged<'_>> {
+    fn stage_with(&self, root: &Path, curl: Option<&Path>) -> Result<Staged<'_>> {
         if self
             .cache_root
             .as_ref()
@@ -81,13 +88,22 @@ impl Acquisition {
                 "select an Engine store outside the read-only Hugging Face cache",
             ));
         }
+        let offline = curl.is_none();
+        // Check the whole offline bundle before creating any store or staging
+        // paths. Hold the verified descriptors through publication.
+        let prepared = offline
+            .then(|| self.prepare_local(root, true))
+            .transpose()?;
         let root_dir = Directory::absolute(root, true)?.expect("created store root");
         root_dir.require_private()?;
         let stage =
             store::downloads(&root_dir, self.catalog.bundle, true)?.expect("created staging");
         let lock = stage.lock(Deadline::start(), true)?;
         let files = stage.ensure_private_child("files")?;
-        let (plan, sources) = self.prepare(root, Some(&root_dir), Some(&files))?;
+        let (plan, sources) = match prepared {
+            Some(prepared) => prepared,
+            None => self.prepare(root, Some(&root_dir), Some(&files), false)?,
+        };
         if plan.free_bytes < plan.required_free_bytes {
             return Err(Failure::new(
                 ErrorCode::ResourceRefused,
@@ -106,7 +122,7 @@ impl Acquisition {
                     &index.to_string(),
                     self.catalog.bundle,
                     asset,
-                    curl,
+                    curl.ok_or_else(|| download_required(&asset.path))?,
                 )?);
             }
         }
@@ -117,6 +133,7 @@ impl Acquisition {
             _lock: lock,
             catalog: &self.catalog,
             inputs,
+            offline,
         })
     }
 
@@ -125,6 +142,7 @@ impl Acquisition {
         root: &Path,
         root_dir: Option<&Directory>,
         files: Option<&Directory>,
+        offline: bool,
     ) -> Result<(DownloadPlan, Vec<Option<File>>)> {
         let catalog = &self.catalog;
         let bundle = catalog.bundle;
@@ -199,18 +217,28 @@ impl Acquisition {
                 + 1024 * 1024;
         }
         let needs_originals = plan.conversion_bytes_needed > 0
-            && match &entry {
-                Some(entry) => {
-                    store::verify_originals(
-                        entry,
-                        catalog,
-                        &catalog.manifest(),
-                        Deadline::start(),
-                        false,
-                    )? == 0
-                }
-                None => true,
-            };
+            && (offline
+                || match &entry {
+                    Some(entry) => {
+                        store::verify_originals(
+                            entry,
+                            catalog,
+                            &catalog.manifest(),
+                            Deadline::start(),
+                            false,
+                        )? == 0
+                    }
+                    None => true,
+                });
+        let original = if offline && needs_originals {
+            entry
+                .as_ref()
+                .map(|entry| entry.private_child("original"))
+                .transpose()?
+                .flatten()
+        } else {
+            None
+        };
         let cache = self
             .cache_root
             .as_ref()
@@ -230,6 +258,17 @@ impl Acquisition {
                 staged_bytes: 0,
             };
             if needs_originals {
+                if let Some(mut input) =
+                    original.as_ref().and_then(|dir| dir.read(&asset.path).ok())
+                    && matching(&mut input, asset)?
+                {
+                    if volume.copies_from(Some(&input))? {
+                        copy_bytes += asset.bytes;
+                    }
+                    sources.push(Some(input));
+                    plan.files.push(file);
+                    continue;
+                }
                 let name = index.to_string();
                 let staged = files.and_then(|dir| dir.read(&name).ok());
                 let length = staged
@@ -249,6 +288,8 @@ impl Acquisition {
                 {
                     file.cache_bytes = asset.bytes;
                     source = Some(input);
+                } else if offline {
+                    return Err(download_required(&asset.path));
                 } else {
                     file.staged_bytes = if length < asset.bytes { length } else { 0 };
                     file.transfer_bytes = asset.bytes - file.staged_bytes;
@@ -269,7 +310,11 @@ impl Acquisition {
         }
         plan.required_free_bytes = required_free_bytes(
             plan.transfer_bytes,
-            copy_bytes,
+            if plan.original_bytes_needed == 0 {
+                0
+            } else {
+                copy_bytes
+            },
             staging_released,
             plan.conversion_bytes_needed,
         );
@@ -284,6 +329,7 @@ pub struct Staged<'a> {
     _lock: File,
     catalog: &'a Catalog,
     inputs: Vec<File>,
+    offline: bool,
 }
 
 impl Staged<'_> {
@@ -308,11 +354,32 @@ impl Staged<'_> {
                 self.catalog,
                 &self.catalog.manifest(),
                 deadline,
-            )?;
+                self.offline,
+            )
+            .map_err(|error| {
+                if self.offline
+                    && matches!(error.code, ErrorCode::IntegrityFailed | ErrorCode::NotFound)
+                    && let Some(file) = &error.field
+                    && self.catalog.assets.iter().any(|asset| &asset.path == file)
+                {
+                    download_required(file)
+                } else {
+                    error
+                }
+            })?;
         }
         self.stage.clear_assets()?;
         Ok(self.plan)
     }
+}
+
+fn download_required(file: &str) -> Failure {
+    Failure::new(
+        ErrorCode::Unavailable,
+        format!("no verified local copy of {file}"),
+    )
+    .resource("download_required")
+    .at(file)
 }
 
 fn resolve(input: &str) -> Result<(&'static Bundle, bool)> {
@@ -620,6 +687,119 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn offline_install_rechecks_and_combines_local_sources_before_publishing() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let curl = base.join("curl-stub");
+        let hub = base.join("hub");
+        let acquisition = Acquisition {
+            catalog: Catalog {
+                bundle: &FLUX,
+                assets: ["first", "second", "third"]
+                    .map(|file| Asset {
+                        path: file.into(),
+                        role: resut_contracts::ComponentRole::Tokenizer,
+                        bytes: file.len() as u64,
+                        sha256: safetensors::finish_hash(Sha256::new_with_prefix(file)),
+                        blob: file.into(),
+                        xet: None,
+                        tensors: Default::default(),
+                    })
+                    .into(),
+            },
+            revision_defaulted: true,
+            precisions: vec![DType::Bf16],
+            cache_root: Some(hub.clone()),
+        };
+        stub(
+            &curl,
+            r#"for arg do last=$arg; done; printf '%s' "${last##*/}""#,
+        );
+        let staged_only = base.join("staged-only");
+        drop(acquisition.stage_with(&staged_only, Some(&curl)).unwrap());
+        let plan = acquisition
+            .stage(&staged_only, true)
+            .unwrap()
+            .publish()
+            .unwrap();
+        assert_eq!(
+            (plan.staged_bytes, plan.cache_bytes, plan.transfer_bytes),
+            (16, 0, 0)
+        );
+
+        let mixed = base.join("mixed");
+        drop(acquisition.stage_with(&mixed, Some(&curl)).unwrap());
+        let files = mixed.join("downloads").join(FLUX.pipeline).join("files");
+        fs::remove_file(files.join("1")).unwrap();
+        fs::remove_file(files.join("2")).unwrap();
+        let blobs = hub.join(FLUX.cache_repository).join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        fs::write(blobs.join("second"), b"second").unwrap();
+        fs::write(blobs.join("third"), b"third").unwrap();
+        assert_eq!(acquisition.plan(&mixed).unwrap().transfer_bytes, 0);
+
+        fs::write(blobs.join("third"), b"wrong").unwrap();
+        let assert_refused = |root: &Path| {
+            let error = acquisition.stage(root, true).err().unwrap().structured();
+            assert_eq!(error.code, ErrorCode::Unavailable);
+            assert_eq!(
+                error.context.resource.unwrap().as_str(),
+                "download_required"
+            );
+            assert_eq!(error.context.field.unwrap().as_str(), "third");
+        };
+        assert_refused(&mixed);
+        fs::remove_file(blobs.join("third")).unwrap();
+        assert_refused(&mixed);
+        assert!(!mixed.join("models").exists());
+        assert_eq!(fs::read(files.join("0")).unwrap(), b"first");
+
+        fs::write(blobs.join("third"), b"third").unwrap();
+        let staged = acquisition.stage(&mixed, true).unwrap();
+        fs::write(blobs.join("third"), b"wrong").unwrap();
+        let error = staged.publish().unwrap_err().structured();
+        assert_eq!(
+            error.context.resource.unwrap().as_str(),
+            "download_required"
+        );
+        assert_eq!(error.context.field.unwrap().as_str(), "third");
+        assert!(!crate::pinned_entry_path(&mixed).exists());
+        assert_eq!(fs::read(files.join("0")).unwrap(), b"first");
+
+        fs::write(blobs.join("third"), b"third").unwrap();
+        let plan = acquisition.stage(&mixed, true).unwrap().publish().unwrap();
+        assert_eq!(
+            (plan.staged_bytes, plan.cache_bytes, plan.transfer_bytes),
+            (5, 11, 0)
+        );
+        let original = crate::pinned_entry_path(&mixed).join("original");
+        let first = original.join("first");
+        assert_eq!(fs::read(&first).unwrap(), b"first");
+        fs::remove_file(original.join("second")).unwrap();
+        fs::remove_file(original.join("third")).unwrap();
+        fs::remove_file(blobs.join("third")).unwrap();
+        let files = Directory::absolute(&mixed, false)
+            .unwrap()
+            .unwrap()
+            .ensure_private_child("downloads")
+            .unwrap()
+            .ensure_private_child(FLUX.pipeline)
+            .unwrap()
+            .ensure_private_child("files")
+            .unwrap();
+        use std::io::Write;
+        files.create("2").unwrap().write_all(b"third").unwrap();
+        let plan = acquisition.stage(&mixed, true).unwrap().publish().unwrap();
+        assert_eq!(
+            (plan.staged_bytes, plan.cache_bytes, plan.transfer_bytes),
+            (5, 6, 0)
+        );
+        assert_eq!(fs::read(first).unwrap(), b"first");
+        assert_eq!(fs::read(original.join("second")).unwrap(), b"second");
+        assert_eq!(fs::read(original.join("third")).unwrap(), b"third");
+    }
+
+    #[test]
     fn free_space_covers_the_import_and_conversion_peaks() {
         assert_eq!(required_free_bytes(0, 0, 0, 128), 128); // same-volume cache
         assert_eq!(required_free_bytes(16, 0, 0, 128), 144); // resumed, then cloned
@@ -640,7 +820,7 @@ pub(crate) mod tests {
         };
         let plan = acquisition.plan(root).unwrap();
         let download = acquisition
-            .stage_with(root, &root.join("no-curl"))
+            .stage_with(root, Some(&root.join("no-curl")))
             .unwrap()
             .publish()
             .unwrap();
@@ -695,7 +875,7 @@ pub(crate) mod tests {
                     cancelled: &CANCELLED,
                     report: |_, _, _, _| {},
                 },
-                || acquisition.stage_with(&root, &curl),
+                || acquisition.stage_with(&root, Some(&curl)),
             );
             assert_eq!(result.err().unwrap().code, ErrorCode::Cancelled);
         });
@@ -716,7 +896,11 @@ exit 99
 "#;
         stub(&curl, &resume.replace("REPLACE", "xyz"));
         assert_eq!(
-            acquisition.stage_with(&root, &curl).err().unwrap().code,
+            acquisition
+                .stage_with(&root, Some(&curl))
+                .err()
+                .unwrap()
+                .code,
             ErrorCode::IntegrityFailed
         );
         assert!(!root.join("models").exists());
@@ -749,7 +933,7 @@ exit 99
         );
         {
             let lease = crate::ReadLease::open(&root).unwrap();
-            let staged = acquisition.stage_with(&root, &curl).unwrap();
+            let staged = acquisition.stage_with(&root, Some(&curl)).unwrap();
             assert_eq!(
                 lease
                     .partial_bytes(FLUX.model, FLUX.revision)
@@ -762,7 +946,7 @@ exit 99
             assert!(!root.join("models").exists());
         }
         acquisition
-            .stage_with(&root, &curl)
+            .stage_with(&root, Some(&curl))
             .unwrap()
             .publish()
             .unwrap();
@@ -790,7 +974,7 @@ exit 99
             plan.conversion_bytes_needed + extra
         );
         acquisition
-            .stage_with(&second, &base.join("no-curl"))
+            .stage_with(&second, Some(&base.join("no-curl")))
             .unwrap()
             .publish()
             .unwrap();

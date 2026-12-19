@@ -21,7 +21,7 @@ const USAGE: &str = "\
 Usage:
   resut model list [--limit N] [--cursor CURSOR] [--rehash]
   resut model inspect MODEL --revision SHA [--rehash]
-  resut model download SOURCE [--plan] [--precision bf16|u8|u4]...
+  resut model download SOURCE [--plan | --offline] [--precision bf16|u8|u4]...
   resut model convert MODEL --revision SHA [--q8 | --q4 | --precision PRECISION]
   resut model remove MODEL --revision SHA [--precision PRECISION | --originals | --partial]
   resut model import MODEL --revision SHA --directory PATH
@@ -97,6 +97,7 @@ enum ModelAction {
     Download {
         source: String,
         plan: bool,
+        offline: bool,
         precisions: Vec<DType>,
     },
 }
@@ -136,6 +137,7 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOut
         ModelAction::Download {
             source,
             plan,
+            offline,
             precisions,
         } => {
             let acquisition = Acquisition::parse(&source, precisions).map_err(failure)?;
@@ -145,7 +147,7 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOut
                     .map(ModelOutput::Plan)
                     .map_err(failure);
             }
-            let stage = acquisition.stage(&root).map_err(failure)?;
+            let stage = acquisition.stage(&root, offline).map_err(failure)?;
             let _guard = client::model_mutation_guard()?;
             let download = stage.publish().map_err(failure)?;
             let mut responses = download.precisions.iter().map(|&precision| {
@@ -224,6 +226,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
     let mut precisions = Vec::new();
     let mut removal = Removal::All;
     let mut plan = false;
+    let mut offline = false;
     let mut events = false;
     while let Some(flag) = args.next().transpose()? {
         if flag == "--json" && !json {
@@ -243,6 +246,10 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         }
         if flag == "--plan" && operation == "download" && !plan {
             plan = true;
+            continue;
+        }
+        if flag == "--offline" && operation == "download" && !offline {
+            offline = true;
             continue;
         }
         if matches!(flag, "--originals" | "--partial")
@@ -302,6 +309,9 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
     if json && events {
         return Err("--json and --events are mutually exclusive");
     }
+    if plan && offline {
+        return Err("--plan and --offline are mutually exclusive");
+    }
     let action = if operation == "download" {
         if precisions.is_empty() {
             precisions.push(DType::Bf16);
@@ -309,6 +319,7 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
         ModelAction::Download {
             source: source.expect("required source").into(),
             plan,
+            offline,
             precisions,
         }
     } else {
