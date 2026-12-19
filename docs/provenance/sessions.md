@@ -1649,3 +1649,31 @@ e02ac86942e94e0969dd4263d6bffcbee1b555071c5863ebaad53b15f6cbe2c0  tools/oracle/f
   passes on the reference Mac after the user confirmed the GPU run. Results are in the
   [validation record](../validation/N1-flux3-reference.md#full-mps-rerun--2026-12-19), which this
   entry's commit changes after the hash above. The user then approved the limits ("Approve and build").
+
+## N2 · Built-in model registry · 2026-12-19
+
+- **Session** `n2-model-registry-2026-12-19`, Codex implementer and tester,
+  `m/n2-model-registry` from `d7fe61d350834698665195c46cbf2abfb3fb7e26`.
+- **Inputs** User assignment, AGENTS, PLAN, README, requirements §§5–7 and 11,
+  ADRs 0004, 0006, 0009, 0012, 0015 and 0023, N1 differences, active weights
+  and validation status. Read Engine manifests, native setup, schema guide,
+  contracts, catalog, adapters, runtime, CLI and tests. The locked build and
+  tests consumed existing Engine receipts, role tables and fixtures. Offline
+  verification read the existing BF16 store. No external implementation,
+  research corpus, oracle, GPU execution or model inference. No accidental
+  exposure observed.
+- **Handoff** Git could not lock the index. The uncommitted candidate and
+  outstanding reference Mac checks are in the [N2 record](../validation/N2-model-registry.md).
+  Claude owns independent review and GPU regression. SHA-256 values below
+  exclude this register.
+
+```text
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26  docs/specs/checkpoint-assets.json
+febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb  docs/specs/flux2-klein-4b-tensor-roles.tsv
+6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538  docs/specs/z-image-turbo-tensor-roles.tsv
+97cfab47067ec8ec3398a7fdc9189f50d6670b36c4c9137306756d442500b6bd  build/n2/implementation.patch
+0a8ebdf4defe116529797ca7bd70c554de4950c6b3efbad58068e64d0943111a  docs/validation/N2-model-registry.md
+a0453b446080cdae330fae979b1ac6a3ef76fd1a4b677a621b69fa8e94dba8e3  PLAN.md
+```
