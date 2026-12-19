@@ -90,6 +90,24 @@ Not exercised: a real transfer of Z-Image, a store on another volume and a full 
 The first attempt at the Z-Image 4-bit comparison image was refused by the comparison
 build under macOS memory pressure and succeeded when repeated.
 
+## Offline-only install
+
+Branch `m/e4-offline-install` starts at `release/0.1.0` merge
+`fe3db74`. Candidate `6762b14` adds `model download --offline` without
+changing the download result or event schemas. The stopped-daemon and
+store guards still protect publication. A missing or invalid local
+asset returns `unavailable` with `download_required` and the asset path
+when known.
+
+On the candidate, `cargo fmt --check` and both all-target workspace
+Clippy configurations with `-D warnings` passed. The CPU-only workspace
+run passed 68 tests, with 21 opt-ins ignored and four socket tests
+filtered in the managed sandbox. The curl stand-in covered complete
+staging and mixed local sources. The tests also exercised missing and
+changed cache data after planning, a source changed after staging,
+and refusal without model publication. The CLI test covered
+`--offline --plan` rejection and the structured error for a missing asset.
+
 ## Reference Mac procedure
 
 Use the Standard release build and the shared GPU lock. Build with
