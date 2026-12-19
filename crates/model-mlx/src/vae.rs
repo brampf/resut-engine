@@ -32,11 +32,19 @@ fn group_norm(w: &Weights, x: &Array, name: &str) -> Result<Array> {
     Ok(norm.multiply(gain)?.add(bias)?.as_dtype(x.dtype())?)
 }
 
-fn residual(w: &Weights, x: &Array, name: &str) -> Result<Array> {
+fn residual(w: &Weights, x: &Array, name: &str, eval_after_silu: bool) -> Result<Array> {
+    let activate = |x: &Array| -> Result<Array> {
+        let h = silu(x)?;
+        if eval_after_silu {
+            // Release full-resolution norm temporaries before allocating convolution workspace.
+            h.eval()?;
+        }
+        Ok(h)
+    };
     let h = group_norm(w, x, &format!("{name}.norm1"))?;
-    let h = conv(w, &silu(&h)?, &format!("{name}.conv1"), 1)?;
+    let h = conv(w, &activate(&h)?, &format!("{name}.conv1"), 1)?;
     let h = group_norm(w, &h, &format!("{name}.norm2"))?;
-    let h = conv(w, &silu(&h)?, &format!("{name}.conv2"), 1)?;
+    let h = conv(w, &activate(&h)?, &format!("{name}.conv2"), 1)?;
     let shortcut = if x.shape()[3] == h.shape()[3] {
         x.clone()
     } else {
@@ -71,14 +79,19 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
         None => x,
     };
     let x = conv(w, &x, "decoder.conv_in", 1)?;
-    let x = residual(w, &x, "decoder.mid_block.resnets.0")?;
+    let x = residual(w, &x, "decoder.mid_block.resnets.0", false)?;
     let x = spatial_attention(w, &x)?;
-    let mut x = residual(w, &x, "decoder.mid_block.resnets.1")?;
+    let mut x = residual(w, &x, "decoder.mid_block.resnets.1", false)?;
     x.eval()?;
 
     for stage in 0..4 {
         for block in 0..3 {
-            x = residual(w, &x, &format!("decoder.up_blocks.{stage}.resnets.{block}"))?;
+            x = residual(
+                w,
+                &x,
+                &format!("decoder.up_blocks.{stage}.resnets.{block}"),
+                stage == 3,
+            )?;
             x.eval()?;
         }
         if stage < 3 {
