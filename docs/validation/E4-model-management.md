@@ -108,6 +108,11 @@ changed cache data after planning, a source changed after staging,
 and refusal without model publication. The CLI test covered
 `--offline --plan` rejection and the structured error for a missing asset.
 
+Approved on 2026-12-19. Outside the sandbox the CPU-only workspace suite passed 72 tests,
+socket tests included, with 21 opt-ins ignored. With real Klein files, an install from
+staged files alone succeeded. A missing file was refused without creating a store, and a
+damaged original was refused.
+
 ## Reference Mac procedure
 
 Use the Standard release build and the shared GPU lock. Build with

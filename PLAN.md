@@ -1293,5 +1293,5 @@ Still-open review follow-ups and limits (details in the linked records):
 - `build/native/` from `tools/native/setup`, and `build/target` as the active
   Cargo cache.
 - Small review witnesses under `build/` (G5a/G6a evidence, G5b and G6b logs,
-  `build/g6b-bisect/`) and `../logs/G5c-measure/`, `../logs/G6c-measure/` back the
+  `build/g6b-bisect/`) and the workspace-only G5c and G6c measurement logs back the
   linked records.

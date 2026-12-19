@@ -2535,7 +2535,7 @@ IDs, decisions, candidates and review wording are unchanged.
   `0f4d770` returned for RUN-005 (no measured per-job peak; only post-job counters)
   and an opaque `Not a directory` error for symlinked roots; both fixed and checked.
   External measurement (outside the repo, CLI only, release build of `c1a301c`;
-  harness and raw outputs in `../logs/G5c-measure/`): pear
+  harness and raw outputs in the workspace-only G5c logs): pear
   256×256, 4 steps: start 0.05 s, cold generate 12.9 s (includes load verification
   and weight load), warm 1.43 s ×2, three bit-identical PNGs, one model load;
   daemon phys_footprint 14 GB, peak RSS 11.4 GiB. Reviewer black-box probes: 2048²
