@@ -1623,3 +1623,12 @@ b43c852c0e7152b92e9975224267bd5bf9a8a745a81ded1bcc76dacc969e2f6c  docs/validatio
 a933b03c7f3e4a59fa20abc948b4f29baea5f3ba571c2c512fe11e5806c3f08b  tools/oracle/flux3.py
 6293878105868becf1f6d783c24b0bcce5f8fb2f1afa7515a12be46fb6ab537e  tools/oracle/requirements-n1.txt
 ```
+
+- **Independent review** Claude, 2026-12-19, candidate `a93bc85`. Specification and sanitization
+  accepted, with no source expression found in the handoff. The reviewer wrote a denoiser from the
+  specification text alone and compared it with the reference library on CPU, using small random
+  weights: relative error 2.2 × 10⁻⁷ at three time pairs including the last, and 9 × 10⁻² in a
+  control with a wrong destination time. Separate checks reproduced all 17 sigmas exactly, matched
+  all 1,323 tensors by name, shape and dtype and the active payload of 17,192,461,452 bytes, and
+  confirmed the FLUX.2 VAE equality after rounding. The text encoder was reviewed by reading only.
+  The full-model run and tolerance approval remain open.
