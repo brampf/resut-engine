@@ -1534,3 +1534,15 @@ on each line.
 - **Handoff.** Candidate `f46f1d2`.
   [Verification record](../validation/E4-model-management.md) SHA-256
   `6a625390556db622bc5757913305d479cd0ad74d5230a51b593f804da3a8115c`.
+
+## E4 offline installation follow-up
+
+- **Role and inputs.** Codex implementer and tester. Used the approved
+  release merge `fe3db74`, the offline-install assignment, relevant
+  Engine source, tests, contracts and E4 verification records.
+- **Boundary.** Verification used synthetic stores, synthetic cache data
+  and the local curl stand-in. No exposure incident. Existing model receipts
+  and reference fixtures are unchanged.
+- **Handoff.** Candidate `6762b14`.
+  [Verification record](../validation/E4-model-management.md#offline-only-install)
+  SHA-256 `cd1c983e174fd112083844fcf911e0ae159b7885f6f3533714484020fc74d162`.

@@ -76,6 +76,7 @@ cargo test --locked -p resut-contracts
 
 ```sh
 resut model download https://huggingface.co/black-forest-labs/FLUX.2-klein-4B --plan --json
+resut model download black-forest-labs/FLUX.2-klein-4B --offline --precision bf16 --events jsonl
 resut model download black-forest-labs/FLUX.2-klein-4B --precision bf16 --precision u8 --precision u4 --events jsonl
 resut model inspect black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --rehash --events jsonl
 resut model remove black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --precision u8 --json
@@ -110,6 +111,13 @@ then `~/.cache/huggingface/hub`. A download checks the estimate before transfer.
 Its [JSON result](v1/model-download-result.schema.json) contains the preflight
 plan and the final IPC-style model response for the last requested precision.
 
+`--offline` verifies and installs from staged downloads, the read-only
+Hugging Face cache and committed originals, in any combination. It never
+starts curl or opens a network connection. If a required file has no
+verified local copy, the command returns `download_required` before
+publishing any changes. The daemon must be stopped for installation.
+`--offline` and `--plan` are mutually exclusive.
+
 `--events jsonl` is an alternative to `--json` for model commands. The
 [model operation event](v1/model-operation-event.schema.json) uses the
 same revision and event envelope style as job events. For example:
@@ -136,6 +144,7 @@ and three consecutive attempts with no progress end the transfer.
 | `unsupported_capability` | `supported_models` lists pinned IDs and revisions | Select a supported repository and revision. |
 | `unavailable` | `resource: "daemon_running"` or `"store_in_use"` | Stop the serving daemon or wait for store access, then repeat. Verified downloads remain staged until publication. |
 | `unavailable` | `resource: "download_failed"` | Repeat to resume after a transfer failure. |
+| `unavailable` | `resource: "download_required"` and the affected asset in `field`, when known | Make a verified local copy available or explicitly request an online download. |
 | `resource_refused` | `resource: "disk_space"` | Inspect the plan and make space on the selected volume. |
 | `integrity_failed` | `field` identifies the affected asset | A mismatching completed download is discarded. Repeat to fetch that asset again. |
 | `not_found` | `resource: "originals_required"` | Download or import the originals before making a new conversion. |

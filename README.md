@@ -120,6 +120,11 @@ Hugging Face cache files read-only, and rerunning resumes unfinished work.
 ```
 
 Expect the model state `available`.
+Use `"$resut_cli" model download "$model" --offline` to install exclusively
+from verified local files, including a download staged before the daemon
+was stopped. If a local file is missing or fails verification and no verified
+copy remains, the command returns `download_required`.
+
 [Publisher snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294) ·
 [Publisher license](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md).
 

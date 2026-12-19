@@ -236,6 +236,7 @@ pub(crate) fn execute_with_packer(
                 catalog,
                 &expected,
                 deadline,
+                false,
             )?;
             entry = pipeline.private_child(bundle.revision)?;
             let (model, manifest) = inspect(entry.as_ref(), catalog, expected, deadline, false)?;
@@ -543,26 +544,43 @@ pub(crate) fn import_inputs(
     catalog: &Catalog,
     expected: &ModelManifest,
     deadline: Deadline,
+    repair_originals: bool,
 ) -> Result<()> {
     for (asset, input) in catalog.assets.iter().zip(&inputs) {
         safetensors::require_size(input, &asset.path, asset.bytes)?;
     }
 
+    let mut replace = false;
     if let Some(entry) = entry {
         validate_original_manifest(entry, expected)?;
         if entry.private_child("original")?.is_some() {
-            for (asset, mut input) in catalog.assets.iter().zip(inputs) {
-                progress::begin(Phase::Rehash, &asset.path, asset.bytes);
-                safetensors::verify(
-                    &mut input,
-                    &asset.path,
-                    asset.bytes,
-                    &asset.sha256,
-                    None,
-                    deadline,
-                )?;
+            if repair_originals {
+                match verify_originals(entry, catalog, expected, deadline, true) {
+                    Ok(_) => return Ok(()),
+                    Err(error)
+                        if matches!(
+                            error.code,
+                            ErrorCode::IntegrityFailed | ErrorCode::NotFound
+                        ) =>
+                    {
+                        replace = true;
+                    }
+                    Err(error) => return Err(error),
+                }
+            } else {
+                for (asset, mut input) in catalog.assets.iter().zip(inputs) {
+                    progress::begin(Phase::Rehash, &asset.path, asset.bytes);
+                    safetensors::verify(
+                        &mut input,
+                        &asset.path,
+                        asset.bytes,
+                        &asset.sha256,
+                        None,
+                        deadline,
+                    )?;
+                }
+                return verify_originals(entry, catalog, expected, deadline, true).map(|_| ());
             }
-            return verify_originals(entry, catalog, expected, deadline, true).map(|_| ());
         }
     }
 
@@ -583,7 +601,14 @@ pub(crate) fn import_inputs(
     };
     if let Some(entry) = entry {
         entry.discard(PENDING_IMPORT)?;
-        publish(entry, PENDING_IMPORT, "original", deadline, fill)?;
+        if replace {
+            publish_with(entry, PENDING_IMPORT, deadline, fill, || {
+                entry.exchange(PENDING_IMPORT, "original")
+            })?;
+            entry.discard(PENDING_IMPORT)?;
+        } else {
+            publish(entry, PENDING_IMPORT, "original", deadline, fill)?;
+        }
         entry.discard("runtime")
     } else {
         publish(
@@ -621,7 +646,9 @@ fn stage_original(
             safetensors::import(input, &output, asset, catalog, deadline)?;
             output
         }
-        Err(error) => return Err(Failure::io(&format!("clone {}", asset.path), error)),
+        Err(error) => {
+            return Err(Failure::io(&format!("clone {}", asset.path), error).at(&asset.path));
+        }
     };
     parent.seal(&output, &asset.path)
 }
@@ -706,11 +733,23 @@ fn publish(
     deadline: Deadline,
     fill: impl FnOnce(&Directory) -> Result<()>,
 ) -> Result<()> {
+    publish_with(parent, temporary, deadline, fill, || {
+        parent.rename(temporary, final_name)
+    })
+}
+
+fn publish_with(
+    parent: &Directory,
+    temporary: &str,
+    deadline: Deadline,
+    fill: impl FnOnce(&Directory) -> Result<()>,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let stage = parent.ensure_private_child(temporary)?;
     let result = fill(&stage).and_then(|()| {
         stage.sync()?;
         deadline.check()?;
-        parent.rename(temporary, final_name)
+        commit()
     });
     if result.is_err() {
         // If cleanup is itself interrupted, the next mutation reclaims the stage.
