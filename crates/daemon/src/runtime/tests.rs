@@ -46,8 +46,8 @@ pub(super) fn verify(
     _: &ReadLease,
     _: Model,
     _: Option<QuantizedBits>,
-) -> Result<(), resut_model_store::Failure> {
-    Ok(())
+) -> Result<Option<resut_model_store::CachedWeights>, resut_model_store::Failure> {
+    Ok(None)
 }
 
 pub(super) struct Pipeline(Model);
@@ -55,6 +55,7 @@ pub(super) struct Pipeline(Model);
 impl Pipeline {
     pub(super) fn load(
         model: Model,
+        _: Option<resut_model_store::CachedWeights>,
         _: &Path,
         packed: Option<QuantizedBits>,
         mut checkpoint: impl FnMut() -> backend::Result<()>,
@@ -96,6 +97,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
             let revision = GitHash::new(PROFILE.revision.into()).unwrap();
             ModelEntry {
                 summary: ModelSummary {
+                    cache_bytes: None,
                     model: model.clone(),
                     revision: revision.clone(),
                     state: ModelState::Absent,
@@ -137,6 +139,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
             entry.summary.state = ModelState::Available;
             entry.summary.store_bytes = count(weights * GIB);
             entry.summary.installed_precisions = Some(vec![InstalledPrecision {
+                source: Some(ModelSource::EngineStore),
                 precision: DType::Bf16,
                 profile: Profile::Reference,
                 state: ModelState::Available,

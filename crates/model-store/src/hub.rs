@@ -1,0 +1,265 @@
+//! Resolve only the catalog's pinned snapshot. A loose blob is never inventory.
+use std::{
+    fs::File,
+    io::{self, Seek},
+    path::Path,
+};
+
+use resut_contracts::{
+    Count, DType, ErrorCode, InstalledPrecision, ModelSource, ModelState, ModelSummary, Profile,
+};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    Failure, Result,
+    catalog::Catalog,
+    files::{Deadline, Source, asset_error},
+    progress::{self, Phase},
+    safetensors,
+    verification::{self, Cache},
+};
+
+pub(crate) struct Snapshot {
+    pub files: Vec<File>,
+    pub(crate) fingerprint: [u8; 32],
+    identities: Vec<[u8; 64]>,
+}
+
+impl Snapshot {
+    fn open(hub: &Path, catalog: &Catalog) -> Result<Self> {
+        let source = Source::cache(hub, catalog.bundle);
+        let mut files = Vec::new();
+        let mut identities = Vec::new();
+        let mut hash = Sha256::new();
+        hash.update(catalog.bundle.revision);
+        for asset in &catalog.assets {
+            let file = source.read(asset)?;
+            safetensors::require_size(&file, &asset.path, asset.bytes)?;
+            hash.update(&asset.path);
+            hash.update(asset.sha256.as_str());
+            let identity =
+                verification::identity(&file.metadata().map_err(|e| asset_error(&asset.path, e))?);
+            hash.update(identity);
+            identities.push(identity);
+            files.push(file);
+        }
+        Ok(Self {
+            files,
+            identities,
+            fingerprint: hash.finalize().into(),
+        })
+    }
+
+    /// The receipt covers the very descriptors returned here. Re-resolve the
+    /// entire namespace after hashing to catch renames as well as in-place edits.
+    pub fn verified(
+        cache: &Cache<'_>,
+        catalog: &Catalog,
+        deadline: Deadline,
+        hash_missing: bool,
+    ) -> Result<Self> {
+        let hub = cache
+            .hub
+            .ok_or_else(|| Failure::new(ErrorCode::NotFound, "no Hugging Face cache configured"))?;
+        let mut snapshot = Self::open(hub, catalog)?;
+        let mut receipt = Cache {
+            root: cache.root,
+            store: hub,
+            ..*cache
+        }
+        .open(&format!("hub-{}", catalog.bundle.pipeline));
+        if !cache.rehash
+            && receipt
+                .as_mut()
+                .is_some_and(|f| verification::matches(f, &snapshot.fingerprint))
+        {
+            return Ok(snapshot);
+        }
+        if !hash_missing {
+            return Err(Failure::new(
+                ErrorCode::Unavailable,
+                "cache snapshot needs verification",
+            ));
+        }
+        if let Some(file) = &mut receipt {
+            let _ = file.set_len(0);
+        }
+        for (file, asset) in snapshot.files.iter_mut().zip(&catalog.assets) {
+            deadline.check()?;
+            progress::begin(Phase::Rehash, &asset.path, asset.bytes);
+            safetensors::import(file, io::sink(), asset, catalog, deadline)?;
+            file.rewind().map_err(|e| asset_error(&asset.path, e))?;
+        }
+        deadline.check()?;
+        if Self::open(hub, catalog)?.fingerprint != snapshot.fingerprint {
+            return Err(Failure::integrity(
+                "snapshot",
+                "Hugging Face cache changed during verification",
+            ));
+        }
+        if let Some(file) = &mut receipt {
+            verification::record(file, &snapshot.fingerprint);
+        }
+        Ok(snapshot)
+    }
+}
+
+/// Owned descriptors and token bytes only. No path is reopened by an adapter.
+pub struct CachedWeights {
+    pub tokenizer: Vec<u8>,
+    shards: Vec<(resut_contracts::ComponentRole, safetensors::WeightShard)>,
+}
+
+impl CachedWeights {
+    pub fn shards(
+        &self,
+        role: resut_contracts::ComponentRole,
+    ) -> impl Iterator<Item = &safetensors::WeightShard> {
+        self.shards
+            .iter()
+            .filter(move |(r, _)| *r == role)
+            .map(|(_, shard)| shard)
+    }
+}
+
+impl Snapshot {
+    pub fn weights(
+        self,
+        root: &crate::files::Directory,
+        catalog: &Catalog,
+    ) -> Result<CachedWeights> {
+        use resut_contracts::ComponentRole;
+        use std::io::Read;
+        let mut tokenizer = Vec::new();
+        let mut shards = Vec::new();
+        for ((file, identity), asset) in self
+            .files
+            .into_iter()
+            .zip(self.identities)
+            .zip(&catalog.assets)
+        {
+            if asset.path == catalog.bundle.tokenizer {
+                (&file)
+                    .take(asset.bytes)
+                    .read_to_end(&mut tokenizer)
+                    .map_err(|e| asset_error(&asset.path, e))?;
+                if safetensors::finish_hash(Sha256::new_with_prefix(&tokenizer)) != asset.sha256 {
+                    return Err(Failure::integrity(
+                        &asset.path,
+                        "tokenizer changed during load",
+                    ));
+                }
+            }
+            if !asset.has_active_tensors() {
+                continue;
+            }
+            let map = match asset.role {
+                ComponentRole::TextEncoder => catalog.bundle.pipeline != crate::Z_IMAGE.pipeline,
+                ComponentRole::Transformer => catalog.bundle.pipeline == crate::FLUX3.pipeline,
+                _ => false,
+            };
+            let isolated = if map {
+                root.anonymous_clone(&file)?
+            } else {
+                None
+            };
+            // Compare against the identity from BEFORE the receipt check, not
+            // against a fresh baseline taken after cloning.
+            check_identity(&file, &asset.path, &identity)?;
+            let shard = match isolated {
+                Some(clone) => safetensors::WeightShard::original(clone, asset, None)?,
+                None => safetensors::WeightShard::original(file, asset, Some(identity))?,
+            };
+            shards.push((asset.role, shard));
+        }
+        Ok(CachedWeights { tokenizer, shards })
+    }
+}
+
+pub(crate) fn check_identity(file: &File, path: &str, identity: &[u8; 64]) -> Result<()> {
+    if verification::identity(&file.metadata().map_err(|e| asset_error(path, e))?) != *identity {
+        return Err(Failure::integrity(
+            path,
+            "shared file changed while loading",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CacheInfo {
+    fingerprint: [u8; 32],
+    pub bytes: u64,
+    pub weight_bytes: u64,
+}
+
+impl CacheInfo {
+    pub(crate) fn new(snapshot: &Snapshot, catalog: &Catalog) -> Self {
+        let weight_bytes = catalog
+            .assets
+            .iter()
+            .flat_map(|a| a.tensors.values())
+            .filter(|spec| spec.active)
+            .map(|spec| {
+                let width = if spec.converted_dtype() == DType::F32 {
+                    4
+                } else {
+                    2
+                };
+                spec.tensor.shape.iter().map(|n| n.get()).product::<u64>() * width
+            })
+            .sum();
+        Self {
+            fingerprint: snapshot.fingerprint,
+            bytes: catalog.assets.iter().map(|a| a.bytes).sum(),
+            weight_bytes,
+        }
+    }
+    pub fn report(self, summary: &mut ModelSummary) {
+        summary.cache_bytes = Some(Count::new(self.bytes).unwrap());
+        summary
+            .installed_precisions
+            .get_or_insert_default()
+            .push(InstalledPrecision {
+                precision: DType::Bf16,
+                profile: Profile::Reference,
+                state: ModelState::Available,
+                source: Some(ModelSource::HuggingFaceCache),
+                store_bytes: Count::new(0).unwrap(),
+                admissible_max_square: None,
+            });
+        summary.state = ModelState::Available;
+    }
+}
+
+pub(crate) fn add_to_summary(
+    summary: &mut ModelSummary,
+    catalog: &Catalog,
+    cache: &Cache<'_>,
+    deadline: Deadline,
+) -> Result<()> {
+    if summary
+        .installed_precisions
+        .iter()
+        .flatten()
+        .any(|v| v.precision == DType::Bf16)
+    {
+        return Ok(());
+    }
+    match Snapshot::verified(cache, catalog, deadline, true) {
+        Ok(snapshot) => CacheInfo::new(&snapshot, catalog).report(summary),
+        Err(e) if e.code == ErrorCode::NotFound => {}
+        Err(e)
+            if matches!(
+                e.code,
+                ErrorCode::IntegrityFailed | ErrorCode::UnsafePath | ErrorCode::PermissionDenied
+            ) =>
+        {
+            if summary.state == ModelState::Absent {
+                summary.state = ModelState::Error;
+            }
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}

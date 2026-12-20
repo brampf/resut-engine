@@ -573,6 +573,7 @@ fn offline_verification_rehashes_on_identity_change_and_on_demand() {
         root: &cache_root,
         store: &fixture.root,
         rehash: false,
+        hub: None,
     };
     let inspect = |cache: &Cache<'_>| {
         execute(
@@ -927,6 +928,7 @@ fn flux3_local_import_preserves_fp32_and_retains_runtime_assets() {
         root: &fixture._temp.path().join("cache"),
         store: &fixture.root,
         rehash: false,
+        hub: None,
     };
     let inspect = || {
         execute(
@@ -996,4 +998,242 @@ fn offline_pages_follow_pipeline_cursors_in_catalog_order() {
     }
     assert_eq!(page(None, 101).unwrap_err().code, ErrorCode::InvalidInput);
     assert!(!root.exists());
+}
+
+impl Fixture {
+    fn hub(&self) -> std::path::PathBuf {
+        self.root.with_file_name("hub")
+    }
+
+    fn snapshot(&self) -> std::path::PathBuf {
+        self.hub()
+            .join(self.catalog.bundle.cache_repository)
+            .join("snapshots")
+            .join(self.catalog.bundle.revision)
+    }
+
+    fn discover(&self, rehash: bool) -> Result<ModelSummary> {
+        let cache = Cache {
+            root: &self.root,
+            store: &self.root,
+            hub: Some(&self.hub()),
+            rehash,
+        };
+        let Reply::Models { mut models, .. } = execute(
+            &self.root,
+            std::slice::from_ref(&self.catalog),
+            Command::ModelList {
+                page: Page {
+                    cursor: None,
+                    limit: Positive::new(1).unwrap(),
+                },
+            },
+            Some(&cache),
+        )?
+        .reply
+        else {
+            panic!()
+        };
+        Ok(models.remove(0))
+    }
+}
+
+#[test]
+fn snapshot_inventory_is_pinned_verified_cancellable_and_never_owned() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STOP: AtomicBool = AtomicBool::new(false);
+    let fixture = Fixture::new();
+    let snapshot = fixture.snapshot();
+    let other = snapshot.with_file_name("a".repeat(40));
+    fs::create_dir_all(other.join("transformer")).unwrap();
+    fs::write(other.join(SHARD), wire(HEADER)).unwrap();
+    assert_eq!(fixture.discover(false).unwrap().state, ModelState::Absent);
+    fs::create_dir_all(snapshot.join("transformer")).unwrap();
+    let shard = snapshot.join(SHARD);
+    let good = wire(HEADER);
+    fs::write(&shard, &good).unwrap();
+    let interrupt = |rehash| {
+        STOP.store(false, Ordering::Relaxed);
+        progress::observe(
+            crate::Observer {
+                cancelled: &STOP,
+                report: |phase, _, _, _| {
+                    assert_eq!(phase, Phase::Rehash);
+                    STOP.store(true, Ordering::Relaxed);
+                },
+            },
+            || fixture.discover(rehash),
+        )
+    };
+    assert_eq!(interrupt(false).unwrap_err().code, ErrorCode::Cancelled);
+    let ready = fixture.discover(false).unwrap();
+    assert_eq!(ready.state, ModelState::Available);
+    assert_eq!(ready.cache_bytes.unwrap().get(), good.len() as u64);
+    assert_eq!(ready.store_bytes.get(), 0);
+    assert_eq!(interrupt(false).unwrap(), ready);
+    assert_eq!(interrupt(true).unwrap_err().code, ErrorCode::Cancelled);
+    assert_eq!(fixture.discover(false).unwrap(), ready);
+    let replacement = shard.with_extension("new");
+    fs::write(&replacement, &good).unwrap();
+    fs::rename(&replacement, &shard).unwrap();
+    assert_eq!(interrupt(false).unwrap_err().code, ErrorCode::Cancelled);
+    let mut bad = good.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    for bytes in [&bad[..], &good[1..], &[]] {
+        fs::write(&shard, bytes).unwrap();
+        assert_eq!(fixture.discover(false).unwrap().state, ModelState::Error);
+    }
+    fs::remove_file(&shard).unwrap();
+    assert_ne!(
+        fixture.discover(false).unwrap().state,
+        ModelState::Available
+    );
+    fs::write(&shard, &good).unwrap();
+    fixture.import().unwrap();
+    fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    let stored = fixture.discover(false).unwrap();
+    assert_eq!(stored.cache_bytes.unwrap().get(), 0);
+    assert_eq!(
+        stored.installed_precisions.unwrap()[0].source,
+        Some(resut_contracts::ModelSource::EngineStore)
+    );
+    let cache = Cache {
+        root: &fixture.root,
+        store: &fixture.root,
+        hub: Some(&fixture.hub()),
+        rehash: false,
+    };
+    for removal in [
+        Removal::Precision(DType::Bf16),
+        Removal::Originals,
+        Removal::All,
+        Removal::Partial,
+    ] {
+        let reply = execute_with_packer(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelRemove {
+                model: ready.model.clone(),
+                revision: ready.revision.clone(),
+            },
+            Some(&cache),
+            None,
+            removal,
+        )
+        .unwrap();
+        assert!(
+            matches!(reply.reply,Reply::Model{model,..} if model.cache_bytes==ready.cache_bytes && model.state==ModelState::Available)
+        );
+        assert_eq!(fs::read(&shard).unwrap(), good);
+        assert_eq!(fs::read(other.join(SHARD)).unwrap(), good);
+    }
+}
+
+#[test]
+fn snapshot_layouts_and_clone_survive_shared_file_changes() {
+    use std::os::unix::fs::MetadataExt;
+    let aligned = wire(&format!("{HEADER} "));
+    let mut f = Fixture::with_shard(
+        &FLUX,
+        aligned.clone(),
+        DType::Bf16,
+        &[("drop", 1, false), ("keep", 2, true)],
+    );
+    f.catalog.assets[0].role = ComponentRole::TextEncoder;
+    let xet = "ab".repeat(32);
+    f.catalog.assets[0].xet = Some(Sha256::new(xet.clone()).unwrap());
+    let name = f.catalog.assets[0].blob.clone();
+    let repo = f.hub().join(FLUX.cache_repository);
+    let shared = f.hub().join("blobs/ab").join(&xet);
+    let blob = repo.join("blobs").join(&name);
+    let shard = f.snapshot().join(SHARD);
+    for file in [&shared, &blob, &shard] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+    }
+    fs::write(&shared, &aligned).unwrap();
+    fs::write(&blob, &aligned).unwrap();
+    symlink(format!("../../../blobs/{name}"), &shard).unwrap();
+    let ready = || assert_eq!(f.discover(true).unwrap().state, ModelState::Available);
+    ready();
+    fs::remove_file(&blob).unwrap();
+    symlink(format!("../../blobs/ab/{xet}"), &blob).unwrap();
+    ready();
+    fs::remove_file(&shard).unwrap();
+    symlink(format!("../../../../blobs/ab/{xet}"), &shard).unwrap();
+    ready();
+    fs::remove_file(&shard).unwrap();
+    symlink(&shared, &shard).unwrap();
+    assert_ne!(f.discover(false).unwrap().state, ModelState::Available);
+    fs::remove_file(&shard).unwrap();
+    symlink(format!("../../../blobs/{name}"), &shard).unwrap();
+    let root = Directory::absolute(&f.root, false).unwrap().unwrap();
+    let cache = Cache {
+        root: &f.root,
+        store: &f.root,
+        hub: Some(&f.hub()),
+        rehash: false,
+    };
+    let verify =
+        || crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start(), true).unwrap();
+    let before = verify();
+    fs::write(&shared, b"").unwrap();
+    assert!(before.weights(&root, &f.catalog).is_err());
+    fs::write(&shared, &aligned).unwrap();
+    let weights = verify().weights(&root, &f.catalog).unwrap();
+    let held = weights.shards(ComponentRole::TextEncoder).next().unwrap();
+    fs::write(&shared, b"").unwrap();
+    fs::remove_file(&shared).unwrap();
+    if let Some(file) = held.mapped_file() {
+        assert_eq!(file.metadata().unwrap().nlink(), 0);
+        let mut bytes = Vec::new();
+        held.read_tensor(0, |part| bytes.extend_from_slice(part))
+            .unwrap();
+        assert_eq!(bytes, &PAYLOAD[2..]);
+    } else {
+        assert!(held.read_tensor(0, |_| {}).is_err());
+    }
+    assert_ne!(f.discover(false).unwrap().state, ModelState::Available);
+}
+
+#[test]
+fn every_active_tensor_matches_conversion_across_recipes() {
+    let words = [
+        0x3f80_8000u32,
+        0x3f81_8000,
+        0xbf80_8001,
+        0x0000_8001,
+        0x8000_0000,
+        0x7f7f_ffff,
+        0xff80_0000,
+        0x7f80_0001,
+    ];
+    let fp32 = wire_payload(
+        r#"{"keep":{"dtype":"F32","shape":[8],"data_offsets":[0,32]}}"#,
+        &words
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    for mut f in [
+        Fixture::new(),
+        Fixture::with_shard(&Z_IMAGE, fp32.clone(), DType::F32, &[("keep", 8, true)]),
+        Fixture::with_shard(&FLUX3, fp32.clone(), DType::F32, &[("keep", 8, true)]),
+        Fixture::with_shard(
+            &FLUX3,
+            wire(&format!("{HEADER} ")),
+            DType::Bf16,
+            &[("drop", 1, false), ("keep", 2, true)],
+        ),
+    ] {
+        if f.catalog.assets[0].tensors["keep"].tensor.dtype == DType::F32
+            && f.catalog.bundle.pipeline == FLUX3.pipeline
+        {
+            f.catalog.assets[0].role = ComponentRole::Vae;
+        }
+        fs::create_dir_all(f.snapshot().parent().unwrap()).unwrap();
+        fs::rename(&f.source, f.snapshot()).unwrap();
+        safetensors::compare_to_conversion(&f.catalog, &f.hub(), &f.root);
+    }
 }

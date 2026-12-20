@@ -220,6 +220,7 @@ pub(crate) fn execute_with_packer(
     }
 
     let expected = catalog.manifest();
+    let inspecting = matches!(command, Command::ModelInspect { .. });
     let mut reply = match command {
         Command::ModelInspect { .. } => {
             let (model, manifest) =
@@ -322,6 +323,9 @@ pub(crate) fn execute_with_packer(
         _ => unreachable!("command admission validates the model operation"),
     };
     if let Reply::Model { model, .. } = &mut reply {
+        if !inspecting && let Some(cache) = cache {
+            crate::hub::add_to_summary(model, catalog, cache, deadline)?;
+        }
         model.partial_bytes = Some(Count::new(partial_bytes(root.as_ref(), bundle)?).unwrap());
     }
     Ok(response(reply))
@@ -412,6 +416,20 @@ fn inspect_offline(
     deadline: Deadline,
     cache: Option<&Cache<'_>>,
 ) -> Result<(ModelSummary, ModelManifest)> {
+    let (mut summary, manifest) = inspect_store(entry, catalog, expected, deadline, cache)?;
+    if let Some(cache) = cache {
+        crate::hub::add_to_summary(&mut summary, catalog, cache, deadline)?;
+    }
+    Ok((summary, manifest))
+}
+
+fn inspect_store(
+    entry: Option<&Directory>,
+    catalog: &Catalog,
+    expected: ModelManifest,
+    deadline: Deadline,
+    cache: Option<&Cache<'_>>,
+) -> Result<(ModelSummary, ModelManifest)> {
     let Some(entry) = entry else {
         return inspect(None, catalog, expected, deadline, true);
     };
@@ -473,6 +491,7 @@ fn inspect(
                 .map(|file| file.size_bytes.get())
                 .sum();
             installed.push(InstalledPrecision {
+                source: Some(resut_contracts::ModelSource::EngineStore),
                 precision,
                 profile: if bits.is_some() {
                     Profile::Optimized
@@ -496,6 +515,7 @@ fn inspect(
             .sum::<u64>();
     Ok((
         ModelSummary {
+            cache_bytes: Some(Count::new(0).unwrap()),
             model: expected.model.clone(),
             revision: expected.revision.clone(),
             state: if installed.is_empty() {
@@ -1002,7 +1022,7 @@ pub fn open_bf16_weights(
     root: &Path,
     bundle: &'static Bundle,
     bits: Option<QuantizedBits>,
-) -> Result<Option<Vec<safetensors::Bf16Shard>>> {
+) -> Result<Option<Vec<safetensors::WeightShard>>> {
     bundle.require_precision(precision(bits))?;
     let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
     let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
@@ -1018,7 +1038,8 @@ pub fn open_bf16_weights(
         .iter()
         .filter(|asset| asset.role == component && asset.has_active_tensors())
     {
-        let Some(shard) = safetensors::Bf16Shard::open(converted.read(&asset.path)?, asset)? else {
+        let Some(shard) = safetensors::WeightShard::open(converted.read(&asset.path)?, asset)?
+        else {
             return Ok(None);
         };
         shards.push(shard);
@@ -1055,10 +1076,22 @@ pub struct ReadLease {
     entries: Vec<(Catalog, Option<Directory>)>,
     root: Directory,
     _lock: std::fs::File,
+    hub: Option<std::path::PathBuf>,
+    receipts: std::path::PathBuf,
+    path: std::path::PathBuf,
 }
 
 impl ReadLease {
     pub fn open(root: &Path) -> Result<Self> {
+        Self::with_cache(root, root, None)
+    }
+
+    pub fn configured(root: &Path, receipts: &Path) -> Result<Self> {
+        Self::with_cache(root, receipts, crate::download::cache_root())
+    }
+
+    fn with_cache(root: &Path, receipts: &Path, hub: Option<std::path::PathBuf>) -> Result<Self> {
+        let path = root.to_owned();
         let root = Directory::absolute(root, true)?.expect("create opens model root");
         root.require_private()?;
         let lock = root.shared_lock()?;
@@ -1076,7 +1109,31 @@ impl ReadLease {
             entries,
             root,
             _lock: lock,
+            hub,
+            receipts: receipts.into(),
+            path,
         })
+    }
+
+    fn cache(&self) -> Cache<'_> {
+        Cache {
+            root: &self.receipts,
+            store: &self.path,
+            hub: self.hub.as_deref(),
+            rehash: false,
+        }
+    }
+
+    pub fn cache_info(
+        &self,
+        model: &str,
+        revision: &str,
+        verify: bool,
+    ) -> Result<crate::CacheInfo> {
+        let (catalog, _) = self.entry(model, revision)?;
+        let snapshot =
+            crate::hub::Snapshot::verified(&self.cache(), catalog, Deadline::start(), verify)?;
+        Ok(crate::CacheInfo::new(&snapshot, catalog))
     }
 
     fn entry(&self, model: &str, revision: &str) -> Result<&(Catalog, Option<Directory>)> {
@@ -1121,19 +1178,29 @@ impl ReadLease {
     pub fn tokenizer_bytes(&self, bundle: &Bundle) -> Result<Vec<u8>> {
         use sha2::{Digest, Sha256};
         let (catalog, entry) = self.entry(bundle.model, bundle.revision)?;
-        let entry = entry.as_ref().ok_or_else(|| originals_missing(bundle))?;
-        let source = match entry.private_child("original")? {
-            Some(original) => original,
-            None => entry
-                .private_child("runtime")?
-                .ok_or_else(|| originals_missing(bundle))?,
-        };
+
         let asset = catalog
             .assets
             .iter()
             .find(|a| a.path == bundle.tokenizer)
             .ok_or_else(|| Failure::integrity(bundle.tokenizer, "no tokenizer pin"))?;
-        let input = source.read(&asset.path)?;
+        let input = if let Some(entry) = entry {
+            match entry.private_child("original")? {
+                Some(original) => original,
+                None => entry
+                    .private_child("runtime")?
+                    .ok_or_else(|| originals_missing(bundle))?,
+            }
+            .read(&asset.path)?
+        } else {
+            Source::cache(
+                self.hub
+                    .as_deref()
+                    .ok_or_else(|| originals_missing(bundle))?,
+                bundle,
+            )
+            .read(asset)?
+        };
         safetensors::require_size(&input, &asset.path, asset.bytes)?;
         let mut bytes = Vec::with_capacity(asset.bytes as usize);
         input
@@ -1154,9 +1221,21 @@ impl ReadLease {
         model: &str,
         revision: &str,
         bits: Option<QuantizedBits>,
-    ) -> Result<()> {
+    ) -> Result<Option<crate::CachedWeights>> {
         let (catalog, entry) = self.entry(model, revision)?;
         catalog.bundle.require_precision(precision(bits))?;
+        if bits.is_none()
+            && entry
+                .as_ref()
+                .map(|dir| conversion_dir(dir, None))
+                .transpose()?
+                .flatten()
+                .is_none()
+        {
+            let snapshot =
+                crate::hub::Snapshot::verified(&self.cache(), catalog, Deadline::start(), true)?;
+            return snapshot.weights(&self.root, catalog).map(Some);
+        }
         let entry = entry
             .as_ref()
             .ok_or_else(|| originals_missing(catalog.bundle))?;
@@ -1167,6 +1246,6 @@ impl ReadLease {
         let deadline = Deadline::start();
         verify_originals(entry, catalog, &expected, deadline, true)?;
         read_conversion(entry, catalog, &expected, deadline, true, name)?;
-        Ok(())
+        Ok(None)
     }
 }

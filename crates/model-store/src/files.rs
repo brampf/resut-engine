@@ -184,6 +184,31 @@ impl Directory {
         self.regular(name, false)
     }
 
+    /// Only this private, unlinked inode may back a mapping of shared weights.
+    pub fn anonymous_clone(&self, input: &File) -> Result<Option<File>> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let name = format!(
+                ".load-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
+            match clone_file(input, &self.0, &name) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) if clone_unavailable(&e) => return Ok(None),
+                Err(e) => return Err(Failure::io("isolate cache shard", e)),
+            }
+            let file = self.regular(&name, false);
+            fs::unlinkat(&self.0, name.as_str(), AtFlags::empty())
+                .map_err(|e| Failure::io("unlink private clone", e))?;
+            return file
+                .map(Some)
+                .map_err(|e| Failure::io("open private clone", e));
+        }
+    }
+
     pub fn seal(&self, file: &File, path: &str) -> Result<()> {
         file.set_permissions(Permissions::from_mode(0o400))
             .and_then(|()| file.sync_all())

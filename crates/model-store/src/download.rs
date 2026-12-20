@@ -474,7 +474,7 @@ fn resolve(input: &str) -> Result<(&'static Bundle, bool)> {
     Err(error)
 }
 
-fn cache_root() -> Option<PathBuf> {
+pub(crate) fn cache_root() -> Option<PathBuf> {
     env::var_os("HF_HUB_CACHE")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)

@@ -79,6 +79,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
         command
             .args(args)
+            .env("HF_HUB_CACHE", self.path("hub"))
             .env("RESUT_RUNTIME_ROOT", self.path("r"))
             .env("RESUT_DATA_ROOT", self.path("data"))
             .env("RESUT_WAITING_JOBS", "2")

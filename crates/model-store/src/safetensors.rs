@@ -258,35 +258,61 @@ impl Header {
     }
 }
 
-/// A read-only shard opened from the sealed store and checked against its catalog.
-pub struct Bf16Shard {
+/// Only a sealed store shard or an unlinked private clone exposes a mapping.
+/// Shared descriptors are always read in bounded chunks with an identity fence.
+pub struct WeightShard {
     file: File,
-    tensors: Vec<Bf16TensorRange>,
+    shared: Option<[u8; 64]>,
+    path: String,
+    tensors: Vec<WeightRange>,
 }
 
-pub struct Bf16TensorRange {
+pub struct WeightRange {
     pub name: String,
     pub shape: Vec<i32>,
     pub start: u64,
     pub len: u64,
+    pub dtype: DType,
+    pub cast: bool,
 }
 
-impl Bf16Shard {
-    pub(crate) fn open(mut file: File, asset: &Asset) -> Result<Option<Self>> {
+impl WeightShard {
+    pub(crate) fn open(file: File, asset: &Asset) -> Result<Option<Self>> {
         let metadata = file
             .metadata()
             .map_err(|error| asset_error(&asset.path, error))?;
         if metadata.permissions().mode() & 0o7777 != 0o400 {
             return Ok(None);
         }
-        let header = Header::read(&mut file, metadata.len(), asset, true)?;
+        Self::parse(file, asset, true, None).map(Some)
+    }
+
+    pub(crate) fn original(file: File, asset: &Asset, shared: Option<[u8; 64]>) -> Result<Self> {
+        require_size(&file, &asset.path, asset.bytes)?;
+        Self::parse(file, asset, false, shared)
+    }
+
+    fn parse(
+        mut file: File,
+        asset: &Asset,
+        converted: bool,
+        shared: Option<[u8; 64]>,
+    ) -> Result<Self> {
+        let size = file
+            .metadata()
+            .map_err(|e| asset_error(&asset.path, e))?
+            .len();
+        let header = Header::read(&mut file, size, asset, converted)?;
         let payload = 8 + header.json.len() as u64;
         let tensors = header
             .tensors
             .into_iter()
+            .filter(|t| t.active)
             .map(|tensor| {
                 let start = payload + tensor.header.data_offsets[0];
-                if tensor.header.dtype != StoredDType::Bf16 || !start.is_multiple_of(2) {
+                if shared.is_none()
+                    && (tensor.header.dtype != StoredDType::Bf16 || !start.is_multiple_of(2))
+                {
                     return Err(Failure::integrity(&asset.path, "invalid mapped BF16 range"));
                 }
                 let len = tensor.bytes();
@@ -297,23 +323,55 @@ impl Bf16Shard {
                     .map(i32::try_from)
                     .collect::<std::result::Result<_, _>>()
                     .map_err(|error| Failure::integrity(&asset.path, error))?;
-                Ok(Bf16TensorRange {
+                Ok(WeightRange {
                     name: tensor.name,
                     shape,
                     start,
                     len,
+                    dtype: tensor.header.dtype.contract(),
+                    cast: !converted && tensor.cast_to_bf16,
                 })
             })
             .collect::<Result<_>>()?;
-        Ok(Some(Self { file, tensors }))
+        Ok(Self {
+            file,
+            tensors,
+            shared,
+            path: asset.path.clone(),
+        })
     }
 
-    pub fn file(&self) -> &File {
-        &self.file
+    pub fn mapped_file(&self) -> Option<&File> {
+        self.shared.is_none().then_some(&self.file)
     }
 
-    pub fn tensors(&self) -> &[Bf16TensorRange] {
+    pub fn tensors(&self) -> &[WeightRange] {
         &self.tensors
+    }
+
+    /// The caller accumulates one tensor privately and must discard it on error.
+    pub fn read_tensor(&self, index: usize, mut append: impl FnMut(&[u8])) -> Result<()> {
+        use std::os::unix::fs::FileExt;
+        let tensor = &self.tensors[index];
+        let mut chunk = vec![0; tensor.len.min(BUFFER_BYTES as u64) as usize];
+        let mut at = 0;
+        while at < tensor.len {
+            let n = (tensor.len - at).min(chunk.len() as u64) as usize;
+            let bytes = &mut chunk[..n];
+            self.file
+                .read_exact_at(bytes, tensor.start + at)
+                .map_err(|e| asset_error(&self.path, e))?;
+            append(if tensor.cast {
+                cast_f32_to_bf16(bytes)
+            } else {
+                bytes
+            });
+            at += n as u64;
+        }
+        if let Some(identity) = &self.shared {
+            crate::hub::check_identity(&self.file, &self.path, identity)?;
+        }
+        Ok(())
     }
 }
 
@@ -668,4 +726,88 @@ fn flux3_snapshot_headers() {
     assert_eq!(indexes, 2);
     assert_eq!(payload, 17_192_461_452);
     assert_eq!(payload + overhead, 17_192_561_420);
+}
+
+#[cfg(test)]
+pub(crate) fn compare_to_conversion(
+    catalog: &crate::catalog::Catalog,
+    hub: &std::path::Path,
+    root: &std::path::Path,
+) {
+    use crate::{
+        files::{Directory, Source},
+        hub::Snapshot,
+        verification::Cache,
+    };
+    use std::io::{Seek, SeekFrom};
+    let cache = Cache {
+        root,
+        store: root,
+        hub: Some(hub),
+        rehash: true,
+    };
+    let verified = Snapshot::verified(&cache, catalog, Deadline::start(), true).unwrap();
+    let weights = verified
+        .weights(&Directory::absolute(root, true).unwrap().unwrap(), catalog)
+        .unwrap();
+    let source = Source::cache(hub, catalog.bundle);
+    let mut count = 0;
+    for asset in catalog.assets.iter().filter(|a| a.has_active_tensors()) {
+        let shard = weights
+            .shards(asset.role)
+            .find(|s| s.path == asset.path)
+            .unwrap();
+        let mut original = source.read(asset).unwrap();
+        let mut converted = tempfile::tempfile_in(root).unwrap();
+        let (size, _) = convert(&mut original, &converted, asset, Deadline::start(), None).unwrap();
+        converted.rewind().unwrap();
+        let header = Header::read(&mut converted, size, asset, true).unwrap();
+        assert_eq!(header.tensors.len(), shard.tensors.len());
+        let mut buffer = vec![0; BUFFER_BYTES];
+        for (index, (range, tensor)) in shard.tensors.iter().zip(header.tensors).enumerate() {
+            assert_eq!(tensor.name, range.name);
+            assert_eq!(
+                asset.tensors[&range.name].converted_dtype(),
+                tensor.header.dtype.contract()
+            );
+            let start = 8 + header.json.len() as u64 + tensor.header.data_offsets[0];
+            converted.seek(SeekFrom::Start(start)).unwrap();
+            shard
+                .read_tensor(index, |bytes| {
+                    let expected = &mut buffer[..bytes.len()];
+                    converted.read_exact(expected).unwrap();
+                    assert!(expected == bytes, "{}: {} differs", asset.path, range.name);
+                })
+                .unwrap();
+            assert_eq!(converted.stream_position().unwrap(), start + tensor.bytes());
+            count += 1;
+        }
+    }
+    assert_eq!(
+        count,
+        catalog
+            .assets
+            .iter()
+            .flat_map(|a| a.tensors.values())
+            .filter(|t| t.active)
+            .count()
+    );
+    println!(
+        "{}: {count} active tensors identical",
+        catalog.bundle.pipeline
+    );
+}
+
+#[test]
+#[ignore = "reads all three authorized snapshots and writes one temporary converted shard at a time"]
+fn real_cache_active_tensors() {
+    let hub = crate::download::cache_root().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    for &bundle in crate::BUNDLES {
+        compare_to_conversion(
+            &crate::catalog::Catalog::pinned(bundle),
+            &hub,
+            &temp.path().canonicalize().unwrap(),
+        );
+    }
 }

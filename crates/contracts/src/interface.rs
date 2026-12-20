@@ -190,10 +190,20 @@ pub enum IncompatibleVersionCode {
     IncompatibleVersion,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ModelSource {
+    EngineStore,
+    HuggingFaceCache,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct InstalledPrecision {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ModelSource>,
     pub precision: DType,
     pub profile: Profile,
     pub state: ModelState,
@@ -206,6 +216,10 @@ pub struct InstalledPrecision {
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModelCapability {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_bytes: Option<Count>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed_precisions: Option<Vec<InstalledPrecision>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -467,6 +481,8 @@ pub struct JobSummary {
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModelSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_bytes: Option<Count>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed_precisions: Option<Vec<InstalledPrecision>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

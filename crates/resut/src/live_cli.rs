@@ -42,6 +42,14 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
             return Ok(0);
         }
         ["capabilities"] => {
+            // A hello only checks existing receipts. Let inventory finish any
+            // first verification outside the handshake deadline.
+            client::operation(Command::ModelList {
+                page: Page {
+                    limit: Positive::new(100).unwrap(),
+                    cursor: None,
+                },
+            })?;
             output(&Connection::connect()?.capabilities)?;
             return Ok(0);
         }

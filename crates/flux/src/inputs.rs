@@ -90,7 +90,11 @@ pub struct PromptTokenizer {
 
 impl PromptTokenizer {
     pub fn load(path: &Path) -> Result<Self> {
-        let mut tokenizer = Tokenizer::from_file(path)?;
+        Self::from_bytes(&std::fs::read(path)?)
+    }
+
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let mut tokenizer = Tokenizer::from_bytes(bytes)?;
         let pad_id = tokenizer
             .token_to_id("<|endoftext|>")
             .ok_or_else(|| invalid("bundled tokenizer is missing its pad token"))?;

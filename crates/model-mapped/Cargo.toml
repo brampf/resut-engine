@@ -12,6 +12,8 @@ mlx-sys = { version = "=0.7.0", default-features = false, features = ["accelerat
 libc = "0.2"
 resut-model-store = { path = "../model-store" }
 
-[dev-dependencies]
 half = "2"
+resut-contracts = { path = "../contracts" }
+
+[dev-dependencies]
 tempfile = "3"

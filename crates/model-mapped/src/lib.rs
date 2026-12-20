@@ -13,15 +13,37 @@ use std::{
 };
 
 use mlx_rs::{Array, Device, with_device};
-use resut_model_store::{Bf16Shard, Bf16TensorRange};
+use resut_model_store::{WeightRange, WeightShard};
 
 use resut_model_mlx::{Result, invalid, ops::Weights};
 
-pub fn load(shards: &[Bf16Shard]) -> Result<Weights> {
+pub fn load(shards: &[WeightShard]) -> Result<Weights> {
+    load_shards(shards.iter(), || Ok(()))
+}
+
+pub fn cached(
+    weights: &resut_model_store::CachedWeights,
+    role: resut_contracts::ComponentRole,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Weights> {
+    load_shards(weights.shards(role), checkpoint)
+}
+
+fn load_shards<'a>(
+    shards: impl Iterator<Item = &'a WeightShard>,
+    mut checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Weights> {
     let mut weights = HashMap::new();
+
     for shard in shards {
-        for range in shard.tensors() {
-            let tensor = tensor(shard.file(), range)?;
+        for (i, range) in shard.tensors().iter().enumerate() {
+            checkpoint()?;
+            let tensor = if let Some(file) = shard.mapped_file() {
+                tensor(file, range)?
+            } else {
+                buffered(shard, i)?
+            };
+
             if weights.insert(range.name.clone(), tensor).is_some() {
                 return Err(invalid(format!("duplicate coefficient {}", range.name)));
             }
@@ -30,11 +52,46 @@ pub fn load(shards: &[Bf16Shard]) -> Result<Weights> {
     Ok(Weights::from_named_arrays(weights))
 }
 
-fn tensor(file: &File, range: &Bf16TensorRange) -> Result<Array> {
+fn buffered(shard: &WeightShard, index: usize) -> Result<Array> {
+    use resut_contracts::DType;
+    let range = &shard.tensors()[index];
+    let elements = range.shape.iter().map(|&n| n as usize).product();
+    with_device(Device::cpu(), || {
+        if range.dtype == DType::F32 && !range.cast {
+            let mut values = Vec::with_capacity(elements);
+            shard.read_tensor(index, |bytes| {
+                values.extend(
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&b| f32::from_le_bytes(b)),
+                )
+            })?;
+            Ok(Array::from_slice(&values, &range.shape))
+        } else if range.dtype == DType::Bf16 || range.cast {
+            let mut values = Vec::with_capacity(elements);
+            shard.read_tensor(index, |bytes| {
+                values.extend(
+                    bytes
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&b| half::bf16::from_bits(u16::from_le_bytes(b))),
+                )
+            })?;
+            Ok(Array::from_slice(&values, &range.shape))
+        } else {
+            Err(invalid("unexpected active weight type"))
+        }
+    })
+}
+
+fn tensor(file: &File, range: &WeightRange) -> Result<Array> {
     with_device(Device::cpu(), || map_tensor(file, range))
 }
 
-fn map_tensor(file: &File, range: &Bf16TensorRange) -> Result<Array> {
+fn map_tensor(file: &File, range: &WeightRange) -> Result<Array> {
     // SAFETY: sysconf has no pointer arguments.
     let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })?;
     if page == 0 {
@@ -138,11 +195,13 @@ mod tests {
         let read_only = File::open(shard.path()).unwrap();
         let view = tensor(
             &read_only,
-            &Bf16TensorRange {
+            &WeightRange {
                 name: "weights".into(),
                 shape: vec![2, 2],
                 start,
                 len: 8,
+                dtype: resut_contracts::DType::Bf16,
+                cast: false,
             },
         )
         .unwrap();

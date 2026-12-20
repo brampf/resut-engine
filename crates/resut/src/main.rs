@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     let events = args.iter().any(|arg| arg == "--events");
     let result = parse(&args)
         .map_err(|message| Box::new(error(ErrorCode::InvalidInput, message)))
-        .and_then(|operation| model_events::run(events, || run_model(operation)));
+        .and_then(|operation| model_events::run(events, || run_model(operation, events)));
 
     let code = result
         .as_ref()
@@ -119,7 +119,7 @@ fn convert(
     resut_daemon::runtime::convert_affine(root, model, revision, bits)
 }
 
-fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOutput> {
+fn run_model(operation: ModelOperation, events: bool) -> resut_daemon::client::Result<ModelOutput> {
     use resut_daemon::client;
     let ModelOperation {
         action,
@@ -171,7 +171,8 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOut
         command,
         Command::ModelList { .. } | Command::ModelInspect { .. }
     ) {
-        if !rehash
+        if !events
+            && !rehash
             && !explicit_root
             && client::status()
                 .is_ok_and(|status| status.state != resut_contracts::DaemonState::Stopped)
@@ -428,7 +429,22 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
             model.revision.as_str(),
             model.store_bytes.get()
         )?;
+        if let Some(bytes) = model.cache_bytes.filter(|bytes| bytes.get() > 0) {
+            writeln!(
+                stdout,
+                "  {} bytes belong to the shared Hugging Face cache. Engine removal leaves these files intact.",
+                bytes.get()
+            )?;
+        }
         for variant in model.installed_precisions.iter().flatten() {
+            if variant.source == Some(resut_contracts::ModelSource::HuggingFaceCache) {
+                writeln!(
+                    stdout,
+                    "  {:?}  {:?}  Hugging Face cache",
+                    variant.precision, variant.state
+                )?;
+                continue;
+            }
             writeln!(
                 stdout,
                 "  {:?}  {:?}  {} bytes",
