@@ -62,7 +62,7 @@ fn geometry_and_seeded_packed_samples_match_all_cases() {
 }
 
 #[test]
-fn schedule_matches_every_fp32_and_bf16_word() {
+fn schedule_matches_fp32_times_and_their_primary_bf16_rounding() {
     let expected = fixture();
     let schedule = Schedule::new(16).unwrap();
     let bits = |key: &str, i: usize| (expected[key][i].as_f64().unwrap() as f32).to_bits();
@@ -71,10 +71,17 @@ fn schedule_matches_every_fp32_and_bf16_word() {
     }
     for (i, (source, destination)) in schedule.model_times.iter().enumerate() {
         assert_eq!(schedule.timesteps[i].to_bits(), bits("timesteps", i));
-        assert_eq!(source.to_f32().to_bits(), bits("model_times_bf16", i));
+        let normalized = |i| {
+            if i == STEPS {
+                0.
+            } else {
+                f32::from_bits(bits("timesteps", i)) / 1000.
+            }
+        };
+        assert_eq!((*source, *destination), (normalized(i), normalized(i + 1)));
         assert_eq!(
-            destination.to_f32().to_bits(),
-            bits("model_times_bf16", i + 1)
+            half::bf16::from_f32(*source).to_f32().to_bits(),
+            bits("model_times_bf16", i)
         );
     }
     for steps in [0, 15, 17] {
@@ -116,6 +123,15 @@ fn bundled_tokenizer_matches_all_rendered_prompts() {
             "{name}"
         );
     }
+    let limit = resut_flux3::TEXT_LIMIT;
+    let full = tokenizer
+        .encode_for_inference(&" a".repeat(limit - 8))
+        .unwrap();
+    assert_eq!(full.attention_mask.iter().sum::<u32>() as usize, limit);
+    let error = tokenizer
+        .encode_for_inference(&" a".repeat(limit - 7))
+        .unwrap_err();
+    assert!(error.to_string().contains(&format!("maximum is {limit}")));
     let literal = tokenizer.encode("<|endoftext|>").unwrap();
     assert_eq!(literal.token_ids[3], 151643);
     assert_eq!(literal.attention_mask[3], 1);
@@ -138,4 +154,30 @@ fn bundled_tokenizer_matches_all_rendered_prompts() {
             .to_string()
             .contains("8193")
     );
+}
+
+#[test]
+fn fp32_sampler_preserves_changes_below_one_bf16_increment() {
+    use mlx_rs::{Array, Device, Dtype, with_device};
+    with_device(Device::cpu(), || {
+        let s = Schedule::new(16).unwrap();
+        let value = Array::from_f32(1.);
+        let v = Array::from_f32(0.001);
+        let x = s.update(0, s.timesteps[0], &value, &v).unwrap();
+        assert_eq!(x.dtype(), Dtype::Float32);
+        assert_eq!(
+            x.as_slice::<f32>(),
+            &[1. + 0.001 * (s.sigmas[1] - s.sigmas[0])]
+        );
+        assert_ne!(x.as_slice::<f32>(), &[1.]);
+        assert!(
+            s.update(
+                0,
+                s.timesteps[0],
+                &value,
+                &v.as_dtype(Dtype::Bfloat16).unwrap()
+            )
+            .is_err()
+        );
+    });
 }

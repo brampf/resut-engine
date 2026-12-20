@@ -206,7 +206,7 @@ impl Model {
             .0
             .get()
             .expect("initialized tokenizer")
-            .encode(prompt)
+            .encode_for_inference(prompt)
             .map_err(|e| {
                 let mut error = crate::failure(ErrorCode::InvalidInput, &e.to_string());
                 error.context.field = Some(crate::message("/prompt"));

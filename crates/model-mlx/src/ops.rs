@@ -12,6 +12,20 @@ pub struct Weights {
 }
 
 impl Weights {
+    /// Replace each dense coefficient as soon as its FP32 copy is ready.
+    /// Evaluating here lets MLX release the mapped input before the next cast.
+    pub fn widen_bf16(mut self, mut checkpoint: impl FnMut() -> Result<()>) -> Result<Self> {
+        if !self.packed.is_empty() || self.dense.values().any(|a| a.dtype() != Dtype::Bfloat16) {
+            return Err(invalid("expected dense BF16 weights"));
+        }
+        for tensor in self.dense.values_mut() {
+            checkpoint()?;
+            *tensor = tensor.as_dtype(Dtype::Float32)?;
+            tensor.eval()?;
+        }
+        Ok(self)
+    }
+
     pub fn from_named_arrays(tensors: HashMap<String, Array>) -> Self {
         Self {
             dense: tensors,

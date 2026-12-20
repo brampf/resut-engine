@@ -11,6 +11,7 @@ pub(super) const PROFILE: ReferenceProfile = ReferenceProfile {
     model: "test/fixture",
     revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     precisions: &[DType::Bf16],
+    compute_dtype: DType::Bf16,
     vae_dtype: DType::F32,
     dimensions: (256, 512, 16),
     max_image_area: 512 * 512,

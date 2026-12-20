@@ -1,4 +1,3 @@
-use half::bf16;
 use mlx_rs::transforms::compile::compile;
 use mlx_rs::{Array, Dtype, fast, ops::concatenate};
 use resut_model_mlx::{
@@ -39,11 +38,8 @@ impl Rotary {
         let a = w
             .linear(x, &format!("{name}.attn.to_{axis}"))?
             .reshape(&[1, n, 24, 128])?;
-        // Unlike Qwen, gain and adjacent-pair rotation both precede rounding.
-        let gain = w
-            .get(&format!("{name}.attn.norm_{axis}.weight"))?
-            .as_dtype(Dtype::Float32)?;
-        let qk = fast::rms_norm(a.as_dtype(Dtype::Float32)?, Some(&gain), 1e-6)?;
+        let gain = w.get(&format!("{name}.attn.norm_{axis}.weight"))?;
+        let qk = fast::rms_norm(&a, Some(gain), 1e-6)?;
         let mut pairs = qk.reshape(&[1, n, 24, 64, 2])?.split_equal(2, -1)?;
         pairs.push(self.cos.reshape(&[1, n, 1, 64, 1])?);
         pairs.push(self.sin.reshape(&[1, n, 1, 64, 1])?);
@@ -51,12 +47,8 @@ impl Rotary {
             |args: &[Array]| -> mlx_rs::error::Result<Vec<Array>> {
                 let (a, b, c, s) = (&args[0], &args[1], &args[2], &args[3]);
                 Ok(vec![
-                    a.multiply(c)?
-                        .subtract(b.multiply(s)?)?
-                        .as_dtype(Dtype::Bfloat16)?,
-                    b.multiply(c)?
-                        .add(a.multiply(s)?)?
-                        .as_dtype(Dtype::Bfloat16)?,
+                    a.multiply(c)?.subtract(b.multiply(s)?)?,
+                    b.multiply(c)?.add(a.multiply(s)?)?,
                 ])
             },
             true,
@@ -75,14 +67,10 @@ impl Rotary {
         let ff = w
             .linear(x, &format!("{name}.ff.linear_in"))?
             .split_equal(2, -1)?;
-        // Fuse the pointwise work on the two strided views. Keep the SiLU
-        // rounding boundary before the BF16 multiplication.
+        // Fuse the pointwise work on the two strided views.
         let mut activate = compile(
             |(gate, value): (&Array, &Array)| {
-                let g = gate.as_dtype(Dtype::Float32)?;
-                g.multiply(mlx_rs::ops::sigmoid(&g)?)?
-                    .as_dtype(Dtype::Bfloat16)?
-                    .multiply(value)
+                gate.multiply(mlx_rs::ops::sigmoid(gate)?)?.multiply(value)
             },
             true,
         );
@@ -95,17 +83,17 @@ impl Rotary {
     }
 }
 
-fn time(w: &Weights, name: &str, a: bf16) -> Result<Array> {
-    let z = bf16::from_f32(a.to_f32() * 1000.).to_f32();
+fn time(w: &Weights, name: &str, a: f32) -> Result<Array> {
+    let z = a * 1000.;
     let angles: [f32; 128] = std::array::from_fn(|j| z * (-10000_f32.ln() * j as f32 / 128.).exp());
     let a = Array::from_slice(&angles, &[1, 128]);
-    let features = concatenate(&[a.cos()?, a.sin()?], -1)?.as_dtype(Dtype::Bfloat16)?;
+    let features = concatenate(&[a.cos()?, a.sin()?], -1)?;
     let h = w.linear(&features, &format!("{name}.linear_1"))?;
     w.linear(&silu(&h)?, &format!("{name}.linear_2"))
 }
 
 fn modulate(x: &Array, scale: &Array, shift: &Array) -> Result<Array> {
-    let gain = scale.add(Array::from_slice(&[bf16::ONE], &[1]))?;
+    let gain = scale.add(Array::from_f32(1.))?;
     Ok(fast::layer_norm(x, None, None, 1e-6)?
         .multiply(gain)?
         .add(shift)?)
@@ -151,7 +139,7 @@ impl Denoiser {
         check(
             conditioning,
             &[1, text.len() as i32, 20480],
-            Dtype::Bfloat16,
+            Dtype::Float32,
             "text features",
         )?;
         let caption = weights.linear(conditioning, "context_embedder")?;
@@ -174,19 +162,19 @@ impl Denoiser {
     pub fn predict(
         &self,
         sample: &Array,
-        times: (bf16, bf16),
+        times: (f32, f32),
         mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Array> {
         let w = &self.weights;
         check(
             sample,
             &[1, self.image.cos.shape()[0], 128],
-            Dtype::Bfloat16,
+            Dtype::Float32,
             "sample",
         )?;
         let dest = time(w, "target_timestep_embedder", times.1)?;
         let ei = silu(&time(w, "timestep_embedder", times.0)?.add(&dest)?)?;
-        let et = silu(&time(w, "timestep_embedder", bf16::ZERO)?.add(&dest)?)?;
+        let et = silu(&time(w, "timestep_embedder", 0.)?.add(&dest)?)?;
         let mut t = Stream::new(w, "early", "txt", &et, self.caption.clone())?;
         let mut i = Stream::new(
             w,

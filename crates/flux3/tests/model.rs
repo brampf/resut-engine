@@ -12,7 +12,6 @@ mod common {
     }
 }
 use common::digest;
-use half::bf16;
 use mlx_rs::{Array, Device, Dtype, memory, with_device};
 use reference::{METRICS, Tensors, checked_load, measure, values};
 use resut_contracts::DType;
@@ -49,8 +48,8 @@ fn coords(x: &Array) -> Vec<[f32; 4]> {
     rows.to_vec()
 }
 
-fn isolated(p: &Pipeline, t: &Tensors, stage: &str, entry: &Value) -> Array {
-    let get = |key: &str| &t[entry["inputs"][key].as_str().unwrap()];
+fn isolated(p: &Pipeline, witness: &Tensors, stage: &str, entry: &Value) -> Array {
+    let get = |key: &str| &witness[entry["inputs"][key].as_str().unwrap()];
     match stage {
         "text_encoder" => p
             .encode(
@@ -73,13 +72,14 @@ fn isolated(p: &Pipeline, t: &Tensors, stage: &str, entry: &Value) -> Array {
                     get("encoder_hidden_states"),
                     &coords(get("txt_ids")),
                     &coords(get("img_ids")),
+                    || Ok(()),
                 )
                 .unwrap();
             d.predict(
                 get("hidden_states"),
                 (
-                    get("model_time").as_slice::<bf16>()[0],
-                    get("target_time").as_slice::<bf16>()[0],
+                    get("model_time").as_slice::<f32>()[0],
+                    get("target_time").as_slice::<f32>()[0],
                 ),
                 || Ok(()),
             )
@@ -108,6 +108,7 @@ fn isolated(p: &Pipeline, t: &Tensors, stage: &str, entry: &Value) -> Array {
 #[ignore = "RESUT_GPU_TESTS=1, N3 store and N1 attempt 2 captures"]
 fn n1_reference_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    assert_eq!(std::env::var("MLX_ENABLE_TF32").as_deref(), Ok("0"));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let store = root.join("build/n3-flux3-store").canonicalize().unwrap();
     let artifacts = root.join("artifacts/n1-attempt2").join(FLUX3.pipeline);
@@ -141,6 +142,20 @@ fn n1_reference_acceptance() {
     let mut failures = Vec::new();
     with_device(Device::gpu(), || {
         allocator::configure_default_budget();
+        // An inherited TF32 override must not silently round eligible FP32 products.
+        // Multiplication by identity has no reduction-order ambiguity.
+        {
+            let shape = [512, 512];
+            let mut eye = vec![0f32; 512 * 512];
+            for i in 0..512 {
+                eye[i * 513] = 1.;
+            }
+            let x: Vec<_> = (0..512 * 512).map(|i| (i % 997) as f32 / 997.).collect();
+            let y = Array::from_slice(&x, &shape)
+                .matmul(Array::from_slice(&eye, &shape))
+                .unwrap();
+            assert!(y.as_slice::<f32>() == x);
+        }
         for name in ["pear", "boat", "pitcher", "repairs"] {
             let case = &fixture["cases"][name];
             let request = &case["inputs"];
@@ -172,7 +187,9 @@ fn n1_reference_acceptance() {
                 case["reference_tensor_file_sha256"],
                 manifest["files"][&path]["sha256"]
             );
-            let t = checked_load(&artifacts, &path, &manifest);
+            // Keep checking both frozen captures. Replay the FP32 witness
+            // for both isolation and free-running comparisons.
+            let primary = checked_load(&artifacts, &path, &manifest);
             let witness = checked_load(
                 &artifacts,
                 &format!("fp32/{name}/tensors.safetensors"),
@@ -180,49 +197,50 @@ fn n1_reference_acceptance() {
             );
             let stages = &case["stages"];
             for (key, meta) in stages.as_object().unwrap() {
-                check(&t[key], meta, "dtype");
+                check(&primary[key], meta, "dtype");
                 check(&witness[key], meta, "witness_dtype");
             }
             assert_eq!(case["steps"], STEPS);
             assert_eq!(case["guidance_active"], false);
-            assert_eq!(input.token_ids, ids(&t["token_ids"]));
-            assert_eq!(input.attention_mask, ids(&t["attention_mask"]));
-            assert_eq!(input.position_ids, ids(&t["position_ids"]));
-            assert_eq!(input.text_positions(), coords(&t["text_positions"]));
-            assert_eq!(g.image_positions(), coords(&t["image_positions"]));
+            assert_eq!(input.token_ids, ids(&witness["token_ids"]));
+            assert_eq!(input.attention_mask, ids(&witness["attention_mask"]));
+            assert_eq!(input.position_ids, ids(&witness["position_ids"]));
+            assert_eq!(input.text_positions(), coords(&witness["text_positions"]));
+            assert_eq!(g.image_positions(), coords(&witness["image_positions"]));
             let sch = Schedule::new(16).unwrap();
-            assert_eq!(sch.sigmas.as_slice(), values(&t["sigmas"]));
-            assert_eq!(sch.timesteps.as_slice(), values(&t["timesteps"]));
+            assert_eq!(sch.sigmas.as_slice(), values(&witness["sigmas"]));
+            assert_eq!(sch.timesteps.as_slice(), values(&witness["timesteps"]));
             for i in [0, 4, 8, 12, 15] {
                 assert_eq!(
-                    values(&t[&format!("scheduler_time_{i:02}")]),
+                    values(&witness[&format!("scheduler_time_{i:02}")]),
                     [sch.timesteps[i]]
                 );
                 let (source, target) = sch.model_times[i];
                 assert_eq!(
-                    t[&format!("model_time_{i:02}")].as_slice::<bf16>(),
+                    witness[&format!("model_time_{i:02}")].as_slice::<f32>(),
                     &[source]
                 );
                 assert_eq!(
-                    t[&format!("target_time_{i:02}")].as_slice::<bf16>(),
+                    witness[&format!("target_time_{i:02}")].as_slice::<f32>(),
                     &[target]
                 );
             }
-            let unpacked = p.decoder().unwrap().unpack(&t["scheduler_15"], g).unwrap();
-            assert_eq!(values(&unpacked), values(&t["vae_input"]));
-            let noise = &t["initial_noise"];
-            assert_eq!(
-                noise.as_slice::<bf16>(),
-                g.noise(request["seed"].as_u64().unwrap())
-            );
-            assert_eq!(values(noise), values(&witness["initial_noise"]));
+            let unpacked = p
+                .decoder()
+                .unwrap()
+                .unpack(&witness["scheduler_15"], g)
+                .unwrap();
+            assert_eq!(values(&unpacked), values(&witness["vae_input"]));
+            let noise = g.initial_sample(request["seed"].as_u64().unwrap()).unwrap();
+            assert_eq!(values(&noise), values(&primary["initial_noise"]));
+            assert_eq!(values(&noise), values(&witness["initial_noise"]));
             let axis = |stage: &str| stages[stage]["channel_axis"].as_u64().unwrap() as usize;
             let teacher = fixture["teacher_forced"].as_object().unwrap();
             assert_eq!(teacher.len(), 12);
             for (stage, entry) in teacher {
-                let x = isolated(&p, &t, stage, entry);
-                check(&x, &stages[stage], "dtype");
-                let target = &t[entry["expected"].as_str().unwrap()];
+                let x = isolated(&p, &witness, stage, entry);
+                check(&x, &stages[stage], "witness_dtype");
+                let target = &witness[entry["expected"].as_str().unwrap()];
                 if stage.starts_with("scheduler_") {
                     assert_eq!(values(&x), values(target));
                 }
@@ -242,7 +260,7 @@ fn n1_reference_acceptance() {
                     let _ = values(x);
                     return;
                 };
-                check(x, &stages[stage], "dtype");
+                check(x, &stages[stage], "witness_dtype");
                 assert!(observed.insert(stage.to_owned()));
                 for (metric, v) in
                     METRICS
@@ -261,7 +279,7 @@ fn n1_reference_acceptance() {
             };
             let mut steps = 0;
             let image = p
-                .run(&input, g, noise, |event| {
+                .run(&input, g, &noise, |event| {
                     match event {
                         Boundary::Checkpoint => guard(),
                         Boundary::TextEncoder(x) => compare("text_encoder", x),
@@ -287,7 +305,7 @@ fn n1_reference_acceptance() {
             assert!(pixels.iter().all(|v| (0.0..=1.0).contains(v)));
             assert!(pixels.iter().any(|v| *v != pixels[0]));
             fs::write(
-                root.join(format!("build/n4-{name}.png")),
+                root.join(format!("build/n4-fp32-{name}.png")),
                 resut_model_mlx::encode_with_rounding(
                     g.columns() as u32 * 16,
                     g.rows() as u32 * 16,

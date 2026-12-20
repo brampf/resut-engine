@@ -32,12 +32,12 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
         assert_eq!(s.precision.len(), 5);
         for c in s.precision {
             let expected = match c.component.as_str() {
-                "text_encoder" | "denoiser" => (DType::Bf16, DType::Bf16),
-                "vae" | "pixels" => (DType::F32, DType::F32),
-                "scheduler" => (DType::Bf16, DType::F32),
+                "text_encoder" | "denoiser" => (DType::Bf16, DType::F32),
+                "scheduler" | "vae" | "pixels" => (DType::F32, DType::F32),
                 _ => panic!(),
             };
             assert_eq!((c.weights, c.arithmetic), expected);
+            assert_eq!(c.accumulator, DType::F32);
         }
     }
 }
@@ -82,4 +82,19 @@ fn low_seed_word_and_padded_workspace() {
     assert_ne!(g.noise(42), g.noise(43));
     assert!(text_allowance(80) < text_allowance(160));
     assert!(text_allowance(160) < text_allowance(TEXT_LIMIT));
+}
+
+#[test]
+fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
+    // Includes fallback loading even if the sealed tensor views are unavailable.
+    let converted = 17_192_561_420_u64;
+    let transformer = 9_756_533_120_u64;
+    for &(w, h) in PROFILE.sizes {
+        let plan = converted
+            + PROFILE.activation_bytes(w, h, DType::Bf16)
+            + text_allowance(TEXT_LIMIT)
+            + resut_model_mlx::service::CACHE_BYTES;
+        assert!(plan >= 3 * transformer);
+        assert!(plan < 34 << 30);
+    }
 }

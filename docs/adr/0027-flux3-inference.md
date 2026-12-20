@@ -1,5 +1,7 @@
 # 0027 FLUX 3 staged inference and admission
 
+The served precision policy is superseded by [0028](0028-flux3-fp32.md).
+
 N4 extends [0026](0026-flux3-local-store.md) and
 [0023](0023-pressure-aware-residency.md). The reference profile selects
 the native mixed-precision conversion. It uses BF16 for the language

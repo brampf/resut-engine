@@ -12,6 +12,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: resut_model_store::FLUX.model,
     revision: resut_model_store::FLUX.revision,
     precisions: resut_model_store::FLUX.precisions,
+    compute_dtype: resut_contracts::DType::Bf16,
     vae_dtype: resut_contracts::DType::Bf16,
     reference_bytes_per_pixel: 7 * 1024,
     dimensions: (256, 2560, 16),

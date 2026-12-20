@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use half::bf16;
 use tokenizers::Tokenizer;
 
 use crate::Result;
 
-pub const TEXT_LIMIT: usize = 8192;
+/// Maximum rendered length measured for the served FP32 profile.
+pub const TEXT_LIMIT: usize = 240;
+const TOKENIZER_LIMIT: usize = 8192;
 pub const PACKED_FEATURES: usize = 128;
 pub const STEPS: usize = 16;
 const PAD: u32 = 151643;
@@ -26,11 +27,21 @@ impl PromptTokenizer {
         Ok(Self(tokenizer))
     }
 
+    /// Apply the measured serving limit without truncating the reference rendering.
+    pub fn encode_for_inference(&self, caption: &str) -> Result<ConditioningInput> {
+        self.render(caption, TEXT_LIMIT)
+    }
+
+    /// The reference tokenizer also supports inputs beyond the serving envelope.
     pub fn encode(&self, caption: &str) -> Result<ConditioningInput> {
+        self.render(caption, TOKENIZER_LIMIT)
+    }
+
+    fn render(&self, caption: &str, limit: usize) -> Result<ConditioningInput> {
         // Encode once so merges at caption boundaries affect the actual limit.
         let rendered = format!("<|im_start|>user\n{caption}<|im_end|>\n<|im_start|>assistant\n");
         let tokens = self.0.encode(rendered, false)?;
-        ConditioningInput::new(tokens.get_ids().to_vec())
+        ConditioningInput::new(tokens.get_ids().to_vec(), limit)
     }
 }
 
@@ -42,14 +53,12 @@ pub struct ConditioningInput {
 }
 
 impl ConditioningInput {
-    fn new(mut token_ids: Vec<u32>) -> Result<Self> {
+    fn new(mut token_ids: Vec<u32>, limit: usize) -> Result<Self> {
         let real = token_ids.len();
-        if real > TEXT_LIMIT {
-            return Err(
-                format!("rendered prompt has {real} tokens, maximum is {TEXT_LIMIT}").into(),
-            );
+        if real > limit {
+            return Err(format!("rendered prompt has {real} tokens, maximum is {limit}").into());
         }
-        let padded = real.next_multiple_of(80).min(TEXT_LIMIT);
+        let padded = real.next_multiple_of(80).min(TOKENIZER_LIMIT);
         token_ids.resize(padded, PAD);
         let mut attention_mask = vec![1; real];
         attention_mask.resize(padded, 0);
@@ -120,7 +129,7 @@ pub struct Schedule {
     pub timesteps: [f32; STEPS],
     pub sigmas: [f32; STEPS + 1],
     /// Source and destination for each prediction, including the final zero target.
-    pub model_times: [(bf16, bf16); STEPS],
+    pub model_times: [(f32, f32); STEPS],
 }
 
 impl Schedule {
@@ -133,7 +142,7 @@ impl Schedule {
             (6.93 * u) / (1.0 + 5.93 * u)
         });
         let timesteps = std::array::from_fn(|i| sigmas[i] * 1000.);
-        let time = |i| bf16::from_f32(timesteps.get(i).copied().unwrap_or(0.) / 1000.);
+        let time = |i| timesteps.get(i).copied().unwrap_or(0.) / 1000.;
         let model_times = std::array::from_fn(|i| (time(i), time(i + 1)));
         Ok(Self {
             timesteps,
@@ -153,12 +162,18 @@ mod tests {
             (79, 80),
             (80, 80),
             (81, 160),
+            (240, 240),
+            (241, 320),
             (8160, 8160),
             (8161, 8192),
             (8192, 8192),
         ] {
-            let input = ConditioningInput::new(vec![PAD; real]).unwrap();
+            let input = ConditioningInput::new(vec![PAD; real], TOKENIZER_LIMIT).unwrap();
             assert_eq!(input.token_ids.len(), padded);
+            assert_eq!(
+                ConditioningInput::new(vec![PAD; real], TEXT_LIMIT).is_ok(),
+                real <= TEXT_LIMIT
+            );
             assert_eq!(input.visible_keys(2).filter(|v| *v).count(), 3);
             assert!(
                 input
@@ -168,6 +183,6 @@ mod tests {
             assert!(input.position_ids[real..].iter().all(|&p| p == 1));
             assert_eq!(input.text_positions()[padded - 1][3], (padded - 1) as f32);
         }
-        assert!(ConditioningInput::new(vec![PAD; 8193]).is_err());
+        assert!(ConditioningInput::new(vec![PAD; 8193], TOKENIZER_LIMIT).is_err());
     }
 }

@@ -66,12 +66,11 @@ pub fn encode_positioned(
         .collect();
     let mask = Array::from_slice(&mask, &[1, 1, count, count]);
     let (cos, sin) = phases(rotary.positions, 128, rotary.base)?;
-    let cos = cos.as_dtype(mlx_rs::Dtype::Bfloat16)?;
-    let sin = sin.as_dtype(mlx_rs::Dtype::Bfloat16)?;
-
     let mut x = w
         .get(&format!("{}.embed_tokens.weight", rotary.prefix))?
         .take_axis(&ids, 0)?;
+    let cos = cos.as_dtype(x.dtype())?;
+    let sin = sin.as_dtype(x.dtype())?;
     let mut outputs = Vec::new();
     for layer in 0..=last_layer {
         let name = format!("{}.layers.{layer}", rotary.prefix);

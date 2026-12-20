@@ -10,6 +10,8 @@ pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
     pub precisions: &'static [DType],
+    /// Arithmetic of the language model and denoiser, and sampler state dtype.
+    pub compute_dtype: DType,
     pub vae_dtype: DType,
     pub dimensions: (u64, u64, u64),
     pub max_image_area: u64,
@@ -191,9 +193,9 @@ impl ReferenceProfile {
             ));
         }
         let precision = [
-            ("text_encoder", DType::Bf16, DType::Bf16),
-            ("denoiser", weight_precision(packed), DType::Bf16),
-            ("scheduler", DType::Bf16, DType::F32),
+            ("text_encoder", DType::Bf16, self.compute_dtype),
+            ("denoiser", weight_precision(packed), self.compute_dtype),
+            ("scheduler", self.compute_dtype, DType::F32),
             ("vae", self.vae_dtype, self.vae_dtype),
             ("pixels", self.vae_dtype, DType::F32),
         ]

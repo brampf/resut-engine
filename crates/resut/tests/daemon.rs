@@ -1835,11 +1835,11 @@ fn public_three_model_daemon_acceptance() {
     );
     let error = refused(
         &f,
-        &third_request(&f, json!({}), &" a".repeat(8185)),
+        &third_request(&f, json!({}), &" a".repeat(233)),
         ErrorCode::InvalidInput,
     );
     assert_eq!(error["context"]["field"], "/prompt");
-    assert!(error["message"].as_str().unwrap().contains("8193"));
+    assert!(error["message"].as_str().unwrap().contains("241"));
     refused(
         &f,
         &third_request(&f, json!({"guidance":1}), "test"),
@@ -1874,7 +1874,34 @@ fn public_three_model_daemon_acceptance() {
         );
         assert!(peak > 0. && peak <= plan && plan <= (48_u64 << 30) as f64);
         if path == &pear {
-            assert_eq!(result["outcome"]["effective_settings"]["steps"], 16);
+            let settings = &result["outcome"]["effective_settings"];
+            assert_eq!(settings["steps"], 16);
+            for (name, count) in [
+                ("arithmetic_dtype_f32", 5),
+                ("stored_weights_bf16", 2),
+                ("stored_weights_f32", 1),
+            ] {
+                let metrics = result["outcome"]["measurements"].as_array().unwrap();
+                assert_eq!(
+                    metrics
+                        .iter()
+                        .filter(|event| event["metric"] == name)
+                        .count(),
+                    count
+                );
+            }
+            let precision = settings["precision"].as_array().unwrap();
+            assert_eq!(precision.len(), 5);
+            for row in precision {
+                let weights = match row["component"].as_str().unwrap() {
+                    "text_encoder" | "denoiser" => "bf16",
+                    "scheduler" | "vae" | "pixels" => "f32",
+                    _ => panic!("unknown component"),
+                };
+                assert_eq!(row["weights"], weights);
+                assert_eq!(row["arithmetic"], "f32");
+                assert_eq!(row["accumulator"], "f32");
+            }
             if let Some(original) = first.take() {
                 assert_eq!(png, original)
             } else {

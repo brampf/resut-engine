@@ -12,6 +12,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: MODEL,
     revision: REVISION,
     precisions: resut_model_store::Z_IMAGE.precisions,
+    compute_dtype: resut_contracts::DType::Bf16,
     vae_dtype: resut_contracts::DType::Bf16,
     reference_bytes_per_pixel: 7 * 1024,
     dimensions: (256, 2560, 16),

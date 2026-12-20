@@ -55,21 +55,27 @@ impl Pipeline {
     }
 
     pub fn tokenize(&self, caption: &str) -> Result<ConditioningInput> {
-        self.tokenizer.encode(caption)
+        self.tokenizer.encode_for_inference(caption)
     }
 
-    fn component(&self, role: ComponentRole, names: &[&str]) -> Result<Weights> {
-        if let Some(shards) = open_bf16_weights(role, &self.root, &FLUX3, None)? {
-            mapped::load(&shards)
+    fn component(
+        &self,
+        role: ComponentRole,
+        names: &[&str],
+        checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<Weights> {
+        let weights = if let Some(shards) = open_bf16_weights(role, &self.root, &FLUX3, None)? {
+            mapped::load(&shards)?
         } else {
-            Weights::load(&self.converted, names, ROLES, Dtype::Bfloat16)
-        }
+            Weights::load(&self.converted, names, ROLES, Dtype::Bfloat16)?
+        };
+        weights.widen_bf16(checkpoint)
     }
 
     pub fn encode(
         &self,
         input: &ConditioningInput,
-        checkpoint: impl FnMut() -> Result<()>,
+        mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Array> {
         let w = self.component(
             ComponentRole::TextEncoder,
@@ -77,6 +83,7 @@ impl Pipeline {
                 "text_encoder/model-00001-of-00002.safetensors",
                 "text_encoder/model-00002-of-00002.safetensors",
             ],
+            &mut checkpoint,
         )?;
         let positions: Vec<_> = input.position_ids.iter().map(|&p| [p as i32]).collect();
         let mask: Vec<_> = input.attention_mask.iter().map(|&v| v == 1).collect();
@@ -102,6 +109,7 @@ impl Pipeline {
         caption: &Array,
         text: &[[f32; 4]],
         image: &[[f32; 4]],
+        checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Denoiser> {
         let w = self.component(
             ComponentRole::Transformer,
@@ -109,6 +117,7 @@ impl Pipeline {
                 "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
                 "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
             ],
+            checkpoint,
         )?;
         Denoiser::new(w, caption, text, image)
     }
@@ -132,7 +141,7 @@ impl Pipeline {
         ops::check(
             noise,
             &[1, geometry.tokens(), 128],
-            Dtype::Bfloat16,
+            Dtype::Float32,
             "initial sample",
         )?;
         let schedule = Schedule::new(STEPS as u16)?;
@@ -144,6 +153,7 @@ impl Pipeline {
                 &caption,
                 &input.text_positions(),
                 &geometry.image_positions(),
+                || observe(Boundary::Checkpoint),
             )?;
             drop(caption);
             for (step, &times) in schedule.model_times.iter().enumerate() {
@@ -167,6 +177,16 @@ impl Pipeline {
     }
 }
 
+impl Geometry {
+    /// Preserve the primary BF16 realization, then widen exactly as in the FP32 witness.
+    pub fn initial_sample(self, seed: u64) -> Result<Array> {
+        Ok(
+            Array::from_slice(&self.noise(seed), &[1, self.tokens(), 128])
+                .as_dtype(Dtype::Float32)?,
+        )
+    }
+}
+
 impl Schedule {
     pub fn update(
         &self,
@@ -178,7 +198,14 @@ impl Schedule {
         if self.timesteps.get(step) != Some(&time) {
             return Err("scheduler time does not match step".into());
         }
-        ops::euler(sample, velocity, self.sigmas[step + 1] - self.sigmas[step])
+        if sample.dtype() != Dtype::Float32
+            || velocity.dtype() != Dtype::Float32
+            || sample.shape() != velocity.shape()
+        {
+            return Err("expected matching FP32 sample and velocity".into());
+        }
+        let delta = Array::from_f32(self.sigmas[step + 1] - self.sigmas[step]);
+        Ok(sample.add(velocity.multiply(delta)?)?)
     }
 }
 
@@ -188,22 +215,20 @@ impl Decoder {
         ops::check(
             x,
             &[1, g.tokens(), 128],
-            Dtype::Bfloat16,
+            Dtype::Float32,
             "packed decoder input",
         )?;
         let std = self
             .0
             .get("bn.running_var")?
             .add(Array::from_f32(0.0001))?
-            .sqrt()?
-            .as_dtype(x.dtype())?;
-        let mean = self.0.get("bn.running_mean")?.as_dtype(x.dtype())?;
+            .sqrt()?;
+        let mean = self.0.get("bn.running_mean")?;
         let x = x.multiply(std)?.add(mean)?;
         let (h, w) = (g.rows(), g.columns());
         Ok(x.reshape(&[1, h, w, 32, 2, 2])?
             .transpose_axes(&[0, 3, 1, 4, 2, 5])?
-            .reshape(&[1, 32, 2 * h, 2 * w])?
-            .as_dtype(Dtype::Float32)?)
+            .reshape(&[1, 32, 2 * h, 2 * w])?)
     }
 
     pub fn decode(&self, x: &Array, checkpoint: impl FnMut() -> Result<()>) -> Result<Array> {
