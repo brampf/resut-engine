@@ -1,6 +1,7 @@
 # E5 direct cache validation
 
-CPU candidate `53ab280` on `m/e5-cache-models`, based on `e4d2d71`.
+Reviewed candidate `c67cf4d` on `m/e5-cache-models`, based on `e4d2d71`.
+The follow-up below covers the working-tree corrections.
 The [decision](../adr/0031-hugging-face-cache.md) covers verification,
 model ownership and the buffered fallback.
 
@@ -57,7 +58,46 @@ model bytes.
 The payload column is calculated from pinned tensor roles. It is an
 admission input, independent of RSS or physical footprint.
 
-## Open real-cache CPU comparison
+## Independent review and CPU follow-up
+
+Claude accepted the architecture of `c67cf4d` and identified a blocking
+late decoder read from the shared FLUX 3 VAE. The implementation now
+isolates all active shards where supported. The reviewer also reported
+that cloning, unlinking, mapping and unmapping 64 MiB and 1 GiB files
+left the source ctime unchanged.
+
+After the corrections, formatting, four Clippy variants and all 22
+schema comparisons passed. The headless workspace passed 117 tests
+with 27 ignored. Temporary-cache tests covered the following cases.
+
+- A buffered FP32 decoder retains its bytes after chmod and deletion.
+  A forced no-clone read rejects identity changes and truncation.
+- Sweeping unlocked Hub partials leaves private staging resumable.
+  The retry waits for the blob lock and reclaims only its own copy.
+  Stray partials beside a complete blob leave inventory unchanged.
+- A failed file open produces one error row. Another verified pin stays
+  available. Live and offline list and capabilities retain the catalog.
+- Missing snapshots, missing required files, reusable loose blobs and
+  partially populated plans have distinct documented signals and limits.
+
+No real cache access, real-weight daemon or GPU work was performed in
+this follow-up. The cross-volume routine and no-clone fallback were
+tested locally without a second physical volume.
+
+## Reviewer-run real-cache CPU comparison
+
+On `c67cf4d`, the independent reviewer ran `real_cache_active_tensors`
+against the authorized cache in **72 seconds**. Every active tensor was
+byte-identical to the existing conversion.
+
+| Model | Identical active tensors |
+| --- | ---: |
+| FLUX.2 Klein | 609 / 609 |
+| Z-Image | 1,045 / 1,045 |
+| FLUX 3 Klein | 811 / 811 |
+
+This evidence predates the isolation changes. The implementation
+session reran synthetic comparisons only.
 
 Run separately with authorized snapshots and enough temporary space
 for one converted shard. The ignored test compares every active tensor

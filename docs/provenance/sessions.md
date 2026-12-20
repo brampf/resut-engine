@@ -2000,3 +2000,17 @@ febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb  docs/specs/flu
 6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538  docs/specs/z-image-turbo-tensor-roles.tsv
 d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
 ```
+
+### E5 review follow-up · 2026-12-20
+
+- **Session** Codex implementation and test on the working tree following
+  independent review of `c67cf4d`. The coordinator owns the next commit.
+- **Inputs** Coordinator cache observations, Claude's findings and reported
+  CPU results, existing E5 implementation, tests, contracts and records,
+  [Hub cache layout](https://huggingface.co/docs/hub/en/local-cache)
+  and [cache cleanup guidance](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache).
+  Catalog handoff hashes remain as recorded above. No new research handoff,
+  research corpus, third-party implementation source or accidental exposure.
+- **Checks** [CPU follow-up](../validation/E5-cache.md#independent-review-and-cpu-follow-up)
+  with synthetic fixtures and isolated caches. No real cache access,
+  real-weight daemon or GPU work in this follow-up.

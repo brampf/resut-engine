@@ -27,7 +27,7 @@ pub(crate) struct Snapshot {
 
 impl Snapshot {
     fn open(hub: &Path, catalog: &Catalog) -> Result<Self> {
-        let source = Source::cache(hub, catalog.bundle);
+        let source = Source::cache(hub, catalog.bundle)?;
         let mut files = Vec::new();
         let mut identities = Vec::new();
         let mut hash = Sha256::new();
@@ -145,7 +145,16 @@ impl Snapshot {
         root: &crate::files::Directory,
         catalog: &Catalog,
     ) -> Result<CachedWeights> {
+        self.weights_with(catalog, |file| root.anonymous_clone(file))
+    }
+
+    pub(crate) fn weights_with(
+        self,
+        catalog: &Catalog,
+        isolate: impl Fn(&File) -> Result<Option<File>>,
+    ) -> Result<CachedWeights> {
         use resut_contracts::ComponentRole;
+        use safetensors::ReadMode;
         use std::io::Read;
         let mut tokenizer = Vec::new();
         let mut shards = Vec::new();
@@ -175,18 +184,18 @@ impl Snapshot {
                 ComponentRole::Transformer => catalog.bundle.pipeline == crate::FLUX3.pipeline,
                 _ => false,
             };
-            let isolated = if map {
-                root.anonymous_clone(&file)?
-            } else {
-                None
-            };
+            // Even buffered shards can be consumed much later, notably the
+            // FLUX 3 decoder after denoising. Isolate all active payloads.
+            let isolated = isolate(&file)?;
             // Compare against the identity from BEFORE the receipt check, not
             // against a fresh baseline taken after cloning.
             check_identity(&file, &asset.path, &identity)?;
-            let shard = match isolated {
-                Some(clone) => safetensors::WeightShard::original(clone, asset, None)?,
-                None => safetensors::WeightShard::original(file, asset, Some(identity))?,
+            let (file, mode) = match isolated {
+                Some(clone) if map => (clone, ReadMode::Mapped),
+                Some(clone) => (clone, ReadMode::Buffered),
+                None => (file, ReadMode::Shared(identity)),
             };
+            let shard = safetensors::WeightShard::original(file, asset, mode)?;
             shards.push((asset.role, shard));
         }
         Ok(CachedWeights { tokenizer, shards })
@@ -270,20 +279,18 @@ pub(crate) fn add_to_summary(
     match Snapshot::verified(cache, catalog, deadline) {
         Ok(snapshot) => CacheInfo::new(&snapshot, catalog).report(summary),
         Err(e) if e.code == ErrorCode::NotFound => {}
-        Err(e)
-            if matches!(
-                e.code,
-                ErrorCode::IntegrityFailed | ErrorCode::UnsafePath | ErrorCode::PermissionDenied
-            ) =>
-        {
-            if summary.state == ModelState::Absent {
-                if inspecting {
-                    return Err(e);
-                }
-                summary.state = ModelState::Error;
-            }
+        Err(e) if matches!(e.code, ErrorCode::Cancelled | ErrorCode::DeadlineExceeded) => {
+            return Err(e);
         }
-        Err(e) => return Err(e),
+        // A failing cache entry must not hide a different model or prevent
+        // use of a working private precision. Inspection retains the cause.
+        Err(e) if summary.state == ModelState::Absent => {
+            if inspecting {
+                return Err(e);
+            }
+            summary.state = ModelState::Error;
+        }
+        Err(_) => {}
     }
     Ok(())
 }

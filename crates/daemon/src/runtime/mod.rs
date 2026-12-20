@@ -1002,9 +1002,18 @@ impl Runtime {
                     ErrorCode::InvalidInput,
                     "model list requires a limit from 1 to 100 and a cursor issued by the daemon",
                 )))?;
-                let models = range
-                    .map(|index| self.summary(&state, Model::ALL[index]))
-                    .collect();
+                let mut models = Vec::with_capacity(range.len());
+                for &model in &Model::ALL[range] {
+                    if let Some(error) = &state.cache_error[slot(model, DType::Bf16)]
+                        && matches!(
+                            error.code,
+                            ErrorCode::Cancelled | ErrorCode::DeadlineExceeded
+                        )
+                    {
+                        return Err(Box::new(error.clone()));
+                    }
+                    models.push(self.summary(&state, model));
+                }
                 Reply::Models {
                     models,
                     next_cursor,

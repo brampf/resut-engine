@@ -109,7 +109,8 @@ includes preflight and the final IPC-style reply for the last precision.
 
 Only an explicit download can publish new cache entries. It takes the
 Hub blob lock, publishes verified files without replacement and adds
-relative links at the pinned revision. It leaves refs intact. A conflict
+relative links at the pinned revision. It never creates or updates refs.
+A detached snapshot can disappear during `hf cache prune`. A conflict
 requires repair by the cache owner. `--offline` may publish from local
 staging or verified repository blobs. It never invokes curl. A missing
 input yields `download_required` before publication. FLUX 3 requires a
@@ -172,6 +173,44 @@ on inspection. Removing the entire snapshot yields `absent`.
 | Model `cache_bytes` | Optional logical size of the selected verified shared snapshot. Zero when no cache source is selected. |
 | Precision `store_bytes` | Bytes owned by this conversion. Zero for shared BF16. |
 | `original_bytes`, `partial_bytes` | Private originals and separately reported staging, respectively. |
+
+#### Distinguishing missing and incomplete cache inputs
+
+Use `reply.models[]` from `model list --json` or `models[]` from
+`capabilities --json` for the pinned `model` and `revision`. Suggested
+client messages when no usable precision is present follow.
+
+| Signal | Suggested message |
+| --- | --- |
+| `state: "absent"` | “No pinned snapshot found.” |
+| `state: "error"` | “The cached snapshot is incomplete or could not be verified.” |
+| Inspection fails with `code: "integrity_failed"` and `context.field` | “Check this file in the Hugging Face cache.” Show the field and the returned `message`. |
+| Inspection fails with `permission_denied`, `unsafe_path` or `execution_failed` | “The Engine could not read the cached model.” Show the returned `message`. |
+
+For details use `model inspect MODEL --revision SHA --json`. A missing
+required file in an existing snapshot produces, for example,
+`model_index.json: required file is missing`. A missing snapshot returns
+a successful inspection with `reply.model.state: "absent"`. Use structured
+fields for decisions and display diagnostics verbatim. Never infer absence
+from zero inventory `cache_bytes` or infer shared partials from
+`partial_bytes`. The latter counts only private staging.
+
+For a missing BF16 row, `model download MODEL --precision bf16 --plan --json`
+can quantify reusable files. Request this on demand with the daemon's
+cache configuration. It is offline but may hash large files. Positive
+plan `cache_bytes` with positive `original_bytes_needed` means “Some files
+are cached. More verified files are required.” Each `files[]` entry has
+`file`, `size_bytes`, `cache_bytes`, `staged_bytes` and `transfer_bytes`.
+A reusable file has `cache_bytes == size_bytes`. Report `transfer_bytes`
+as the proposed network amount only for supported online models.
+For FLUX 3, `supported: false` on a BF16 plan means “Supply the complete
+authorized snapshot locally.” Never offer an online FLUX 3 download.
+
+Plan counts can include loose repository blobs for FLUX.2 and Z-Image.
+They cannot establish readiness or distinguish all missing links from
+missing snapshots. A packed row can also keep the model available while
+BF16 is missing. In ambiguous cases show “BF16 unavailable.” A zero-byte
+plan alone does not establish that the cache is empty.
 
 An existing Engine conversion wins per precision. If it supplies BF16
 the Engine skips cache inspection. A packed primary can coexist with

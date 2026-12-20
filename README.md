@@ -131,7 +131,10 @@ the offline plan and explicitly download it with
 ```
 
 Expect `available`. Downloads resume and publish verified files to the
-shared Hub cache. Existing files and branch references are left intact.
+shared Hub cache. Existing blobs and references are left intact. Downloads
+use exact commits, so a snapshot without a branch or tag can be pruned.
+Preview the effect with `hf cache prune --dry-run`. The Engine keeps
+resumable downloads in private staging.
 `--offline` uses only verified local files and reports `download_required`
 if a file is missing. Repair conflicting shared entries in your cache manager.
 
@@ -330,9 +333,10 @@ precision in `installed_precisions`. Each row identifies the source.
 Existing Engine conversions take precedence for their precision. They
 are never migrated. Otherwise the Engine reads the supported pinned
 snapshot directly. It rounds the Z-Image FP32 transformer to BF16 one
-tensor at a time. On APFS, private unlinked clones keep mapped weights
-isolated from cache changes. Other volumes use bounded reads, which may
-increase memory pressure. See [ADR 0031](docs/adr/0031-hugging-face-cache.md).
+tensor at a time. On the same APFS volume, private unlinked clones
+isolate all active shards from later cache changes. Without cloning,
+bounded reads can increase memory pressure and a file or metadata change
+during generation can interrupt a later read. See [ADR 0031](docs/adr/0031-hugging-face-cache.md).
 
 To add an optional 8-bit or 4-bit conversion from cached originals,
 stop the daemon and use `model convert "$model" --revision "$revision" --q8`

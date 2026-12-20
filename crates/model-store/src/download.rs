@@ -110,7 +110,25 @@ impl Acquisition {
                 format!("Network download is disabled. A complete authorized local snapshot is required. {help}"),
             ).at("/source"));
         }
-        let (plan, needed) = self.prepare_local(root, curl.is_none())?;
+        let (mut plan, needed) = self.prepare_local(root, curl.is_none())?;
+        // A stranded cross-volume copy may itself be consuming the space
+        // needed for retry. Reclaim it before refusing a low-space download.
+        if needed
+            && plan.free_bytes < plan.required_free_bytes
+            && let Some(hub) = &self.cache_root
+            && let Some(blobs) =
+                Directory::absolute(&hub.join(bundle.cache_repository).join("blobs"), false)?
+            && let Some(locks) =
+                Directory::absolute(&hub.join(".locks").join(bundle.cache_repository), false)?
+        {
+            for asset in &self.catalog.assets {
+                let _lock = locks.hub_lock(&format!("{}.lock", asset.blob), Deadline::start())?;
+                blobs.discard_abandoned_copy(asset)?;
+            }
+            plan.free_bytes = store_volume(root)?
+                .free_bytes
+                .min(blobs.volume()?.free_bytes);
+        }
         if plan.free_bytes < plan.required_free_bytes {
             return Err(Failure::new(
                 ErrorCode::ResourceRefused,
@@ -139,7 +157,8 @@ impl Acquisition {
         for (index, asset) in self.catalog.assets.iter().enumerate() {
             let name = index.to_string();
             let _blob_lock = locks.hub_lock(&format!("{}.lock", asset.blob), Deadline::start())?;
-            let source = Source::cache(hub, bundle);
+            blobs.discard_abandoned_copy(asset)?;
+            let source = Source::cache(hub, bundle)?;
             let conflict = || {
                 Failure::integrity(
                     &asset.path,
@@ -191,7 +210,7 @@ impl Acquisition {
             if let Err(error) = snapshot.link_snapshot(&asset.path, &target) {
                 // A dangling but correct link may now resolve, or another
                 // publisher may have won. Accept only the exact pinned file.
-                let Ok(mut file) = Source::cache(hub, bundle).read(asset) else {
+                let Ok(mut file) = Source::cache(hub, bundle)?.read(asset) else {
                     return Err(error);
                 };
                 if !matching(&mut file, asset)? {
@@ -334,7 +353,8 @@ impl Acquisition {
             .cache_root
             .as_deref()
             .filter(|_| needs_originals)
-            .map(|hub| Source::cache(hub, bundle));
+            .map(|hub| Source::cache(hub, bundle))
+            .transpose()?;
         let mut publish = false;
         for (index, asset) in catalog.assets.iter().enumerate() {
             progress::check()?;
@@ -757,6 +777,146 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn plan_distinguishes_reusable_cache_bytes_from_missing_and_staged_assets() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("store");
+        let hub = base.join("hub");
+        let mut request = example(&hub);
+        let mut second = request.catalog.assets[0].clone();
+        second.path = "nested/second".into();
+        second.sha256 = safetensors::finish_hash(Sha256::new_with_prefix(b"second"));
+        second.blob = second.sha256.as_str().into();
+        request.catalog.assets.push(second);
+
+        let empty = request.plan(&root).unwrap();
+        assert_eq!((empty.cache_bytes, empty.original_bytes_needed), (0, 12));
+        let repo = hub.join(FLUX.cache_repository);
+        let blobs = repo.join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        fs::write(blobs.join(&request.catalog.assets[0].blob), b"abcdef").unwrap();
+        let partial = request.plan(&root).unwrap();
+        assert_eq!((partial.cache_bytes, partial.original_bytes_needed), (6, 6));
+        assert_eq!(partial.files[0].cache_bytes, partial.files[0].size_bytes);
+        assert_eq!(partial.files[1].cache_bytes, 0);
+        assert_eq!(partial.staged_bytes, 0);
+        assert!(!repo.join("snapshots").exists());
+
+        let snapshot = repo.join("snapshots").join(FLUX.revision);
+        fs::create_dir_all(snapshot.join("nested")).unwrap();
+        fs::write(snapshot.join("nested/example"), b"abcdef").unwrap();
+        let incomplete = request.plan(&root).unwrap();
+        assert_eq!(incomplete.files, partial.files);
+        assert_eq!(incomplete.transfer_bytes, 6);
+        assert!(!repo.join("refs").exists());
+    }
+
+    #[test]
+    fn unlocked_cache_sweep_cannot_discard_resumable_engine_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("store");
+        let hub = base.join("hub");
+        let request = example(&hub);
+        let asset = &request.catalog.assets[0];
+        let curl = base.join("curl-stub");
+        stub(&curl, "printf abcdef");
+        let err = request
+            .acquire_with(&root, Some(&curl), |at| {
+                assert_eq!(at, Boundary::Verified);
+                Err(Failure::new(
+                    ErrorCode::Cancelled,
+                    "stop before publication",
+                ))
+            })
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Cancelled);
+        let repo = hub.join(FLUX.cache_repository);
+        let blobs = repo.join("blobs");
+        let stray = blobs.join(format!("{}.other.incomplete", asset.blob));
+        fs::write(&stray, b"interrupted").unwrap();
+        sweep_unlocked(&hub);
+        assert!(!stray.exists());
+        let plan = request.acquire(&root, true).unwrap();
+        assert_eq!((plan.staged_bytes, plan.transfer_bytes), (6, 0));
+        assert_eq!(fs::read(blobs.join(&asset.blob)).unwrap(), b"abcdef");
+        assert!(!repo.join("refs").exists());
+    }
+
+    fn sweep_unlocked(hub: &Path) {
+        for entry in fs::read_dir(hub).unwrap() {
+            let repo = entry.unwrap();
+            if !repo.file_name().to_string_lossy().starts_with("models--") {
+                continue;
+            }
+            for entry in fs::read_dir(repo.path().join("blobs")).unwrap() {
+                let file = entry.unwrap();
+                let name = file.file_name();
+                let name = name.to_str().unwrap();
+                if let Some((blob, _)) = name
+                    .strip_suffix(".incomplete")
+                    .and_then(|s| s.split_once('.'))
+                {
+                    let lock = hub
+                        .join(".locks")
+                        .join(repo.file_name())
+                        .join(format!("{blob}.lock"));
+                    let lock = File::options()
+                        .create(true)
+                        .truncate(false)
+                        .write(true)
+                        .open(lock)
+                        .unwrap();
+                    if lock.try_lock().is_ok() {
+                        fs::remove_file(file.path()).unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_our_abandoned_copy_is_reclaimed_under_the_blob_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let root = base.join("store");
+        let hub = base.join("hub");
+        let request = example(&hub);
+        let asset = &request.catalog.assets[0];
+        let blobs = hub.join(FLUX.cache_repository).join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        let own = blobs.join(format!("{}.resutenginev1.incomplete", asset.blob));
+        let other = blobs.join(format!("{}.other.incomplete", asset.blob));
+        let unrelated = blobs.join("different.resutenginev1.incomplete");
+        for file in [&own, &other, &unrelated] {
+            fs::write(file, b"partial").unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let curl = base.join("curl-stub");
+        stub(&curl, "printf abcdef");
+        let locks = hub.join(".locks").join(FLUX.cache_repository);
+        fs::create_dir_all(&locks).unwrap();
+        let held = File::create(locks.join(format!("{}.lock", asset.blob))).unwrap();
+        held.lock().unwrap();
+        thread::scope(|s| {
+            let retry = s.spawn(|| {
+                request
+                    .acquire_with(&root, Some(&curl), |_| Ok(()))
+                    .unwrap()
+            });
+            thread::sleep(Duration::from_millis(100));
+            assert!(own.exists());
+            drop(held);
+            retry.join().unwrap();
+        });
+        assert!(!own.exists());
+        for file in [&other, &unrelated] {
+            assert_eq!(fs::read(file).unwrap(), b"partial");
+        }
+        assert_eq!(fs::read(blobs.join(&asset.blob)).unwrap(), b"abcdef");
+    }
+
+    #[test]
     fn publication_is_no_replace_and_resumes_at_every_boundary() {
         for stop in [Boundary::Verified, Boundary::Blob, Boundary::Link] {
             let temp = tempfile::tempdir().unwrap();
@@ -946,6 +1106,8 @@ pub(crate) mod tests {
             );
             assert_eq!(result.err().unwrap().code, ErrorCode::Cancelled);
         });
+        sweep_unlocked(&base.join("hub"));
+        assert_eq!(fs::read(&partial).unwrap(), b"abc");
         let plan = acquisition.plan(&root).unwrap();
         assert_eq!((plan.staged_bytes, plan.transfer_bytes), (3, 3));
         assert_eq!(plan.required_free_bytes, plan.conversion_bytes_needed + 3);

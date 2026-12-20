@@ -258,11 +258,17 @@ impl Header {
     }
 }
 
+pub(crate) enum ReadMode {
+    Mapped,
+    Buffered,
+    Shared([u8; 64]),
+}
+
 /// Only a sealed store shard or an unlinked private clone exposes a mapping.
 /// Shared descriptors are always read in bounded chunks with an identity fence.
 pub struct WeightShard {
     file: File,
-    shared: Option<[u8; 64]>,
+    mode: ReadMode,
     path: String,
     tensors: Vec<WeightRange>,
 }
@@ -284,20 +290,15 @@ impl WeightShard {
         if metadata.permissions().mode() & 0o7777 != 0o400 {
             return Ok(None);
         }
-        Self::parse(file, asset, true, None).map(Some)
+        Self::parse(file, asset, true, ReadMode::Mapped).map(Some)
     }
 
-    pub(crate) fn original(file: File, asset: &Asset, shared: Option<[u8; 64]>) -> Result<Self> {
+    pub(crate) fn original(file: File, asset: &Asset, mode: ReadMode) -> Result<Self> {
         require_size(&file, &asset.path, asset.bytes)?;
-        Self::parse(file, asset, false, shared)
+        Self::parse(file, asset, false, mode)
     }
 
-    fn parse(
-        mut file: File,
-        asset: &Asset,
-        converted: bool,
-        shared: Option<[u8; 64]>,
-    ) -> Result<Self> {
+    fn parse(mut file: File, asset: &Asset, converted: bool, mode: ReadMode) -> Result<Self> {
         let size = file
             .metadata()
             .map_err(|e| asset_error(&asset.path, e))?
@@ -310,7 +311,7 @@ impl WeightShard {
             .filter(|t| t.active)
             .map(|tensor| {
                 let start = payload + tensor.header.data_offsets[0];
-                if shared.is_none()
+                if matches!(mode, ReadMode::Mapped)
                     && (tensor.header.dtype != StoredDType::Bf16 || !start.is_multiple_of(2))
                 {
                     return Err(Failure::integrity(&asset.path, "invalid mapped BF16 range"));
@@ -336,13 +337,13 @@ impl WeightShard {
         Ok(Self {
             file,
             tensors,
-            shared,
+            mode,
             path: asset.path.clone(),
         })
     }
 
     pub fn mapped_file(&self) -> Option<&File> {
-        self.shared.is_none().then_some(&self.file)
+        matches!(self.mode, ReadMode::Mapped).then_some(&self.file)
     }
 
     pub fn tensors(&self) -> &[WeightRange] {
@@ -368,7 +369,7 @@ impl WeightShard {
             });
             at += n as u64;
         }
-        if let Some(identity) = &self.shared {
+        if let ReadMode::Shared(identity) = &self.mode {
             crate::hub::check_identity(&self.file, &self.path, identity)?;
         }
         Ok(())
@@ -750,7 +751,7 @@ pub(crate) fn compare_to_conversion(
     let weights = verified
         .weights(&Directory::absolute(root, true).unwrap().unwrap(), catalog)
         .unwrap();
-    let source = Source::cache(hub, catalog.bundle);
+    let source = Source::cache(hub, catalog.bundle).unwrap();
     let mut count = 0;
     for asset in catalog.assets.iter().filter(|a| a.has_active_tensors()) {
         let shard = weights

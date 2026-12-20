@@ -1955,6 +1955,17 @@ fn live_inventory_uses_the_starters_cache_until_restart() {
         .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
         .join(REVISION);
     fs::create_dir_all(&snapshot).unwrap();
+    assert_eq!(state(), "error");
+    let inspect = ["model", "inspect", MODEL, "--revision", REVISION, "--json"];
+    let missing = f.cli(&inspect).output().unwrap();
+    assert!(!missing.status.success());
+    let missing: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing["code"], "integrity_failed");
+    assert_eq!(missing["context"]["field"], "model_index.json");
+    assert_eq!(
+        missing["message"],
+        "model_index.json: required file is missing"
+    );
     fs::write(snapshot.join("model_index.json"), b"truncated").unwrap();
     assert_eq!(state(), "error");
     for extra in [None, Some("--rehash")] {
@@ -1968,5 +1979,27 @@ fn live_inventory_uses_the_starters_cache_until_restart() {
     }
     fs::remove_dir_all(snapshot).unwrap();
     assert_eq!(state(), "absent");
+    f.stop();
+}
+
+#[test]
+fn failing_cache_entry_does_not_break_list_or_capabilities() {
+    let f = Fixture::new(false);
+    let dir = f
+        .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
+        .join(REVISION);
+    fs::create_dir_all(&dir).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(f.path("bad")).unwrap();
+    fs::rename(f.path("bad"), dir.join("model_index.json")).unwrap();
+    let check = |document: &Value| {
+        assert_eq!(pinned(document, MODEL, REVISION)["state"], "error");
+        assert_eq!(pinned(document, Z_MODEL, Z_REVISION)["state"], "absent");
+        assert_eq!(document["models"].as_array().unwrap().len(), 3);
+    };
+    let list = || f.json(&["model", "list", "--json"], 0, "ipc-response");
+    check(&list()["reply"]);
+    f.start();
+    check(&list()["reply"]);
+    check(&f.json(&["capabilities", "--json"], 0, "capabilities"));
     f.stop();
 }

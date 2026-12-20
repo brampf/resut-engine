@@ -1267,7 +1267,7 @@ impl ReadLease {
                     .as_deref()
                     .ok_or_else(|| originals_missing(bundle))?,
                 bundle,
-            )
+            )?
             .read(asset)?
         };
         safetensors::require_size(&input, &asset.path, asset.bytes)?;

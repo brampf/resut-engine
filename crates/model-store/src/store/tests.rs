@@ -1293,8 +1293,7 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
         rehash: false,
     };
     let verified = crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start()).unwrap();
-    let root = Directory::absolute(&f.root, true).unwrap().unwrap();
-    let weights = verified.weights(&root, &f.catalog).unwrap();
+    let weights = verified.weights_with(&f.catalog, |_| Ok(None)).unwrap();
     let held = weights.shards(ComponentRole::Transformer).next().unwrap();
     assert!(held.mapped_file().is_none());
     let path = f.snapshot().join(SHARD);
@@ -1306,4 +1305,123 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
     );
     fs::write(path, b"").unwrap();
     assert!(held.read_tensor(0, |_| panic!("truncated tensor")).is_err());
+}
+
+#[test]
+fn flux3_buffered_decoder_survives_chmod_and_deletion_after_isolation() {
+    let payload = [0x01, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x80];
+    let bytes = wire_payload(
+        r#"{"keep":{"dtype":"F32","shape":[2],"data_offsets":[0,8]}}"#,
+        &payload,
+    );
+    let mut f = Fixture::with_shard(&FLUX3, bytes, DType::F32, &[("keep", 2, true)]);
+    f.catalog.assets[0].role = ComponentRole::Vae;
+    fs::create_dir_all(f.snapshot().parent().unwrap()).unwrap();
+    fs::rename(&f.source, f.snapshot()).unwrap();
+    let cache = Cache {
+        root: &f.root,
+        store: &f.root,
+        hub: Some(&f.hub()),
+        rehash: false,
+    };
+    let root = Directory::absolute(&f.root, true).unwrap().unwrap();
+    let path = f.snapshot().join(SHARD);
+    let can_clone = root
+        .anonymous_clone(&File::open(&path).unwrap())
+        .unwrap()
+        .is_some();
+    #[cfg(target_os = "macos")]
+    assert!(can_clone, "exercise the APFS path on the reference volume");
+    let verify = || crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start()).unwrap();
+    let weights = verify().weights(&root, &f.catalog).unwrap();
+    let fallback = verify().weights_with(&f.catalog, |_| Ok(None)).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    fs::remove_file(&path).unwrap();
+    for (source, isolated) in [(&weights, can_clone), (&fallback, false)] {
+        let decoder = source.shards(ComponentRole::Vae).next().unwrap();
+        assert!(decoder.mapped_file().is_none());
+        let mut bytes = vec![];
+        let result = decoder.read_tensor(0, |chunk| bytes.extend_from_slice(chunk));
+        if isolated {
+            result.unwrap();
+            assert_eq!(bytes, payload);
+        } else {
+            assert_eq!(result.unwrap_err().code, ErrorCode::IntegrityFailed);
+        }
+    }
+}
+
+#[test]
+fn cache_io_failure_is_local_to_one_inventory_row() {
+    // Opening a socket as a regular file fails with an OS error outside
+    // integrity, path and permission failures, even under a privileged test.
+    let f = Fixture::new();
+    let hub = f.hub();
+    let bad = hub
+        .join(Z_IMAGE.cache_repository)
+        .join("snapshots")
+        .join(Z_IMAGE.revision);
+    fs::create_dir_all(bad.join("transformer")).unwrap();
+    let socket = f.root.with_file_name("io");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::rename(socket, bad.join(SHARD)).unwrap();
+    fs::create_dir_all(f.snapshot().parent().unwrap()).unwrap();
+    fs::rename(&f.source, f.snapshot()).unwrap();
+    let cache = Cache {
+        root: &f.root,
+        store: &f.root,
+        hub: Some(&hub),
+        rehash: false,
+    };
+    let catalogs = [
+        Catalog {
+            bundle: &Z_IMAGE,
+            assets: f.catalog.assets.clone(),
+        },
+        f.catalog,
+    ];
+    let inspect = Command::ModelInspect {
+        model: ModelId::new(Z_IMAGE.model.into()).unwrap(),
+        revision: GitHash::new(Z_IMAGE.revision.into()).unwrap(),
+    };
+    let err = execute(&f.root, &catalogs, inspect, Some(&cache)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::ExecutionFailed);
+    assert_eq!(err.field.as_deref(), Some(SHARD));
+    let list = Command::ModelList {
+        page: Page {
+            cursor: None,
+            limit: Positive::new(2).unwrap(),
+        },
+    };
+    let Reply::Models { models, .. } = execute(&f.root, &catalogs, list, Some(&cache))
+        .unwrap()
+        .reply
+    else {
+        panic!()
+    };
+    assert_eq!(models[0].state, ModelState::Error);
+    assert_eq!(models[1].state, ModelState::Available);
+}
+
+#[test]
+fn stray_incomplete_files_do_not_count_toward_snapshot_or_staging() {
+    let f = Fixture::new();
+    let repo = f.hub().join(FLUX.cache_repository);
+    let blobs = repo.join("blobs");
+    let name = &f.catalog.assets[0].blob;
+    fs::create_dir_all(&blobs).unwrap();
+    fs::create_dir_all(f.snapshot().join("transformer")).unwrap();
+    fs::rename(f.source.join(SHARD), blobs.join(name)).unwrap();
+    symlink(format!("../../../blobs/{name}"), f.snapshot().join(SHARD)).unwrap();
+    let expected = f.discover(false).unwrap();
+    assert_eq!(expected.state, ModelState::Available);
+    assert_eq!(expected.partial_bytes.unwrap().get(), 0);
+    for token in ["other", "resutenginev1"] {
+        let path = blobs.join(format!("{name}.{token}.incomplete"));
+        fs::write(&path, b"incomplete").unwrap();
+        assert_eq!(f.discover(false).unwrap(), expected);
+        assert_eq!(f.discover(true).unwrap(), expected);
+        assert_eq!(fs::read(path).unwrap(), b"incomplete");
+    }
+    assert!(!repo.join("refs").exists());
 }

@@ -119,6 +119,21 @@ impl Directory {
         }
     }
 
+    // The per-blob Hub lock serializes publishers across Engine stores.
+    // Use a single reserved token so retry never needs a wildcard cleanup.
+    fn copy_name(asset: &Asset) -> String {
+        format!("{}.resutenginev1.incomplete", asset.blob)
+    }
+
+    pub fn discard_abandoned_copy(&self, asset: &Asset) -> Result<()> {
+        let name = Self::copy_name(asset);
+        match self.regular(&name, true) {
+            Ok(_) => self.unlink(&name),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Failure::io("check abandoned Engine copy", e).at(&asset.path)),
+        }
+    }
+
     pub fn publish_blob(
         &self,
         stage: &Self,
@@ -150,7 +165,7 @@ impl Directory {
         catalog: &crate::catalog::Catalog,
     ) -> Result<()> {
         // Only our exclusively created file is eligible for cleanup.
-        let temporary = format!(".resut-{}-{}-{}", std::process::id(), name, asset.blob);
+        let temporary = Self::copy_name(asset);
         let out = self.create(&temporary)?;
         let result = (|| {
             let mut input = stage.read(name)?;
@@ -600,14 +615,16 @@ impl Source {
         })
     }
 
-    pub fn cache(hub: &Path, bundle: &Bundle) -> Self {
+    pub fn cache(hub: &Path, bundle: &Bundle) -> Result<Self> {
         let open = |path: &Path| Directory::absolute(path, false).ok().flatten();
         let repo = hub.join(bundle.cache_repository);
-        Self {
-            directory: open(&repo.join("snapshots").join(bundle.revision)),
+        // A missing snapshot is distinct from an inaccessible one. The
+        // optional blob directories need not exist for a flat snapshot.
+        Ok(Self {
+            directory: Directory::absolute(&repo.join("snapshots").join(bundle.revision), false)?,
             blobs: open(&repo.join("blobs")),
             xet_blobs: open(&hub.join("blobs")),
-        }
+        })
     }
 
     pub fn read(&self, asset: &Asset) -> Result<File> {
