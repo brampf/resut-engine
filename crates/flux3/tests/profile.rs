@@ -22,8 +22,26 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
     assert_eq!(cap.guidance, None);
     assert_eq!(cap.precision, [DType::Bf16]);
     assert_eq!(cap.profiles, [Profile::Reference]);
-    assert_eq!(cap.max_image_area.unwrap().get(), 1024 * 1024);
-    for &(w, h) in PROFILE.sizes {
+    assert_eq!(cap.max_image_area.unwrap().get(), 1_572_864);
+    assert_eq!(cap.width, cap.height);
+    assert_eq!(
+        (
+            cap.width.min.get(),
+            cap.width.max.get(),
+            cap.width.multiple_of.get()
+        ),
+        (256, 1536, 16)
+    );
+    for (w, h) in [
+        (256, 256),
+        (256, 320),
+        (1024, 1008),
+        (1280, 720),
+        (1344, 768),
+        (1536, 1024),
+        (1024, 1536),
+        (1248, 1248),
+    ] {
         let r = request(w, h, json!({}));
         let s = PROFILE.settings(&r, None).unwrap();
         assert_eq!(s.steps.get(), 16);
@@ -44,7 +62,7 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
 }
 
 #[test]
-fn invalid_options_and_unqualified_sizes_are_rejected_without_assets() {
+fn invalid_options_and_dimensions_are_rejected_without_assets() {
     for (field, params) in [
         ("guidance", json!({"guidance":0})),
         ("guidance", json!({"guidance":1})),
@@ -71,7 +89,17 @@ fn invalid_options_and_unqualified_sizes_are_rejected_without_assets() {
             }
         );
     }
-    for (w, h) in [(255, 256), (1024, 1040), (1024, 1008), (256, 320)] {
+    for (w, h) in [
+        (255, 256),
+        (256, 240),
+        (1280, 721),
+        (1000, 512),
+        (1552, 256),
+        (256, 1552),
+        (1536, 1040),
+        (1040, 1536),
+        (1264, 1264),
+    ] {
         assert!(PROFILE.settings(&request(w, h, json!({})), None).is_err());
     }
 }
@@ -90,12 +118,29 @@ fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
     // Includes fallback loading even if the sealed tensor views are unavailable.
     let converted = 17_192_561_420_u64;
     let transformer = 9_756_533_120_u64;
-    for &(w, h) in PROFILE.sizes {
+    for (w, h) in [(256, 256), (1024, 1024), (1536, 1024), (1024, 1536)] {
         let plan = converted
             + PROFILE.activation_bytes(w, h, DType::Bf16)
             + text_allowance(TEXT_LIMIT)
             + resut_model_mlx::service::CACHE_BYTES;
         assert!(plan >= 3 * transformer);
-        assert!(plan <= 38 << 30);
+        assert!(plan < 40 << 30);
+    }
+}
+
+#[test]
+fn every_aligned_pair_matches_the_advertised_area_limit() {
+    let cap = PROFILE.capability(ModelState::Absent, None);
+    let mut r = request(256, 256, json!({}));
+    for w in (256..=1536).step_by(16) {
+        for h in (256..=1536).step_by(16) {
+            r.width = resut_contracts::Positive::new(w).unwrap();
+            r.height = resut_contracts::Positive::new(h).unwrap();
+            assert_eq!(
+                PROFILE.settings(&r, None).is_ok(),
+                w * h <= cap.max_image_area.unwrap().get(),
+                "{w}x{h}"
+            );
+        }
     }
 }

@@ -18,18 +18,9 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     // widening (one BF16 plus two times its bytes for FP32).
     fixed_activation_bytes: 13 << 30,
     reference_bytes_per_pixel: 4 * 1024,
-    dimensions: (256, 1024, 16),
-    max_image_area: 1024 * 1024,
+    dimensions: (256, 1536, 16),
+    max_image_area: 1536 * 1024,
     prompt_limit: PromptLimit::RenderedTokens(crate::TEXT_LIMIT),
-    sizes: &[
-        (256, 256),
-        (320, 256),
-        (512, 512),
-        (768, 768),
-        (1024, 768),
-        (768, 1024),
-        (1024, 1024),
-    ],
     steps: (16, 16, 16),
     guidance: None,
     scheduler: "flux3_flow_map",
@@ -37,7 +28,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
 
 /// Reserve 512 KiB per padded slot for the joint stream. The measured
 /// growth also bounds the earlier caption and mask through TEXT_LIMIT
-/// (ADR 0029). Requalify before changing attention dispatch or length.
+/// (ADRs 0029 and 0030). Requalify for larger images or a new attention path.
 pub fn text_allowance(padded: usize) -> u64 {
     padded as u64 * (512 << 10)
 }

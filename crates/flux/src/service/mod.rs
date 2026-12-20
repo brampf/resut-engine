@@ -22,7 +22,6 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     fixed_activation_bytes: (1 << 30) + (5 << 20),
     steps: (1, 50, 4),
     guidance: Some(1.0),
-    sizes: &[],
     scheduler: "flux2_euler",
 };
 

@@ -374,9 +374,18 @@ each fit in 65,536 bytes including their respective overhead. A scene
 can fit the limit and still lose details in the image.
 
 The low 32 bits of the seed determine the noise. Use 16 steps and omit
-guidance. The measured sizes are **256×256, 320×256, 512×512, 768×768,
-1024×768, 768×1024 and 1024×1024**. Revision 1 discovery reports bounding
-ranges and area. Requests for other pairs are refused before loading weights.
+guidance. Width and height can each be **256 to 1536 in multiples of
+16**, with **at most 1,572,864 pixels** altogether. For example,
+1536×1024 and 1024×1536 fit. The largest aligned square is 1248×1248.
+Read both side limits and `max_image_area` from `resut capabilities --json`.
+The reported `admissible_max_square` also accounts for the running
+daemon's budget at the full prompt limit. Submission uses your actual
+padded prompt length.
+
+In the [N5 size sweep](docs/validation/N5-flux3-sizes.md), single cold
+requests at 1280×720, 1344×768 and 1536×1024 took **128, 147 and 234
+seconds** respectively on the same Mac. These used short scene descriptions
+of 160 or 240 padded slots. The larger sizes remain unqualified.
 
 ## Compatibility
 

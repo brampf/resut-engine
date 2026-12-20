@@ -27,16 +27,10 @@ pub struct ReferenceProfile {
     pub reference_bytes_per_pixel: u64,
     pub steps: (u64, u64, u64),
     pub guidance: Option<f64>,
-    /// Empty for profiles qualified across their full dimension range.
-    pub sizes: &'static [(u64, u64)],
     pub scheduler: &'static str,
 }
 
 impl ReferenceProfile {
-    pub fn supports_size(&self, width: u64, height: u64) -> bool {
-        self.sizes.is_empty() || self.sizes.contains(&(width, height))
-    }
-
     pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
         // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
         let per_pixel = if precision == DType::Bf16 {
@@ -189,19 +183,6 @@ impl ReferenceProfile {
                     "width times height must not exceed {} pixels",
                     self.max_image_area
                 ),
-            ));
-        }
-        if !self.supports_size(request.width.get(), request.height.get()) {
-            let sizes = self
-                .sizes
-                .iter()
-                .map(|(w, h)| format!("{w}x{h}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(invalid(
-                "/width",
-                ErrorCode::UnsupportedCapability,
-                &format!("Supported image sizes are {sizes}."),
             ));
         }
         let (min, max, default) = self.steps;

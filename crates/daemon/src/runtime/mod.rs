@@ -428,19 +428,17 @@ impl Runtime {
                     .rev()
                     .map(|units| units * multiple)
                     .find(|&side| {
-                        model.profile().supports_size(side, side)
-                            && self
-                                .plan(
-                                    &state,
-                                    model,
-                                    index,
-                                    model
-                                        .profile()
-                                        .activation_bytes(side, side, variant.precision)
-                                        + model.max_prompt_bytes(),
-                                    false,
-                                )
-                                .is_ok()
+                        self.plan(
+                            &state,
+                            model,
+                            index,
+                            model
+                                .profile()
+                                .activation_bytes(side, side, variant.precision)
+                                + model.max_prompt_bytes(),
+                            false,
+                        )
+                        .is_ok()
                     })
                     .unwrap_or_default();
                 variant.admissible_max_square = Some(count(largest));

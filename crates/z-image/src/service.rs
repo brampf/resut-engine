@@ -21,7 +21,6 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     fixed_activation_bytes: 2 << 30,
     steps: (2, 50, 9),
     guidance: Some(0.0),
-    sizes: &[],
     scheduler: "z_image_euler",
 };
 
