@@ -231,12 +231,21 @@ pub(crate) fn execute_with_packer(
             model_reply(model, Some(manifest))
         }
         Command::ModelImport { directory, .. } => {
-            let source = Source::open(Path::new(directory.as_str()), bundle)?;
-            let inputs = catalog
-                .assets
-                .iter()
-                .map(|asset| source.read(asset))
-                .collect::<Result<Vec<_>>>()?;
+            let inputs = Source::open(Path::new(directory.as_str()), bundle)
+                .and_then(|source| {
+                    catalog
+                        .assets
+                        .iter()
+                        .map(|asset| source.read(asset))
+                        .collect()
+                })
+                .map_err(|mut error| {
+                    if bundle.pipeline == crate::QWEN_IMAGE.pipeline {
+                        error.message.push_str(". ");
+                        error.message.push_str(&bundle.import_help());
+                    }
+                    error
+                })?;
             let pipeline = pipeline.as_ref().expect("import initializes the store");
             import_inputs(
                 pipeline,
@@ -279,7 +288,7 @@ pub(crate) fn execute_with_packer(
                     catalog
                         .assets
                         .iter()
-                        .map(|asset| original.read(&asset.path))
+                        .map(|asset| original.read(asset.original_path()))
                         .collect::<Result<Vec<_>>>()?
                 } else {
                     crate::hub::Snapshot::verified(
@@ -654,7 +663,7 @@ fn retain_runtime(entry: &Directory, catalog: &Catalog, deadline: Deadline) -> R
     let original = original_dir(entry)?;
     publish(entry, PENDING_CONVERSION, "runtime", deadline, |stage| {
         for asset in catalog.runtime_assets() {
-            let mut input = original.read(&asset.path)?;
+            let mut input = original.read(asset.original_path())?;
             let (parent, name) = stage.asset_parent(&asset.path)?;
             stage_original(
                 &parent,
@@ -702,7 +711,7 @@ fn import_inputs(
 
     let fill = |original: &Directory| {
         for (asset, mut input) in catalog.assets.iter().zip(inputs) {
-            let (parent, name) = original.asset_parent(&asset.path)?;
+            let (parent, name) = original.asset_parent(asset.original_path())?;
             stage_original(
                 &parent,
                 name,
@@ -864,7 +873,7 @@ pub(crate) fn verify_originals(
     validate_original_manifest(entry, expected)?;
     if let Some(original) = entry.private_child("original")? {
         for asset in &catalog.assets {
-            let mut input = original.read(&asset.path)?;
+            let mut input = original.read(asset.original_path())?;
             safetensors::require_size(&input, &asset.path, asset.bytes)?;
             if verify_bytes {
                 progress::begin(Phase::Rehash, &asset.path, asset.bytes);

@@ -18,7 +18,7 @@ use crate::{
 };
 
 const HEADER_LIMIT: u64 = 1024 * 1024;
-const BUFFER_BYTES: usize = 1024 * 1024;
+pub(crate) const BUFFER_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 enum StoredDType {

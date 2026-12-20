@@ -1425,3 +1425,108 @@ fn stray_incomplete_files_do_not_count_toward_snapshot_or_staging() {
     }
     assert!(!repo.join("refs").exists());
 }
+
+#[test]
+fn qwen_snapshot_and_explicit_import_keep_the_same_runtime_inputs() {
+    use crate::{QWEN_IMAGE, hub::Snapshot};
+
+    let mut f = Fixture::with_shard(
+        &QWEN_IMAGE,
+        wire(&format!("{HEADER} ")),
+        DType::Bf16,
+        &[("drop", 1, false), ("keep", 2, true)],
+    );
+    let decoder = wire_payload(
+        r#"{"keep":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#,
+        &1.234567_f32.to_le_bytes(),
+    );
+    let config = "vae/config.json";
+    let attributes = ".gitattributes";
+    for (path, role, data) in [
+        (
+            attributes,
+            ComponentRole::PipelineConfig,
+            b"metadata".as_slice(),
+        ),
+        (QWEN_IMAGE.tokenizer, ComponentRole::Tokenizer, b"tokens"),
+        (config, ComponentRole::Vae, b"{}"),
+        (
+            "vae/test.safetensors",
+            ComponentRole::Vae,
+            decoder.as_slice(),
+        ),
+    ] {
+        let file = f.source.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+        let mut tensors = BTreeMap::new();
+        if path.ends_with(".safetensors") {
+            let mut spec = f.catalog.assets[0].tensors["keep"].clone();
+            spec.tensor.dtype = DType::F32;
+            spec.tensor.shape = vec![Count::new(1).unwrap()];
+            tensors.insert("keep".into(), spec);
+        }
+        f.catalog.assets.push(Asset {
+            path: path.into(),
+            role,
+            bytes: data.len() as u64,
+            blob: hash(data).as_str().into(),
+            sha256: hash(data),
+            xet: None,
+            tensors,
+        });
+    }
+
+    // Exercise both a flat import and the same files at the exact cache pin.
+    f.import().unwrap();
+    assert_eq!(
+        fs::read(f.entry().join("original/gitattributes")).unwrap(),
+        b"metadata"
+    );
+    fs::create_dir_all(f.snapshot().parent().unwrap()).unwrap();
+    fs::rename(&f.source, f.snapshot()).unwrap();
+    f.source = f.snapshot();
+    let cache = Cache {
+        root: &f.root,
+        store: &f.root,
+        hub: Some(&f.hub()),
+        rehash: true,
+    };
+    let verify = || Snapshot::verified(&cache, &f.catalog, Deadline::start()).unwrap();
+    let snapshot = verify();
+    fs::write(f.source.join(config), b"[]").unwrap();
+    assert!(snapshot.weights_with(&f.catalog, |_| Ok(None)).is_err());
+    fs::write(f.source.join(config), b"{}").unwrap();
+    let weights = verify().weights_with(&f.catalog, |_| Ok(None)).unwrap();
+    assert_eq!(weights.tokenizer, b"tokens");
+    assert_eq!(weights.configs[config], b"{}");
+    safetensors::compare_to_conversion(&f.catalog, &f.hub(), &f.root);
+    fs::remove_file(f.source.join(attributes)).unwrap();
+    assert!(Snapshot::verified(&cache, &f.catalog, Deadline::start()).is_err());
+    let error = f.import().unwrap_err();
+    assert_eq!(error.field.as_deref(), Some(attributes));
+    assert!(error.message.contains(&QWEN_IMAGE.import_help()));
+    fs::write(f.source.join(attributes), b"metadata").unwrap();
+    f.import().unwrap();
+    f.command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    execute_with_packer(
+        &f.root,
+        std::slice::from_ref(&f.catalog),
+        Command::ModelRemove {
+            model: ModelId::new(QWEN_IMAGE.model.into()).unwrap(),
+            revision: GitHash::new(QWEN_IMAGE.revision.into()).unwrap(),
+        },
+        None,
+        None,
+        Removal::Originals,
+    )
+    .unwrap();
+    let (_, tokenizer) = runtime_paths(&f.root, &QWEN_IMAGE, None).unwrap();
+    assert_eq!(fs::read(tokenizer).unwrap(), b"tokens");
+    assert_eq!(
+        fs::read(f.entry().join("runtime").join(config)).unwrap(),
+        b"{}"
+    );
+    f.list().unwrap();
+}
