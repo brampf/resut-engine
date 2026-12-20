@@ -1270,3 +1270,11 @@ descriptions. Measure longer prompts and raise it.
 
 **Open for a decision.** FP32 arithmetic with accelerated products also passed all 260 comparisons, at 3.69 instead
 of 8.21 s per step and at most 0.33 of a limit. Its images have not been compared visually.
+
+## Independent review of the prompt limit
+
+Claude reviewed `20369d8` and `6d01a59` on 2026-12-20 and accepts the 8,192-token limit. Measurements and
+regression results are Codex's runs on the reference Mac. The bakery pair was compared at full size: the flamingo appears only
+with the last sentence. It sits on the counter instead of standing. At 8,192 tokens the balloon is
+visible but smaller than asked, and other details are missing. Long prompts take effect, without a promise that
+every detail is followed.
