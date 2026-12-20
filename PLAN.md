@@ -9,6 +9,17 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**Engine 0.3.0 — review.** Local source candidate on `release/0.3.0`.
+N2 through N5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
+cover the three models, gated FLUX 3 installation and measured limits.
+The earlier 0.1.0 candidate was never published separately.
+
+**Next action** is Studio 0.3.0 integration against this Engine build
+and its revision 1 schemas. After integration, the user decides whether
+to publish the two source releases. No tag or publication is authorized.
+
+## Completed milestones
+
 **N5 FLUX 3 image sizes — done.** Candidate `1e5c078` on
 `m/n5-flux3-sizes`. All three models use the same 256–2560 side range
 in multiples of 16 with a 4,194,304-pixel cap. The
@@ -33,11 +44,11 @@ limits remain proposals.
 
 **N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
 `m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)
-passed. Registration belongs to N4.
+passed. N4 registered the model.
 
 **N2 model registry — done.** Candidate `a818632` on `m/n2-model-registry`.
 [Review and GPU regression](docs/validation/N2-model-registry.md#independent-review)
-passed, with byte-identical images for both models. Not merged to the release branch.
+passed, with byte-identical images for both original models.
 
 **N1 FLUX 3 Image Klein reference — done.** The user approved the frozen
 ceilings and the build on 2026-12-19. [Reference record](docs/validation/N1-flux3-reference.md).
@@ -72,7 +83,7 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9b is done, with deliberate physical pressure refusal recorded as
+G9b is done, with deliberate physical pressure refusal recorded as
 unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
 done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
 passed, including image generation. On 2026-12-18 the user decided that the Engine is

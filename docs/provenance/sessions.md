@@ -1960,3 +1960,17 @@ e8cebe654a17021eca6a7d804fb0d6c68c7a9402af2e419196be40c97b11429c  three.log
 32f5aa5712b2aacfc6fd45dd164f8a8993c2d77d5cb80e91bfdfd4974c5200e7  trajectory.metrics
 0a9a1be39395db4a9caa9709d5e5aeeafa8f6d6c5c8c375b258d1d3dc48548fa  isolated.metrics
 ```
+
+### Engine 0.3.0 preparation · 2026-12-20
+
+- **Session** Codex implementation and test on `release/0.3.0`, from
+  N5 review `8d5232b`. Local source preparation only.
+- **Inputs** Workspace manifests and build identity, CLI and daemon
+  entry points, 0.1.0 changelog, G10 release notes, N2–N5 validation
+  and review records, ADRs 0004 and 0026, README and PLAN. No research
+  corpus, third-party model implementation, client checkout, oracle
+  source, credentials, downloads or accidental exposure.
+- **Checks** Formatting, four workspace Clippy variants, headless
+  workspace tests and 22 schema comparisons passed. No GPU work.
+  The [release notes](../validation/0.3.0-release-notes.md) report
+  existing hardware evidence. No new model measurements were made.

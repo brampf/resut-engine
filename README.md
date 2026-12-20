@@ -4,6 +4,10 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 Use `resut` to manage models and jobs, and `resutd` to run them. Observable
 and Research builds also include the optional read-only `resut-mcp` server.
 
+[Engine 0.3.0](docs/validation/0.3.0-release-notes.md) adds FLUX 3 Image Klein
+alongside FLUX.2 Klein 4B and Z-Image-Turbo. The first example uses
+FLUX.2. [FLUX 3](#flux-3-image-klein) requires a separate download.
+
 Releases contain source and release notes, no binaries.
 Build the Engine on the Mac that will run it.
 
@@ -56,12 +60,13 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-Clone the release tag into a new directory.
+Once 0.3.0 is published, clone the release tag into a new directory.
+If you already have the 0.3.0 source checkout, skip this block.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
 cd "$HOME/resut-engine" &&
-git switch --detach v0.1.0
+git switch --detach v0.3.0
 ```
 
 From the checkout root, fetch the verified native inputs and the exact
@@ -90,6 +95,7 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 )
 ```
 
+Check that `engine_version` is `0.3.0` and `dirty` is `false`.
 Run the next block now to select the built CLI and Klein revision. Run
 it again in every new terminal before continuing the quickstart. The
 checkout, installed tools, cached inputs, built files, downloaded models,
@@ -305,7 +311,7 @@ conversion installed in the configured store.
 | --- | --- | --- |
 | FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16, `optimized` / U8 or U4 |
 | Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16, `optimized` / U8 or U4 |
-| FLUX 3 Image Klein, distilled (under review) | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16 storage, FP32 arithmetic and decoder |
+| FLUX 3 Image Klein, distilled | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16 storage, FP32 arithmetic and decoder |
 
 One store can hold BF16, 8-bit and 4-bit conversions together. The
 [offline store and conversion commands](docs/validation/engine-development.md#offline-model-store)
@@ -345,8 +351,8 @@ at 1,003 rendered tokens and 544.5 seconds at 8,192. These are single
 
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
-Obtain approval at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein)
-and supply the complete authorized snapshot locally. Allow 36 GiB for a
+Accept the terms and obtain access at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein),
+then download the complete pinned snapshot yourself. Allow 36 GiB for a
 full copy and conversion. Stop the daemon before modifying the store.
 Set `snapshot` to the absolute path of the directory containing the pinned files.
 
@@ -395,12 +401,15 @@ These single-image observations used 160 or 240 padded slots. At
 
 ## Compatibility
 
-Engine 0.1.x uses CLI, IPC and discovery revision 1. The schema set also describes external evidence
+Engine 0.3.0 uses CLI, IPC and discovery revision 1. The schema set also describes external evidence
 revisions 1 and 2. `resut-mcp` provides the optional revision 1 read-only
 tool contract via stdio using explicitly authorized roots. Inspect
 `resut --version --json` and `resut capabilities --json` for the running
-build and its admitted model profiles. Before 1.0, a breaking public change
-bumps the minor version and documents migration.
+build and its admitted model profiles. Clients using earlier development
+builds should refresh their [revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
+for long prompts and use the CLI and daemon from the same build.
+Before 1.0, a breaking public change bumps the minor version and
+documents migration.
 [Public schemas](schemas/README.md) · [Compatibility policy](docs/adr/0004-compatibility.md).
 
 ## Security boundaries
@@ -440,7 +449,7 @@ down towards the right edge in landscape or the bottom in portrait. The
 original Diffusers implementation shows the same defects. Prefer Klein at QHD, or use Z-Image at 1920×1088, where
 the review did not show this. [Image review](docs/validation/P4-qhd.md#independent-review) · [Reference comparison](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
 
-Earlier 2048² runs used explicit larger budgets. P4 did not retest
+Earlier FLUX.2 and Z-Image 2048² runs used explicit larger budgets. P4 did not retest
 2048² or qualify other new shapes, hardware or packed modes.
 Packed-profile results apply to the measured workloads. The
 [claims and support matrix](docs/validation/G10-support.md) lists

@@ -1,30 +1,47 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.3.0 (unreleased)
 
-First source release. Build it from a Git clone of the tag; there are no binaries.
+### FLUX 3 Image Klein
 
-### Generation
+- Generate images with a third model in the same CLI and daemon.
+  Accept the publisher's terms and download the gated snapshot yourself.
+  [Import and convert it locally](README.md#flux-3-image-klein) or install
+  from an authorized local cache with `model download --offline`.
+  Removing originals preserves the tokenizer, runtime configuration
+  and license files needed with the conversion.
+- Use the `reference` profile with 16 fixed steps and no guidance.
+  Text and transformer weights are stored in BF16. The Engine computes
+  in FP32 and uses an FP32 decoder. Only the low 32 seed bits affect
+  the image. FLUX 3 has no 8-bit or 4-bit profile.
+- Describe the full scene in up to 8,192 rendered tokens, including
+  chat delimiters. Longer prompts are refused before weights load.
+  Short prompts give weaker results and even long scenes can lose details.
+- Choose sides from 256 to 2560 in multiples of 16, up to 4,194,304
+  pixels. Both QHD orientations and 2048² fit the reference Mac's
+  default 48 GiB budget. Admission accounts for area and padded prompt
+  length. See [times and memory](docs/validation/N5-flux3-sizes.md).
 
-- FLUX 3 Image Klein is available for review with local import and
-  FP32 inference from BF16 text and transformer weights. The decoder
-  uses FP32 weights. All 260 [frozen comparisons](docs/validation/N4-flux3-inference.md)
-  passed. The 16-step profile accepts up to 8,192 rendered tokens
-  and charges the padded length. The Engine refuses longer requests
-  without truncation.
-- FLUX 3 now accepts all aligned sizes advertised by discovery, replacing
-  its seven fixed pairs. All three profiles accept sides from 256 to
-  2560 in steps of 16, up to 4,194,304 pixels. Check `max_image_area`
-  and the side ranges. FLUX 3 admission accounts for image area and
-  padded prompt length under the existing budget. [N5 evidence and limits](docs/validation/N5-flux3-sizes.md).
-- Refresh the [unpublished revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
-  and use matching CLI and daemon builds. Discovery adds the optional
-  `max_prompt_tokens` field. The request type and snapshots allow
-  longer prompts within the existing byte limits. FLUX.2 and Z-Image
-  retain the 16,384-scalar bound.
+### Models and clients
+
+- Offline and live model listings use the same catalog and page order.
+  Switch between all three models in one daemon. Unsupported precision
+  requests fail before acquisition or queueing.
+- Use a matching CLI and daemon. Refresh [revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
+  for the optional `max_prompt_tokens` field and longer requests and
+  snapshots. Frame byte limits still apply. FLUX.2 and Z-Image keep
+  their limit of 16,384 Unicode scalars.
 - The Engine selects full-precision MLX products at startup. FLUX.2
   and Z-Image retained byte-identical PNGs in the BF16, 8-bit and
   4-bit compatibility checks.
+
+## 0.1.0
+
+This development version was never published separately. Its features
+are included in 0.3.0.
+
+### Generation
+
 - FLUX.2 and Z-Image generated QHD in BF16 in landscape and portrait on the reference
   Mac at the default budget. The decoder releases large temporaries earlier.
   [P4 results and timing caveat](docs/validation/P4-qhd.md).
