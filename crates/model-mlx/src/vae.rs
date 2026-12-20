@@ -87,8 +87,17 @@ fn spatial_attention(w: &Weights, x: &Array) -> Result<Array> {
     Ok(x.add(w.affine(&a, &format!("{name}.to_out.0"))?.reshape(shape)?)?)
 }
 
-/// Decode BF16 NCHW latents with the shared spatial decoder.
+/// Decode BF16 or FP32 NCHW latents with the shared spatial decoder.
 pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Result<Array> {
+    decode_with_checkpoints(w, latent, input_projection, || Ok(()))
+}
+
+pub fn decode_with_checkpoints(
+    w: &Weights,
+    latent: &Array,
+    input_projection: Option<&str>,
+    mut checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Array> {
     let x = latent.transpose_axes(&[0, 2, 3, 1])?;
     let x = match input_projection {
         Some(name) => conv(w, &x, name, 0)?,
@@ -99,6 +108,7 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
     let x = spatial_attention(w, &x)?;
     let mut x = residual(w, &x, "decoder.mid_block.resnets.1", None)?;
     x.eval()?;
+    checkpoint()?;
 
     for stage in 0..4 {
         for block in 0..3 {
@@ -109,9 +119,14 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
                 (stage == 3).then_some(block),
             )?;
             x.eval()?;
+            checkpoint()?;
         }
         if stage < 3 {
-            x = repeat_axis::<half::bf16>(repeat_axis::<half::bf16>(x, 2, 1)?, 2, 2)?;
+            x = if x.dtype() == Dtype::Float32 {
+                repeat_axis::<f32>(repeat_axis::<f32>(x, 2, 1)?, 2, 2)?
+            } else {
+                repeat_axis::<half::bf16>(repeat_axis::<half::bf16>(x, 2, 1)?, 2, 2)?
+            };
             x = conv(
                 w,
                 &x,
@@ -119,6 +134,7 @@ pub fn decode(w: &Weights, latent: &Array, input_projection: Option<&str>) -> Re
                 1,
             )?;
             x.eval()?;
+            checkpoint()?;
         }
     }
 

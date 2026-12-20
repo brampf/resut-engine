@@ -9,11 +9,13 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N4 FLUX 3 Image Klein inference — todo.** Needs the user's confirmation for GPU work.
+**N4 FLUX 3 Image Klein inference — in-progress.** GPU work authorized.
+The implementation runs. Some frozen trajectory limits failed. Complete
+candidate checks and record the isolated replays for independent review.
 
 **N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
 `m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)
-passed. FLUX 3 stays unregistered until N4.
+passed. Registration belongs to N4.
 
 **N2 model registry — done.** Candidate `a818632` on `m/n2-model-registry`.
 [Review and GPU regression](docs/validation/N2-model-registry.md#independent-review)

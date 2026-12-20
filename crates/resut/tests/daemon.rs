@@ -1747,3 +1747,145 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
     }
     fixture.stop();
 }
+
+fn third_request(fixture: &Fixture, parameters: Value, prompt: &str) -> PathBuf {
+    let path = fixture.path("third.json");
+    let mut request: Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/n4-pear.json")).unwrap();
+    request["parameters"] = parameters;
+    request["prompt"] = prompt.into();
+    fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+    path
+}
+
+fn refused(fixture: &Fixture, path: &Path, code: ErrorCode) -> Value {
+    let error = fixture.json(
+        &[
+            "generate",
+            "--request",
+            path.to_str().unwrap(),
+            "--detach",
+            "--json",
+        ],
+        i32::from(code.exit_code()),
+        "structured-error",
+    );
+    assert_eq!(error["code"], json!(code));
+    error
+}
+
+#[test]
+fn public_distilled_profile_checks_options_before_missing_installation() {
+    let f = Fixture::new(false);
+    f.start();
+    let bundle = &resut_model_store::FLUX3;
+    let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
+    let profile = pinned(&caps, bundle.model, bundle.revision);
+    assert_eq!(profile["state"], "absent");
+    assert_eq!(profile["admissible_max_square"], 0);
+    assert_eq!(profile["precision"], json!(["bf16"]));
+    assert!(profile.get("guidance").is_none());
+    assert_eq!(profile["steps"], json!({"min":16,"max":16}));
+    for (params, code, field) in [
+        (
+            json!({"guidance":0}),
+            ErrorCode::UnsupportedCapability,
+            "guidance",
+        ),
+        (json!({"steps":15}), ErrorCode::InvalidInput, "steps"),
+        (
+            json!({"precision":"u4"}),
+            ErrorCode::UnsupportedCapability,
+            "precision",
+        ),
+        (
+            json!({"scheduler":"flux2_euler"}),
+            ErrorCode::UnsupportedCapability,
+            "scheduler",
+        ),
+    ] {
+        let error = refused(&f, &third_request(&f, params, "test"), code);
+        assert_eq!(error["context"]["field"], format!("/parameters/{field}"));
+    }
+    let missing = refused(
+        &f,
+        &third_request(&f, json!({}), "test"),
+        ErrorCode::Unavailable,
+    );
+    assert!(missing["message"].as_str().unwrap().contains("--offline"));
+    assert_eq!(
+        f.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
+        json!([])
+    );
+    f.stop();
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1 and RESUT_THREE_MODEL_STORE containing all three BF16 conversions"]
+fn public_three_model_daemon_acceptance() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let mut f = Fixture::new(false);
+    f.model_store = Some(std::env::var_os("RESUT_THREE_MODEL_STORE").unwrap().into());
+    f.start();
+    let bundle = &resut_model_store::FLUX3;
+    let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
+    assert_eq!(
+        pinned(&caps, bundle.model, bundle.revision)["admissible_max_square"],
+        1024
+    );
+    let error = refused(
+        &f,
+        &third_request(&f, json!({}), &" a".repeat(8185)),
+        ErrorCode::InvalidInput,
+    );
+    assert_eq!(error["context"]["field"], "/prompt");
+    assert!(error["message"].as_str().unwrap().contains("8193"));
+    refused(
+        &f,
+        &third_request(&f, json!({"guidance":1}), "test"),
+        ErrorCode::UnsupportedCapability,
+    );
+    let list = f.json(&["model", "list", "--json"], 0, "ipc-response");
+    assert_eq!(
+        pinned(&list["reply"], bundle.model, bundle.revision)["state"],
+        "available"
+    );
+    assert_eq!(
+        f.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
+        json!([])
+    );
+    let pear = repo().join("tests/fixtures/n4-pear.json");
+    let mut first = None;
+    for path in [
+        &pear,
+        &repo().join("tests/fixtures/g5c/pear.json"),
+        &repo().join("tests/fixtures/g6c/pear-z-image.json"),
+        &pear,
+    ] {
+        let result = f.generate(path);
+        let png = valid_png(&f, &result, 256);
+        let peak = metric(&result, "mlx_peak_bytes");
+        let plan = metric(&result, "estimated_peak_bytes");
+        println!(
+            "{} peak={peak} plan={plan} retained={} unloaded={}",
+            path.file_name().unwrap().to_string_lossy(),
+            metric(&result, "retained_other_model_bytes"),
+            metric(&result, "unloaded_other_model_bytes")
+        );
+        assert!(peak > 0. && peak <= plan && plan <= (48_u64 << 30) as f64);
+        if path == &pear {
+            assert_eq!(result["outcome"]["effective_settings"]["steps"], 16);
+            if let Some(original) = first.take() {
+                assert_eq!(png, original)
+            } else {
+                first = Some(png)
+            }
+        }
+    }
+    let job = f.detach(&resized(&f, &pear, "cancel.json", 1024));
+    f.active(&job);
+    thread::sleep(Duration::from_secs(2));
+    f.json(&["job", "cancel", &job, "--json"], 0, "ipc-response");
+    assert_eq!(f.wait(&job, 6)["outcome"]["state"], "cancelled");
+    f.stop();
+}

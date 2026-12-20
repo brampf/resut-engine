@@ -17,7 +17,8 @@ pub(super) const PROFILE: ReferenceProfile = ReferenceProfile {
     fixed_activation_bytes: GIB,
     reference_bytes_per_pixel: 2048,
     steps: (1, 1, 1),
-    guidance: 0.0,
+    guidance: Some(0.0),
+    sizes: &[],
     scheduler: "test",
 };
 
@@ -122,6 +123,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
         let weights = match model {
             Flux => 10,
             ZImage => 12,
+            Model::Flux3 => 0,
             Fixture => {
                 if installed {
                     9

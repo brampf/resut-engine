@@ -16,11 +16,17 @@ pub struct ReferenceProfile {
     pub fixed_activation_bytes: u64,
     pub reference_bytes_per_pixel: u64,
     pub steps: (u64, u64, u64),
-    pub guidance: f64,
+    pub guidance: Option<f64>,
+    /// Empty for profiles qualified across their full dimension range.
+    pub sizes: &'static [(u64, u64)],
     pub scheduler: &'static str,
 }
 
 impl ReferenceProfile {
+    pub fn supports_size(&self, width: u64, height: u64) -> bool {
+        self.sizes.is_empty() || self.sizes.contains(&(width, height))
+    }
+
     pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
         // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
         let per_pixel = if precision == DType::Bf16 {
@@ -62,9 +68,9 @@ impl ReferenceProfile {
                 min: positive(self.steps.0),
                 max: positive(self.steps.1),
             },
-            guidance: Some(NumberRange {
-                min: number(self.guidance),
-                max: number(self.guidance),
+            guidance: self.guidance.map(|value| NumberRange {
+                min: number(value),
+                max: number(value),
             }),
         }
     }
@@ -86,6 +92,13 @@ impl ReferenceProfile {
                 },
             })
         };
+        if self.guidance.is_none() && request.parameters.guidance.is_some() {
+            return Err(invalid(
+                "/parameters/guidance",
+                ErrorCode::UnsupportedCapability,
+                "This model has no guidance input. Omit guidance.",
+            ));
+        }
         for (field, supported) in [
             (
                 "/model",
@@ -119,7 +132,7 @@ impl ReferenceProfile {
                 request
                     .parameters
                     .guidance
-                    .is_none_or(|value| value.get() == self.guidance),
+                    .is_none_or(|value| Some(value.get()) == self.guidance),
             ),
             (
                 "/parameters/optimizations",
@@ -155,7 +168,21 @@ impl ReferenceProfile {
                 ),
             ));
         }
+        if !self.supports_size(request.width.get(), request.height.get()) {
+            let sizes = self
+                .sizes
+                .iter()
+                .map(|(w, h)| format!("{w}x{h}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(invalid(
+                "/width",
+                ErrorCode::UnsupportedCapability,
+                &format!("Supported image sizes are {sizes}."),
+            ));
+        }
         let (min, max, default) = self.steps;
+
         let steps = request.parameters.steps.unwrap_or(positive(default));
         if !(min..=max).contains(&steps.get()) {
             return Err(invalid(
@@ -169,7 +196,7 @@ impl ReferenceProfile {
             ("denoiser", weight_precision(packed), DType::Bf16),
             ("scheduler", DType::Bf16, DType::F32),
             ("vae", self.vae_dtype, self.vae_dtype),
-            ("pixels", DType::Bf16, DType::F32),
+            ("pixels", self.vae_dtype, DType::F32),
         ]
         .into_iter()
         .map(|(component, weights, arithmetic)| ComponentPrecision {
@@ -187,7 +214,7 @@ impl ReferenceProfile {
             seed: request.seed.clone(),
             profile: request.profile,
             steps,
-            guidance: number(self.guidance),
+            guidance: number(self.guidance.unwrap_or(0.0)),
             scheduler: id(self.scheduler),
             hardware_path: id("apple_metal_mlx"),
             precision,
@@ -215,7 +242,23 @@ pub fn encode_png(
     pixels: Array,
     #[cfg(feature = "telemetry")] trace: &mut crate::telemetry::PipelineTrace<'_>,
 ) -> Result<Vec<u8>> {
+    encode_png_with_rounding(
+        settings,
+        pixels,
+        f32::round,
+        #[cfg(feature = "telemetry")]
+        trace,
+    )
+}
+
+pub fn encode_png_with_rounding(
+    settings: &EffectiveSettings,
+    pixels: Array,
+    round: fn(f32) -> f32,
+    #[cfg(feature = "telemetry")] trace: &mut crate::telemetry::PipelineTrace<'_>,
+) -> Result<Vec<u8>> {
     let pixels = pixels.contiguous()?;
+
     pixels.eval()?;
     #[cfg(feature = "telemetry")]
     {
@@ -228,10 +271,11 @@ pub fn encode_png(
         );
         trace.after_checkpoint(true);
     }
-    let png = png::encode(
+    let png = png::encode_with_rounding(
         settings.width.get() as u32,
         settings.height.get() as u32,
         pixels.try_as_slice::<f32>()?,
+        round,
     )?;
     #[cfg(feature = "telemetry")]
     trace.png();

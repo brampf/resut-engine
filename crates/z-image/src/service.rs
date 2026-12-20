@@ -18,7 +18,8 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     max_image_area: 2048 * 2048,
     fixed_activation_bytes: 2 << 30,
     steps: (2, 50, 9),
-    guidance: 0.0,
+    guidance: Some(0.0),
+    sizes: &[],
     scheduler: "z_image_euler",
 };
 

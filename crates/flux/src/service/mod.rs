@@ -19,7 +19,8 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     // Include one page per mapped text tensor for alignment prefixes.
     fixed_activation_bytes: (1 << 30) + (5 << 20),
     steps: (1, 50, 4),
-    guidance: 1.0,
+    guidance: Some(1.0),
+    sizes: &[],
     scheduler: "flux2_euler",
 };
 

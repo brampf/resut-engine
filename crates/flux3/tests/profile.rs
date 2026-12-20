@@ -1,0 +1,85 @@
+use resut_contracts::{DType, ErrorCode, GenerationRequest, ModelState, Profile};
+use resut_flux3::{
+    Geometry, TEXT_LIMIT,
+    service::{PROFILE, text_allowance},
+};
+use serde_json::json;
+
+fn request(w: u64, h: u64, parameters: serde_json::Value) -> GenerationRequest {
+    serde_json::from_value(json!({
+        "request_revision":1,"task":"text_to_image","model":PROFILE.model,"revision":PROFILE.revision,
+        "prompt":"  cup on a table\n","width":w,"height":h,"seed":"0123456789abcdef",
+        "profile":"reference","parameters":parameters
+    })).unwrap()
+}
+
+#[test]
+fn discovery_and_effective_settings_describe_the_distilled_profile() {
+    let cap = PROFILE.capability(ModelState::Absent, None);
+    assert_eq!(cap.steps.min.get(), 16);
+    assert_eq!(cap.steps.max.get(), 16);
+    assert_eq!(cap.guidance, None);
+    assert_eq!(cap.precision, [DType::Bf16]);
+    assert_eq!(cap.profiles, [Profile::Reference]);
+    assert_eq!(cap.max_image_area.unwrap().get(), 1024 * 1024);
+    for &(w, h) in PROFILE.sizes {
+        let r = request(w, h, json!({}));
+        let s = PROFILE.settings(&r, None).unwrap();
+        assert_eq!(s.steps.get(), 16);
+        assert_eq!(s.guidance.get(), 0.);
+        assert_eq!(s.scheduler.as_str(), "flux3_flow_map");
+        assert_eq!(s.seed, r.seed);
+        assert_eq!(s.precision.len(), 5);
+        for c in s.precision {
+            let expected = match c.component.as_str() {
+                "text_encoder" | "denoiser" => (DType::Bf16, DType::Bf16),
+                "vae" | "pixels" => (DType::F32, DType::F32),
+                "scheduler" => (DType::Bf16, DType::F32),
+                _ => panic!(),
+            };
+            assert_eq!((c.weights, c.arithmetic), expected);
+        }
+    }
+}
+
+#[test]
+fn invalid_options_and_unqualified_sizes_are_rejected_without_assets() {
+    for (field, params) in [
+        ("guidance", json!({"guidance":0})),
+        ("guidance", json!({"guidance":1})),
+        ("steps", json!({"steps":15})),
+        ("steps", json!({"steps":17})),
+        ("scheduler", json!({"scheduler":"flux2_euler"})),
+        ("precision", json!({"precision":"u4"})),
+        ("precision", json!({"precision":"u8"})),
+        ("precision", json!({"precision":"f16"})),
+    ] {
+        let error = PROFILE
+            .settings(&request(256, 256, params), None)
+            .unwrap_err();
+        assert_eq!(
+            error.context.field.unwrap().as_str(),
+            format!("/parameters/{field}")
+        );
+        assert_eq!(
+            error.code,
+            if field == "steps" {
+                ErrorCode::InvalidInput
+            } else {
+                ErrorCode::UnsupportedCapability
+            }
+        );
+    }
+    for (w, h) in [(255, 256), (1024, 1040), (1024, 1008), (256, 320)] {
+        assert!(PROFILE.settings(&request(w, h, json!({})), None).is_err());
+    }
+}
+
+#[test]
+fn low_seed_word_and_padded_workspace() {
+    let g = Geometry::new(256, 256).unwrap();
+    assert_eq!(g.noise(42), g.noise((1 << 32) + 42));
+    assert_ne!(g.noise(42), g.noise(43));
+    assert!(text_allowance(80) < text_allowance(160));
+    assert!(text_allowance(160) < text_allowance(TEXT_LIMIT));
+}

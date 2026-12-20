@@ -12,11 +12,43 @@ pub fn encode(
     attention_mask: &[bool],
     taps: &[usize],
 ) -> Result<Vec<Array>> {
+    let positions: Vec<_> = (0..token_ids.len() as i32).map(|p| [p]).collect();
+    encode_positioned(
+        w,
+        token_ids,
+        attention_mask,
+        taps,
+        Rotary {
+            positions: &positions,
+            base: 1_000_000.0,
+            prefix: "model",
+        },
+        || Ok(()),
+    )
+}
+
+/// The language-only VL path uses explicit positions even at padded slots.
+pub struct Rotary<'a> {
+    pub positions: &'a [[i32; 1]],
+    pub base: f32,
+    pub prefix: &'a str,
+}
+
+pub fn encode_positioned(
+    w: &Weights,
+    token_ids: &[u32],
+    attention_mask: &[bool],
+    taps: &[usize],
+    rotary: Rotary<'_>,
+    mut checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Vec<Array>> {
     let count = token_ids.len();
+
     let Some(&last_layer) = taps.last() else {
         return Err(invalid("Qwen encoding requires at least one block tap"));
     };
     if count == 0
+        || count != rotary.positions.len()
         || count != attention_mask.len()
         || last_layer >= 36
         || !taps.windows(2).all(|pair| pair[0] < pair[1])
@@ -34,15 +66,16 @@ pub fn encode(
         })
         .collect();
     let mask = Array::from_slice(&mask, &[1, 1, count, count]);
-    let positions: Vec<_> = (0..count).map(|p| [p]).collect();
-    let (cos, sin) = phases(&positions, 128, 1_000_000.0)?;
+    let (cos, sin) = phases(rotary.positions, 128, rotary.base)?;
     let cos = cos.as_dtype(mlx_rs::Dtype::Bfloat16)?;
     let sin = sin.as_dtype(mlx_rs::Dtype::Bfloat16)?;
 
-    let mut x = w.get("model.embed_tokens.weight")?.take_axis(&ids, 0)?;
+    let mut x = w
+        .get(&format!("{}.embed_tokens.weight", rotary.prefix))?
+        .take_axis(&ids, 0)?;
     let mut outputs = Vec::new();
     for layer in 0..=last_layer {
-        let name = format!("model.layers.{layer}");
+        let name = format!("{}.layers.{layer}", rotary.prefix);
         let a = w.rms(&x, &format!("{name}.input_layernorm"), 1e-6)?;
         let q = heads(&w.linear(&a, &format!("{name}.self_attn.q_proj"))?, 32)?;
         let k = heads(&w.linear(&a, &format!("{name}.self_attn.k_proj"))?, 8)?;
@@ -65,6 +98,7 @@ pub fn encode(
         let f = swiglu(&gate, &value)?;
         x = x.add(w.linear(&f, &format!("{name}.mlp.down_proj"))?)?;
         x.eval()?;
+        checkpoint()?;
         if taps.contains(&layer) {
             outputs.push(x.clone());
         }

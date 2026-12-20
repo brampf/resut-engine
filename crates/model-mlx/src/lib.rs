@@ -4,7 +4,7 @@
 pub mod ops;
 #[allow(unsafe_code)]
 mod png;
-pub use png::encode as encode_rgb8;
+pub use png::{encode as encode_rgb8, encode_with_rounding};
 pub mod affine;
 pub mod qwen3;
 pub mod service;

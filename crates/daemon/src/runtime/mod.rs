@@ -73,6 +73,7 @@ struct Config {
     models: Vec<ModelEntry>,
     weights: [Option<u64>; SLOTS],
     store: ReadLease,
+    prompt_admission: backend::PromptAdmission,
 }
 
 struct ModelEntry {
@@ -398,6 +399,7 @@ impl Runtime {
                 models,
                 weights,
                 store: lease,
+                prompt_admission: Default::default(),
             },
             changed: Condvar::new(),
             connections: AtomicUsize::new(0),
@@ -425,7 +427,21 @@ impl Runtime {
                 let largest = (min.div_ceil(multiple)..=max / multiple)
                     .rev()
                     .map(|units| units * multiple)
-                    .find(|&side| self.plan(&state, model, index, side, side, false).is_ok())
+                    .find(|&side| {
+                        model.profile().supports_size(side, side)
+                            && self
+                                .plan(
+                                    &state,
+                                    model,
+                                    index,
+                                    model
+                                        .profile()
+                                        .activation_bytes(side, side, variant.precision)
+                                        + model.max_prompt_bytes(),
+                                    false,
+                                )
+                                .is_ok()
+                    })
                     .unwrap_or_default();
                 variant.admissible_max_square = Some(count(largest));
             }
@@ -532,8 +548,7 @@ impl Runtime {
         state: &State,
         model: Model,
         index: usize,
-        width: u64,
-        height: u64,
+        activation: u64,
         protect_queue: bool,
     ) -> Api<MemoryPlan> {
         let precision = PRECISIONS[index % PRECISIONS.len()];
@@ -557,10 +572,7 @@ impl Runtime {
                 } else {
                     ErrorCode::Unavailable
                 },
-                &format!(
-                    "{reason}. Run resut model download {} --precision {precision}",
-                    entry.summary.model.as_str()
-                ),
+                &format!("{reason}. {}", model.install_help(precision)),
             );
             error.context.field = Some(crate::message("/parameters/precision"));
             Box::new(error)
@@ -585,7 +597,7 @@ impl Runtime {
             requested,
             other_weights,
             state.models[index] == ModelState::Resident,
-            model.profile().activation_bytes(width, height, precision),
+            activation,
             backend::CACHE_BYTES,
             self.config.memory,
             protected,
@@ -801,28 +813,31 @@ impl Runtime {
                 }
                 let (model, index, packed) = self.request_model(&request)?;
                 let settings = model.profile().settings(&request, packed)?;
-                self.plan(
-                    &state,
-                    model,
-                    index,
+                let mut activation = model.profile().activation_bytes(
                     settings.width.get(),
                     settings.height.get(),
-                    false,
-                )?;
+                    PRECISIONS[index % PRECISIONS.len()],
+                );
+                if model.max_prompt_bytes() > 0 && self.config.weights[index].is_some() {
+                    // Tokenization can be expensive. Leave the worker and cancel requests unblocked.
+                    drop(state);
+                    activation += model.prompt_bytes(
+                        &self.config.prompt_admission,
+                        &self.config.store,
+                        request.prompt.as_str(),
+                    )?;
+                    state = self.state.lock().unwrap();
+                    state.expire_lease();
+                }
+
+                self.plan(&state, model, index, activation, false)?;
                 state = self.await_pressure(state)?;
                 if state.phase != DaemonState::Ready || state.maintenance_locked() {
                     return Err(lifecycle_busy(
                         "generation deferred while draining or under an idle maintenance lease",
                     ));
                 }
-                let plan = self.plan(
-                    &state,
-                    model,
-                    index,
-                    settings.width.get(),
-                    settings.height.get(),
-                    false,
-                )?;
+                let plan = self.plan(&state, model, index, activation, false)?;
                 let limit = self.config.capabilities.limits.waiting_jobs.get();
                 if state.jobs.waiting() as u64 >= limit {
                     let mut error = failure(
@@ -1073,19 +1088,8 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
         let (model, index, packed) = runtime
             .request_model(request)
             .map_err(|error| io::Error::other(error.message.as_str().to_owned()))?;
-        let settings = record
-            .snapshot
-            .effective_settings
-            .as_deref()
-            .expect("active job settings");
-        let mut plan = match runtime.plan(
-            &state,
-            model,
-            index,
-            settings.width.get(),
-            settings.height.get(),
-            true,
-        ) {
+        let mut plan = match runtime.plan(&state, model, index, record.plan.activation_bytes, true)
+        {
             Ok(plan) => plan,
             Err(error) => {
                 let outcome = failed(

@@ -15,9 +15,9 @@ use std::{
 use mlx_rs::{Array, Device, with_device};
 use resut_model_store::{Bf16Shard, Bf16TensorRange};
 
-use crate::{Result, invalid, ops::Weights};
+use resut_model_mlx::{Result, invalid, ops::Weights};
 
-pub(crate) fn load(shards: &[Bf16Shard]) -> Result<Weights> {
+pub fn load(shards: &[Bf16Shard]) -> Result<Weights> {
     let mut weights = HashMap::new();
     for shard in shards {
         for range in shard.tensors() {

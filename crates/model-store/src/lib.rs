@@ -22,7 +22,7 @@ pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, Z_IMAGE};
 pub use download::Acquisition;
 pub use progress::{Observer, Phase, observe};
 pub use safetensors::{Bf16Shard, Bf16TensorRange};
-pub use store::{ReadLease, Removal, model_page, open_bf16_text_weights, runtime_paths};
+pub use store::{ReadLease, Removal, model_page, open_bf16_weights, runtime_paths};
 
 type Result<T> = std::result::Result<T, Failure>;
 

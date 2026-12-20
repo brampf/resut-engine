@@ -82,13 +82,22 @@ fn daemon_transport_and_jobs_do_not_own_model_math() {
 #[test]
 fn model_profiles_share_blocks_without_depending_on_each_other() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for (profile, other) in [("flux", "resut-z-image"), ("z-image", "resut-flux")] {
+    for profile in ["flux", "flux3", "z-image"] {
         let manifest = fs::read_to_string(crates.join(profile).join("Cargo.toml")).unwrap();
+        let parsed: toml::Value = toml::from_str(&manifest).unwrap();
+        let dependencies = parsed["dependencies"].as_table().unwrap();
         assert!(
-            manifest.contains("resut-model-mlx"),
+            dependencies.contains_key("resut-model-mlx"),
             "{profile} must use shared MLX code"
         );
-        assert!(!manifest.contains(other), "{profile} depends on {other}");
+        for other in ["flux", "flux3", "z-image"] {
+            if other != profile {
+                assert!(
+                    !dependencies.contains_key(&format!("resut-{other}")),
+                    "{profile} depends on {other}"
+                );
+            }
+        }
     }
 
     let daemon = crates.join("daemon");

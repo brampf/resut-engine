@@ -218,3 +218,23 @@ pub fn rotate_pairs(x: &Array, cos: &Array, sin: &Array) -> Result<Array> {
         .reshape(shape)?
         .as_dtype(x.dtype())?)
 }
+
+/// Round the velocity term before adding it to the widened sample.
+pub fn euler(sample: &Array, velocity: &Array, delta: f32) -> Result<Array> {
+    if sample.dtype() != Dtype::Bfloat16
+        || velocity.dtype() != sample.dtype()
+        || sample.shape() != velocity.shape()
+    {
+        return Err(invalid(
+            "Euler sample and velocity must have matching BF16 shapes",
+        ));
+    }
+    let term = velocity
+        .as_dtype(Dtype::Float32)?
+        .multiply(Array::from_f32(delta))?
+        .as_dtype(velocity.dtype())?;
+    Ok(sample
+        .as_dtype(Dtype::Float32)?
+        .add(term.as_dtype(Dtype::Float32)?)?
+        .as_dtype(velocity.dtype())?)
+}

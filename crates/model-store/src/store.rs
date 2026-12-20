@@ -994,10 +994,11 @@ fn write_manifest(stage: &Directory, manifest: &ModelManifest) -> Result<()> {
 #[cfg(test)]
 mod tests;
 
-/// Open active BF16 encoder shards in a caller-verified conversion.
+/// Open active shards of a dense BF16 component in a caller-verified conversion.
 /// Returns None for a private writable conversion, which uses buffered reads.
 /// The caller must protect mapped weights from store mutation while in use.
-pub fn open_bf16_text_weights(
+pub fn open_bf16_weights(
+    component: ComponentRole,
     root: &Path,
     bundle: &'static Bundle,
     bits: Option<QuantizedBits>,
@@ -1015,7 +1016,7 @@ pub fn open_bf16_text_weights(
     for asset in catalog
         .assets
         .iter()
-        .filter(|asset| asset.role == ComponentRole::TextEncoder && asset.has_active_tensors())
+        .filter(|asset| asset.role == component && asset.has_active_tensors())
     {
         let Some(shard) = safetensors::Bf16Shard::open(converted.read(&asset.path)?, asset)? else {
             return Ok(None);
@@ -1113,6 +1114,39 @@ impl ReadLease {
     pub fn partial_bytes(&self, model: &str, revision: &str) -> Result<Count> {
         let (catalog, _) = self.entry(model, revision)?;
         Ok(Count::new(partial_bytes(Some(&self.root), catalog.bundle)?).unwrap())
+    }
+
+    /// Verify only the pinned tokenizer for prompt admission. No weight file
+    /// is opened or hashed by this check.
+    pub fn tokenizer_bytes(&self, bundle: &Bundle) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
+        let (catalog, entry) = self.entry(bundle.model, bundle.revision)?;
+        let entry = entry.as_ref().ok_or_else(|| originals_missing(bundle))?;
+        let source = match entry.private_child("original")? {
+            Some(original) => original,
+            None => entry
+                .private_child("runtime")?
+                .ok_or_else(|| originals_missing(bundle))?,
+        };
+        let asset = catalog
+            .assets
+            .iter()
+            .find(|a| a.path == bundle.tokenizer)
+            .ok_or_else(|| Failure::integrity(bundle.tokenizer, "no tokenizer pin"))?;
+        let input = source.read(&asset.path)?;
+        safetensors::require_size(&input, &asset.path, asset.bytes)?;
+        let mut bytes = Vec::with_capacity(asset.bytes as usize);
+        input
+            .take(asset.bytes)
+            .read_to_end(&mut bytes)
+            .map_err(|e| asset_error(&asset.path, e))?;
+        if safetensors::finish_hash(Sha256::new_with_prefix(&bytes)) != asset.sha256 {
+            return Err(Failure::integrity(
+                &asset.path,
+                "tokenizer SHA-256 mismatch",
+            ));
+        }
+        Ok(bytes)
     }
 
     pub fn verify_precision(

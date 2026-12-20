@@ -166,3 +166,63 @@ pub(super) const QHD_CASES: &[(Model, u64, u64)] = &[
     (Model::Flux, 14_078_577_094, 41_984_330_182),
     (Model::ZImage, 20_252_118_470, 49_226_370_502),
 ];
+
+/// Shared by submitters under the same store read lease. Parsing a verified
+/// tokenizer here never opens a weight shard or initializes Metal.
+#[derive(Default)]
+pub(super) struct PromptAdmission(std::sync::OnceLock<resut_flux3::PromptTokenizer>);
+
+impl Model {
+    pub fn max_prompt_bytes(self) -> u64 {
+        match self {
+            Self::Flux3 => resut_flux3::service::text_allowance(resut_flux3::TEXT_LIMIT),
+            _ => 0,
+        }
+    }
+
+    pub fn prompt_bytes(
+        self,
+        cache: &PromptAdmission,
+        lease: &resut_model_store::ReadLease,
+        prompt: &str,
+    ) -> super::jobs::Api<u64> {
+        use resut_contracts::ErrorCode;
+        if self != Self::Flux3 {
+            return Ok(0);
+        }
+        if cache.0.get().is_none() {
+            let bytes = lease
+                .tokenizer_bytes(&resut_model_store::FLUX3)
+                .map_err(|e| Box::new(e.structured()))?;
+            let tokenizer = resut_flux3::PromptTokenizer::from_bytes(&bytes).map_err(|_| {
+                Box::new(crate::failure(
+                    ErrorCode::IntegrityFailed,
+                    "Cannot read the installed prompt tokenizer",
+                ))
+            })?;
+            let _ = cache.0.set(tokenizer);
+        }
+        let input = cache
+            .0
+            .get()
+            .expect("initialized tokenizer")
+            .encode(prompt)
+            .map_err(|e| {
+                let mut error = crate::failure(ErrorCode::InvalidInput, &e.to_string());
+                error.context.field = Some(crate::message("/prompt"));
+                Box::new(error)
+            })?;
+        Ok(resut_flux3::service::text_allowance(input.token_ids.len()))
+    }
+
+    pub fn install_help(self, precision: &str) -> String {
+        if self == Model::Flux3 {
+            resut_model_store::FLUX3.import_help()
+        } else {
+            format!(
+                "Run resut model download {} --precision {precision}",
+                self.profile().model
+            )
+        }
+    }
+}

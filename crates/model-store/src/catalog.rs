@@ -66,7 +66,6 @@ pub static Z_IMAGE: Bundle = Bundle {
     cast_component: Some(ComponentRole::Transformer),
 };
 
-/// Store pin only. Registration requires a working inference adapter.
 pub static FLUX3: Bundle = Bundle {
     tokenizer: "text_encoder/tokenizer.json",
     extra_runtime: &[
@@ -115,6 +114,7 @@ macro_rules! pinned_models {
         $register! {
             Flux => FLUX, resut_flux;
             ZImage => Z_IMAGE, resut_z_image;
+            Flux3 => FLUX3, resut_flux3;
         }
     };
 }
@@ -127,7 +127,7 @@ macro_rules! catalog {
 pinned_models!(catalog);
 
 impl Bundle {
-    pub(crate) fn import_help(&self) -> String {
+    pub fn import_help(&self) -> String {
         format!(
             "Review and accept the terms yourself at https://huggingface.co/{0} and obtain revision {1}. Use resut model import {0} --revision {1} --directory PATH or resut model download {0} --offline --precision bf16 with an authorized cache snapshot. {2}",
             self.model, self.revision, self.license

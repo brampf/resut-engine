@@ -14,7 +14,10 @@ pub struct PromptTokenizer(Tokenizer);
 
 impl PromptTokenizer {
     pub fn load(path: &Path) -> Result<Self> {
-        let mut tokenizer = Tokenizer::from_file(path)?;
+        Self::from_bytes(&std::fs::read(path)?)
+    }
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let mut tokenizer = Tokenizer::from_bytes(bytes)?;
         if tokenizer.token_to_id("<|endoftext|>") != Some(PAD) {
             return Err("unexpected FLUX 3 padding token".into());
         }

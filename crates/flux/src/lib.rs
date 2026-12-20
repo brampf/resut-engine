@@ -12,8 +12,7 @@ pub use resut_model_mlx::Result;
 use resut_model_mlx::invalid;
 
 mod denoiser;
-#[allow(unsafe_code)]
-mod mapped;
+use resut_model_mapped as mapped;
 mod text;
 mod vae;
 
@@ -77,7 +76,8 @@ impl Pipeline {
         let (converted, tokenizer_path) =
             resut_model_store::runtime_paths(root, &resut_model_store::FLUX, packed)?;
         let tokenizer = PromptTokenizer::load(&tokenizer_path)?;
-        let text = match resut_model_store::open_bf16_text_weights(
+        let text = match resut_model_store::open_bf16_weights(
+            resut_contracts::ComponentRole::TextEncoder,
             root,
             &resut_model_store::FLUX,
             packed,

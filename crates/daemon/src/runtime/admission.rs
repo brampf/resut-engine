@@ -54,7 +54,7 @@ pub(super) enum Residency {
 #[serde(deny_unknown_fields)]
 pub(super) struct MemoryPlan {
     resident_bytes: u64,
-    activation_bytes: u64,
+    pub activation_bytes: u64,
     peak_bytes: u64,
     headroom_bytes: u64,
     // The dispatch decision lives in an additive job index column.

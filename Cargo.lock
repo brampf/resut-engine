@@ -1177,6 +1177,7 @@ dependencies = [
  "libc",
  "resut-contracts",
  "resut-flux",
+ "resut-flux3",
  "resut-model-mlx",
  "resut-model-store",
  "resut-z-image",
@@ -1192,15 +1193,13 @@ name = "resut-flux"
 version = "0.1.0"
 dependencies = [
  "half",
- "libc",
  "mlx-rs",
- "mlx-sys",
  "resut-contracts",
+ "resut-model-mapped",
  "resut-model-mlx",
  "resut-model-store",
  "serde_json",
  "sha2",
- "tempfile",
  "tokenizers",
  "toml",
 ]
@@ -1210,9 +1209,15 @@ name = "resut-flux3"
 version = "0.1.0"
 dependencies = [
  "half",
+ "mlx-rs",
+ "resut-contracts",
+ "resut-model-mapped",
+ "resut-model-mlx",
+ "resut-model-store",
  "serde_json",
  "sha2",
  "tokenizers",
+ "toml",
 ]
 
 [[package]]
@@ -1223,6 +1228,19 @@ dependencies = [
  "rustix",
  "serde_json",
  "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "resut-model-mapped"
+version = "0.1.0"
+dependencies = [
+ "half",
+ "libc",
+ "mlx-rs",
+ "mlx-sys",
+ "resut-model-mlx",
+ "resut-model-store",
  "tempfile",
 ]
 

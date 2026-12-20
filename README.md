@@ -305,10 +305,11 @@ conversion installed in the configured store.
 | --- | --- | --- |
 | FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16, `optimized` / U8 or U4 |
 | Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16, `optimized` / U8 or U4 |
+| FLUX 3 Image Klein, distilled (under review) | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16, FP32 decoder |
 
 One store can hold BF16, 8-bit and 4-bit conversions together. The
 [offline store and conversion commands](docs/validation/engine-development.md#offline-model-store)
-cover both models and U8 and U4. For download plans, progress and targeted removal, see the [model management contract](schemas/README.md#model-management). The
+cover FLUX.2 and Z-Image, including U8 and U4. For download plans, progress and targeted removal, see the [model management contract](schemas/README.md#model-management). The
 [model license inventory](docs/provenance/license-inventory.md) records
 the publisher declarations for these revisions.
 
@@ -326,6 +327,39 @@ removing the build. They list jobs and inspect model availability.
 Use `generate --detach` for the job ID and `job status ID`, `job wait ID`
 or `job cancel ID` from another process. Use `--events jsonl` on
 generation or wait to stream events. See the [CLI and lifecycle contract](docs/adr/0008-lifecycle.md).
+
+### FLUX 3 Image Klein
+
+**Numerical acceptance is open.** The N4 implementation exceeds some
+frozen trajectory limits. See the [validation record](docs/validation/N4-flux3-inference.md).
+
+Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
+and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
+Obtain approval at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein)
+and supply the complete authorized snapshot locally. Allow 36 GiB for a
+full copy and conversion. Stop the daemon before modifying the store.
+Set `snapshot` to the directory containing the pinned files.
+
+```sh
+model=black-forest-labs/flux-3-image-klein
+revision=3b767ff9b5261d71645e2ec49d87d298d955238d
+"$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" &&
+"$resut_cli" model convert "$model" --revision "$revision" --json &&
+"$resut_cli" start &&
+"$resut_cli" generate --request tests/fixtures/n4-pear.json --json
+```
+
+With the authorized snapshot already in the local Hugging Face cache,
+`"$resut_cli" model download "$model" --offline --precision bf16` performs
+both installation steps. The Engine cannot acquire this model online.
+
+Use a full scene description with subject placement, lighting and any
+quoted lettering. Short prompts give weaker results. The Engine preserves
+your prompt and refuses more than 8,192 tokens including chat delimiters.
+The low 32 bits of the seed determine the noise. Use 16 steps and omit
+guidance. The measured sizes are **256×256, 320×256, 512×512, 768×768,
+1024×768, 768×1024 and 1024×1024**. Revision 1 discovery reports bounding
+ranges and area. Requests for other pairs are refused before loading weights.
 
 ## Compatibility
 
@@ -361,7 +395,7 @@ normal-pressure switching, disk-full, crash and damaged-store cases
 have physical evidence. Refusal under deliberate physical memory
 pressure remains unqualified.
 
-Both models accept sides from 256 to 2560 in multiples of 16, with at
+FLUX.2 and Z-Image accept sides from 256 to 2560 in multiples of 16, with at
 most 4,194,304 pixels in total. Check the optional `max_image_area` in
 `resut capabilities --json` as well as both side ranges. Memory admission
 can further restrict size. On the reference Mac the default 48 GiB
