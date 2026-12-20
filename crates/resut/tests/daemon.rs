@@ -643,6 +643,11 @@ fn dimensions_and_area_are_checked_before_model_availability() {
     for model in [
         pinned(&capabilities, MODEL, REVISION),
         pinned(&capabilities, Z_MODEL, Z_REVISION),
+        pinned(
+            &capabilities,
+            resut_model_store::FLUX3.model,
+            resut_model_store::FLUX3.revision,
+        ),
     ] {
         assert_eq!(model["max_image_area"], 4_194_304);
         assert_eq!(
@@ -656,6 +661,9 @@ fn dimensions_and_area_are_checked_before_model_availability() {
             (1440, 2560, None),
             (2048, 2048, None),
             (2560, 1632, None),
+            (256, 320, None),
+            (1280, 720, None),
+            (1920, 1088, None),
             (240, 512, Some("/width")),
             (1920, 1080, Some("/height")),
             (2576, 256, Some("/width")),
@@ -687,14 +695,12 @@ fn dimensions_and_area_are_checked_before_model_availability() {
             assert_eq!(error["code"], json!(code));
             if let Some(field) = field {
                 assert_eq!(error["context"]["field"], field);
-                if width * height > 4_194_304 {
-                    assert!(
-                        error["message"]
-                            .as_str()
-                            .unwrap()
-                            .contains("4194304 pixels")
-                    );
-                }
+                let reason = if width * height > 4_194_304 {
+                    "4194304 pixels"
+                } else {
+                    "256 to 2560 and divisible by 16"
+                };
+                assert!(error["message"].as_str().unwrap().contains(reason));
             }
         }
     }
@@ -1749,23 +1755,11 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
 }
 
 fn third_request(fixture: &Fixture, parameters: Value, prompt: &str) -> PathBuf {
-    third_request_at_size(fixture, parameters, prompt, 256, 256)
-}
-
-fn third_request_at_size(
-    fixture: &Fixture,
-    parameters: Value,
-    prompt: &str,
-    width: u32,
-    height: u32,
-) -> PathBuf {
     let path = fixture.path("third.json");
     let mut request: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/n4-pear.json")).unwrap();
     request["parameters"] = parameters;
     request["prompt"] = prompt.into();
-    request["width"] = width.into();
-    request["height"] = height.into();
     fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
     path
 }
@@ -1798,22 +1792,6 @@ fn public_distilled_profile_checks_options_before_missing_installation() {
     assert_eq!(profile["precision"], json!(["bf16"]));
     assert!(profile.get("guidance").is_none());
     assert_eq!(profile["max_prompt_tokens"], 8192);
-    assert_eq!(profile["max_image_area"], 1_572_864);
-    assert_eq!(
-        profile["width"],
-        json!({"min":256,"max":1536,"multiple_of":16})
-    );
-    assert_eq!(profile["height"], profile["width"]);
-    for (width, height, field, reason) in [
-        (1552, 256, "/width", "256 to 1536"),
-        (1280, 721, "/height", "divisible by 16"),
-        (1536, 1040, "/height", "1572864 pixels"),
-    ] {
-        let path = third_request_at_size(&f, json!({}), "test", width, height);
-        let error = refused(&f, &path, ErrorCode::InvalidInput);
-        assert_eq!(error["context"]["field"], field);
-        assert!(error["message"].as_str().unwrap().contains(reason));
-    }
     assert_eq!(profile["steps"], json!({"min":16,"max":16}));
     for (params, code, field) in [
         (
@@ -1838,7 +1816,7 @@ fn public_distilled_profile_checks_options_before_missing_installation() {
     }
     let missing = refused(
         &f,
-        &third_request_at_size(&f, json!({}), "test", 1536, 1024),
+        &third_request(&f, json!({}), "test"),
         ErrorCode::Unavailable,
     );
     assert!(missing["message"].as_str().unwrap().contains("--offline"));
@@ -1860,7 +1838,7 @@ fn public_three_model_daemon_acceptance() {
     let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
     assert_eq!(
         pinned(&caps, bundle.model, bundle.revision)["admissible_max_square"],
-        1248
+        2048
     );
     assert_eq!(
         pinned(&caps, bundle.model, bundle.revision)["max_prompt_tokens"],

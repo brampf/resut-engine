@@ -450,7 +450,7 @@ fn scalar_bound_still_applies_to_the_original_profiles() {
 fn flux3_discovery_reserves_the_longest_prompt_but_shorter_jobs_can_fit() {
     let model = Model::Flux3;
     let weights = 17_192_561_420;
-    let image = model.profile().activation_bytes(1536, 1024, DType::Bf16);
+    let image = model.profile().activation_bytes(2048, 2048, DType::Bf16);
     let longest = model.max_prompt_bytes();
     assert_eq!(longest, 4 * GIB);
     let peak = weights + image + longest + backend::CACHE_BYTES;
@@ -465,7 +465,7 @@ fn flux3_discovery_reserves_the_longest_prompt_but_shorter_jobs_can_fit() {
             0,
         )
     };
-    assert_eq!(peak, 17_192_561_420 + 23 * GIB + (384 << 20));
+    assert_eq!(peak, 17_192_561_420 + 31 * GIB + (384 << 20));
     assert!(plan(48 * GIB, longest).is_ok());
     assert!(plan(peak, longest).is_ok());
     assert_eq!(
@@ -481,8 +481,8 @@ fn flux3_discovery_reserves_the_longest_prompt_but_shorter_jobs_can_fit() {
 fn discovery_checks_every_aligned_square_with_full_text_reserve() {
     // The test store reports a 16 GiB conversion. The full prompt costs
     // 4 GiB, even when a client is only asking about supported sizes.
-    let at_1200 = 16 * GIB + 13 * GIB + 4096 * 1200 * 1200 + 4 * GIB + (384 << 20);
-    for (budget, expected) in [(48 * GIB, 1248), (at_1200, 1200), (at_1200 - 1, 1184)] {
+    let at_1200 = 16 * GIB + 13 * GIB + 3584 * 1200 * 1200 + 4 * GIB + (384 << 20);
+    for (budget, expected) in [(48 * GIB, 2048), (at_1200, 1200), (at_1200 - 1, 1184)] {
         let temp = tempfile::tempdir().unwrap();
         let runtime = runtime(&temp.path().canonicalize().unwrap(), budget, false);
         let caps = runtime.capabilities();

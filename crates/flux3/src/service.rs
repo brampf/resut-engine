@@ -17,9 +17,11 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     // Together with the full conversion charge this covers even buffered
     // widening (one BF16 plus two times its bytes for FP32).
     fixed_activation_bytes: 13 << 30,
-    reference_bytes_per_pixel: 4 * 1024,
-    dimensions: (256, 1536, 16),
-    max_image_area: 1536 * 1024,
+    // The full-resolution decoder runs after the transformer drops.
+    // ADR 0030 checks both stages against this single reservation.
+    reference_bytes_per_pixel: 3584,
+    dimensions: (256, 2560, 16),
+    max_image_area: 2048 * 2048,
     prompt_limit: PromptLimit::RenderedTokens(crate::TEXT_LIMIT),
     steps: (16, 16, 16),
     guidance: None,

@@ -22,7 +22,7 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
     assert_eq!(cap.guidance, None);
     assert_eq!(cap.precision, [DType::Bf16]);
     assert_eq!(cap.profiles, [Profile::Reference]);
-    assert_eq!(cap.max_image_area.unwrap().get(), 1_572_864);
+    assert_eq!(cap.max_image_area.unwrap().get(), 4_194_304);
     assert_eq!(cap.width, cap.height);
     assert_eq!(
         (
@@ -30,7 +30,7 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
             cap.width.max.get(),
             cap.width.multiple_of.get()
         ),
-        (256, 1536, 16)
+        (256, 2560, 16)
     );
     for (w, h) in [
         (256, 256),
@@ -39,8 +39,10 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
         (1280, 720),
         (1344, 768),
         (1536, 1024),
-        (1024, 1536),
-        (1248, 1248),
+        (1920, 1088),
+        (1440, 2560),
+        (2560, 1440),
+        (2048, 2048),
     ] {
         let r = request(w, h, json!({}));
         let s = PROFILE.settings(&r, None).unwrap();
@@ -92,13 +94,12 @@ fn invalid_options_and_dimensions_are_rejected_without_assets() {
     for (w, h) in [
         (255, 256),
         (256, 240),
-        (1280, 721),
+        (1920, 1080),
         (1000, 512),
-        (1552, 256),
-        (256, 1552),
-        (1536, 1040),
-        (1040, 1536),
-        (1264, 1264),
+        (2576, 256),
+        (256, 2576),
+        (2560, 1648),
+        (2064, 2048),
     ] {
         assert!(PROFILE.settings(&request(w, h, json!({})), None).is_err());
     }
@@ -118,13 +119,20 @@ fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
     // Includes fallback loading even if the sealed tensor views are unavailable.
     let converted = 17_192_561_420_u64;
     let transformer = 9_756_533_120_u64;
-    for (w, h) in [(256, 256), (1024, 1024), (1536, 1024), (1024, 1536)] {
-        let plan = converted
-            + PROFILE.activation_bytes(w, h, DType::Bf16)
-            + text_allowance(TEXT_LIMIT)
-            + resut_model_mlx::service::CACHE_BYTES;
-        assert!(plan >= 3 * transformer);
-        assert!(plan < 40 << 30);
+    for (w, h) in [
+        (256, 256),
+        (1024, 1024),
+        (2560, 1440),
+        (1440, 2560),
+        (2048, 2048),
+    ] {
+        let image_plan = converted + PROFILE.activation_bytes(w, h, DType::Bf16);
+        let plan = image_plan + text_allowance(TEXT_LIMIT) + resut_model_mlx::service::CACHE_BYTES;
+        assert!(image_plan >= 3 * transformer);
+        assert!(plan < 48 << 30);
+        // After the transformer drops, cover the whole decoder including
+        // its weights, even without the text or allocator reserves.
+        assert!(image_plan >= (2 << 30) + 10 * 1024 * w * h);
     }
 }
 
@@ -132,8 +140,8 @@ fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
 fn every_aligned_pair_matches_the_advertised_area_limit() {
     let cap = PROFILE.capability(ModelState::Absent, None);
     let mut r = request(256, 256, json!({}));
-    for w in (256..=1536).step_by(16) {
-        for h in (256..=1536).step_by(16) {
+    for w in (256..=2560).step_by(16) {
+        for h in (256..=2560).step_by(16) {
             r.width = resut_contracts::Positive::new(w).unwrap();
             r.height = resut_contracts::Positive::new(h).unwrap();
             assert_eq!(
