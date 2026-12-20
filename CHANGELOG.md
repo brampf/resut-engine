@@ -13,9 +13,10 @@ First source release. Build it from a Git clone of the tag; there are no binarie
   and charges the padded length. The Engine refuses longer requests
   without truncation.
 - FLUX 3 now accepts all aligned sizes advertised by discovery, replacing
-  its seven fixed pairs. Sides range from 256 to 1536 in steps of 16,
-  with a total limit of 1,572,864 pixels. Check `max_image_area` as
-  well as the side ranges. [N5 evidence and limits](docs/validation/N5-flux3-sizes.md).
+  its seven fixed pairs. All three profiles accept sides from 256 to
+  2560 in steps of 16, up to 4,194,304 pixels. Check `max_image_area`
+  and the side ranges. FLUX 3 admission accounts for image area and
+  padded prompt length under the existing budget. [N5 evidence and limits](docs/validation/N5-flux3-sizes.md).
 - Refresh the [unpublished revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
   and use matching CLI and daemon builds. Discovery adds the optional
   `max_prompt_tokens` field. The request type and snapshots allow

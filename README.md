@@ -374,18 +374,24 @@ each fit in 65,536 bytes including their respective overhead. A scene
 can fit the limit and still lose details in the image.
 
 The low 32 bits of the seed determine the noise. Use 16 steps and omit
-guidance. Width and height can each be **256 to 1536 in multiples of
-16**, with **at most 1,572,864 pixels** altogether. For example,
-1536×1024 and 1024×1536 fit. The largest aligned square is 1248×1248.
-Read both side limits and `max_image_area` from `resut capabilities --json`.
+guidance. Width and height can each be **256 to 2560 in multiples of
+16**, with **at most 4,194,304 pixels** altogether. Both 2560×1440 and
+1440×2560 fit. The largest square is 2048×2048. For a width of 1920
+use 1088 or 1072 for the height. The Engine refuses 1080 because it is
+not divisible by 16. It never rounds your request.
+
+Read the side limits and `max_image_area` from `resut capabilities --json`.
 The reported `admissible_max_square` also accounts for the running
 daemon's budget at the full prompt limit. Submission uses your actual
-padded prompt length.
+padded prompt length and checks residency again at dispatch.
 
-In the [N5 size sweep](docs/validation/N5-flux3-sizes.md), single cold
-requests at 1280×720, 1344×768 and 1536×1024 took **128, 147 and 234
-seconds** respectively on the same Mac. These used short scene descriptions
-of 160 or 240 padded slots. The larger sizes remain unqualified.
+In the [N5 size sweep](docs/validation/N5-flux3-sizes.md), cold requests
+on the same Mac took about **2 min 8 s at 1280×720**, **2 min 29 s at
+1024²**, **3 min 54 s at 1536×1024**, **5 min 9 s at 1920×1088**,
+**11 min 8 s at QHD** in either orientation and **13 min 25 s at 2048²**.
+These single-image observations used 160 or 240 padded slots. At
+2048² the full 8,192-token scene took **23 min 41 s** and reached
+**32.14 GiB** of physical footprint with a 47.39 GiB plan.
 
 ## Compatibility
 

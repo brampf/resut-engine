@@ -9,20 +9,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N5 FLUX 3 image sizes — needs-user.** Work in progress at `ea3b1cc`
-on `m/n5-flux3-sizes`. The client-visible range is now 256–1536 per
-side in multiples of 16 with a 1,572,864-pixel cap. The
-[partial sweep](docs/validation/N5-flux3-sizes.md) covers four sizes
-through 1536×1024. [ADR 0030](docs/adr/0030-flux3-sizes.md) records
-the interim decision. Formatting, four Clippy variants, the headless
-workspace, admission tests and all 22 schema comparisons passed.
+**N5 FLUX 3 image sizes — review.** Candidate `1e5c078` on
+`m/n5-flux3-sizes`. All three models use the same 256–2560 side range
+in multiples of 16 with a 4,194,304-pixel cap. The
+[N5 sweep](docs/validation/N5-flux3-sizes.md) includes both QHD
+orientations and 2048² with 8,192 rendered tokens under the default
+48 GiB budget. [ADR 0030](docs/adr/0030-flux3-sizes.md) explains
+the area charge and decoder margin.
 
-The swap guard stopped before 1920×1088 after waiting for the lock.
-GPU lock use was 660.047 of 7,200 s. Await permission to resume with a
-fresh idle baseline. Then complete both QHD orientations and the
-2048² sweep after 1920×1088, check long-text admission, inspect the
-images and run the pending Metal and compatibility checks. Keep
-the larger target out of discovery until qualified.
+Formatting, four Clippy variants, both workspace tiers, admission,
+schema comparisons, public switching and cancellation, four PNG
+identity controls and all 260 frozen comparisons passed. Claude to
+review the candidate, measurements and images. One seed per scene
+does not qualify every composition or aspect ratio. The maximum
+request took 23 min 41 s on the reference machine.
 
 **N4 FLUX 3 Image Klein inference and long prompts — done.** Claude
 accepted the FP32 profile at `6a46198` and the prompt limit at

@@ -1914,3 +1914,49 @@ af862d47eb2f76c2565b122489c7a21e1f4932d979a79c81ae3f5bda576c440e  N4 baseline re
 dda2f0a6194ef5d157397a3069ec8bfded9135341951be93c02b410592515623  N5 measurement resutd
 1cfd314f8ed2924f4a2d2f8fa3172ec29897ec43ead4216121d0614174d97b38  N5 bounded resutd
 ```
+
+### N5 image sizes, resumed · 2026-12-20
+
+- **Session** Codex implementation and test on `m/n5-flux3-sizes`.
+  Continued from `48cc822`. Code and test candidate `1e5c078`.
+  The coordinator identified the unrelated Qwen comparison and
+  authorized one new idle baseline. The thresholds stayed unchanged.
+- **Inputs** Earlier N5 inputs and receipts, Engine source, tests and
+  decisions, pinned MLX convolution dispatch, N4 FP32 controls, long
+  prompt and replay log, N4 legacy BF16 R2 controls, the verified
+  conversions and the N1 attempt 2 captures via the frozen test.
+  No research corpus, oracle source, client checkout, third-party
+  image implementation, credentials, downloads or accidental exposure.
+- **Evidence** [N5 record](../validation/N5-flux3-sizes.md). The four
+  remaining short scenes used the same measurement build. The full
+  prompt, switching, PNG controls and frozen comparisons used the
+  clean candidate. No arithmetic, dependency, lockfile, schema,
+  reference or tolerance change. The earlier guard record and forecasts
+  are unchanged. Additional SHA-256 digests follow.
+
+```text
+4f07a3ab0360d3f7e6eb49251b1aebadd9bf23795c467e51d40c1fc0bbaeb739  docs/adr/0030-flux3-sizes.md
+ae93f4d27ab2997625393f938b6b5f35c378d63a49d86964ca883eba45f1b05a  docs/validation/N5-flux3-sizes.md
+eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821  docs/validation/tolerances-flux3.toml
+4071a967dc3b8f9fa639dd27003b13d906819f3d3e78e7f26a47480f59bbf87a  N5 candidate resutd
+2c75c16f5c297866743c330fef5172e461d3a61dc2b4aa0c08eb8da7493a47f3  8192.txt
+daf5b34d3f336b1282c4c6bb5f9b0599101bf45cbfd57bfafa25099e83cf5ef5  N4 accept.log
+d5d56f7a14ccdc8a01e1db67c384cdbc0b58582d406a56988d394e7a2fbbbd69  resume.idle
+75c245a498cbcd557f7e52d589881ecea950db1fc6c0307b910090ea3d8e25a0  resume.lock.log
+4f69e7cec560ae047f2bcd953d2ca6073b7277be647de2fbb6ca72d32957cb08  resume.forecast.tsv
+d3a078e0ab632793c4ad6ca38c7ebbd12c5cbce036df1c9cd6e8fb3cfc56ed9a  images/1920x1088-C6.png
+f01561cdc593fb246bc991243068f8447ba04745680dbd74e6937f591ef62247  images/1440x2560-R1.png
+65ea3fe06643de73f78f6f98da1c39b2a8742b270eb58bdb622f33784e80592c  images/2560x1440-R3.png
+69be325622b773a2af9d288c5450579d90c9160beb03428538bf178b3b9bf681  images/2048x2048-C3.png
+7ab8f075de759359d7020e9a8b65c88ce6ed5e9754470267bad653c9942a109b  images/2048x2048-LONG.png
+f2950405a0135c82ad78d39609fc5167d7ee9402fbf5ec0e3eff15188d1d07bb  images/K-R2.png
+5365cca2c668a1083de0305dc5848cc6b38b12067bec56c56e2fe5f741517833  images/Z-R2.png
+0f59328de3e87355d956c0d9338649b6807ee903d2a6892b73c69ca8d694c948  identity/images/1024x1024-C6.png
+0eb66e494ac891f53988f287121b3d7cb5ce5218c093b11be83d7f4bb1568a1f  identity/images/1024x1024-R3.png
+46afc6395ac507e71eecef9100278825fd9e540b02dbd18dff0728322fe31ad9  final-cpu.log
+4c4e5073dfbfd40c17dba81d51d8ac6365e2d77d52408c183e80f6d9aba6bdef  workspace.log
+e8cebe654a17021eca6a7d804fb0d6c68c7a9402af2e419196be40c97b11429c  three.log
+51c16d8ee4c32f64b987c7967b6e7bbab6ba119e5a968e62704659c3d7cbed95  accept.log
+32f5aa5712b2aacfc6fd45dd164f8a8993c2d77d5cb80e91bfdfd4974c5200e7  trajectory.metrics
+0a9a1be39395db4a9caa9709d5e5aeeafa8f6d6c5c8c375b258d1d3dc48548fa  isolated.metrics
+```
