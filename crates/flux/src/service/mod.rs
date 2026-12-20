@@ -26,11 +26,21 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
 };
 
 pub fn load(
+    cached: Option<resut_model_store::CachedWeights>,
     root: &std::path::Path,
     packed: Option<resut_contracts::QuantizedBits>,
-    checkpoint: impl FnMut() -> Result<()>,
+    mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
-    let pipeline = if let Some(bits) = packed {
+    let pipeline = if let Some(weights) = cached {
+        use resut_contracts::ComponentRole::*;
+        let mut load = |role| resut_model_mapped::cached(&weights, role, &mut checkpoint);
+        Pipeline {
+            tokenizer: crate::PromptTokenizer::from_bytes(&weights.tokenizer)?,
+            text: load(TextEncoder)?,
+            transformer: load(Transformer)?,
+            vae: load(Vae)?,
+        }
+    } else if let Some(bits) = packed {
         Pipeline::from_verified_affine_store(root, bits)?
     } else {
         Pipeline::from_verified_store(root)?

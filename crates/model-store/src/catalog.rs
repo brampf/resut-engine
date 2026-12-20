@@ -129,7 +129,7 @@ pinned_models!(catalog);
 impl Bundle {
     pub fn import_help(&self) -> String {
         format!(
-            "Review and accept the terms yourself at https://huggingface.co/{0} and obtain revision {1}. Use resut model import {0} --revision {1} --directory PATH or resut model download {0} --offline --precision bf16 with an authorized cache snapshot. {2}",
+            "Review and accept the terms yourself at https://huggingface.co/{0} and obtain revision {1}. A complete authorized Hugging Face cache snapshot works directly. Check it with resut model download {0} --offline --precision bf16 or use resut model import {0} --revision {1} --directory PATH for loose files. {2}",
             self.model, self.revision, self.license
         )
     }

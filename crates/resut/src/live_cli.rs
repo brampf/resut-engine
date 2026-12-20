@@ -42,6 +42,14 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
             return Ok(0);
         }
         ["capabilities"] => {
+            // A hello only checks existing receipts. Let inventory finish any
+            // first verification outside the handshake deadline.
+            client::operation(Command::ModelList {
+                page: Page {
+                    limit: Positive::new(100).unwrap(),
+                    cursor: None,
+                },
+            })?;
             output(&Connection::connect()?.capabilities)?;
             return Ok(0);
         }
@@ -135,7 +143,7 @@ pub(crate) fn run(args: &[std::ffi::OsString], streaming: &mut bool) -> client::
     loop {
         let events = delivery == Some(Delivery::Events);
         let limit = if events { EVENT_BYTES } else { RESPONSE_BYTES };
-        let deadline = (delivery == Some(Delivery::Detach)).then_some(RPC_TIMEOUT_MS);
+        let deadline = (delivery == Some(Delivery::Detach)).then_some(JOB_TIMEOUT_MS);
         match connection.receive(limit, deadline)? {
             Reply::Accepted { submission } if delivery == Some(Delivery::Detach) => {
                 output(&submission)?;

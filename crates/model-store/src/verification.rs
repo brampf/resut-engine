@@ -18,9 +18,24 @@ pub(crate) struct Cache<'a> {
     pub root: &'a Path,
     pub store: &'a Path,
     pub rehash: bool,
+    pub hub: Option<&'a Path>,
 }
 
 impl Cache<'_> {
+    pub fn check_roots(&self) -> Result<()> {
+        if let Some(hub) = self.hub
+            && [self.root, self.store]
+                .iter()
+                .any(|root| root.starts_with(hub) || hub.starts_with(root))
+        {
+            return Err(Failure::new(
+                resut_contracts::ErrorCode::UnsafePath,
+                "Engine data and model roots must be separate from the shared Hugging Face cache",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn open(&self, pipeline: &str) -> Option<File> {
         let root = Directory::absolute(self.root, true).ok()??;
         root.require_private().ok()?;
@@ -112,20 +127,27 @@ pub(crate) fn fingerprint(
             .read(path)?
             .metadata()
             .map_err(|error| asset_error(path, error))?;
-        for component in [
-            metadata.dev(),
-            metadata.ino(),
-            metadata.size(),
-            metadata.mtime() as u64,
-            metadata.mtime_nsec() as u64,
-            metadata.ctime() as u64,
-            metadata.ctime_nsec() as u64,
-            u64::from(metadata.mode()),
-        ] {
-            hash.update(component.to_le_bytes());
-        }
+        hash.update(identity(&metadata));
     }
     Ok(hash.finalize().into())
+}
+
+pub(crate) fn identity(metadata: &std::fs::Metadata) -> [u8; 64] {
+    let components = [
+        metadata.dev(),
+        metadata.ino(),
+        metadata.size(),
+        metadata.mtime() as u64,
+        metadata.mtime_nsec() as u64,
+        metadata.ctime() as u64,
+        metadata.ctime_nsec() as u64,
+        u64::from(metadata.mode()),
+    ];
+    let mut bytes = [0; 64];
+    for (chunk, component) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(components) {
+        chunk.copy_from_slice(&component.to_le_bytes());
+    }
+    bytes
 }
 
 #[cfg(test)]

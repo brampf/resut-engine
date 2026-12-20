@@ -30,13 +30,11 @@ Build the Engine on the Mac that will run it.
 - **Rust through rustup.** Check `rustup --version`. The checkout pins
   Rust 1.99.1 with rustfmt and Clippy. If rustup is missing, use the
   official installer below. [Rust installation guide](https://rustup.rs/).
-- **Free disk space.** Allow **46 GiB free** for the Standard build and
-  Klein BF16 after installing Xcode. Check with `df -h "$HOME"`. The
-  download is 15,980,131,745 bytes (14.9 GiB). The originals and conversion
-  in the Engine store can take about 28 GiB on a full-copy import. The
-  measured release build used about 1.5 GiB, and the native inputs, Rust
-  toolchain and Cargo cache used about 0.85 GiB together. Same-volume APFS
-  clones can share the original file blocks.
+- **Free disk space.** Check with `df -h "$HOME"`. After Xcode, the
+  measured Standard build used about 1.5 GiB and native inputs, Rust
+  and Cargo about 0.85 GiB together. Allow another 14.9 GiB for Klein
+  (15,980,131,745 bytes) if the pinned snapshot is missing. A complete
+  snapshot needs no additional BF16 weight files.
 
 Paste one block at a time into Terminal's default zsh and continue after
 it succeeds. If rustup is already installed, skip the installer block.
@@ -60,7 +58,8 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-Once 0.3.0 is published, clone the release tag into a new directory.
+Direct cache use is an unreleased change. Build this checkout to try it.
+The commands below are for reproducing the earlier 0.3.0 build once published.
 If you already have the 0.3.0 source checkout, skip this block.
 
 ```sh
@@ -113,23 +112,38 @@ revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
 
 ## Get the Klein model
 
-Use the pinned Apache-2.0 FLUX.2 Klein 4B bundle. The plan runs offline
-and shows the license, files, transfer size, local cache reuse and free
-space. Keep the daemon stopped for installation. The download checks each
-file's SHA-256 and converts to BF16 by default. It reuses matching local
-Hugging Face cache files read-only, and rerunning resumes unfinished work.
+A complete, pinned Apache-2.0 Klein snapshot in your Hugging Face cache
+is ready for BF16 generation. You can go straight to **Generate, export
+and stop**. To see the first SHA-256 check and cancel it with Ctrl-C, run
+
+```sh
+"$resut_cli" model inspect "$model" --revision "$revision" --events jsonl
+```
+
+The check records a small private receipt. It runs again when a file
+changes or when you request `--rehash`. If the snapshot is absent, review
+the offline plan and explicitly download it with
 
 ```sh
 "$resut_cli" model download "$model" --plan &&
 "$resut_cli" model download "$model" &&
-"$resut_cli" model inspect "$model" --revision "$revision" --rehash
+"$resut_cli" model inspect "$model" --revision "$revision"
 ```
 
-Expect the model state `available`.
-Use `"$resut_cli" model download "$model" --offline` to install exclusively
-from verified local files, including a download staged before the daemon
-was stopped. If a local file is missing or fails verification and no verified
-copy remains, the command returns `download_required`.
+Expect `available`. Downloads resume and publish verified files to the
+shared Hub cache. Existing blobs and references are left intact. Downloads
+use exact commits, so a snapshot without a branch or tag can be pruned.
+Preview the effect with `hf cache prune --dry-run`. The Engine keeps
+resumable downloads in private staging.
+`--offline` uses only verified local files and reports `download_required`
+if a file is missing. Repair conflicting shared entries in your cache manager.
+
+The cache location comes from `HF_HUB_CACHE`, then `HF_HOME/hub`, then
+`~/.cache/huggingface/hub`. Set it before `resut start`. Live list,
+inspect, capabilities and generation keep the starter's setting until
+restart. Downloads and offline inventory (including `--store-root`,
+`--rehash` or model `--events jsonl`) use the current CLI environment.
+Keep the Engine roots separate from the shared cache.
 
 [Publisher snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294) ·
 [Publisher license](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md).
@@ -278,9 +292,11 @@ build outputs.
 "$resut_cli" stop --json
 ```
 
-If you want to delete just the imported Klein model and its conversion,
-run targeted removal while the CLI still exists. You can skip this step
-if you want to keep the Engine store or if you plan to erase all Engine data.
+To remove the Engine's files for Klein, stop the daemon and run the
+following command. Shared cache files belong to the cache and remain
+available. Use your cache manager to remove those files. When a snapshot
+disappears, the daemon rejects new requests that need it and releases
+idle weights. Restoring the complete pin makes it usable again.
 
 ```sh
 "$resut_cli" model remove "$model" --revision "$revision" --json
@@ -305,7 +321,8 @@ rm -rf -- "$HOME/resut-engine/build/target"
 ## Supported models and CLI examples
 
 Select the exact pinned revision and use the profile reported for the
-conversion installed in the configured store.
+precision in `installed_precisions`. Each row identifies the source.
+`store_bytes` and `cache_bytes` separate private and shared model data.
 
 | Model | Revision | Profiles |
 | --- | --- | --- |
@@ -313,7 +330,18 @@ conversion installed in the configured store.
 | Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16, `optimized` / U8 or U4 |
 | FLUX 3 Image Klein, distilled | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16 storage, FP32 arithmetic and decoder |
 
-One store can hold BF16, 8-bit and 4-bit conversions together. The
+Existing Engine conversions take precedence for their precision. They
+are never migrated. Otherwise the Engine reads the supported pinned
+snapshot directly. It rounds the Z-Image FP32 transformer to BF16 one
+tensor at a time. On the same APFS volume, private unlinked clones
+isolate all active shards from later cache changes. Without cloning,
+bounded reads can increase memory pressure and a file or metadata change
+during generation can interrupt a later read. See [ADR 0031](docs/adr/0031-hugging-face-cache.md).
+
+To add an optional 8-bit or 4-bit conversion from cached originals,
+stop the daemon and use `model convert "$model" --revision "$revision" --q8`
+or `--q4` with the selected CLI. The store keeps the derived files and
+required runtime assets. For loose files and older stores, the
 [offline store and conversion commands](docs/validation/engine-development.md#offline-model-store)
 cover FLUX.2 and Z-Image, including U8 and U4. For download plans, progress and targeted removal, see the [model management contract](schemas/README.md#model-management). The
 [model license inventory](docs/provenance/license-inventory.md) records
@@ -337,7 +365,7 @@ generation or wait to stream events. See the [CLI and lifecycle contract](docs/a
 ### FLUX 3 Image Klein
 
 The only profile is `reference`. The request precision `bf16` selects
-the stored conversion. The Engine widens the text and transformer weights
+the reference weights. The Engine widens the text and transformer weights
 and computes the text features, 16 flow-map updates and decoding in FP32.
 The decoder weights are stored in FP32. Full-precision products are
 automatic. All 260 [frozen comparisons](docs/validation/N4-flux3-inference.md)
@@ -352,22 +380,17 @@ at 1,003 rendered tokens and 544.5 seconds at 8,192. These are single
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
 Accept the terms and obtain access at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein),
-then download the complete pinned snapshot yourself. Allow 36 GiB for a
-full copy and conversion. Stop the daemon before modifying the store.
-Set `snapshot` to the absolute path of the directory containing the pinned files.
+then download the complete pinned snapshot to your Hugging Face cache
+yourself. The Engine never downloads FLUX 3, accepts terms or handles
+credentials. Inspection is optional.
 
 ```sh
 model=black-forest-labs/flux-3-image-klein
 revision=3b767ff9b5261d71645e2ec49d87d298d955238d
-"$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" &&
-"$resut_cli" model convert "$model" --revision "$revision" --json &&
+"$resut_cli" model inspect "$model" --revision "$revision" &&
 "$resut_cli" start --json &&
 "$resut_cli" generate --request "$PWD/tests/fixtures/n4-pear.json" --json
 ```
-
-With the authorized snapshot already in the local Hugging Face cache,
-`"$resut_cli" model download "$model" --offline --precision bf16` performs
-both installation steps. The Engine cannot acquire this model online.
 
 Use a full scene description with subject placement, lighting and any
 quoted lettering. Short prompts give weaker results. The Engine preserves
@@ -407,7 +430,8 @@ tool contract via stdio using explicitly authorized roots. Inspect
 `resut --version --json` and `resut capabilities --json` for the running
 build and its admitted model profiles. Clients using earlier development
 builds should refresh their [revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
-for long prompts and use the CLI and daemon from the same build.
+for long prompts and [model source and byte counts](schemas/README.md#model-management).
+Use the CLI and daemon from the same build.
 Before 1.0, a breaking public change bumps the minor version and
 documents migration.
 [Public schemas](schemas/README.md) · [Compatibility policy](docs/adr/0004-compatibility.md).

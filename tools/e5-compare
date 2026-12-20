@@ -1,0 +1,95 @@
+#!/bin/sh
+# Run under the shared GPU lock on the reference Mac after owner approval.
+set -eu
+: "${RESUT_BASELINE_CLI:?Set the absolute path of the 0.3.0 Standard CLI}"
+: "${RESUT_BASELINE_STORE:?Set the private store containing all three legacy BF16 conversions}"
+: "${RESUT_CANDIDATE_CLI:?Set the absolute path of the E5 Standard CLI}"
+test "${RESUT_GPU_TESTS:-0}" = 1 || { echo "GPU tier is opt-in" >&2; exit 2; }
+test -d "$RESUT_BASELINE_STORE"
+umask 077
+mkdir -p build
+run=$(mktemp -d "$PWD/build/e5.XXXXXX")
+echo "Results in $run"
+export RESUT_TELEMETRY=1 RESUT_TRACE_EVERY=1 RESUT_TRACE_CAPACITY=128
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
+export RESUT_RUNTIME_ROOT="$run/r"
+
+trial() (
+    set -eu
+    variant=$1 cli=$2
+    dir="$run/$label/$variant"
+    mkdir -p "$dir/export"
+    export RESUT_DATA_ROOT="$dir/data"
+    if [ "$variant" = old ]; then
+        export RESUT_MODEL_STORE_ROOT="$RESUT_BASELINE_STORE"
+    else
+        export RESUT_MODEL_STORE_ROOT="$dir/store"
+    fi
+    "$cli" --version --json >"$dir/build.json"
+    "${cli%/*}/resutd" --serve-local >"$dir/daemon.log" 2>&1 &
+    pid=$!
+    cleanup() {
+        if kill -0 "$pid" 2>/dev/null; then
+            "$cli" stop --json >"$dir/stop.json" || kill "$pid" 2>/dev/null || true
+        fi
+        wait "$pid" || true
+    }
+    trap cleanup EXIT
+    trap 'exit 1' INT TERM
+    n=0
+    until "$cli" status --json 2>/dev/null | grep -q '"state":"ready"'; do
+        kill -0 "$pid"
+        n=$((n + 1))
+        test "$n" -lt 300 || exit 1
+        sleep 0.1
+    done
+    model=$(plutil -extract model raw -o - "$request")
+    revision=$(plutil -extract revision raw -o - "$request")
+    /usr/bin/time -p "$cli" model inspect "$model" --revision "$revision" --json \
+        >"$dir/inspect.json" 2>"$dir/inspect.time"
+    /usr/bin/ruby -rjson -e '
+      rows = JSON.parse(File.read(ARGV[0])).fetch("reply").fetch("model").fetch("installed_precisions")
+      bf = rows.find { |r| r["precision"] == "bf16" && r["state"] == "available" }
+      abort "BF16 unavailable or wrong source" unless bf && (ARGV[1] == "old" ?
+        bf["store_bytes"] > 0 : bf["source"] == "hugging_face_cache" && bf["store_bytes"] == 0)
+    ' "$dir/inspect.json" "$variant"
+    /usr/bin/time -p "$cli" generate --request "$request" --json \
+        >"$dir/result.json" 2>"$dir/generate.time"
+    /bin/ps -o rss= -p "$pid" >"$dir/resident-kib"
+    /usr/bin/vmmap -summary "$pid" >"$dir/footprint.txt" 2>&1 ||
+        echo "Physical footprint unavailable for $label $variant" >&2
+    /usr/bin/ruby -rjson -e '
+      metrics = JSON.parse(File.read(ARGV[0])).fetch("outcome").fetch("measurements")
+      %w[model_cache_hit stage_duration_ns process_peak_rss_bytes mlx_model_load_peak_bytes mlx_peak_bytes mlx_active_bytes].each do |name|
+        row = metrics.find { |m| m["metric"] == name && (name != "stage_duration_ns" || m["stage"] == "model_load") }
+        value = row && row.dig("observation","value")
+        abort "expected a cold load" if name == "model_cache_hit" && value != 0
+        abort "missing #{name}" if %w[stage_duration_ns process_peak_rss_bytes].include?(name) && !value
+        puts "#{name == "stage_duration_ns" ? "model_load_ns" : name} #{value || "unavailable"}"
+      end
+      puts "post_job_rss_bytes #{Integer(File.read(ARGV[1])) * 1024}"
+    ' "$dir/result.json" "$dir/resident-kib" >"$dir/metrics.txt"
+    echo "$label $variant"
+    cat "$dir/metrics.txt"
+    artifact=$(plutil -extract outcome.outputs.0.id raw -o - "$dir/result.json")
+    "$cli" artifact export "$artifact" --directory "$dir/export" --json >"$dir/export.json"
+    mv "$dir/export/$artifact.png" "$dir/result.png"
+    "$cli" stop --json >"$dir/stop.json"
+    wait "$pid"
+    trap - EXIT INT TERM
+)
+
+result=0
+for label in flux2 z-image flux3; do
+    case "$label" in
+        flux2) fixture=g5c/pear ;;
+        z-image) fixture=g6c/pear-z-image ;;
+        flux3) fixture=n4-pear ;;
+    esac
+    request="$PWD/tests/fixtures/$fixture.json"
+    trial old "$RESUT_BASELINE_CLI"
+    trial new "$RESUT_CANDIDATE_CLI"
+    shasum -a 256 "$run/$label/"*/result.png
+    cmp "$run/$label/old/result.png" "$run/$label/new/result.png" || result=1
+done
+exit "$result"

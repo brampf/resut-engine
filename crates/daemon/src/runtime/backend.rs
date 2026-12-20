@@ -17,7 +17,7 @@ pub(super) fn verify(
     lease: &resut_model_store::ReadLease,
     model: Model,
     packed: Option<resut_contracts::QuantizedBits>,
-) -> std::result::Result<(), resut_model_store::Failure> {
+) -> std::result::Result<Option<resut_model_store::CachedWeights>, resut_model_store::Failure> {
     let profile = model.profile();
     lease.verify_precision(profile.model, profile.revision, packed)
 }
@@ -84,12 +84,13 @@ macro_rules! adapters {
         impl Pipeline {
             fn load(
                 model: Model,
+                cached: Option<resut_model_store::CachedWeights>,
                 root: &Path,
                 packed: Option<resut_contracts::QuantizedBits>,
                 checkpoint: impl FnMut() -> Result<()>,
             ) -> Result<Self> {
                 match model {
-                    $(Model::$model => $adapter::service::load(root, packed, checkpoint).map(Self::$model),)*
+                    $(Model::$model => $adapter::service::load(cached, root, packed, checkpoint).map(Self::$model),)*
                 }
             }
 
@@ -133,11 +134,12 @@ impl Resident {
     pub fn load(
         &mut self,
         model: Model,
+        cached: Option<resut_model_store::CachedWeights>,
         root: &Path,
         packed: Option<resut_contracts::QuantizedBits>,
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<()> {
-        self.pipeline = Some(Pipeline::load(model, root, packed, checkpoint)?);
+        self.pipeline = Some(Pipeline::load(model, cached, root, packed, checkpoint)?);
         Ok(())
     }
 

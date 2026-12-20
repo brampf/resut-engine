@@ -16,7 +16,12 @@ const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_resut"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
+    command.env(
+        "HF_HUB_CACHE",
+        std::env::temp_dir().join(format!("resut-empty-{}", std::process::id())),
+    );
+    command
 }
 
 fn validate(schema: &str, bytes: &[u8]) -> Value {

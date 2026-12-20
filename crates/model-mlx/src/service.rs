@@ -49,6 +49,8 @@ impl ReferenceProfile {
             multiple_of: positive(multiple),
         };
         ModelCapability {
+            store_bytes: None,
+            cache_bytes: None,
             installed_precisions: None,
             original_bytes: None,
             partial_bytes: None,

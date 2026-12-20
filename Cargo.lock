@@ -1239,6 +1239,7 @@ dependencies = [
  "libc",
  "mlx-rs",
  "mlx-sys",
+ "resut-contracts",
  "resut-model-mlx",
  "resut-model-store",
  "tempfile",
@@ -1272,6 +1273,7 @@ version = "0.3.0"
 dependencies = [
  "mlx-rs",
  "resut-contracts",
+ "resut-model-mapped",
  "resut-model-mlx",
  "resut-model-store",
  "serde_json",

@@ -107,6 +107,10 @@ struct State {
     phase: DaemonState,
     lease: Option<LifecycleLease>,
     models: [ModelState; SLOTS],
+    cached: [Option<resut_model_store::CacheInfo>; SLOTS],
+    cache_error: [Option<StructuredError>; SLOTS],
+    stale: [bool; SLOTS],
+    resident_charge: [u64; SLOTS],
     active_model: Option<usize>,
     stop: bool,
     fatal: bool,
@@ -146,6 +150,7 @@ impl State {
 struct Runtime {
     config: Config,
     state: Mutex<State>,
+    verification: [Mutex<()>; Model::ALL.len()],
     changed: Condvar,
     connections: AtomicUsize,
     rejecting: AtomicUsize,
@@ -158,9 +163,9 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let listener = endpoint.listen()?;
     let root = local::data_root()?;
     let store = store::Store::open(&root)?;
-    let model_root =
-        std::env::var_os("RESUT_MODEL_STORE_ROOT").map_or(root, std::path::PathBuf::from);
-    let lease = ReadLease::open(&model_root)?;
+    let model_root = std::env::var_os("RESUT_MODEL_STORE_ROOT")
+        .map_or_else(|| root.clone(), std::path::PathBuf::from);
+    let lease = ReadLease::configured(&model_root, &root)?;
     let models = Model::ALL
         .iter()
         .map(|&model| ModelEntry::open(&lease, model))
@@ -380,11 +385,16 @@ impl Runtime {
             limits,
         };
         Ok(Self {
+            verification: std::array::from_fn(|_| Mutex::new(())),
             state: Mutex::new(State {
                 jobs: Jobs::new(store),
                 phase: DaemonState::Ready,
                 lease: None,
                 models: model_states,
+                cached: [None; SLOTS],
+                cache_error: std::array::from_fn(|_| None),
+                stale: [false; SLOTS],
+                resident_charge: weights.map(Option::unwrap_or_default),
                 active_model: None,
                 stop: false,
                 fatal: false,
@@ -407,7 +417,80 @@ impl Runtime {
         })
     }
 
+    // Discovery has a short handshake deadline. Only inventory or a request
+    // for this model may start a full hash, always outside the job mutex.
+    fn refresh(&self, model: Model, verify: bool) {
+        let i = slot(model, DType::Bf16);
+        if self.config.weights[i].is_some() {
+            return;
+        }
+        let lock = &self.verification[model as usize];
+        let _guard = if verify {
+            lock.lock().unwrap()
+        } else if let Ok(guard) = lock.try_lock() {
+            guard
+        } else {
+            return;
+        };
+        let previous = self.state.lock().unwrap().cached[i];
+        let profile = model.profile();
+        let result =
+            self.config
+                .store
+                .cache_info(profile.model, profile.revision, verify, previous);
+        let mut state = self.state.lock().unwrap();
+        if !verify
+            && result
+                .as_ref()
+                .is_err_and(|e| e.structured().code == ErrorCode::Unavailable)
+            && previous.is_none()
+        {
+            // A receipt miss cannot clear a known integrity failure.
+            return;
+        }
+        state.cache_error[i] = result
+            .as_ref()
+            .err()
+            .map(|e| e.structured())
+            .filter(|error| {
+                !matches!(
+                    error.code,
+                    ErrorCode::NotFound | ErrorCode::Unavailable | ErrorCode::UnsupportedCapability
+                )
+            });
+        let info = result.ok();
+        #[cfg(test)]
+        let info = if model == Model::Fixture {
+            tests::HUB.get()
+        } else {
+            info
+        };
+        if state.cached[i] != info {
+            state.cached[i] = info;
+            match state.models[i] {
+                ModelState::Resident | ModelState::Loading => state.stale[i] = true,
+                ModelState::Unloading => {}
+                _ => {
+                    state.models[i] = if info.is_some() {
+                        ModelState::Available
+                    } else {
+                        ModelState::Absent
+                    }
+                }
+            }
+            self.changed.notify_all();
+        }
+    }
+
+    fn weight(&self, state: &State, index: usize) -> Option<u64> {
+        self.config.weights[index].or_else(|| state.cached[index].map(|cache| cache.weight_bytes))
+    }
+
     fn capabilities(&self) -> Capabilities {
+        for &model in Model::ALL {
+            self.refresh(model, false);
+        }
+
         let mut capabilities = self.config.capabilities.clone();
         let state = self.state.lock().unwrap();
         for (capability, model) in capabilities
@@ -418,6 +501,8 @@ impl Runtime {
             let summary = self.summary(&state, model);
             capability.state = summary.state;
             capability.original_bytes = summary.original_bytes;
+            capability.store_bytes = Some(summary.store_bytes);
+            capability.cache_bytes = summary.cache_bytes;
             capability.partial_bytes = summary.partial_bytes;
             capability.installed_precisions = summary.installed_precisions;
             for variant in capability.installed_precisions.iter_mut().flatten() {
@@ -467,6 +552,10 @@ impl Runtime {
 
     fn summary(&self, state: &State, model: Model) -> ModelSummary {
         let mut summary = self.config.models[model as usize].summary.clone();
+        let bf16 = slot(model, DType::Bf16);
+        if let Some(info) = state.cached[bf16] {
+            info.report(&mut summary);
+        }
         if let Ok(bytes) = self
             .config
             .store
@@ -476,7 +565,11 @@ impl Runtime {
         }
         for variant in summary.installed_precisions.iter_mut().flatten() {
             let index = slot(model, variant.precision);
-            variant.state = state.models[index];
+            variant.state = if state.stale[index] {
+                ModelState::Available
+            } else {
+                state.models[index]
+            };
             summary.referenced |= self.model_needed(state, index);
         }
         summary.state = [
@@ -494,7 +587,11 @@ impl Runtime {
                 .flatten()
                 .any(|variant| variant.state == *state)
         })
-        .unwrap_or(ModelState::Absent);
+        .unwrap_or(if state.cache_error[bf16].is_some() {
+            ModelState::Error
+        } else {
+            ModelState::Absent
+        });
         summary
     }
 
@@ -550,19 +647,27 @@ impl Runtime {
         protect_queue: bool,
     ) -> Api<MemoryPlan> {
         let precision = PRECISIONS[index % PRECISIONS.len()];
-        let requested = self.config.weights[index].ok_or_else(|| {
+        let requested = self.weight(state, index).ok_or_else(|| {
             let entry = &self.config.models[model as usize];
-            let installed = entry.summary.state != ModelState::Absent;
+            let installed = entry.summary.state != ModelState::Absent
+                || state.cached[slot(model, DType::Bf16)].is_some();
             let precision = match precision {
                 DType::Bf16 => "bf16",
                 DType::U8 => "u8",
                 DType::U4 => "u4",
                 _ => unreachable!("supported precision"),
             };
+            if let Some(error) = &state.cache_error[index] {
+                return Box::new(error.clone());
+            }
             let reason = if installed {
                 format!("Precision {precision} is not installed")
             } else {
-                "No conversion of this model is installed".to_owned()
+                concat!(
+                    "No installed conversion or complete verified pinned snapshot ",
+                    "in the shared Hugging Face cache"
+                )
+                .to_owned()
             };
             let mut error = failure(
                 if installed {
@@ -584,7 +689,7 @@ impl Runtime {
                     ModelState::Resident | ModelState::Loading | ModelState::Unloading
                 )
             {
-                let weight = self.config.weights[other].unwrap_or_default();
+                let weight = state.resident_charge[other];
                 other_weights += weight;
                 if protect_queue && self.model_needed(state, other) {
                     protected += weight;
@@ -691,6 +796,30 @@ impl Runtime {
     }
 
     fn execute(&self, command: Command) -> Api<Action> {
+        match &command {
+            Command::ModelList { page } => {
+                if let Some((range, _)) =
+                    resut_model_store::model_page(page, &self.config.models, |entry| {
+                        entry.manifest.pipeline.as_str()
+                    })
+                {
+                    for &model in &Model::ALL[range] {
+                        self.refresh(model, true);
+                    }
+                }
+            }
+            Command::ModelInspect { model, revision } => {
+                self.refresh(self.model(model, revision)?, true)
+            }
+            Command::Generate { request, .. }
+                if request.parameters.precision.unwrap_or(DType::Bf16) == DType::Bf16 =>
+            {
+                let (model, _, _) = self.request_model(request)?;
+                self.refresh(model, true);
+            }
+            _ => {}
+        }
+
         let mut state = self.state.lock().unwrap();
         state.expire_lease();
         let reply = match command {
@@ -816,7 +945,7 @@ impl Runtime {
                     settings.height.get(),
                     PRECISIONS[index % PRECISIONS.len()],
                 );
-                if model.max_prompt_bytes() > 0 && self.config.weights[index].is_some() {
+                if model.max_prompt_bytes() > 0 && self.weight(&state, index).is_some() {
                     // Tokenization can be expensive. Leave the worker and cancel requests unblocked.
                     drop(state);
                     activation += model.prompt_bytes(
@@ -873,9 +1002,18 @@ impl Runtime {
                     ErrorCode::InvalidInput,
                     "model list requires a limit from 1 to 100 and a cursor issued by the daemon",
                 )))?;
-                let models = range
-                    .map(|index| self.summary(&state, Model::ALL[index]))
-                    .collect();
+                let mut models = Vec::with_capacity(range.len());
+                for &model in &Model::ALL[range] {
+                    if let Some(error) = &state.cache_error[slot(model, DType::Bf16)]
+                        && matches!(
+                            error.code,
+                            ErrorCode::Cancelled | ErrorCode::DeadlineExceeded
+                        )
+                    {
+                        return Err(Box::new(error.clone()));
+                    }
+                    models.push(self.summary(&state, model));
+                }
                 Reply::Models {
                     models,
                     next_cursor,
@@ -885,6 +1023,11 @@ impl Runtime {
                 let model = self.model(&model, &revision)?;
                 let entry = &self.config.models[model as usize];
                 let summary = self.summary(&state, model);
+                if summary.state == ModelState::Error
+                    && let Some(error) = &state.cache_error[slot(model, DType::Bf16)]
+                {
+                    return Err(Box::new(error.clone()));
+                }
                 Reply::Model {
                     model: summary,
                     manifest: Some(entry.manifest.clone()),
@@ -1036,6 +1179,17 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
         #[cfg(feature = "telemetry")]
         let mut enqueued = None;
         let mut record = loop {
+            for (index, resident) in residents.iter_mut().enumerate() {
+                if std::mem::take(&mut state.stale[index])
+                    && state.models[index] == ModelState::Resident
+                {
+                    state.models[index] = ModelState::Unloading;
+                    drop(state);
+                    unload_model(runtime, index, resident).map_err(io::Error::other)?;
+                    state = runtime.state.lock().unwrap();
+                }
+            }
+
             if std::mem::take(&mut state.reclaim_requested) {
                 drop(state);
                 let result = settle_pressure(
@@ -1067,7 +1221,27 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
             if state.stop {
                 return Ok(());
             }
-            state = runtime.changed.wait(state).unwrap();
+            if state
+                .cached
+                .iter()
+                .enumerate()
+                .any(|(i, c)| c.is_some() && state.models[i] == ModelState::Resident)
+            {
+                let (next, timeout) = runtime
+                    .changed
+                    .wait_timeout(state, Duration::from_secs(2))
+                    .unwrap();
+                state = next;
+                if timeout.timed_out() {
+                    drop(state);
+                    for &model in Model::ALL {
+                        runtime.refresh(model, false);
+                    }
+                    state = runtime.state.lock().unwrap();
+                }
+            } else {
+                state = runtime.changed.wait(state).unwrap();
+            }
         };
         #[cfg(feature = "telemetry")]
         let mut trace = runtime.config.telemetry.sample(&mut next_sample);
@@ -1086,13 +1260,29 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
         let (model, index, packed) = runtime
             .request_model(request)
             .map_err(|error| io::Error::other(error.message.as_str().to_owned()))?;
+        if packed.is_none() && runtime.config.weights[index].is_none() {
+            drop(state);
+            runtime.refresh(model, true);
+            state = runtime.state.lock().unwrap();
+            if state.stale[index] && state.models[index] == ModelState::Resident {
+                state.stale[index] = false;
+                state.models[index] = ModelState::Unloading;
+                drop(state);
+                unload_model(runtime, index, &mut residents[index]).map_err(io::Error::other)?;
+                state = runtime.state.lock().unwrap();
+            }
+        }
         let mut plan = match runtime.plan(&state, model, index, record.plan.activation_bytes, true)
         {
             Ok(plan) => plan,
             Err(error) => {
                 let outcome = failed(
                     &record,
-                    JobFailureCode::ResourceRefused,
+                    if error.code == ErrorCode::ResourceRefused {
+                        JobFailureCode::ResourceRefused
+                    } else {
+                        JobFailureCode::IntegrityFailed
+                    },
                     error.message.as_str(),
                 );
                 state.jobs.complete(&record.snapshot.job_id, outcome)?;
@@ -1107,6 +1297,8 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
             .expect("active job settings");
         state.active_model = Some(index);
         let cold = state.models[index] != ModelState::Resident;
+        state.resident_charge[index] = runtime.weight(&state, index).expect("admitted slot");
+        let charges = state.resident_charge;
         let job_id = record.snapshot.job_id.clone();
         let mut evictions = [false; SLOTS];
         if plan.residency == Residency::UnloadOther {
@@ -1192,7 +1384,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                             .map(|(offset, resident)| (index + 1 + offset, resident)),
                     ) {
                         if reclaim_idle(runtime, other, other_resident)? {
-                            pressure_unload += runtime.config.weights[other].unwrap_or_default();
+                            pressure_unload += charges[other];
                         }
                     }
                     Ok(())
@@ -1203,17 +1395,15 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 #[cfg(feature = "telemetry")]
                 let load_start = telemetry::start(&trace);
                 model_stage(runtime, &job_id, index, ModelState::Loading, "model_load")?;
-                if let Err(error) = backend::verify(&runtime.config.store, model, packed) {
-                    error_code = JobFailureCode::IntegrityFailed;
-                    return Err(Box::new(error));
-                }
+                let cached = backend::verify(&runtime.config.store, model, packed)
+                    .inspect_err(|_| error_code = JobFailureCode::IntegrityFailed)?;
                 checkpoint()?;
                 backend::configure(runtime.config.memory.budget)?;
                 #[cfg(feature = "telemetry")]
                 if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
                     allocator.before_load(trace);
                 }
-                resident.load(model, model_root, packed, &mut checkpoint)?;
+                resident.load(model, cached, model_root, packed, &mut checkpoint)?;
                 #[cfg(feature = "telemetry")]
                 if runtime.config.telemetry.telemetry() {
                     resident.loads += 1;

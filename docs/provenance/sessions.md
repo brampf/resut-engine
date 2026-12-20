@@ -1974,3 +1974,43 @@ e8cebe654a17021eca6a7d804fb0d6c68c7a9402af2e419196be40c97b11429c  three.log
   workspace tests and 22 schema comparisons passed. No GPU work.
   The [release notes](../validation/0.3.0-release-notes.md) report
   existing hardware evidence. No new model measurements were made.
+
+### E5 direct Hugging Face cache · 2026-12-20
+
+- **Session** Codex implementation and test on `m/e5-cache-models` from
+  `e4d2d71`. Owner decision of 2026-12-20. CPU candidate `53ab280`.
+- **Inputs** AGENTS, PLAN, README, requirements, ADRs 0004, 0009, 0013,
+  0016, 0019, 0020, 0025, 0026 and 0028, Engine store, adapters, daemon,
+  CLI, contracts, fixtures, validation guidance and sanitized catalog
+  handoffs. The [Hub cache specification](https://huggingface.co/docs/hub/en/local-cache)
+  and [cache guide](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache)
+  supplied public layout and locking information. No research workspace,
+  third-party implementation source, client checkout, oracle source,
+  credentials or accidental exposure.
+- **Checks** [CPU tier and commands](../validation/E5-cache.md). The only
+  real model access was read-only CLI inventory and inspection. Synthetic
+  tests used temporary cache roots. No real-weight daemon or GPU checks.
+- **Input SHA-256** for catalog receipts and tensor mappings follow.
+
+```text
+2edaefdcda6cb3216487abb8f67d60b7cfb319c4da95585a53cbe51c4c6119bf  crates/model-store/src/flux-assets.json
+00804fb8199fd474167e5e8dfe5244a6b072533a7c48805b4a1d3c188ce9c172  crates/model-store/src/flux3-assets.json
+dadafa6ab7f578d8005b27c4bbe3265a50fe6503b8beb7a3a5697cfa7b4bc7eb  crates/model-store/src/z-image-assets.json
+febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb  docs/specs/flux2-klein-4b-tensor-roles.tsv
+6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538  docs/specs/z-image-turbo-tensor-roles.tsv
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+```
+
+### E5 review follow-up · 2026-12-20
+
+- **Session** Codex implementation and test on the working tree following
+  independent review of `c67cf4d`. The coordinator owns the next commit.
+- **Inputs** Coordinator cache observations, Claude's findings and reported
+  CPU results, existing E5 implementation, tests, contracts and records,
+  [Hub cache layout](https://huggingface.co/docs/hub/en/local-cache)
+  and [cache cleanup guidance](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache).
+  Catalog handoff hashes remain as recorded above. No new research handoff,
+  research corpus, third-party implementation source or accidental exposure.
+- **Checks** [CPU follow-up](../validation/E5-cache.md#independent-review-and-cpu-follow-up)
+  with synthetic fixtures and isolated caches. No real cache access,
+  real-weight daemon or GPU work in this follow-up.

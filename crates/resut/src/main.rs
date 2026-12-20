@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     let events = args.iter().any(|arg| arg == "--events");
     let result = parse(&args)
         .map_err(|message| Box::new(error(ErrorCode::InvalidInput, message)))
-        .and_then(|operation| model_events::run(events, || run_model(operation)));
+        .and_then(|operation| model_events::run(events, || run_model(operation, events)));
 
     let code = result
         .as_ref()
@@ -119,7 +119,7 @@ fn convert(
     resut_daemon::runtime::convert_affine(root, model, revision, bits)
 }
 
-fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOutput> {
+fn run_model(operation: ModelOperation, events: bool) -> resut_daemon::client::Result<ModelOutput> {
     use resut_daemon::client;
     let ModelOperation {
         action,
@@ -147,10 +147,38 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOut
                     .map(ModelOutput::Plan)
                     .map_err(failure);
             }
-            let stage = acquisition.stage(&root, offline).map_err(failure)?;
-            let _guard = client::model_mutation_guard()?;
-            let download = stage.publish().map_err(failure)?;
+            let download = acquisition.acquire(&root, offline).map_err(failure)?;
+            let _guard = if download.precisions.iter().any(|p| *p != DType::Bf16)
+                || download.conversion_bytes_needed > 0
+            {
+                Some(client::model_mutation_guard()?)
+            } else {
+                None
+            };
             let mut responses = download.precisions.iter().map(|&precision| {
+                if precision == DType::Bf16
+                    && (download.conversion_bytes_needed == 0
+                        || download.cache_bytes > 0
+                        || download.original_bytes_needed > 0)
+                {
+                    let response = resut_model_store::execute(
+                        &root,
+                        Command::ModelInspect {
+                            model: download.model.clone(),
+                            revision: download.revision.clone(),
+                        },
+                    )
+                    .map_err(failure)?;
+                    if let Reply::Model { model, .. } = &response.reply
+                        && model.installed_precisions.iter().flatten().any(|row| row.precision == precision)
+                    {
+                        return Ok(response);
+                    }
+                    return Err(Box::new(error(
+                        ErrorCode::Unavailable,
+                        "The verified BF16 source disappeared. Check the pinned snapshot in the shared Hugging Face cache.",
+                    )));
+                }
                 convert(
                     &root,
                     download.model.clone(),
@@ -171,7 +199,8 @@ fn run_model(operation: ModelOperation) -> resut_daemon::client::Result<ModelOut
         command,
         Command::ModelList { .. } | Command::ModelInspect { .. }
     ) {
-        if !rehash
+        if !events
+            && !rehash
             && !explicit_root
             && client::status()
                 .is_ok_and(|status| status.state != resut_contracts::DaemonState::Stopped)
@@ -428,7 +457,22 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
             model.revision.as_str(),
             model.store_bytes.get()
         )?;
+        if let Some(bytes) = model.cache_bytes.filter(|bytes| bytes.get() > 0) {
+            writeln!(
+                stdout,
+                "  {} bytes belong to the shared Hugging Face cache. Engine removal leaves these files intact.",
+                bytes.get()
+            )?;
+        }
         for variant in model.installed_precisions.iter().flatten() {
+            if variant.source == Some(resut_contracts::ModelSource::HuggingFaceCache) {
+                writeln!(
+                    stdout,
+                    "  {:?}  {:?}  Hugging Face cache",
+                    variant.precision, variant.state
+                )?;
+                continue;
+            }
             writeln!(
                 stdout,
                 "  {:?}  {:?}  {} bytes",

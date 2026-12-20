@@ -139,6 +139,9 @@ pub(crate) fn execute_with_packer(
     removal: Removal,
 ) -> Result<IpcResponse> {
     let deadline = Deadline::start();
+    if let Some(cache) = cache {
+        cache.check_roots()?;
+    }
     let (model, revision) = match &command {
         Command::ModelList { page } => {
             return list(root, catalogs, page, deadline, cache).map(response);
@@ -175,7 +178,7 @@ pub(crate) fn execute_with_packer(
     if let Removal::Precision(precision) = removal {
         bundle.require_precision(precision)?;
     }
-    let create = matches!(command, Command::ModelImport { .. });
+    let create = matches!(command, Command::ModelImport { .. }) || packer.is_some();
     let mutate = !matches!(command, Command::ModelInspect { .. });
     let mut _store_lock = None;
     let mut _download_lock = None;
@@ -220,10 +223,11 @@ pub(crate) fn execute_with_packer(
     }
 
     let expected = catalog.manifest();
+    let inspecting = matches!(command, Command::ModelInspect { .. });
     let mut reply = match command {
         Command::ModelInspect { .. } => {
             let (model, manifest) =
-                inspect_offline(entry.as_ref(), catalog, expected, deadline, cache)?;
+                inspect_offline(entry.as_ref(), catalog, expected, deadline, cache, true)?;
             model_reply(model, Some(manifest))
         }
         Command::ModelImport { directory, .. } => {
@@ -241,26 +245,52 @@ pub(crate) fn execute_with_packer(
                 catalog,
                 &expected,
                 deadline,
-                false,
             )?;
             entry = pipeline.private_child(bundle.revision)?;
             let (model, manifest) = inspect(entry.as_ref(), catalog, expected, deadline, false)?;
             model_reply(model, Some(manifest))
         }
         Command::ModelConvert { .. } => {
-            let entry = entry.as_ref().ok_or_else(|| originals_missing(bundle))?;
             let bits = packer.map(|(bits, _)| bits);
-            let name = match conversion_dir(entry, bits)? {
-                Some(name) => {
-                    verify_originals(entry, catalog, &expected, deadline, true)?;
-                    read_conversion(entry, catalog, &expected, deadline, true, name)?;
-                    name
+            let existing = entry
+                .as_ref()
+                .map(|dir| conversion_dir(dir, bits))
+                .transpose()?
+                .flatten();
+            let original = entry
+                .as_ref()
+                .map(|dir| dir.private_child("original"))
+                .transpose()?
+                .flatten();
+            let name = if let Some(name) = existing {
+                let current = entry.as_ref().unwrap();
+                verify_originals(current, catalog, &expected, deadline, true)?;
+                read_conversion(current, catalog, &expected, deadline, true, name)?;
+                name
+            } else if bits.is_none() && original.is_none() {
+                let (model, manifest) =
+                    inspect_offline(entry.as_ref(), catalog, expected, deadline, cache, true)?;
+                if model.cache_bytes.is_none_or(|n| n.get() == 0) {
+                    return Err(originals_missing(bundle));
                 }
-                None => {
-                    if entry.private_child("original")?.is_none() {
-                        return Err(originals_missing(bundle));
-                    }
-                    let name = if entry.private_child("converted")?.is_none() {
+                return Ok(response(model_reply(model, Some(manifest))));
+            } else {
+                let mut inputs = if let Some(original) = original {
+                    catalog
+                        .assets
+                        .iter()
+                        .map(|asset| original.read(&asset.path))
+                        .collect::<Result<Vec<_>>>()?
+                } else {
+                    crate::hub::Snapshot::verified(
+                        cache.ok_or_else(|| originals_missing(bundle))?,
+                        catalog,
+                        deadline,
+                    )?
+                    .files
+                };
+                if let Some(current) = &entry {
+                    let name = if current.private_child("converted")?.is_none() {
                         "converted"
                     } else {
                         match bits {
@@ -269,14 +299,71 @@ pub(crate) fn execute_with_packer(
                             Some(QuantizedBits::Int4) => "converted-q4",
                         }
                     };
-                    convert(entry, catalog, expected.clone(), deadline, packer, name)?;
+                    convert(
+                        current,
+                        catalog,
+                        expected.clone(),
+                        deadline,
+                        packer,
+                        name,
+                        inputs,
+                    )?;
                     name
+                } else {
+                    // Publish runtime assets and the first packed conversion together.
+                    let pipeline = pipeline
+                        .as_ref()
+                        .expect("packed conversion initializes store");
+                    publish(
+                        pipeline,
+                        PENDING_IMPORT,
+                        bundle.revision,
+                        deadline,
+                        |stage| {
+                            write_manifest(stage, &expected)?;
+                            let runtime = stage.ensure_private_child("runtime")?;
+                            for asset in catalog.runtime_assets() {
+                                let index = catalog
+                                    .assets
+                                    .iter()
+                                    .position(|a| a.path == asset.path)
+                                    .unwrap();
+                                let (parent, name) = runtime.asset_parent(&asset.path)?;
+                                use std::io::Seek;
+                                stage_original(
+                                    &parent,
+                                    name,
+                                    &mut inputs[index],
+                                    asset,
+                                    catalog,
+                                    deadline,
+                                    Directory::clone_asset,
+                                )?;
+                                inputs[index]
+                                    .rewind()
+                                    .map_err(|e| asset_error(&asset.path, e))?;
+                            }
+                            convert(
+                                stage,
+                                catalog,
+                                expected.clone(),
+                                deadline,
+                                packer,
+                                "converted",
+                                inputs,
+                            )?;
+                            Ok(())
+                        },
+                    )?;
+                    entry = pipeline.private_child(bundle.revision)?;
+                    "converted"
                 }
             };
-            let (model, _) = inspect(Some(entry), catalog, expected, deadline, false)?;
+            let current = entry.as_ref().unwrap();
+            let (model, _) = inspect(Some(current), catalog, expected, deadline, false)?;
             model_reply(
                 model,
-                Some(read_manifest(entry, &format!("{name}/manifest.json"))?),
+                Some(read_manifest(current, &format!("{name}/manifest.json"))?),
             )
         }
         Command::ModelRemove { .. } => {
@@ -322,6 +409,9 @@ pub(crate) fn execute_with_packer(
         _ => unreachable!("command admission validates the model operation"),
     };
     if let Reply::Model { model, .. } = &mut reply {
+        if !inspecting && let Some(cache) = cache {
+            crate::hub::add_to_summary(model, catalog, cache, deadline, false)?;
+        }
         model.partial_bytes = Some(Count::new(partial_bytes(root.as_ref(), bundle)?).unwrap());
     }
     Ok(response(reply))
@@ -384,8 +474,14 @@ fn list(
     let mut models = Vec::with_capacity(range.len());
     for catalog in &catalogs[range] {
         let entry = open_entry(models_dir.as_ref(), catalog.bundle)?;
-        let (mut model, _) =
-            inspect_offline(entry.as_ref(), catalog, catalog.manifest(), deadline, cache)?;
+        let (mut model, _) = inspect_offline(
+            entry.as_ref(),
+            catalog,
+            catalog.manifest(),
+            deadline,
+            cache,
+            false,
+        )?;
         model.partial_bytes =
             Some(Count::new(partial_bytes(root.as_ref(), catalog.bundle)?).unwrap());
         models.push(model);
@@ -406,6 +502,21 @@ pub(crate) fn open_entry(models: Option<&Directory>, bundle: &Bundle) -> Result<
 }
 
 fn inspect_offline(
+    entry: Option<&Directory>,
+    catalog: &Catalog,
+    expected: ModelManifest,
+    deadline: Deadline,
+    cache: Option<&Cache<'_>>,
+    inspecting: bool,
+) -> Result<(ModelSummary, ModelManifest)> {
+    let (mut summary, manifest) = inspect_store(entry, catalog, expected, deadline, cache)?;
+    if let Some(cache) = cache {
+        crate::hub::add_to_summary(&mut summary, catalog, cache, deadline, inspecting)?;
+    }
+    Ok((summary, manifest))
+}
+
+fn inspect_store(
     entry: Option<&Directory>,
     catalog: &Catalog,
     expected: ModelManifest,
@@ -473,6 +584,7 @@ fn inspect(
                 .map(|file| file.size_bytes.get())
                 .sum();
             installed.push(InstalledPrecision {
+                source: Some(resut_contracts::ModelSource::EngineStore),
                 precision,
                 profile: if bits.is_some() {
                     Profile::Optimized
@@ -496,6 +608,7 @@ fn inspect(
             .sum::<u64>();
     Ok((
         ModelSummary {
+            cache_bytes: Some(Count::new(0).unwrap()),
             model: expected.model.clone(),
             revision: expected.revision.clone(),
             state: if installed.is_empty() {
@@ -557,50 +670,33 @@ fn retain_runtime(entry: &Directory, catalog: &Catalog, deadline: Deadline) -> R
     })
 }
 
-pub(crate) fn import_inputs(
+fn import_inputs(
     pipeline: &Directory,
     entry: Option<&Directory>,
     inputs: Vec<File>,
     catalog: &Catalog,
     expected: &ModelManifest,
     deadline: Deadline,
-    repair_originals: bool,
 ) -> Result<()> {
     for (asset, input) in catalog.assets.iter().zip(&inputs) {
         safetensors::require_size(input, &asset.path, asset.bytes)?;
     }
 
-    let mut replace = false;
     if let Some(entry) = entry {
         validate_original_manifest(entry, expected)?;
         if entry.private_child("original")?.is_some() {
-            if repair_originals {
-                match verify_originals(entry, catalog, expected, deadline, true) {
-                    Ok(_) => return Ok(()),
-                    Err(error)
-                        if matches!(
-                            error.code,
-                            ErrorCode::IntegrityFailed | ErrorCode::NotFound
-                        ) =>
-                    {
-                        replace = true;
-                    }
-                    Err(error) => return Err(error),
-                }
-            } else {
-                for (asset, mut input) in catalog.assets.iter().zip(inputs) {
-                    progress::begin(Phase::Rehash, &asset.path, asset.bytes);
-                    safetensors::verify(
-                        &mut input,
-                        &asset.path,
-                        asset.bytes,
-                        &asset.sha256,
-                        None,
-                        deadline,
-                    )?;
-                }
-                return verify_originals(entry, catalog, expected, deadline, true).map(|_| ());
+            for (asset, mut input) in catalog.assets.iter().zip(inputs) {
+                progress::begin(Phase::Rehash, &asset.path, asset.bytes);
+                safetensors::verify(
+                    &mut input,
+                    &asset.path,
+                    asset.bytes,
+                    &asset.sha256,
+                    None,
+                    deadline,
+                )?;
             }
+            return verify_originals(entry, catalog, expected, deadline, true).map(|_| ());
         }
     }
 
@@ -621,14 +717,7 @@ pub(crate) fn import_inputs(
     };
     if let Some(entry) = entry {
         entry.discard(PENDING_IMPORT)?;
-        if replace {
-            publish_with(entry, PENDING_IMPORT, deadline, fill, || {
-                entry.exchange(PENDING_IMPORT, "original")
-            })?;
-            entry.discard(PENDING_IMPORT)?;
-        } else {
-            publish(entry, PENDING_IMPORT, "original", deadline, fill)?;
-        }
+        publish(entry, PENDING_IMPORT, "original", deadline, fill)?;
         entry.discard("runtime")
     } else {
         publish(
@@ -680,15 +769,14 @@ fn convert(
     deadline: Deadline,
     packer: Option<(QuantizedBits, affine::Packer)>,
     name: &str,
+    inputs: Vec<File>,
 ) -> Result<ModelManifest> {
     validate_original_manifest(entry, &manifest)?;
-    let original = original_dir(entry)?;
 
     publish(entry, PENDING_CONVERSION, name, deadline, |stage| {
         let mut files = Vec::new();
-        for asset in &catalog.assets {
+        for (asset, mut input) in catalog.assets.iter().zip(inputs) {
             progress::begin(Phase::Convert, &asset.path, asset.bytes);
-            let mut input = original.read(&asset.path)?;
             if asset.has_active_tensors() {
                 let (parent, output) = stage.create_asset(&asset.path)?;
                 let (size, hash) = safetensors::convert(
@@ -753,23 +841,11 @@ fn publish(
     deadline: Deadline,
     fill: impl FnOnce(&Directory) -> Result<()>,
 ) -> Result<()> {
-    publish_with(parent, temporary, deadline, fill, || {
-        parent.rename(temporary, final_name)
-    })
-}
-
-fn publish_with(
-    parent: &Directory,
-    temporary: &str,
-    deadline: Deadline,
-    fill: impl FnOnce(&Directory) -> Result<()>,
-    commit: impl FnOnce() -> Result<()>,
-) -> Result<()> {
     let stage = parent.ensure_private_child(temporary)?;
     let result = fill(&stage).and_then(|()| {
         stage.sync()?;
         deadline.check()?;
-        commit()
+        parent.rename(temporary, final_name)
     });
     if result.is_err() {
         // If cleanup is itself interrupted, the next mutation reclaims the stage.
@@ -1002,7 +1078,7 @@ pub fn open_bf16_weights(
     root: &Path,
     bundle: &'static Bundle,
     bits: Option<QuantizedBits>,
-) -> Result<Option<Vec<safetensors::Bf16Shard>>> {
+) -> Result<Option<Vec<safetensors::WeightShard>>> {
     bundle.require_precision(precision(bits))?;
     let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
     let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
@@ -1018,7 +1094,8 @@ pub fn open_bf16_weights(
         .iter()
         .filter(|asset| asset.role == component && asset.has_active_tensors())
     {
-        let Some(shard) = safetensors::Bf16Shard::open(converted.read(&asset.path)?, asset)? else {
+        let Some(shard) = safetensors::WeightShard::open(converted.read(&asset.path)?, asset)?
+        else {
             return Ok(None);
         };
         shards.push(shard);
@@ -1055,10 +1132,29 @@ pub struct ReadLease {
     entries: Vec<(Catalog, Option<Directory>)>,
     root: Directory,
     _lock: std::fs::File,
+    hub: Option<std::path::PathBuf>,
+    receipts: std::path::PathBuf,
+    path: std::path::PathBuf,
 }
 
 impl ReadLease {
     pub fn open(root: &Path) -> Result<Self> {
+        Self::with_cache(root, root, None)
+    }
+
+    pub fn configured(root: &Path, receipts: &Path) -> Result<Self> {
+        Self::with_cache(root, receipts, crate::download::cache_root())
+    }
+
+    fn with_cache(root: &Path, receipts: &Path, hub: Option<std::path::PathBuf>) -> Result<Self> {
+        Cache {
+            root: receipts,
+            store: root,
+            hub: hub.as_deref(),
+            rehash: false,
+        }
+        .check_roots()?;
+        let path = root.to_owned();
         let root = Directory::absolute(root, true)?.expect("create opens model root");
         root.require_private()?;
         let lock = root.shared_lock()?;
@@ -1076,7 +1172,37 @@ impl ReadLease {
             entries,
             root,
             _lock: lock,
+            hub,
+            receipts: receipts.into(),
+            path,
         })
+    }
+
+    fn cache(&self) -> Cache<'_> {
+        Cache {
+            root: &self.receipts,
+            store: &self.path,
+            hub: self.hub.as_deref(),
+            rehash: false,
+        }
+    }
+
+    pub fn cache_info(
+        &self,
+        model: &str,
+        revision: &str,
+        verify: bool,
+        previous: Option<crate::CacheInfo>,
+    ) -> Result<crate::CacheInfo> {
+        let (catalog, _) = self.entry(model, revision)?;
+        let snapshot = crate::hub::Snapshot::verify(
+            &self.cache(),
+            catalog,
+            Deadline::start(),
+            verify,
+            previous,
+        )?;
+        Ok(crate::CacheInfo::new(&snapshot, catalog))
     }
 
     fn entry(&self, model: &str, revision: &str) -> Result<&(Catalog, Option<Directory>)> {
@@ -1121,19 +1247,29 @@ impl ReadLease {
     pub fn tokenizer_bytes(&self, bundle: &Bundle) -> Result<Vec<u8>> {
         use sha2::{Digest, Sha256};
         let (catalog, entry) = self.entry(bundle.model, bundle.revision)?;
-        let entry = entry.as_ref().ok_or_else(|| originals_missing(bundle))?;
-        let source = match entry.private_child("original")? {
-            Some(original) => original,
-            None => entry
-                .private_child("runtime")?
-                .ok_or_else(|| originals_missing(bundle))?,
-        };
+
         let asset = catalog
             .assets
             .iter()
             .find(|a| a.path == bundle.tokenizer)
             .ok_or_else(|| Failure::integrity(bundle.tokenizer, "no tokenizer pin"))?;
-        let input = source.read(&asset.path)?;
+        let input = if let Some(entry) = entry {
+            match entry.private_child("original")? {
+                Some(original) => original,
+                None => entry
+                    .private_child("runtime")?
+                    .ok_or_else(|| originals_missing(bundle))?,
+            }
+            .read(&asset.path)?
+        } else {
+            Source::cache(
+                self.hub
+                    .as_deref()
+                    .ok_or_else(|| originals_missing(bundle))?,
+                bundle,
+            )?
+            .read(asset)?
+        };
         safetensors::require_size(&input, &asset.path, asset.bytes)?;
         let mut bytes = Vec::with_capacity(asset.bytes as usize);
         input
@@ -1154,9 +1290,21 @@ impl ReadLease {
         model: &str,
         revision: &str,
         bits: Option<QuantizedBits>,
-    ) -> Result<()> {
+    ) -> Result<Option<crate::CachedWeights>> {
         let (catalog, entry) = self.entry(model, revision)?;
         catalog.bundle.require_precision(precision(bits))?;
+        if bits.is_none()
+            && entry
+                .as_ref()
+                .map(|dir| conversion_dir(dir, None))
+                .transpose()?
+                .flatten()
+                .is_none()
+        {
+            let snapshot =
+                crate::hub::Snapshot::verified(&self.cache(), catalog, Deadline::start())?;
+            return snapshot.weights(&self.root, catalog).map(Some);
+        }
         let entry = entry
             .as_ref()
             .ok_or_else(|| originals_missing(catalog.bundle))?;
@@ -1167,6 +1315,6 @@ impl ReadLease {
         let deadline = Deadline::start();
         verify_originals(entry, catalog, &expected, deadline, true)?;
         read_conversion(entry, catalog, &expected, deadline, true, name)?;
-        Ok(())
+        Ok(None)
     }
 }

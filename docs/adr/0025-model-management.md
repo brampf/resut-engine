@@ -1,5 +1,7 @@
 # 0025 Model acquisition and installed precisions
 
+[ADR 0031](0031-hugging-face-cache.md) supersedes read-only Hub acquisition and mandatory store publication for verified snapshots.
+
 E4, MOD-001–007 and NFR-005. Extends the store in [ADR 0009](0009-offline-flux-model-store.md) and precision and residency decisions in [ADR 0019](0019-8-bit-qualification.md), [ADR 0020](0020-4-bit-qualification.md) and [ADR 0023](0023-pressure-aware-residency.md).
 
 Each revision has one set of immutable originals. The existing `converted/`

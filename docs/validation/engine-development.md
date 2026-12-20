@@ -246,8 +246,9 @@ the level of detail available for a locally reproduced workload.
 ## Offline model store
 
 Build the CLI with `cargo build --locked --release -p resut` after loading
-the native environment. Use the pinned snapshot already in your local
-Hugging Face cache.
+the native environment. A [verified cache snapshot](../adr/0031-hugging-face-cache.md)
+works directly. The following explicit import and BF16 conversion examples
+reproduce the legacy store for comparisons. Skip them for normal cached use.
 
 ```sh
 resut_cli="$PWD/build/target/release/resut"
@@ -284,7 +285,7 @@ store="$PWD/build/local-model-store"
 "$resut_cli" model list --store-root "$store"
 ```
 
-The model becomes `available` after conversion. Offline list and inspect
+A complete cache snapshot or installed conversion can supply BF16. Offline list and inspect
 verify committed assets with SHA-256 and reuse the receipt while file
 identities match. Receipts live under `model-verification/` in the Engine
 data root (`RESUT_DATA_ROOT` can override it). Use `--rehash` on either
@@ -292,7 +293,7 @@ command to run full offline verification immediately. Use `--store-root`
 to select an offline catalog while the daemon is running. Full SHA-256
 verification runs before model load. Stop the daemon before mutating the
 leased store. `resut model remove MODEL --revision SHA` removes the
-originals, conversions and staged data for the revision. The [model management contract](../../schemas/README.md#model-management) covers targeting and download. Add
+Engine-owned originals, conversions and staged data for the revision. The [model management contract](../../schemas/README.md#model-management) covers targeting and download. Add
 `--json` to any model operation for the public machine contract.
 [FLUX store and conversion](../../docs/adr/0009-offline-flux-model-store.md),
 [Z-Image-Turbo catalog and conversion](../../docs/adr/0013-z-image-model-store.md).

@@ -28,12 +28,16 @@ use std::path::{Path, PathBuf};
 
 const ROLES: &str = include_str!("../../../docs/specs/flux3-image-klein-tensor-roles.tsv");
 
-/// Only the verified paths and tokenizer live across requests. The caller holds
+/// Only verified sources and the tokenizer live across requests. The caller holds
 /// the store read lease until this handle and all stage weights are dropped.
 pub struct Pipeline {
-    root: PathBuf,
-    converted: PathBuf,
+    source: Source,
     tokenizer: PromptTokenizer,
+}
+
+enum Source {
+    Store { root: PathBuf, converted: PathBuf },
+    Cache(resut_model_store::CachedWeights),
 }
 
 pub enum Boundary<'a> {
@@ -48,8 +52,10 @@ impl Pipeline {
     pub fn from_verified_store(root: &Path) -> Result<Self> {
         let (converted, path) = runtime_paths(root, &FLUX3, None)?;
         Ok(Self {
-            root: root.into(),
-            converted,
+            source: Source::Store {
+                root: root.into(),
+                converted,
+            },
             tokenizer: PromptTokenizer::load(&path)?,
         })
     }
@@ -62,12 +68,17 @@ impl Pipeline {
         &self,
         role: ComponentRole,
         names: &[&str],
-        checkpoint: impl FnMut() -> Result<()>,
+        mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Weights> {
-        let weights = if let Some(shards) = open_bf16_weights(role, &self.root, &FLUX3, None)? {
-            mapped::load(&shards)?
-        } else {
-            Weights::load(&self.converted, names, ROLES, Dtype::Bfloat16)?
+        let weights = match &self.source {
+            Source::Store { root, converted } => {
+                if let Some(shards) = open_bf16_weights(role, root, &FLUX3, None)? {
+                    mapped::load(&shards)?
+                } else {
+                    Weights::load(converted, names, ROLES, Dtype::Bfloat16)?
+                }
+            }
+            Source::Cache(weights) => mapped::cached(weights, role, &mut checkpoint)?,
         };
         weights.widen_bf16(checkpoint)
     }
@@ -123,12 +134,15 @@ impl Pipeline {
     }
 
     pub fn decoder(&self) -> Result<Decoder> {
-        Ok(Decoder(Weights::load(
-            &self.converted,
-            &["vae/diffusion_pytorch_model.safetensors"],
-            ROLES,
-            Dtype::Float32,
-        )?))
+        Ok(Decoder(match &self.source {
+            Source::Store { converted, .. } => Weights::load(
+                converted,
+                &["vae/diffusion_pytorch_model.safetensors"],
+                ROLES,
+                Dtype::Float32,
+            )?,
+            Source::Cache(weights) => mapped::cached(weights, ComponentRole::Vae, || Ok(()))?,
+        }))
     }
 
     pub fn run(

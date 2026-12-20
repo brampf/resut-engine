@@ -79,6 +79,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
         command
             .args(args)
+            .env("HF_HUB_CACHE", self.path("hub"))
             .env("RESUT_RUNTIME_ROOT", self.path("r"))
             .env("RESUT_DATA_ROOT", self.path("data"))
             .env("RESUT_WAITING_JOBS", "2")
@@ -1932,5 +1933,73 @@ fn public_three_model_daemon_acceptance() {
     thread::sleep(Duration::from_secs(2));
     f.json(&["job", "cancel", &job, "--json"], 0, "ipc-response");
     assert_eq!(f.wait(&job, 6)["outcome"]["state"], "cancelled");
+    f.stop();
+}
+
+#[test]
+fn live_inventory_uses_the_starters_cache_until_restart() {
+    let f = Fixture::new(false);
+    f.start();
+    let state = || {
+        let output = f
+            .cli(&["model", "list", "--json"])
+            .env("HF_HUB_CACHE", f.path("other"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        pinned(&reply["reply"], MODEL, REVISION)["state"].clone()
+    };
+    assert_eq!(state(), "absent");
+    let snapshot = f
+        .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
+        .join(REVISION);
+    fs::create_dir_all(&snapshot).unwrap();
+    assert_eq!(state(), "error");
+    let inspect = ["model", "inspect", MODEL, "--revision", REVISION, "--json"];
+    let missing = f.cli(&inspect).output().unwrap();
+    assert!(!missing.status.success());
+    let missing: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing["code"], "integrity_failed");
+    assert_eq!(missing["context"]["field"], "model_index.json");
+    assert_eq!(
+        missing["message"],
+        "model_index.json: required file is missing"
+    );
+    fs::write(snapshot.join("model_index.json"), b"truncated").unwrap();
+    assert_eq!(state(), "error");
+    for extra in [None, Some("--rehash")] {
+        let mut args = vec!["model", "inspect", MODEL, "--revision", REVISION, "--json"];
+        args.extend(extra);
+        let output = f.cli(&args).output().unwrap();
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["code"], "integrity_failed");
+        assert_eq!(error["context"]["field"], "model_index.json");
+    }
+    fs::remove_dir_all(snapshot).unwrap();
+    assert_eq!(state(), "absent");
+    f.stop();
+}
+
+#[test]
+fn failing_cache_entry_does_not_break_list_or_capabilities() {
+    let f = Fixture::new(false);
+    let dir = f
+        .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
+        .join(REVISION);
+    fs::create_dir_all(&dir).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(f.path("bad")).unwrap();
+    fs::rename(f.path("bad"), dir.join("model_index.json")).unwrap();
+    let check = |document: &Value| {
+        assert_eq!(pinned(document, MODEL, REVISION)["state"], "error");
+        assert_eq!(pinned(document, Z_MODEL, Z_REVISION)["state"], "absent");
+        assert_eq!(document["models"].as_array().unwrap().len(), 3);
+    };
+    let list = || f.json(&["model", "list", "--json"], 0, "ipc-response");
+    check(&list()["reply"]);
+    f.start();
+    check(&list()["reply"]);
+    check(&f.json(&["capabilities", "--json"], 0, "capabilities"));
     f.stop();
 }

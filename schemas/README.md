@@ -87,7 +87,7 @@ a URL with `/tree/REVISION`, `/blob/REVISION/PATH` or `/resolve/REVISION/PATH`.
 Repository URLs and links with revision `main` use the pinned commit and set
 `revision_defaulted`. An explicit revision must match the pinned commit.
 Query strings and fragments are ignored on these URLs. File links select
-the full Engine bundle. Repeating `--precision` selects multiple conversions. The
+the full Engine bundle. Repeat `--precision` to select multiple modes. The
 default is `bf16`. `u8` and `u4` are the 8-bit and 4-bit modes.
 `model convert` accepts a single `--precision` plus the existing `--q8` and
 `--q4` spellings. Packed conversion uses Metal.
@@ -97,26 +97,34 @@ offline. It lists the license, pinned files, sizes and digests, and the planned
 transfer, cache reuse and staged bytes for each file and in total. Partial
 prefixes count provisionally toward staged bytes and the completed file must
 still pass SHA-256. `conversion_bytes_needed` estimates missing conversions
-with header and manifest allowance. `required_free_bytes` estimates peak
-additional disk space across transfer, import and conversion. It charges an
-import copy for sources on another device or when the store volume lacks
-advertised clone support. Same-volume clones share blocks, so a transfer
-and its imported clone count once. If an unexpected copy fills the disk,
-import stops before publishing the originals. `original_bytes_needed`
-still reports the full logical size of missing originals. `free_bytes` is
-measured on the selected store volume. If all requested precisions are
-installed, the plan reports zero transfer, original and conversion bytes needed even after
-originals-only removal. Cache lookup uses `HF_HUB_CACHE`, then `HF_HOME/hub`,
-then `~/.cache/huggingface/hub`. A download checks the estimate before transfer.
-Its [JSON result](v1/model-download-result.schema.json) contains the preflight
-plan and the final IPC-style model response for the last requested precision.
+with header and manifest allowance. A verified Hub snapshot supplies
+BF16 directly at zero conversion cost. `original_bytes_needed` counts
+missing logical blob bytes, including any resumable prefix.
+`required_free_bytes` covers remaining transfer and conversion. Across
+volumes it uses the larger of that amount and the missing blob bytes,
+and `free_bytes` uses the smaller free-space reading. This conservative
+check may refuse an asymmetric pair of volumes. Existing conversions
+need no originals for reuse. The [JSON result](v1/model-download-result.schema.json)
+includes preflight and the final IPC-style reply for the last precision.
 
-`--offline` verifies and installs from staged downloads, the read-only
-Hugging Face cache and committed originals, in any combination. It never
-starts curl or opens a network connection. If a required file has no
-verified local copy, the command returns `download_required` before
-publishing any changes. The daemon must be stopped for installation.
-`--offline` and `--plan` are mutually exclusive.
+Only an explicit download can publish new cache entries. It takes the
+Hub blob lock, publishes verified files without replacement and adds
+relative links at the pinned revision. It never creates or updates refs.
+A detached snapshot can disappear during `hf cache prune`. A conflict
+requires repair by the cache owner. `--offline` may publish from local
+staging or verified repository blobs. It never invokes curl. A missing
+input yields `download_required` before publication. FLUX 3 requires a
+complete authorized local snapshot or existing Engine assets and refuses
+online acquisition. `--offline` and `--plan` are mutually exclusive.
+Stop the daemon for private store changes, including packed conversions.
+
+The daemon inherits `HF_HUB_CACHE`, then `HF_HOME/hub`, then the default
+user Hub cache. Live commands keep using that root until restart. A
+download or offline inventory operation uses the invoking environment.
+`model list` and `model inspect` run offline when the daemon is stopped
+or when given `--store-root`, `--events jsonl` or `--rehash`. Use the
+event stream to report and cancel initial verification. A matching
+private receipt skips subsequent hashing unless `--rehash` is set.
 
 `--events jsonl` is an alternative to `--json` for model commands. The
 [model operation event](v1/model-operation-event.schema.json) uses the
@@ -142,31 +150,89 @@ and three consecutive attempts with no progress end the transfer.
 | --- | --- | --- |
 | `invalid_input` | `field: "/source"` for malformed links | Supply a catalog source. |
 | `unsupported_capability` | `supported_models` lists pinned IDs and revisions | Select a supported repository and revision. |
-| `unavailable` | `resource: "daemon_running"` or `"store_in_use"` | Stop the serving daemon or wait for store access, then repeat. Verified downloads remain staged until publication. |
+| `unavailable` | `resource: "daemon_running"` or `"store_in_use"` | Stop the serving daemon or wait for store access, then repeat. Shared downloads may already have completed. |
 | `unavailable` | `resource: "download_failed"` | Repeat to resume after a transfer failure. |
 | `unavailable` | `resource: "download_required"` and the affected asset in `field`, when known | Make a verified local copy available or explicitly request an online download. |
 | `resource_refused` | `resource: "disk_space"` | Inspect the plan and make space on the selected volume. |
-| `integrity_failed` | `field` identifies the affected asset | A mismatching completed download is discarded. Repeat to fetch that asset again. |
+| `integrity_failed` | `field` identifies the affected asset | Retry a failed transfer. Repair an existing conflicting shared file with the cache manager. |
 | `not_found` | `resource: "originals_required"` | Download or import the originals before making a new conversion. |
 
-`model list`, `model inspect` and `capabilities` add optional
-`installed_precisions`, `original_bytes` and `partial_bytes` fields.
-Each installed row includes `precision`, `profile`, `state` and
-`store_bytes`. Capabilities add `admissible_max_square` to each row.
-The existing capability arrays include the installed profiles and
-precisions. Their first entries and the top-level admissible square
-describe the primary conversion. The inspect manifest shows that same
-conversion. A single-conversion store keeps its existing primary
-precision and manifest. Generation selects `reference` with BF16
-(default precision) or `optimized` with explicit `u8` or `u4`.
+### Model readiness and ownership
 
-`model remove MODEL --revision SHA` removes the entire bundle and its
-partial data. Use `--precision PRECISION`, `--originals` or `--partial` for
-a targeted removal. Only one selector is accepted. Originals-only removal
-keeps installed conversions and their verified tokenizer. `store_bytes`
-reports committed logical asset bytes, including any retained tokenizer.
-`partial_bytes` reports staged file bytes separately. APFS clones share
-blocks, so reported sizes can exceed the space freed by deletion.
+Read the desired `installed_precisions` row for each pin. Its `state`
+shows readiness and its optional `source` is `engine_store` or
+`hugging_face_cache`. A row in `available` or `resident` state can serve
+that precision subject to admission. The top-level state summarizes all
+modes. An absent row means the mode is unavailable. An incomplete or
+corrupt cache alone yields `error` in inventory and a structured failure
+on inspection. Removing the entire snapshot yields `absent`.
+
+| Field | Meaning |
+| --- | --- |
+| Model `store_bytes` | Committed private assets, including originals or retained runtime files. Also optional in capabilities. |
+| Model `cache_bytes` | Optional logical size of the selected verified shared snapshot. Zero when no cache source is selected. |
+| Precision `store_bytes` | Bytes owned by this conversion. Zero for shared BF16. |
+| `original_bytes`, `partial_bytes` | Private originals and separately reported staging, respectively. |
+
+#### Distinguishing missing and incomplete cache inputs
+
+Use `reply.models[]` from `model list --json` or `models[]` from
+`capabilities --json` for the pinned `model` and `revision`. Suggested
+client messages when no usable precision is present follow.
+
+| Signal | Suggested message |
+| --- | --- |
+| `state: "absent"` | “No pinned snapshot found.” |
+| `state: "error"` | “The cached snapshot is incomplete or could not be verified.” |
+| Inspection fails with `code: "integrity_failed"` and `context.field` | “Check this file in the Hugging Face cache.” Show the field and the returned `message`. |
+| Inspection fails with `permission_denied`, `unsafe_path` or `execution_failed` | “The Engine could not read the cached model.” Show the returned `message`. |
+
+For details use `model inspect MODEL --revision SHA --json`. A missing
+required file in an existing snapshot produces, for example,
+`model_index.json: required file is missing`. A missing snapshot returns
+a successful inspection with `reply.model.state: "absent"`. Use structured
+fields for decisions and display diagnostics verbatim. Never infer absence
+from zero inventory `cache_bytes` or infer shared partials from
+`partial_bytes`. The latter counts only private staging.
+
+For a missing BF16 row, `model download MODEL --precision bf16 --plan --json`
+can quantify reusable files. Request this on demand with the daemon's
+cache configuration. It is offline but may hash large files. Positive
+plan `cache_bytes` with positive `original_bytes_needed` means “Some files
+are cached. More verified files are required.” Each `files[]` entry has
+`file`, `size_bytes`, `cache_bytes`, `staged_bytes` and `transfer_bytes`.
+A reusable file has `cache_bytes == size_bytes`. Report `transfer_bytes`
+as the proposed network amount only for supported online models.
+For FLUX 3, `supported: false` on a BF16 plan means “Supply the complete
+authorized snapshot locally.” Never offer an online FLUX 3 download.
+
+Plan counts can include loose repository blobs for FLUX.2 and Z-Image.
+They cannot establish readiness or distinguish all missing links from
+missing snapshots. A packed row can also keep the model available while
+BF16 is missing. In ambiguous cases show “BF16 unavailable.” A zero-byte
+plan alone does not establish that the cache is empty.
+
+An existing Engine conversion wins per precision. If it supplies BF16
+the Engine skips cache inspection. A packed primary can coexist with
+shared BF16. Capabilities report `admissible_max_square` for each row.
+Primary arrays and the inspect manifest retain the existing conversion
+when present. Generation defaults to BF16 with `reference`. Select
+`optimized` and explicit `u8` or `u4` for packed variants.
+
+A socket hello only recognizes previously verified identities within
+the handshake deadline. Send `model_list` or `model_inspect` to verify
+new assets and reconnect to read refreshed capabilities. The CLI
+`capabilities` command performs this sequence. Generation can also
+trigger first verification. Strict revision 1 readers should refresh
+`capabilities`, `server-hello`, `ipc-response`, `model-download-result`
+and `model-operation-event`. Older responses can omit the new fields.
+See [ADR 0031](../docs/adr/0031-hugging-face-cache.md).
+
+`model remove MODEL --revision SHA` removes only Engine files. Target
+one subset with `--precision PRECISION`, `--originals` or `--partial`.
+Originals-only removal retains the runtime assets used by conversions.
+A cache-backed model stays available. Logical bytes can exceed freed
+space when clones share blocks.
 
 See the [plan fixtures](fixtures/model-download-plan.json),
 [download result fixtures](fixtures/model-download-result.json),

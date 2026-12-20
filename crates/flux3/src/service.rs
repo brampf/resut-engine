@@ -36,6 +36,7 @@ pub fn text_allowance(padded: usize) -> u64 {
 }
 
 pub fn load(
+    cached: Option<resut_model_store::CachedWeights>,
     root: &Path,
     packed: Option<QuantizedBits>,
     mut checkpoint: impl FnMut() -> Result<()>,
@@ -43,7 +44,14 @@ pub fn load(
     if packed.is_some() {
         return Err("FLUX 3 requires the BF16 conversion".into());
     }
-    let pipeline = Pipeline::from_verified_store(root)?;
+    let pipeline = if let Some(weights) = cached {
+        Pipeline {
+            tokenizer: crate::PromptTokenizer::from_bytes(&weights.tokenizer)?,
+            source: crate::Source::Cache(weights),
+        }
+    } else {
+        Pipeline::from_verified_store(root)?
+    };
     checkpoint()?;
     Ok(pipeline)
 }

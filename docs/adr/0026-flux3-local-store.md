@@ -1,5 +1,7 @@
 # 0026 FLUX 3 local acquisition and mixed-precision conversion
 
+[ADR 0031](0031-hugging-face-cache.md) supersedes mandatory import and BF16 conversion for verified Hub snapshots.
+
 N3, MOD-001–007 and GOV-003/006. Extends [0009](0009-offline-flux-model-store.md)
 and [0025](0025-model-management.md) for the [N1 pin](../specs/flux3-image-klein.md).
 The [license inventory](../provenance/license-inventory.md#n1--flux-3-image-klein)

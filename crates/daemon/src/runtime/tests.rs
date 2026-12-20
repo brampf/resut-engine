@@ -46,8 +46,8 @@ pub(super) fn verify(
     _: &ReadLease,
     _: Model,
     _: Option<QuantizedBits>,
-) -> Result<(), resut_model_store::Failure> {
-    Ok(())
+) -> Result<Option<resut_model_store::CachedWeights>, resut_model_store::Failure> {
+    Ok(None)
 }
 
 pub(super) struct Pipeline(Model);
@@ -55,6 +55,7 @@ pub(super) struct Pipeline(Model);
 impl Pipeline {
     pub(super) fn load(
         model: Model,
+        _: Option<resut_model_store::CachedWeights>,
         _: &Path,
         packed: Option<QuantizedBits>,
         mut checkpoint: impl FnMut() -> backend::Result<()>,
@@ -96,6 +97,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
             let revision = GitHash::new(PROFILE.revision.into()).unwrap();
             ModelEntry {
                 summary: ModelSummary {
+                    cache_bytes: None,
                     model: model.clone(),
                     revision: revision.clone(),
                     state: ModelState::Absent,
@@ -137,6 +139,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
             entry.summary.state = ModelState::Available;
             entry.summary.store_bytes = count(weights * GIB);
             entry.summary.installed_precisions = Some(vec![InstalledPrecision {
+                source: Some(ModelSource::EngineStore),
                 precision: DType::Bf16,
                 profile: Profile::Reference,
                 state: ModelState::Available,
@@ -493,4 +496,70 @@ fn discovery_checks_every_aligned_square_with_full_text_reserve() {
             Some(count(expected))
         );
     }
+}
+
+thread_local! {
+    pub(super) static HUB: Cell<Option<resut_model_store::CacheInfo>> = const { Cell::new(None) };
+}
+
+#[test]
+fn live_cache_appearance_admission_disappearance_and_replacement() {
+    let info = resut_model_store::CacheInfo {
+        fingerprint: [1; 32],
+        bytes: 24 * GIB,
+        weight_bytes: 9 * GIB,
+    };
+    let peak = 10 * GIB + (512 << 20);
+    for budget in [peak - 1, peak] {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = runtime(&temp.path().canonicalize().unwrap(), budget, false);
+        HUB.set(None);
+        assert_eq!(
+            runtime.capabilities().models[Fixture as usize].state,
+            ModelState::Absent
+        );
+        HUB.set(Some(info));
+        let caps = runtime.capabilities();
+        let model = &caps.models[Fixture as usize];
+        assert_eq!(model.cache_bytes, Some(count(24 * GIB)));
+        assert_eq!(model.store_bytes, Some(count(0)));
+        assert_eq!(
+            model.installed_precisions.as_ref().unwrap()[0].source,
+            Some(ModelSource::HuggingFaceCache)
+        );
+        if budget < peak {
+            assert_eq!(
+                reply(&runtime, generate(Fixture, DType::Bf16, "test"))
+                    .unwrap_err()
+                    .code,
+                ErrorCode::ResourceRefused
+            );
+            continue;
+        }
+        let queued = submit(&runtime, Fixture, "queued");
+        HUB.set(None);
+        drain(&runtime);
+        assert_eq!(job(&runtime, &queued).state, JobState::Failed);
+        HUB.set(Some(info));
+        let loaded = submit(&runtime, Fixture, "load");
+        drain(&runtime);
+        assert_eq!(job(&runtime, &loaded).state, JobState::Succeeded);
+        assert_eq!(state(&runtime, Fixture), ModelState::Resident);
+        HUB.set(None);
+        assert_eq!(
+            runtime.capabilities().models[Fixture as usize].state,
+            ModelState::Absent
+        );
+        let error = reply(&runtime, generate(Fixture, DType::Bf16, "deleted")).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert!(error.message.as_str().contains("shared Hugging Face cache"));
+        HUB.set(Some(resut_model_store::CacheInfo {
+            fingerprint: [2; 32],
+            ..info
+        }));
+        let restored = submit(&runtime, Fixture, "restored");
+        drain(&runtime);
+        assert_eq!(job(&runtime, &restored).state, JobState::Succeeded);
+    }
+    HUB.set(None);
 }

@@ -254,10 +254,16 @@ pub fn stop() -> Result<DaemonStatus> {
 
 pub fn operation(command: Command) -> Result<IpcResponse> {
     let connection = Connection::connect()?;
+    let timeout = if matches!(
+        command,
+        Command::ModelList { .. } | Command::ModelInspect { .. }
+    ) {
+        JOB_TIMEOUT_MS
+    } else {
+        RPC_TIMEOUT_MS
+    };
     connection.send(command)?;
-    Ok(response(
-        connection.receive(RESPONSE_BYTES, Some(RPC_TIMEOUT_MS))?,
-    ))
+    Ok(response(connection.receive(RESPONSE_BYTES, Some(timeout))?))
 }
 
 /// Holds the socket open for a lifecycle lease until dropped or expired.

@@ -5,6 +5,7 @@ mod affine;
 mod catalog;
 mod download;
 mod files;
+mod hub;
 mod progress;
 mod safetensors;
 mod store;
@@ -20,8 +21,9 @@ use resut_contracts::{
 pub use affine::Packer;
 pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, Z_IMAGE};
 pub use download::Acquisition;
+pub use hub::{CacheInfo, CachedWeights};
 pub use progress::{Observer, Phase, observe};
-pub use safetensors::{Bf16Shard, Bf16TensorRange};
+pub use safetensors::{WeightRange, WeightShard};
 pub use store::{ReadLease, Removal, model_page, open_bf16_weights, runtime_paths};
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -136,7 +138,7 @@ impl Bundle {
 /// Run one offline model command under the store lock. Network and GPU access are
 /// outside this crate. The caller supplies the per-user data root.
 pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
-    store::execute(root, &catalogs(), command, None)
+    execute_cached(root, command, root, false)
 }
 
 /// Convert an imported bundle using the pinned R3 packer under the store lock.
@@ -147,11 +149,18 @@ pub fn convert_affine(
     bits: resut_contracts::QuantizedBits,
     packer: Packer,
 ) -> Result<IpcResponse> {
+    let hub = download::cache_root();
+    let cache = verification::Cache {
+        root,
+        store: root,
+        hub: hub.as_deref(),
+        rehash: false,
+    };
     store::execute_with_packer(
         root,
         &catalogs(),
         Command::ModelConvert { model, revision },
-        None,
+        Some(&cache),
         Some((bits, packer)),
         Removal::All,
     )
@@ -165,7 +174,9 @@ pub fn execute_cached(
     cache_root: &Path,
     rehash: bool,
 ) -> Result<IpcResponse> {
+    let hub = download::cache_root();
     let cache = verification::Cache {
+        hub: hub.as_deref(),
         root: cache_root,
         store: root,
         rehash,
@@ -188,5 +199,12 @@ pub fn lookup(model: &str, revision: &str) -> Option<&'static Bundle> {
 }
 
 pub fn remove(root: &Path, command: Command, removal: Removal) -> Result<IpcResponse> {
-    store::execute_with_packer(root, &catalogs(), command, None, None, removal)
+    let hub = download::cache_root();
+    let cache = verification::Cache {
+        root,
+        store: root,
+        hub: hub.as_deref(),
+        rehash: false,
+    };
+    store::execute_with_packer(root, &catalogs(), command, Some(&cache), None, removal)
 }
