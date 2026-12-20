@@ -2058,3 +2058,23 @@ a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenanc
   tokenizer tests. The [store receipt](../../crates/model-store/src/qwen-image-assets.json)
   adds the eight shared Xet names to the Q1 content pins. No weight
   payloads, login, inference or GPU access. [Checks and limits](../validation/Q2-qwen-image-store.md).
+
+### Q3 · Qwen-Image-2.1 inference · 2026-12-21
+
+- **Role** Codex implementer and tester, continuing Q2 on
+  `m/q2-qwen-image` at accepted base `67abaeb`. Claude reported the
+  successful Q2 snapshot check and owns GPU measurements and review.
+- **Inputs** User instructions, AGENTS, PLAN, Q2 code and validation,
+  ADRs 0004 and 0027–0032, G3a and N1 evidence conventions, N4 and E5
+  validation, Engine profiles, tests, contracts, loader, daemon, CLI,
+  native build setup, shared reference metrics and E5 regression driver.
+  Rechecked the eight SHA-256 values recorded under Q1 for the three specs,
+  three input fixtures, validation and license inventory. The research
+  tooling entries were excluded. No research workspace, oracle scripts,
+  third-party image-generation source, client sources or accidental exposure.
+- **Work** Implemented the [Q3 candidate](../validation/Q3-qwen-image-inference.md)
+  from the sanitized contract. Tested synthetic arrays, small generated
+  weights and empty stores headlessly with an isolated Hub root. No trained
+  model run, cache weights, login or GPU access in Q3. The Q1 trained
+  captures and proposal were unavailable. Record their hashes with the
+  separate reviewer run.

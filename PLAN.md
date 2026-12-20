@@ -9,20 +9,16 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.4.0 — Q2 review.** On 2026-12-20 the owner selected
-Qwen-Image-2.1 with quality as the priority. Q2 on `m/q2-qwen-image`
-adds the hidden local bundle and CPU inputs. Git denied the index
-lock. The [candidate and checks](docs/validation/Q2-qwen-image-store.md)
-identify the uncommitted changes over `6c9d62c`. Both headless suites
-passed (125 default, 123 without defaults), as did formatting, Clippy,
-schema comparisons, four builds, tokenizer and header checks.
+**Engine 0.4.0 — Q3 review pending GPU.** On `m/q2-qwen-image` the
+[Q3 candidate](docs/validation/Q3-qwen-image-inference.md) adds inference,
+registration, admission and comparison tests over `67abaeb`.
+[ADR 0033](docs/adr/0033-qwen-image-inference.md) records the precision,
+memory and discovery decisions. Quality has priority over speed.
 
-**Next action** Claude reviews Q2 and runs the
-[full snapshot test](docs/validation/Q2-qwen-image-store.md#claudes-full-snapshot-check).
-No trained or GPU run has occurred in Q2. Q3 adds inference and
-registration. Q4 covers size qualification, switching and release work.
-[ADR 0032](docs/adr/0032-qwen-image-inputs.md) records the model-specific
-constraints and license notice.
+**Next action** Claude supplies the Q1 evidence, runs the
+[preflight, GPU replay and legacy regression](docs/validation/Q3-qwen-image-inference.md#reviewer-commands),
+reviews the images and returns the logs. No Qwen tolerance is frozen.
+Q4 covers size qualification, switching and release work.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
@@ -34,6 +30,12 @@ Studio 0.3.0 integration passed against this build with all three models.
 **Release decision** remains with the user. No tag or publication is authorized.
 
 ## Completed milestones
+
+**Q2 Qwen-Image-2.1 store and CPU inputs — done.** Claude accepted
+`5be94d9` and `67abaeb` and ran the [full snapshot check](docs/validation/Q2-qwen-image-store.md#claudes-full-snapshot-check).
+All 27 files verified, totaling 33,131,616,761 bytes across the snapshot.
+Seven shards supplied 822 active tensors totaling 30,379,334,224 bytes.
+[ADR 0032](docs/adr/0032-qwen-image-inputs.md).
 
 **Q1 Qwen-Image-2.1 research — done.** The [CPU handoff](docs/validation/Q1-qwen-image-reference.md)
 at `6c9d62c` supplies the pinned contract, tensor roles, file inventory,

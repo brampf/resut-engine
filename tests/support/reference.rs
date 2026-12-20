@@ -42,6 +42,16 @@ pub const METRICS: [&str; 5] = [
 ];
 
 pub fn measure(x: &Array, target: &Array, axis: usize, norm_floor: f64) -> [f64; 5] {
+    distances(x, target, axis, norm_floor, None)
+}
+
+pub fn distances(
+    x: &Array,
+    target: &Array,
+    axis: usize,
+    norm_floor: f64,
+    cosine_floor: Option<f64>,
+) -> [f64; 5] {
     assert_eq!(x.shape(), target.shape());
     let stride: usize = x.shape()[axis + 1..].iter().map(|&v| v as usize).product();
     let channels = x.shape()[axis] as usize;
@@ -63,6 +73,8 @@ pub fn measure(x: &Array, target: &Array, axis: usize, norm_floor: f64) -> [f64;
     }
     let cosine = if squared == 0.0 {
         0.0
+    } else if let Some(floor) = cosine_floor {
+        1.0 - (dot / (left.sqrt() * right.sqrt()).max(floor)).clamp(-1., 1.)
     } else {
         assert!(
             left > 0.0 && right > 0.0,
