@@ -43,7 +43,6 @@ pub fn encode_positioned(
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Vec<Array>> {
     let count = token_ids.len();
-
     let Some(&last_layer) = taps.last() else {
         return Err(invalid("Qwen encoding requires at least one block tap"));
     };

@@ -28,7 +28,6 @@ pub fn encode_with_rounding(
     round: fn(f32) -> f32,
 ) -> io::Result<Vec<u8>> {
     let row = width as usize * 3;
-
     if pixels.len() != row * height as usize || pixels.iter().any(|pixel| !pixel.is_finite()) {
         return Err(io::Error::other("Model returned invalid RGB pixels"));
     }

@@ -182,7 +182,6 @@ impl ReferenceProfile {
             ));
         }
         let (min, max, default) = self.steps;
-
         let steps = request.parameters.steps.unwrap_or(positive(default));
         if !(min..=max).contains(&steps.get()) {
             return Err(invalid(
@@ -258,7 +257,6 @@ pub fn encode_png_with_rounding(
     #[cfg(feature = "telemetry")] trace: &mut crate::telemetry::PipelineTrace<'_>,
 ) -> Result<Vec<u8>> {
     let pixels = pixels.contiguous()?;
-
     pixels.eval()?;
     #[cfg(feature = "telemetry")]
     {
