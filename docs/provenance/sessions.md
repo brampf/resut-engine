@@ -2014,3 +2014,25 @@ d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flu
 - **Checks** [CPU follow-up](../validation/E5-cache.md#independent-review-and-cpu-follow-up)
   with synthetic fixtures and isolated caches. No real cache access,
   real-weight daemon or GPU work in this follow-up.
+
+### Q1 · Qwen-Image-2.1 research · 2026-12-20
+
+- **Role and scope.** Fresh Codex researcher/specifier only, branch `r/q1-qwen-reference`, base `687134b5f843690a9a2ffa22ad32298ed6e93e73`. Base text-to-image contract, CPU inputs, single-frame tensor and asset inventories, research-only measurement tooling and proposed method. Candidate commit pending. No product edits, GPU run, trained inference, tolerance change, push or approval.
+- **Project inputs at base.** User assignment and AGENTS, README, PLAN, relevant requirements and verification strategy sections, ADR 0031, clean-room process, license inventory and sessions. FLUX 3 specification, asset/role table format, deterministic input fixture, N1 validation, tolerance format, oracle and lock. Shared Qwen3/VAE and FLUX.2 and Z-Image model contracts, G3/G3a validation and existing reference and summary utilities. Existing N1 interpreter, package cache and wheel metadata used for offline provisioning. The inherited metric and receipt utilities are project code.
+- **Research inputs.** Selected I1 model report material and its exposure record, N0q result context and the literal N0 C6 request. Earlier estimates, comparisons and source summaries were not used as the specification. Verified the pinned Hub listing and cached `Qwen/Qwen-Image-2.1@d26bb61231c349cf6b7896fa83353113880e1ba3` license, card, index, configs, processor data, indexes, headers and full-file hashes. The asset manifest binds the 27 inputs. Public PE-T2I metadata, card and license at `f3ed7985c788ad75b3ab7223e0c4c51e2a43545b` only. No publisher implementation checkout, enhancer weights, login or client requirements.
+- **Permitted source.** Checked installed Apache-2.0 licenses before reading Diffusers 0.43.0 base pipeline, transformer, scheduler, attention, rotary, timestep, normalization, VAE and pixel processing behavior and Transformers 5.27.1 Qwen3-VL language behavior. Other package use through interfaces and metadata. Exact wheels in the Q1 lock. Research-only notes, probes, source-bearing logs and package cache remain outside Git. Model inputs were streamed from the authorized cache.
+- **Exposure and disposition.** No accidental exposure observed in this session. Earlier I1 records an illustrative pseudocode and workflow fragment exposure in that separate research context. Neither fragment was used or transmitted. Workspace readability does not certify isolation or prior training history. No third-party implementation, copied comments, source screenshots, weight values or trained traces in the handoff. The Python oracle and dependency lock remain research-side only. Submit the sanitized specification, inventories, deterministic inputs, validation and rights record for independent review. GPU evidence, publication rights and owner freeze are outstanding.
+- **Handoff SHA-256.** File bytes below. This register is outside its own digest list. A future candidate commit binds the register.
+
+```text
+7b0a6e747382d6fdabe4b9a869a22284fb2d53e35a28e12b5e3658eb2439a50c  docs/specs/qwen-image-2.1-assets.json
+0c8368000208143cad51ebea8db322018d8cbee6fd5257894995d59c170a6acb  docs/specs/qwen-image-2.1-tensor-roles.tsv
+24d8c4ab0af3490fcaee8d333a140be3199ac1ec88266c8fbeb0a3c7a5280250  docs/specs/qwen-image-2.1.md
+015e0ab5fef226592bff3dda0a560b48831a34f2584181b3a9c1d33c7581f093  docs/validation/Q1-qwen-image-reference.md
+60b03119168e21b2ae43a77f27188952d8b1049206c773a37b468da09ecb32ae  tests/fixtures/reference/qwen-image-2.1-boat.bf16
+ca7d5bfd585e1d19bd20d230f4c38f6f19a445dc0389f4476bffd3ab25c7bdda  tests/fixtures/reference/qwen-image-2.1-inputs.json
+3439111ede5717f7bc7bb93edfc935ed8c3101a8e7d2dc366945208a96490541  tests/fixtures/reference/qwen-image-2.1-pear.bf16
+dd82f594d91075de5678950a2d4e37725d71ce4c66ebe614049bd2c3cc67be70  tools/oracle/qwen_image_21.py
+696d852851755339d753a04443e38a6185547bde399163a143310d4720c3c7c0  tools/oracle/requirements-q1.txt
+a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenance/license-inventory.md
+```
