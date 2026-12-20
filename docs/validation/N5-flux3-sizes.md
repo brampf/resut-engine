@@ -33,10 +33,10 @@ and increases from there. Memory is GiB and time is seconds.
 
 | Size | Scene | Forecast MLX / physical / run | MLX | Physical | Plan | Load | Step | Decode | Run |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1024×1024 | C6 | 19.40 / 19.90 / 146 | 19.425 | 19.833 | 33.504 | 5.41 | 8.64 | 2.58 | 148.7 |
+| 1024×1024 | C6 | 19.40 / 19.90 / 146 | 19.424 | 19.833 | 33.504 | 5.41 | 8.64 | 2.58 | 148.7 |
 | 1280×720 | R3 | 19.30 / 19.80 / 129 | 19.172 | 19.631 | 32.981 | 5.76 | 7.36 | 2.28 | 128.3 |
-| 1344×768 | C6 | 19.45 / 19.95 / 147 | 19.308 | 19.756 | 33.441 | 5.74 | 8.48 | 2.51 | 146.5 |
-| 1536×1024 | R3 | 20.05 / 20.60 / 231 | 19.846 | 20.235 | 35.465 | 5.74 | 13.84 | 3.89 | 233.5 |
+| 1344×768 | C6 | 19.45 / 19.95 / 147 | 19.308 | 19.756 | 33.442 | 5.74 | 8.48 | 2.51 | 146.5 |
+| 1536×1024 | R3 | 20.05 / 20.60 / 231 | 19.846 | 20.234 | 35.465 | 5.74 | 13.84 | 3.89 | 233.5 |
 | 1920×1088 | C6 | 20.65 / 21.20 / 340 | — | — | — | — | — | — | stopped before launch |
 
 ## Visual inspection
@@ -113,3 +113,30 @@ checks on the candidate. Keep larger bounds out of discovery until
 memory and visual checks support them. No N5 replay of the 260 frozen
 comparisons was performed. The arithmetic and model memory path are
 unchanged.
+
+## Interim verification
+
+The bounded candidate is `ea3b1cc`. Formatting and Clippy with warnings
+denied passed for the workspace with default and no default features,
+both with and without all targets. The headless workspace passed 102
+tests, counting the precision startup child once, with 26 ignored.
+Both schema exports matched all 22 tracked schemas. The Standard
+release build was clean. The 27 Metal-linked test executables were
+compiled only. No GPU work followed the stop.
+
+The profile test checks the full grid of 6,561 aligned pairs, of
+which 5,949 fit the area cap. CLI tests cover overlong sides, alignment,
+the area error and a formerly unsupported valid pair before missing-store
+refusal. The runtime tests check both advertised square fields with a
+synthetic conversion at default budget and immediately around the
+1200² threshold. A separate planner test charges the real conversion
+byte count and maximum area, compares 8,192 with 8,160 padded slots
+and checks refusal one byte below the maximum plan.
+
+Use the [N4 build and test commands](N4-flux3-inference.md#verification-and-reproduction-at-the-original-candidate)
+for the corresponding tiers. Wait for the shared device to be idle
+before compilation and keep compilation outside the GPU lock.
+Reproduce generations with the saved request files, `resut generate
+--request` and `resut artifact export` under the lock and guard. The
+private N5 evidence retains the pre-launch forecasts, wait and lock
+ledgers, request and result JSON, footprint logs and PNGs.

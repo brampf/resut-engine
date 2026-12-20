@@ -1879,3 +1879,38 @@ daf5b34d3f336b1282c4c6bb5f9b0599101bf45cbfd57bfafa25099e83cf5ef5  accept.log
 620df54227675860d8284854d02f9323255e143957b340277684da8ed29bd93b  docs/validation/N4-flux3-inference.md
 7b9e4eb377bf933b48006a2ba7c408654c8ecab79b565380609d1d8587b0cd95  docs/adr/0029-flux3-prompt-length.md
 ```
+
+### N5 image sizes · 2026-12-20
+
+- **Session** Codex implementation and test, branch `m/n5-flux3-sizes`
+  from the accepted N4 head `5e83461`. Partial candidate `ea3b1cc`.
+- **Inputs** Engine code and tests, project instructions, N4 acceptance
+  and review, ADRs, P3 and P4 records, the sanitized FLUX 3 specification,
+  pinned MLX attention and softmax dispatch, N3 conversion, N0 prompts,
+  accepted N4 executable and C6 control. No research corpus, other
+  image implementation, oracle source, client checkout, credentials or
+  downloads. No accidental exposure.
+- **Evidence** [N5 record](../validation/N5-flux3-sizes.md). The four
+  images and CLI receipts are retained separately with the forecasts
+  and GPU ledger. The first is an N4 baseline. The others used the
+  range measurement build before narrowing the bounds. A swap stop
+  prevented further hardware runs. No frozen limit, fixture, native
+  dependency, lockfile or schema changed. SHA-256 digests follow.
+
+```text
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+af0248f1575aec0e24c2e8d7a9a71f1596c72fb1607968df6f62e16196fd374b  docs/validation/N4-flux3-inference.md
+7b860f03d90efb9082c47de44e8b33ea9f9d0e7368aa7a717fd5cb1f9f23360b  docs/validation/N5-flux3-sizes.md
+1d9627b7fcbd43dad5bf8443fe6de347a06e772072d2cecf7c583a76613a0ae6  docs/adr/0030-flux3-sizes.md
+5ce3929ac4e6f0596b9dec47c266b11fd307b3298defeb750636c83d3ee77a03  prompts.json
+0f59328de3e87355d956c0d9338649b6807ee903d2a6892b73c69ca8d694c948  1024x1024-C6.png
+068eb593b26f7db9de104a93117cdcd2e044350f260e23478ac5c6deedd40c3e  1280x720-R3.png
+249da9fe8e93ed05d02a88ea241fe40054077e967005ab086b6a07f6a0ec6578  1344x768-C6.png
+434eb3b8cfc024f76a1cdd90b44b717401da28af09e8bba4624d775f7f12c17a  1536x1024-R3.png
+55ba4bbaa96d650ff2185de44d04547de8b1493a44fba382ca8155f59d82530f  lock.log
+f698a64e9447500443883844f1e24dfdde537774a05723cb3d787e2626a6a4d0  forecast.tsv
+1d2ac4d478540c16931c754fe0fa629758a572a14bc73e4334da8cd45a7de810  bounded-cpu.log
+af862d47eb2f76c2565b122489c7a21e1f4932d979a79c81ae3f5bda576c440e  N4 baseline resutd
+dda2f0a6194ef5d157397a3069ec8bfded9135341951be93c02b410592515623  N5 measurement resutd
+1cfd314f8ed2924f4a2d2f8fa3172ec29897ec43ead4216121d0614174d97b38  N5 bounded resutd
+```

@@ -9,20 +9,27 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N4 FLUX 3 Image Klein inference and long prompts — review.** Claude
-accepted the FP32 profile at `6a46198`. Follow-up candidate `20369d8`
-on `m/n4-flux3-inference` serves 8,192 rendered tokens at all seven
-sizes through 1024². At the maximum, a cold image took 544.5 s with
-21.99 GiB physical footprint and a 37.39 GiB plan. Larger images remain
-N5 work. See the [measurements and visual checks](docs/validation/N4-flux3-inference.md#long-prompts)
-and [ADR 0029](docs/adr/0029-flux3-prompt-length.md).
+**N5 FLUX 3 image sizes — needs-user.** Work in progress at `ea3b1cc`
+on `m/n5-flux3-sizes`. The client-visible range is now 256–1536 per
+side in multiples of 16 with a 1,572,864-pixel cap. The
+[partial sweep](docs/validation/N5-flux3-sizes.md) covers four sizes
+through 1536×1024. [ADR 0030](docs/adr/0030-flux3-sizes.md) records
+the interim decision. Formatting, four Clippy variants, the headless
+workspace, admission tests and all 22 schema comparisons passed.
 
-Formatting, four Clippy configurations, CPU and Metal workspaces,
-tokenizer and admission boundaries, all 22 schema exports, three-model
-switching, cancellation and C6/R3 PNG identity passed. Refresh the
-eight affected unpublished revision 1 schemas. All 260 frozen
-comparisons passed again with identical trajectory and isolated metrics.
-Teacher-forced limits remain proposals. Claude reviews the follow-up.
+The swap guard stopped before 1920×1088 after waiting for the lock.
+GPU lock use was 660.047 of 7,200 s. Await permission to resume with a
+fresh idle baseline. Then complete both QHD orientations and the
+2048² sweep after 1920×1088, check long-text admission, inspect the
+images and run the pending Metal and compatibility checks. Keep
+the larger target out of discovery until qualified.
+
+**N4 FLUX 3 Image Klein inference and long prompts — done.** Claude
+accepted the FP32 profile at `6a46198` and the prompt limit at
+`5e83461`. [N4 evidence](docs/validation/N4-flux3-inference.md#long-prompts)
+includes all 260 frozen comparisons, 8,192 rendered tokens at 1024²,
+three-model switching, cancellation and PNG identity. Teacher-forced
+limits remain proposals.
 
 **N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
 `m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)
