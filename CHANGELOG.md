@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Generate directly from a verified Hugging Face snapshot of any supported
+  pin. The daemon detects additions and removals. Existing Engine conversions
+  keep precedence. FLUX 3 remains local-only.
+- Explicit downloads for FLUX.2 and Z-Image publish verified blobs and
+  snapshot links in the shared cache. Create optional U8 and U4 conversions
+  without importing another copy. Removal affects only Engine files.
+- Refresh the [revision 1 model contracts](schemas/README.md#model-management)
+  for per-precision source and separate private and shared byte counts.
+
 ## 0.3.0 (unreleased)
 
 ### FLUX 3 Image Klein

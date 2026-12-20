@@ -9,6 +9,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**E5 Use the Hugging Face cache directly — review.** CPU candidate
+`53ab280` on the `m/e5-cache-models` delivery branch, based on `e4d2d71`.
+[ADR 0031](docs/adr/0031-hugging-face-cache.md) records the owner decision.
+[CPU validation and outstanding comparisons](docs/validation/E5-cache.md)
+cover formatting, four Clippy variants, the headless workspace (110 passed,
+27 ignored), 22 matching schemas and read-only inventory of all three pins.
+Version and 0.3.0 release notes are unchanged.
+
+**Next action for E5** is independent Claude review of the CPU candidate.
+The opt-in all-tensor CPU comparison remains open. Await owner confirmation
+before the separate reference-Mac GPU step for byte-identical PNGs, cold
+load and peak and resident memory against 0.3.0 for all three models.
+No merge or publication is authorized.
+
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
 cover the three models, gated FLUX 3 installation and measured limits.
@@ -16,7 +30,7 @@ The earlier 0.1.0 candidate was never published separately.
 
 Studio 0.3.0 integration passed against this build with all three models.
 
-**Next action:** the user decides whether to publish the two source releases. No tag or publication is authorized.
+**Release decision** remains with the user. No tag or publication is authorized.
 
 ## Completed milestones
 
