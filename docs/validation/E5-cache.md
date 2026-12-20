@@ -151,3 +151,35 @@ FLUX 3 widens weights during the generation stages, so its load metric
 alone omits that work. Cold means a fresh daemon with no resident model.
 No system file caches are purged. Repeat the command for additional
 samples before drawing performance conclusions.
+
+## Reviewer-run GPU comparison
+
+On 2026-12-20, after owner approval, the reviewer ran `tools/e5-compare`
+once under the shared GPU lock on the reference Mac. The baseline was the
+clean Standard build of 0.3.0 at `c32c932` with all three BF16
+conversions. The candidate was the clean Standard build at `bb9fe9f` with
+an empty private store. Each trial used a fresh daemon and its pear
+fixture. Both inputs had been read before loading, so filesystem cache
+state was warm. All three PNG pairs are byte-identical.
+
+| Model | PNG SHA-256 prefix | Load, old → new | First verification, new | Request, old → new |
+| --- | --- | ---: | ---: | ---: |
+| FLUX.2 Klein | `03355bb3` | 11.50 → 1.14 s | 5.33 s | 13.33 → 4.16 s |
+| Z-Image | `288d8b89` | 18.87 → 4.38 s | 10.90 s | 21.34 → 7.35 s |
+| FLUX 3 Klein | `120bedf9` | 5.74 → 0.08 s | 6.75 s | 19.49 → 15.30 s |
+
+The old path verified its private conversion on every cold load. The new
+path checks file identity against its receipt and hashes only on a miss.
+FLUX 3 loads its components in stages during the request, so its load
+figure covers verification and setup only.
+
+| Model | Physical footprint after the job, old → new | Peak, old → new |
+| --- | ---: | ---: |
+| FLUX.2 Klein | 7.8 → 8.2 GB | 8.1 → 8.6 GB |
+| Z-Image | 19.4 → 20.2 GB | 19.7 → 20.6 GB |
+| FLUX 3 Klein | 0.60 → 0.59 GB | 18.8 → 18.8 GB |
+
+Figures are as printed by `vmmap`. MLX peak counters differ by less than
+5 MB. The footprint of the two retained models is 0.4–0.9 GB higher. The
+cause was not investigated. These are single runs, without a timing or
+memory distribution. Private stores stayed empty.

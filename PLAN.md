@@ -9,21 +9,17 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**E5 Use the Hugging Face cache directly — review.** Claude reviewed
-`c67cf4d` on `m/e5-cache-models` and accepted the architecture. The
-reviewer's CPU comparison matched all 2,465 active tensors in 72 seconds.
-The working-tree follow-up isolates the late FLUX 3 decoder read, covers
-cache cleanup and per-model errors, and documents detached revisions and
-client diagnostics. [ADR 0031](docs/adr/0031-hugging-face-cache.md) and
-[validation](docs/validation/E5-cache.md) record the decisions and results.
-Formatting, four Clippy variants, the CPU workspace (117 passed, 27 ignored)
-and 22 schema comparisons passed. Version and release notes are unchanged.
+**E5 Use the Hugging Face cache directly — review passed, not merged.**
+Candidate `bb9fe9f` on `m/e5-cache-models`. Claude's review passed after
+corrections. CPU checks, 2,465 identical active tensors and the GPU
+comparison passed. All three PNGs are byte-identical to 0.3.0 and cold
+loads are faster. The footprint of FLUX.2 Klein and Z-Image is 0.4–0.9 GB
+higher. [ADR 0031](docs/adr/0031-hugging-face-cache.md) and
+[validation](docs/validation/E5-cache.md#reviewer-run-gpu-comparison)
+record the decisions and results. Version and release notes are unchanged.
 
-**Next action for E5** is coordinator commit and independent re-review
-of the corrections. Await owner confirmation before the separate
-reference-Mac GPU step for byte-identical PNGs, cold load and peak and
-resident memory against 0.3.0 for all three models. No merge or
-publication is authorized.
+**Next action for E5** is the owner's decision to merge it into 0.3.0.
+No merge or publication is authorized.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
