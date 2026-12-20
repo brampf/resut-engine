@@ -1829,3 +1829,53 @@ a3ee6094ab0c719518ab0ea3ff309aea775fc0a76830545d0bf52d3eb0ec7288  f-three-privat
 1e9f5e904d3d6b86c11a622b9f72931fd2153517185be7d103719fb21ae58455  docs/validation/N4-flux3-inference.md
 48bdca747dede91e3a9df12985355742aa737e61236c8bf567ce1f29f9c9cbb6  docs/adr/0028-flux3-fp32.md
 ```
+
+### N4 long prompts · 2026-12-20
+
+- **Session** Same implementer and tester, following Claude's review at
+  `6a46198`. Candidate `20369d8` retains the accepted FP32 implementation.
+- **Inputs** Reviewed the local Engine code, requirements and ADRs,
+  N4 record and previous controls, sanitized FLUX 3 specification,
+  the pinned MLX attention dispatch and the N3 store tokenizer.
+  Used the same N1 captures, frozen limits, converted stores and
+  accepted C6 and R3 requests and PNGs. Wrote original scene descriptions
+  for the sweep. The public switching test uses a small bakery fixture.
+  No research corpus, other image runtime source, oracle code,
+  credentials or downloads. No accidental exposure.
+- **Evidence** [Long prompts](../validation/N4-flux3-inference.md#long-prompts)
+  records forecasts, observed peaks and times, admission and visual
+  checks. The local ledger and exports are separate from both earlier
+  galleries. The first six text digests below refer to the unmodified
+  scene files used by the CLI. The tracked bakery fixture additionally
+  ends in a newline. No change to a frozen input, native pin or lockfile.
+
+```text
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821  docs/validation/tolerances-flux3.toml
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6  artifacts/n1-attempt2/flux3-image-klein/fixtures.json
+56f28107210212d04836cc4e5f476bdbc8829c5bd4d1e3bc55dc60339db15121  resut
+af862d47eb2f76c2565b122489c7a21e1f4932d979a79c81ae3f5bda576c440e  resutd
+85b8397e875ebeb2067ed9a7a290341324aef9760fb26fbb5ca996e0ed965345  model-3b1df8ae342af313
+06543bf9da3ae66cabdbbbb3de361471f6265af537e4a1b4f69ec440978482ec  daemon-4cb066035472fe5e
+8d92272f0bfcd514fc9dcb7ac7451f2a6efc30d0972b088d5bb4761da92ec101  500.txt
+a334b74c7c77ffa9d81498146bfd56d44ae94012760e614a8951e9eea7b6d482  base.txt
+0c4bc0bbd8cb73d2c9a153fc3bf0da9a9acfda428b564e2320474a2715bee634  1000.txt
+855a7b4ddfb3700d418d8ddd486a910a7471e83a2f69108c08c2d376992d50dc  2000.txt
+f5874146de54f541be9b40a3264b4070ff4dfc363b80ae678606de6dae32ee99  4000.txt
+2c75c16f5c297866743c330fef5172e461d3a61dc2b4aa0c08eb8da7493a47f3  8192.txt
+e23983b10675d9d1fa1ce0a6643631d2b8a4f768ea4d504544b0a3372dafc0ef  base.png
+1c414cdde652a74132ba0aee3d2a1e16457e4790165e623509fbb8b8a6939d8c  1000.png
+679fdc8f3c65d4befad51297192584fbe7cfab7a680b21a59043623ad5454962  8192.png
+6de8351b4d47d8fbba80117acda69ec756b3767ed83aa521f6529501cf53242f  forecasts.tsv
+86aa3428332563ddc72289be9c17cd0df7acf0d75be70814d9aa64c028c69521  three.log
+317bc4ee97fcb9f5e9218f8c224d5ffdcb8e37da2503516c00f4512aaf4d6028  identity.log
+b3b904754b8f0c0605efc5d10321476f2af343958927df923f8c07ee53c0406f  workspace.log
+daf5b34d3f336b1282c4c6bb5f9b0599101bf45cbfd57bfafa25099e83cf5ef5  accept.log
+39a5ff9ad0e48d0e5be6628cf457d0387126b88950d74544e7cce5c1b0675f4d  lock.log
+0f59328de3e87355d956c0d9338649b6807ee903d2a6892b73c69ca8d694c948  C6.png
+0eb66e494ac891f53988f287121b3d7cb5ce5218c093b11be83d7f4bb1568a1f  R3.png
+620df54227675860d8284854d02f9323255e143957b340277684da8ed29bd93b  docs/validation/N4-flux3-inference.md
+7b9e4eb377bf933b48006a2ba7c408654c8ecab79b565380609d1d8587b0cd95  docs/adr/0029-flux3-prompt-length.md
+```

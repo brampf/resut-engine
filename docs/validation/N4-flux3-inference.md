@@ -1,12 +1,197 @@
 # N4 · FLUX 3 Image Klein inference
 
-**Review candidate `9985691` · 2026-12-20 · 260/260 frozen comparisons passed.**
+**Long-prompt candidate `20369d8` · 2026-12-20 · 260/260 frozen comparisons passed.**
 The served arithmetic is FP32. The conversion, [frozen limits](tolerances-flux3.toml)
 and reference captures remain unchanged.
 [ADR 0028](../adr/0028-flux3-fp32.md) records the product policy.
 The [isolated limits](#proposed-teacher-forced-limits-for-fp32) are proposals.
 Only the decision owner can freeze them. The investigation and failed
 BF16 candidate are retained below for audit.
+
+## Long prompts
+
+Follow-up to [Claude's review](#independent-review-of-the-fp32-profile)
+at `6a46198`, 2026-12-20. [ADR 0029](../adr/0029-flux3-prompt-length.md)
+supersedes the original length limit and text charge below. The seven
+qualified sizes now accept **8,192 rendered tokens**. This is the
+pipeline's cap. The underlying language model has a larger context.
+No prompt expansion, truncation or other rewriting takes place.
+
+### Method
+
+Each row is one public CLI request to a fresh local daemon, 1024²,
+seed 42, 16 steps, FP32 with TF32 disabled, full conversion charged,
+default 48 GiB budget. The first scene depicts a fishing port. The
+next two depict a bakery, once without and once with a final sentence.
+The three longer descriptions expand a single illustrated island race
+with distinct scenes around the waterfront, gardens, railway and bay.
+The last prompt contains 7,280 whitespace-separated words and 38,101
+ASCII characters. It occupies 38,484 bytes in the request file. The
+previous 16,384-scalar bound would have rejected even the 3,925-token
+scene. Every prompt file matched the string in its request exactly.
+
+The local measurement build raised the two bounds and logged current
+and peak MLX bytes at existing evaluation boundaries. It kept the
+previous 1 MiB per padded slot for admission. No forced evaluations,
+peak resets between stages or inference changes were added. The probe
+column gives actual admitted plans. The final column for memory gives
+the recalculated product plans at 512 KiB per padded slot. Physical is
+the daemon lifetime peak footprint, checked by the guard and process
+accounting. Run is the Engine's cold elapsed time including load. Step
+is the mean over the 16 denoiser steps, including preparation.
+
+Forecasts were logged before each launch. They start from
+the accepted 240-slot result, then use measured increments with a
+reserve for run variation and growing attention cost. The two bakery
+inputs have identical padded extent. Forecasts are planning estimates,
+not admission limits. Memory is GiB and time is seconds.
+
+| Rendered | Padded | Predicted MLX | Predicted physical | Predicted run |
+| ---: | ---: | ---: | ---: | ---: |
+| 499 | 560 | 19.45 | 20.00 | 156 |
+| 974 | 1,040 | 19.55 | 20.05 | 186 |
+| 1,003 | 1,040 | 19.55 | 20.01 | 180 |
+| 1,996 | 2,000 | 20.05 | 20.45 | 227 |
+| 3,925 | 4,000 | 20.60 | 21.00 | 344 |
+| 8,192 | 8,192 | 21.65 | 22.30 | 570 |
+
+| Rendered | Padded | MLX | Physical | Probe plan | Final plan | P4 margin | Text | Step | Run |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 499 | 560 | 19.413 | 19.898 | 33.934 | 33.660 | 59.8% | 2.61 | 9.42 | 161.9 |
+| 974 | 1,040 | 19.546 | 20.004 | 34.402 | 33.895 | 60.4% | 3.23 | 10.49 | 179.6 |
+| 1,003 | 1,040 | 19.722 | 20.001 | 34.402 | 33.895 | 60.4% | 3.25 | 10.69 | 183.0 |
+| 1,996 | 2,000 | 19.810 | 20.305 | 35.340 | 34.363 | 60.2% | 5.31 | 13.33 | 227.4 |
+| 3,925 | 4,000 | 20.269 | 20.786 | 37.293 | 35.340 | 62.0% | 9.12 | 18.34 | 311.1 |
+| 8,192 | 8,192 | 21.376 | 21.992 | 41.387 | 37.387 | 62.7% | 21.32 | 32.16 | 544.5 |
+
+### Where memory grows
+
+Peak MLX through the indicated point on the first pass, in GiB.
+Whole-job peaks can rise later, even at identical shapes.
+
+| Slots | Stacked text | Caption projected | Early text | Early image | Third joint block |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 560 | 13.671 | 18.269 | 18.406 | 19.176 | 19.411 |
+| 1,040, control | 13.834 | 18.288 | 18.604 | 19.188 | 19.544 |
+| 1,040, final sentence | 13.967 | 18.306 | 18.592 | 19.188 | 19.544 |
+| 2,000 | 14.162 | 18.397 | 18.725 | 19.210 | 19.808 |
+| 4,000 | 14.849 | 18.527 | 19.184 | 19.257 | 20.267 |
+| 8,192 | 16.283 | 18.896 | 20.241 | 20.241 | 21.374 |
+
+The eight FP32 taps and their concatenation each take 80 KiB per slot,
+640 MiB each at the limit. The Boolean causal mask takes 64 MiB per
+copy at that length. They contribute to text-stage growth. The text
+weights drop before the denoiser loads. The stack drops once projected
+to 3,072 features, leaving a 96 MiB caption at maximum length.
+
+The high-water mark occurs during joint processing. Each additional
+slot extends the activations in every joint block, with the outputs
+reused or released between blocks. At 12,288 joint slots one FP32
+3,072-wide stream takes 144 MiB. The 18,432-wide feed-forward projection
+alone takes 864 MiB and its gated result takes 432 MiB. These are tensor
+sizes, not a sum of simultaneous allocations. The pinned MLX full
+attention dispatch accepts matching 128-wide heads and the Boolean
+mask. Its long-sequence inference fallback for 192 or 256 does not
+apply. A materialized FP32 joint score array would take 13.5 GiB
+across 24 heads, inconsistent with the measured growth.
+
+From 560 to 8,192 slots MLX grew by 270 KiB per extra slot and
+physical footprint by 288 KiB per slot, averaged between endpoints.
+The 512 KiB charge leaves room for variation. This reduces the
+reservation at the limit by 4 GiB. It does not reduce actual use.
+The full plan leaves 10.61 GiB under 48 GiB. The [P4 calculation](#admission-and-measured-footprint)
+uses the larger peak less 9,756,494,848 bytes, with no deduction for
+cache, mappings or baseline. The new allowance exceeds the measured
+rise by at least 59.8% in the sweep. Repricing the earlier small-shape
+rows leaves at least 13.9%, above the required 10%. The same text
+stage runs at smaller sizes and the joint stream has fewer image slots.
+The 8,192-token measurement is at 1024² only. No kernel or tensor
+lifetime change was needed.
+
+### Last-sentence checks
+
+At 974 rendered tokens the center of the bakery counter is clear.
+Adding only the final sentence brings the count to 1,003. A vivid
+pink flamingo with a curved neck and dark-tipped beak appears centrally
+between the bakers. Its legs are hidden. The request to show it
+standing on the marble is not clearly met. Both images have the same
+seed, dimensions and 1,040 padded slots. Other details also change.
+The standalone switching fixture preserves the bakery description
+with a trailing line break and still renders to 1,003 tokens.
+
+At 8,192 tokens the last sentence alone asks for a gigantic bright
+scarlet hot air balloon with a golden wicker basket dominating the
+upper center. A red balloon and a small tan basket are clearly visible
+in the sky slightly left of center. The balloon does not dominate
+the composition. The harbor, lighthouse, market, sailboats and
+breakfast table are visible. I cannot identify the requested train or
+viaduct. This single result is consistent with use of the last sentence.
+It has no paired omission control at 8,192. Neither scene establishes
+reliable compliance with every detail.
+
+### Verification of the long-prompt candidate
+
+The clean Standard build of `20369d8` uses the final 512 KiB charge
+and omits the probe logging. Use the same [locked build and test
+selections](#verification-and-reproduction-at-the-original-candidate)
+as before. To reproduce the scenes, supply the saved request files
+to `resut generate --request` and export the artifact through the CLI.
+Use fresh private roots for each sweep row. The count order is 499,
+974, 1,003, 1,996, 3,925, 8,192. The local evidence contains all six
+unchanged prompts, requests, results, PNGs, footprint records,
+forecasts and the lock ledger. The two bakery prompts differ only by a
+space and the last sentence.
+
+The pinned tokenizer replay covered 79–81, 239–241, 8,159–8,161 and
+8,191–8,193 rendered tokens, including masks, padding positions,
+literal padding IDs and the four N1 fixture inputs. The CLI rejected
+a 49,110-character request prompt rendering to 8,193 with
+`rendered prompt has 8193 tokens, maximum is 8192` at `/prompt`. No
+job was queued. Both installed and missing-model discovery exposed
+the 8,192 limit. The exact-budget test admitted the full length at
+the plan boundary, refused it one byte below and admitted the shorter
+8,160-slot shape at that reduced budget. The original profiles still
+accept 16,384 Unicode scalars and reject 16,385 in settings validation.
+
+The public 256² sequence used the 1,003-token bakery fixture, FLUX.2,
+Z-Image, then the same bakery request. Both bakery PNGs were identical.
+The four peak / plan pairs in GiB were 18.60 / 30.14, 13.57 / 30.94,
+19.31 / 29.50 and 18.86 / 30.14. The daemon retained FLUX 3 on the
+first switch, evicted both on the next and unloaded Z-Image on return.
+Active 1024² cancellation passed. The entire sequence used 138.16 s
+under the default budget.
+
+Public CLI requests for C6 and R3 at 1024², seed 42, were identical
+to the accepted gallery requests. Both exported PNGs compared equal
+byte for byte. The respective SHA-256 prefixes are `0f59328de3e87355`
+and `0eb66e494ac891f5`. The two generations took 144.69 and 132.55 s
+on the CLI. The earlier FP32 and BF16 galleries were left intact.
+
+Formatting and the four Clippy variants passed with warnings denied.
+The headless workspace and all 27 Metal-linked test executables passed
+100 tests with 26 ignored, counting the precision startup child once.
+The schema exporters reproduced all 22 files. Eight unpublished
+revision 1 schemas changed as described in
+[ADR 0004](../adr/0004-compatibility.md#n4-long-prompts-before-first-publication).
+The original profiles' arithmetic, MLX startup, tensor lifetimes and
+kernel selection are unchanged.
+
+All 260 frozen trajectory comparisons passed again. The 260 trajectory
+and 240 isolated metric lines matched the accepted FP32 run exactly,
+as did all four exported replay PNGs. Worst ratios remain 0.00065595
+for pear, 0.00078172 for boat, 0.00044355 for pitcher and 0.00113667
+for repairs. The new acceptance-process footprint reached 20.842 GiB.
+Charging its full lifetime peak to each case leaves a minimum P4 margin
+of 13.04% at 256². The frozen limits and teacher-forced proposals stand.
+
+The separate follow-up ledger totals **2,514.617 s** under the GPU lock
+out of 2,700 s, leaving 185.383 s unused. It includes all six scene
+runs, switching, identity, Metal workspace tests and frozen replay.
+The single idle swap baseline was 1,380,909,056 bytes. Peak swap did
+not exceed baseline, pressure stayed at level 1, and the highest thermal
+state was fair. Every observed MLX peak stayed inside its plan. All
+private daemons stopped and the retained lock was free at the final
+check.
 
 ## Served FP32 profile
 
@@ -50,8 +235,8 @@ the primary BF16 capture. The served implementation follows the N1
   teacher map resolves inputs and expected outputs in the FP32 file.
   It never injects captured features into the free trajectory.
 
-The serving envelope caps the full rendered turn at 240 tokens. The
-tokenizer retains the reference 8,192-token behavior for fixture tests.
+At `9985691` the serving envelope capped the rendered turn at 240 tokens.
+The [long-prompt qualification](#long-prompts) lifts that cap to 8,192.
 No service truncation is permitted. The service counts before padding
 and checks before queueing. N1 repairs and N0 C6 exercise the 240-slot
 shape at 1024². The other N0 requests use 160 slots.
@@ -147,6 +332,9 @@ BF16 proposals for the served profile. No frozen limit changed.
 
 ### Admission and measured footprint
 
+Historical plans at `9985691`. The [long-prompt follow-up](#long-prompts)
+replaces the text charge and qualifies 8,192 tokens in FP32.
+
 Use the complete 17,192,561,420-byte conversion as the residency charge
 and 384 MiB for cache. Charge `13 GiB + 4,096 × width × height +
 1,048,576 × T` for widening and workspace, where T is the padded length.
@@ -185,7 +373,7 @@ are GiB except the dimensions, slot count T, percentages and seconds.
 
 ### Shape measurements
 
-At 1024² the longest approved rendering has a 33.62 GiB solo plan.
+At `9985691` the longest approved 1024² rendering had a 33.62 GiB solo plan.
 This leaves 14.38 GiB of admission headroom. The public 1024² runs
 peaked at 19.325 GiB MLX and 19.819 GiB physical. A handle hit still
 widens the coefficients again. No additional GPU tuning was attempted

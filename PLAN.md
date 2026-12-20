@@ -9,19 +9,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N4 FLUX 3 Image Klein inference — review.** Candidate `9985691` on
-`m/n4-flux3-inference` passed all 260 frozen trajectory comparisons.
-The decision owner selected FP32 arithmetic from the stored BF16
-coefficients. [ADR 0028](docs/adr/0028-flux3-fp32.md) records the
-startup policy and the 240-token serving limit. Seven sizes through
-1024² are supported. Larger shapes remain N5 work.
+**N4 FLUX 3 Image Klein inference and long prompts — review.** Claude
+accepted the FP32 profile at `6a46198`. Follow-up candidate `20369d8`
+on `m/n4-flux3-inference` serves 8,192 rendered tokens at all seven
+sizes through 1024². At the maximum, a cold image took 544.5 s with
+21.99 GiB physical footprint and a 37.39 GiB plan. Larger images remain
+N5 work. See the [measurements and visual checks](docs/validation/N4-flux3-inference.md#long-prompts)
+and [ADR 0029](docs/adr/0029-flux3-prompt-length.md).
 
-Formatting, four Clippy configurations, CPU and Metal workspace tests,
-22 unchanged schemas and four release builds passed. The reference Mac
-passed public switching and cancellation, both earlier frozen suites,
-and six PNG comparisons against `a1f8716` across BF16, U8 and U4.
-Claude reviews the [candidate evidence and images](docs/validation/N4-flux3-inference.md).
-Teacher-forced limits remain proposals for the user. No merge or approval.
+Formatting, four Clippy configurations, CPU and Metal workspaces,
+tokenizer and admission boundaries, all 22 schema exports, three-model
+switching, cancellation and C6/R3 PNG identity passed. Refresh the
+eight affected unpublished revision 1 schemas. All 260 frozen
+comparisons passed again with identical trajectory and isolated metrics.
+Teacher-forced limits remain proposals. Claude reviews the follow-up.
 
 **N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
 `m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)
