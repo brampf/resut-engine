@@ -9,6 +9,21 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**Engine 0.4.0 — Q2 review.** On 2026-12-20 the owner selected
+Qwen-Image-2.1 with quality as the priority. Q2 on `m/q2-qwen-image`
+adds the hidden local bundle and CPU inputs. Git denied the index
+lock. The [candidate and checks](docs/validation/Q2-qwen-image-store.md)
+identify the uncommitted changes over `6c9d62c`. Both headless suites
+passed (125 default, 123 without defaults), as did formatting, Clippy,
+schema comparisons, four builds, tokenizer and header checks.
+
+**Next action** Claude reviews Q2 and runs the
+[full snapshot test](docs/validation/Q2-qwen-image-store.md#claudes-full-snapshot-check).
+No trained or GPU run has occurred in Q2. Q3 adds inference and
+registration. Q4 covers size qualification, switching and release work.
+[ADR 0032](docs/adr/0032-qwen-image-inputs.md) records the model-specific
+constraints and license notice.
+
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
 cover the three models, gated FLUX 3 installation and measured limits.
@@ -19,6 +34,11 @@ Studio 0.3.0 integration passed against this build with all three models.
 **Release decision** remains with the user. No tag or publication is authorized.
 
 ## Completed milestones
+
+**Q1 Qwen-Image-2.1 research — done.** The [CPU handoff](docs/validation/Q1-qwen-image-reference.md)
+at `6c9d62c` supplies the pinned contract, tensor roles, file inventory,
+rights findings and deterministic inputs. Trained reference measurements,
+image review and tolerance decisions remain open.
 
 **E5 Use the Hugging Face cache directly — done.** Candidate `bb9fe9f` on
 `m/e5-cache-models`, merged into `release/0.3.0` with the owner's approval

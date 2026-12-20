@@ -2036,3 +2036,25 @@ dd82f594d91075de5678950a2d4e37725d71ce4c66ebe614049bd2c3cc67be70  tools/oracle/q
 696d852851755339d753a04443e38a6185547bde399163a143310d4720c3c7c0  tools/oracle/requirements-q1.txt
 a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenance/license-inventory.md
 ```
+
+### Q2 · Qwen-Image-2.1 store and CPU inputs · 2026-12-20
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image`, base `6c9d62c`.
+  Claude owns independent review and the full snapshot run.
+- **Project inputs** Owner assignment and decisions, AGENTS, PLAN, README,
+  MOD-001–007 and GOV, verification tiers, ADRs 0025, 0026 and 0029–0031,
+  N2, N3 and E5 validation, workspace and native build settings, contracts,
+  store, mapped loader, shared service, FLUX 3 inputs and registration,
+  daemon and CLI tests. Adapted the Engine's MT19937 recurrence and replay
+  checks to the Q1 direct BF16 fixtures.
+- **Handoff** Verified the eight SHA-256 values in the Q1 register immediately
+  above for the three specification files, Q1 validation, license inventory
+  and three input fixtures. Reviewed the Q1 license section. The two
+  research-tool entries were excluded. No research workspace, oracle code,
+  third-party image-generation source, client requirements or accidental
+  exposure. This record does not certify the research session.
+- **Local checks** Read the pinned snapshot's link names, license heading,
+  indexes, seven weight headers and 20 non-weight files for integrity and
+  tokenizer tests. The [store receipt](../../crates/model-store/src/qwen-image-assets.json)
+  adds the eight shared Xet names to the Q1 content pins. No weight
+  payloads, login, inference or GPU access. [Checks and limits](../validation/Q2-qwen-image-store.md).

@@ -1268,6 +1268,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "resut-qwen-image"
+version = "0.3.0"
+dependencies = [
+ "half",
+ "serde_json",
+ "sha2",
+ "tokenizers",
+]
+
+[[package]]
 name = "resut-z-image"
 version = "0.3.0"
 dependencies = [
