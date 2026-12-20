@@ -457,6 +457,9 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
             model.revision.as_str(),
             model.store_bytes.get()
         )?;
+        if let Some(license) = &model.license {
+            writeln!(stdout, "  License {}", license.as_str())?;
+        }
         if let Some(bytes) = model.cache_bytes.filter(|bytes| bytes.get() > 0) {
             writeln!(
                 stdout,
@@ -506,7 +509,9 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
         Reply::Model { model, manifest } => {
             show_model(model)?;
             if let Some(manifest) = manifest {
-                writeln!(stdout, "License {}", manifest.license.as_str())?;
+                if model.license.is_none() {
+                    writeln!(stdout, "License {}", manifest.license.as_str())?;
+                }
                 for file in manifest.files.iter().chain(
                     manifest
                         .conversion

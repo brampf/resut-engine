@@ -217,6 +217,8 @@ pub struct InstalledPrecision {
 #[serde(deny_unknown_fields)]
 pub struct ModelCapability {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<Box<Message>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_bytes: Option<Count>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_bytes: Option<Count>,
@@ -481,6 +483,8 @@ pub struct JobSummary {
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModelSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<Box<Message>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_bytes: Option<Count>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

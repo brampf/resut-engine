@@ -2,7 +2,7 @@ use mlx_rs::Array;
 
 use crate::{
     Result, invalid,
-    ops::{Weights, attention, heads, phases, rotate_halves, swiglu, unheads},
+    ops::{Weights, attention_chunks, heads, phases, rotate_halves, swiglu, unheads},
 };
 
 /// Return the requested Qwen3 block outputs in execution order.
@@ -40,6 +40,27 @@ pub fn encode_positioned(
     attention_mask: &[bool],
     taps: &[usize],
     rotary: Rotary<'_>,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Vec<Array>> {
+    encode_positioned_chunked(
+        w,
+        token_ids,
+        attention_mask,
+        taps,
+        rotary,
+        i32::MAX,
+        checkpoint,
+    )
+}
+
+/// Bound the score workspace without changing the visible key sequence.
+pub fn encode_positioned_chunked(
+    w: &Weights,
+    token_ids: &[u32],
+    attention_mask: &[bool],
+    taps: &[usize],
+    rotary: Rotary<'_>,
+    query_rows: i32,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Vec<Array>> {
     let count = token_ids.len();
@@ -88,7 +109,7 @@ pub fn encode_positioned(
             &cos,
             &sin,
         )?;
-        let a = unheads(&attention(&q, &k, &v, Some(&mask))?)?;
+        let a = unheads(&attention_chunks(&q, &k, &v, Some(&mask), query_rows)?)?;
         x = x.add(w.linear(&a, &format!("{name}.self_attn.o_proj"))?)?;
         let f = w.rms(&x, &format!("{name}.post_attention_layernorm"), 1e-6)?;
         let gate = w.linear(&f, &format!("{name}.mlp.gate_proj"))?;

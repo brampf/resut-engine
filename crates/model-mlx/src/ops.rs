@@ -252,3 +252,30 @@ pub fn euler(sample: &Array, velocity: &Array, delta: f32) -> Result<Array> {
         .add(term.as_dtype(Dtype::Float32)?)?
         .as_dtype(velocity.dtype())?)
 }
+
+// A query partition still attends to the entire key sequence. Evaluate before
+// advancing so even an unfused score kernel cannot allocate all image rows.
+pub fn attention_chunks(
+    q: &Array,
+    k: &Array,
+    v: &Array,
+    mask: Option<&Array>,
+    chunk: i32,
+) -> Result<Array> {
+    if chunk <= 0 {
+        return Err(invalid("query chunk size must be positive"));
+    }
+    let n = q.shape()[2];
+    if n <= chunk {
+        return attention(q, k, v, mask);
+    }
+    let cuts: Vec<_> = (chunk..n).step_by(chunk as usize).collect();
+    let masks = mask.map(|m| m.split_at_indices(&cuts, 2)).transpose()?;
+    let mut parts = Vec::new();
+    for (i, query) in q.split_at_indices(&cuts, 2)?.into_iter().enumerate() {
+        let a = attention(&query, k, v, masks.as_ref().map(|m| &m[i]))?;
+        a.eval()?;
+        parts.push(a);
+    }
+    Ok(concatenate(&parts, 2)?)
+}

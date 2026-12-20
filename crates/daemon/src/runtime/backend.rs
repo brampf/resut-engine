@@ -172,12 +172,43 @@ pub(super) const QHD_CASES: &[(Model, u64, u64)] = &[
 /// Shared by submitters under the same store read lease. Parsing a verified
 /// tokenizer here never opens a weight shard or initializes Metal.
 #[derive(Default)]
-pub(super) struct PromptAdmission(std::sync::OnceLock<resut_flux3::PromptTokenizer>);
+pub(super) struct PromptAdmission {
+    flux3: std::sync::OnceLock<resut_flux3::PromptTokenizer>,
+    qwen: std::sync::OnceLock<resut_qwen_image::PromptTokenizer>,
+}
+
+fn tokenizer<'a, T>(
+    cache: &'a std::sync::OnceLock<T>,
+    lease: &resut_model_store::ReadLease,
+    bundle: &resut_model_store::Bundle,
+    parse: impl FnOnce(&[u8]) -> Result<T>,
+) -> super::jobs::Api<&'a T> {
+    if cache.get().is_none() {
+        let bytes = lease
+            .tokenizer_bytes(bundle)
+            .map_err(|e| Box::new(e.structured()))?;
+        let tokenizer = parse(&bytes).map_err(|_| {
+            Box::new(crate::failure(
+                resut_contracts::ErrorCode::IntegrityFailed,
+                "Cannot read the installed prompt tokenizer",
+            ))
+        })?;
+        let _ = cache.set(tokenizer);
+    }
+    Ok(cache.get().expect("initialized tokenizer"))
+}
 
 impl Model {
+    pub fn accepts_step_override(self) -> bool {
+        self != Self::QwenImage
+    }
+
     pub fn max_prompt_bytes(self) -> u64 {
         match self {
             Self::Flux3 => resut_flux3::service::text_allowance(resut_flux3::TEXT_LIMIT),
+            Self::QwenImage => {
+                resut_qwen_image::service::text_allowance(resut_qwen_image::TEXT_LIMIT)
+            }
             _ => 0,
         }
     }
@@ -188,43 +219,41 @@ impl Model {
         lease: &resut_model_store::ReadLease,
         prompt: &str,
     ) -> super::jobs::Api<u64> {
-        use resut_contracts::ErrorCode;
-        if self != Self::Flux3 {
-            return Ok(0);
-        }
-        if cache.0.get().is_none() {
-            let bytes = lease
-                .tokenizer_bytes(&resut_model_store::FLUX3)
-                .map_err(|e| Box::new(e.structured()))?;
-            let tokenizer = resut_flux3::PromptTokenizer::from_bytes(&bytes).map_err(|_| {
-                Box::new(crate::failure(
-                    ErrorCode::IntegrityFailed,
-                    "Cannot read the installed prompt tokenizer",
-                ))
-            })?;
-            let _ = cache.0.set(tokenizer);
-        }
-        let input = cache
-            .0
-            .get()
-            .expect("initialized tokenizer")
+        match self {
+            Self::Flux3 => tokenizer(
+                &cache.flux3,
+                lease,
+                &resut_model_store::FLUX3,
+                resut_flux3::PromptTokenizer::from_bytes,
+            )?
             .encode(prompt)
-            .map_err(|e| {
-                let mut error = crate::failure(ErrorCode::InvalidInput, &e.to_string());
-                error.context.field = Some(crate::message("/prompt"));
-                Box::new(error)
-            })?;
-        Ok(resut_flux3::service::text_allowance(input.token_ids.len()))
+            .map(|input| resut_flux3::service::text_allowance(input.token_ids.len())),
+            Self::QwenImage => tokenizer(
+                &cache.qwen,
+                lease,
+                &resut_model_store::QWEN_IMAGE,
+                resut_qwen_image::PromptTokenizer::from_bytes,
+            )?
+            .encode(prompt)
+            .map(|input| resut_qwen_image::service::text_allowance(input.retained())),
+            _ => Ok(0),
+        }
+        .map_err(|e| {
+            let mut error =
+                crate::failure(resut_contracts::ErrorCode::InvalidInput, &e.to_string());
+            error.context.field = Some(crate::message("/prompt"));
+            Box::new(error)
+        })
     }
 
     pub fn install_help(self, precision: &str) -> String {
-        if self == Model::Flux3 {
-            resut_model_store::FLUX3.import_help()
-        } else {
-            format!(
+        match self {
+            Self::Flux3 => resut_model_store::FLUX3.import_help(),
+            Self::QwenImage => resut_model_store::QWEN_IMAGE.import_help(),
+            _ => format!(
                 "Run resut model download {} --precision {precision}",
                 self.profile().model
-            )
+            ),
         }
     }
 }

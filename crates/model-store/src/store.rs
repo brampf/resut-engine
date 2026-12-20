@@ -617,6 +617,8 @@ fn inspect(
             .sum::<u64>();
     Ok((
         ModelSummary {
+            license: (catalog.bundle.pipeline == crate::QWEN_IMAGE.pipeline)
+                .then(|| Box::new(expected.license.clone())),
             cache_bytes: Some(Count::new(0).unwrap()),
             model: expected.model.clone(),
             revision: expected.revision.clone(),

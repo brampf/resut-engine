@@ -1180,6 +1180,7 @@ dependencies = [
  "resut-flux3",
  "resut-model-mlx",
  "resut-model-store",
+ "resut-qwen-image",
  "resut-z-image",
  "rustix",
  "serde",
@@ -1272,6 +1273,11 @@ name = "resut-qwen-image"
 version = "0.3.0"
 dependencies = [
  "half",
+ "mlx-rs",
+ "resut-contracts",
+ "resut-model-mapped",
+ "resut-model-mlx",
+ "resut-model-store",
  "serde_json",
  "sha2",
  "tokenizers",

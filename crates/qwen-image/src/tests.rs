@@ -1,4 +1,6 @@
 use super::*;
+use crate::inputs::{PREFIX, render};
+use half::bf16;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -99,7 +101,7 @@ fn exact_prefix_validity_positions_and_compact_slots() {
     assert_eq!(fixture["drop"], DROP);
     for (name, case) in fixture["cases"].as_object().unwrap() {
         let ids: Vec<u32> = serde_json::from_value(case["token_ids"].clone()).unwrap();
-        let text = ConditioningInput::new(&ids).unwrap();
+        let text = ConditioningInput::from_token_ids(&ids).unwrap();
         assert_eq!(json!(text.token_ids()), case["token_ids"]);
         assert_eq!(json!(text.attention_mask()), case["attention_mask"]);
         assert_eq!(json!(text.position_ids()), case["position_ids"]);
@@ -132,15 +134,20 @@ fn literal_caption_and_retained_limit() {
     );
     let mut ids = PREFIX.to_vec();
     ids.resize(8205, 151643);
-    assert_eq!(ConditioningInput::new(&ids).unwrap().retained(), 8191);
+    assert_eq!(
+        ConditioningInput::from_token_ids(&ids).unwrap().retained(),
+        8191
+    );
     ids.push(0);
-    let error = ConditioningInput::new(&ids).unwrap_err().to_string();
+    let error = ConditioningInput::from_token_ids(&ids)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("8192") && error.contains("8191"));
     ids.pop();
     for id in [151655, 151656] {
         ids[DROP] = id;
         assert!(
-            ConditioningInput::new(&ids)
+            ConditioningInput::from_token_ids(&ids)
                 .unwrap_err()
                 .to_string()
                 .contains(&id.to_string())
@@ -163,7 +170,7 @@ fn bundled_tokenizer() {
             .unwrap();
         assert_eq!(json!(text.token_ids()), case["token_ids"], "{name}");
     }
-    let encode = |s| tokenizer.encode(s).unwrap().token_ids;
+    let encode = |s| tokenizer.encode(s).unwrap().token_ids().to_vec();
     assert_eq!(encode(""), encode(" "));
     assert_ne!(encode(" a "), encode("a"));
     assert_eq!(encode("e\u{301}"), encode("é"));
@@ -182,4 +189,217 @@ fn bundled_tokenizer() {
             .to_string()
             .contains("8192")
     );
+}
+
+// A small, reproducible instance of the pinned topology. Keep head width,
+// packing, time features and all decoder branches intact.
+pub(crate) fn random(shape: &[i32], state: &mut u32, scale: f32) -> Array {
+    let v: Vec<_> = (0..shape.iter().product::<i32>())
+        .map(|_| {
+            *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (*state as i32 as f32 / 2147483648.) * scale
+        })
+        .collect();
+    Array::from_slice(&v, shape)
+}
+
+pub(crate) fn miniature(component: &str) -> Weights {
+    let mut state = 971;
+    let mut map = std::collections::HashMap::new();
+    for row in ROLES.lines().skip(1) {
+        let c: Vec<_> = row.split('\t').collect();
+        if c[4] != "active" || !c[0].starts_with(component) {
+            continue;
+        }
+        let mut shape: Vec<i32> = c[3].split('×').map(|s| s.parse().unwrap()).collect();
+        match component {
+            "vae" => {
+                for d in &mut shape {
+                    if *d >= 144 {
+                        *d /= 72;
+                    }
+                }
+            }
+            "transformer" => {
+                if c[1].starts_with("transformer_blocks.")
+                    && !c[1].starts_with("transformer_blocks.0.")
+                    && !c[1].starts_with("transformer_blocks.1.")
+                {
+                    continue;
+                }
+                for d in &mut shape {
+                    if *d >= 4096 {
+                        *d /= 32
+                    }
+                }
+            }
+            "text_encoder" => {
+                for (i, d) in shape.iter_mut().enumerate() {
+                    if *d == 12288 {
+                        *d = 12;
+                    }
+                    if *d == 4096
+                        && !(i == 0 && c[1].ends_with("q_proj.weight")
+                            || i == 1 && c[1].ends_with("o_proj.weight"))
+                    {
+                        *d = 4;
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+        let fan = shape[1..].iter().product::<i32>() as f32;
+        let mut a = random(&shape, &mut state, 1. / fan.sqrt());
+        if c[1].contains("norm") && !c[1].contains("linear") {
+            a = a.add(Array::from_f32(1.)).unwrap();
+        }
+        if c[2] == "BF16" {
+            a = a.as_dtype(Dtype::Bfloat16).unwrap();
+        }
+        map.insert(c[1].to_owned(), a);
+    }
+    Weights::from_named_arrays(map)
+}
+
+#[test]
+fn language_retains_only_the_causal_post_block_35_states() {
+    mlx_rs::with_device(mlx_rs::Device::cpu(), || {
+        let w = miniature("text_encoder");
+        let ids = [PREFIX.as_slice(), &[3, 4, 5]].concat();
+        let mut count = 0;
+        let x = language(
+            &w,
+            &ConditioningInput::from_token_ids(&ids).unwrap(),
+            || {
+                count += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(count, 36);
+        assert_eq!(x.shape(), &[1, 3, 4]);
+        let taps = qwen3::encode_positioned(
+            &w,
+            &ids,
+            &[true; 17],
+            &[34, 35],
+            qwen3::Rotary {
+                positions: &(0..17).map(|p| [p]).collect::<Vec<_>>(),
+                base: 5_000_000.,
+                prefix: "model.language_model",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let actual = x.as_slice::<bf16>();
+        assert!(actual.iter().all(|n| n.is_finite()));
+        assert_eq!(actual, &taps[1].as_slice::<bf16>()[56..]);
+        assert_ne!(actual, &taps[0].as_slice::<bf16>()[56..]);
+        let y = language(
+            &w,
+            &ConditioningInput::from_token_ids(&ids[..16]).unwrap(),
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(&actual[..8], y.as_slice::<bf16>());
+    })
+}
+
+#[test]
+fn euler_rounds_the_left_operand_then_product_including_step_39() {
+    mlx_rs::with_device(mlx_rs::Device::cpu(), || {
+        let s = Schedule::new(Geometry::new(2048, 2048).unwrap());
+        let sample = random(&[512], &mut 12, 0.3)
+            .as_dtype(Dtype::Bfloat16)
+            .unwrap();
+        let v = random(&[512], &mut 5, 10.)
+            .as_dtype(Dtype::Bfloat16)
+            .unwrap();
+        let b = |x| bf16::from_f32(x).to_f32();
+        for i in 0..STEPS {
+            let d = b(s.sigmas[i + 1] - s.sigmas[i]);
+            let want: Vec<_> = sample
+                .as_slice::<bf16>()
+                .iter()
+                .zip(v.as_slice::<bf16>())
+                .map(|(x, v)| bf16::from_f32(x.to_f32() + b(d * v.to_f32())))
+                .collect();
+            assert_eq!(s.update(i, &sample, &v).unwrap().as_slice::<bf16>(), want);
+        }
+        assert!(s.update(40, &sample, &v).is_err());
+    })
+}
+
+#[test]
+fn grouped_language_attention_matches_causal_means_and_scalar_mlp() -> Result<()> {
+    mlx_rs::with_device(mlx_rs::Device::cpu(), || {
+        // Zero Q and K make allowed keys equiprobable. Query heads 3 and
+        // 4 straddle the first KV group boundary and read different features.
+        let mut map = std::collections::HashMap::new();
+        let mut put = |name: &str, dims: &[i32], v: Vec<f32>| {
+            map.insert(
+                format!("model.{name}.weight"),
+                Array::from_slice(&v, dims)
+                    .as_dtype(Dtype::Bfloat16)
+                    .unwrap(),
+            );
+        };
+        put("embed_tokens", &[2, 2], vec![1., -1., -1., -1.]);
+        for name in ["input_layernorm", "post_attention_layernorm"] {
+            put(&format!("layers.0.{name}"), &[2], vec![1.; 2]);
+        }
+        for (axis, d) in [("q", 4096), ("k", 1024)] {
+            put(
+                &format!("layers.0.self_attn.{axis}_norm"),
+                &[128],
+                vec![1.; 128],
+            );
+            put(
+                &format!("layers.0.self_attn.{axis}_proj"),
+                &[d, 2],
+                vec![0.; 2 * d as usize],
+            );
+        }
+        let mut v = vec![0.; 2048];
+        v[0] = 1.;
+        v[257] = 1.;
+        put("layers.0.self_attn.v_proj", &[1024, 2], v);
+        let mut o = vec![0.; 8192];
+        o[3 * 128] = 1.;
+        o[4096 + 4 * 128] = 1.;
+        put("layers.0.self_attn.o_proj", &[2, 4096], o);
+        for name in ["gate_proj", "up_proj", "down_proj"] {
+            put(
+                &format!("layers.0.mlp.{name}"),
+                &[2, 2],
+                vec![1., 0., 0., 1.],
+            );
+        }
+        let w = Weights::from_named_arrays(map);
+        let out = qwen3::encode_positioned_chunked(
+            &w,
+            &[0, 1],
+            &[true, true],
+            &[0],
+            qwen3::Rotary {
+                positions: &[[0], [1]],
+                base: 5_000_000.,
+                prefix: "model",
+            },
+            1,
+            || Ok(()),
+        )?;
+        let b = |x| bf16::from_f32(x).to_f32();
+        let mut expected = Vec::new();
+        for row in [[2f32, -2.], [-1., -2.]] {
+            let rms = ((row[0] * row[0] + row[1] * row[1]) * 0.5 + 1e-6).sqrt();
+            for x in row {
+                let n = b(x / rms);
+                let silu = b(n / (1. + (-n).exp()));
+                expected.push(bf16::from_f32(x + b(silu * n)));
+            }
+        }
+        assert_eq!(out[0].as_slice::<bf16>(), expected);
+        Ok(())
+    })
 }

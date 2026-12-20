@@ -500,6 +500,7 @@ impl Runtime {
         {
             let summary = self.summary(&state, model);
             capability.state = summary.state;
+            capability.license = summary.license;
             capability.original_bytes = summary.original_bytes;
             capability.store_bytes = Some(summary.store_bytes);
             capability.cache_bytes = summary.cache_bytes;
@@ -605,6 +606,14 @@ impl Runtime {
                 error.context.field = Some(crate::message("/model"));
                 error
             })?;
+        if !model.accepts_step_override() && request.parameters.steps.is_some() {
+            let mut error = failure(
+                ErrorCode::UnsupportedCapability,
+                "This profile has a fixed step count. Omit steps.",
+            );
+            error.context.field = Some(crate::message("/parameters/steps"));
+            return Err(Box::new(error));
+        }
         let precision = request.parameters.precision.unwrap_or(DType::Bf16);
         if !PRECISIONS.contains(&precision) || !model.profile().precisions.contains(&precision) {
             let reason = if PRECISIONS.contains(&precision) {

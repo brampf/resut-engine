@@ -93,9 +93,9 @@ fn pins_roles_and_buffered_load_match_q1() {
 }
 
 #[test]
-fn hidden_local_only_pin_explains_the_missing_snapshot() {
-    assert!(crate::lookup(QWEN_IMAGE.model, QWEN_IMAGE.revision).is_none());
-    assert!(Acquisition::parse(QWEN_IMAGE.model, vec![DType::Bf16]).is_err());
+fn local_only_pin_explains_the_missing_snapshot() {
+    assert!(crate::lookup(QWEN_IMAGE.model, QWEN_IMAGE.revision).is_some());
+    assert!(Acquisition::parse(QWEN_IMAGE.model, vec![DType::Bf16]).is_ok());
     for packed in [DType::U4, DType::U8] {
         assert!(Acquisition::for_bundle(&QWEN_IMAGE, false, vec![packed]).is_err());
     }

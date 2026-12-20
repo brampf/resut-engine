@@ -110,7 +110,6 @@ pub static FLUX3: Bundle = Bundle {
 /// Qwen load. The embedding is accumulated once before MLX copies it.
 pub const QWEN_LOAD_TEMPORARY_BYTES: u64 = 1_244_659_712 + crate::safetensors::BUFFER_BYTES as u64;
 
-// Keep out of pinned_models! until the inference adapter is available.
 pub static QWEN_IMAGE: Bundle = Bundle {
     tokenizer: "processor/tokenizer.json",
     extra_runtime: &[
@@ -162,6 +161,7 @@ macro_rules! pinned_models {
             Flux => FLUX, resut_flux;
             ZImage => Z_IMAGE, resut_z_image;
             Flux3 => FLUX3, resut_flux3;
+            QwenImage => QWEN_IMAGE, resut_qwen_image;
         }
     };
 }

@@ -1994,12 +1994,69 @@ fn failing_cache_entry_does_not_break_list_or_capabilities() {
     let check = |document: &Value| {
         assert_eq!(pinned(document, MODEL, REVISION)["state"], "error");
         assert_eq!(pinned(document, Z_MODEL, Z_REVISION)["state"], "absent");
-        assert_eq!(document["models"].as_array().unwrap().len(), 3);
+        assert_eq!(document["models"].as_array().unwrap().len(), 4);
     };
     let list = || f.json(&["model", "list", "--json"], 0, "ipc-response");
     check(&list()["reply"]);
     f.start();
     check(&list()["reply"]);
     check(&f.json(&["capabilities", "--json"], 0, "capabilities"));
+    f.stop();
+}
+
+#[test]
+fn public_fixed_profile_exposes_license_and_refuses_overrides_before_loading() {
+    let f = Fixture::new(false);
+    f.start();
+    let b = &resut_model_store::QWEN_IMAGE;
+    let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
+    let row = pinned(&caps, b.model, b.revision);
+    let list = f.json(&["model", "list", "--json"], 0, "ipc-response");
+    assert_eq!(
+        row["license"],
+        pinned(&list["reply"], b.model, b.revision)["license"]
+    );
+    for detail in [
+        "Qwen Research License Agreement",
+        "Research and evaluation use only",
+        "/LICENSE",
+    ] {
+        assert!(row["license"].as_str().unwrap().contains(detail));
+    }
+    assert_eq!(row["width"], json!({"min":256,"max":2560,"multiple_of":32}));
+    assert_eq!(row["height"], row["width"]);
+    assert_eq!(row["max_image_area"], 4194304);
+    assert_eq!(row["steps"], json!({"min":40,"max":40}));
+    assert_eq!(row["max_prompt_tokens"], 8205);
+    assert!(row.get("guidance").is_none());
+    assert_eq!(row["precision"], json!(["bf16"]));
+    let path = f.path("fixed.json");
+    let request = |width, height, parameters: Value, code| {
+        let doc = json!({"request_revision":1,"task":"text_to_image","model":b.model,"revision":b.revision,"prompt":"","width":width,"height":height,"seed":"000000000000002a","profile":"reference","parameters":parameters});
+        fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+        refused(&f, &path, code)
+    };
+    for key in ["steps", "guidance"] {
+        let err = request(
+            256,
+            256,
+            json!({(key):40}),
+            ErrorCode::UnsupportedCapability,
+        );
+        assert_eq!(err["context"]["field"], format!("/parameters/{key}"));
+    }
+    for (w, h, field) in [(272, 256, "/width"), (2560, 1664, "/height")] {
+        let err = request(w, h, json!({}), ErrorCode::InvalidInput);
+        assert_eq!(err["context"]["field"], field);
+    }
+    let missing = request(2048, 2048, json!({}), ErrorCode::Unavailable);
+    for detail in [
+        "hf download",
+        "33,131,616,761",
+        "Research and evaluation use only",
+        b.revision,
+    ] {
+        assert!(missing["message"].as_str().unwrap().contains(detail));
+    }
     f.stop();
 }

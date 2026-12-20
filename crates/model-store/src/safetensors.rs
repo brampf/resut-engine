@@ -804,7 +804,7 @@ pub(crate) fn compare_to_conversion(
 fn real_cache_active_tensors() {
     let hub = crate::download::cache_root().unwrap();
     let temp = tempfile::tempdir().unwrap();
-    for &bundle in crate::BUNDLES {
+    for bundle in [&crate::FLUX, &crate::Z_IMAGE, &crate::FLUX3] {
         compare_to_conversion(
             &crate::catalog::Catalog::pinned(bundle),
             &hub,

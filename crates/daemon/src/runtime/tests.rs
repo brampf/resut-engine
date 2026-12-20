@@ -97,6 +97,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
             let revision = GitHash::new(PROFILE.revision.into()).unwrap();
             ModelEntry {
                 summary: ModelSummary {
+                    license: None,
                     cache_bytes: None,
                     model: model.clone(),
                     revision: revision.clone(),
@@ -127,6 +128,7 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
             Flux => 10,
             ZImage => 12,
             Model::Flux3 => 16,
+            Model::QwenImage => 29,
             Fixture => {
                 if installed {
                     9
@@ -562,4 +564,36 @@ fn live_cache_appearance_admission_disappearance_and_replacement() {
         assert_eq!(job(&runtime, &restored).state, JobState::Succeeded);
     }
     HUB.set(None);
+}
+
+#[test]
+fn qwen_native_admission_includes_the_embedding_copy_and_every_text_prefix() {
+    let model = Model::QwenImage;
+    let weights = 30_379_334_224;
+    let image = model.profile().activation_bytes(2048, 2048, DType::Bf16);
+    assert_eq!(
+        image,
+        resut_model_store::QWEN_LOAD_TEMPORARY_BYTES + (512 << 20) + 10 * GIB
+    );
+    let text = model.max_prompt_bytes();
+    assert_eq!(text, 8191 * (768 << 10));
+    let peak = weights + image + text + backend::CACHE_BYTES;
+    assert_eq!(peak, 49_743_649_360);
+    let plan = |budget| {
+        admission::MemoryPlan::new(
+            weights,
+            0,
+            false,
+            image + text,
+            backend::CACHE_BYTES,
+            MemoryLimits::new(64 * GIB, budget, true),
+            0,
+        )
+    };
+    assert!(plan(48 * GIB).is_ok());
+    assert!(plan(peak).is_ok());
+    assert_eq!(
+        plan(peak - 1).err().unwrap().code,
+        ErrorCode::ResourceRefused
+    );
 }

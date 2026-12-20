@@ -1,165 +1,240 @@
-//! CPU inputs for the pinned Qwen-Image-2.1 text-to-image profile.
+//! Single-image Qwen-Image-2.1 inference. Each learned component has a separate lifetime.
 #![forbid(unsafe_code)]
 
+mod decoder;
+mod denoiser;
+mod inputs;
 mod noise;
+pub mod service;
+#[cfg(test)]
+mod tests;
 
-use half::bf16;
-use tokenizers::Tokenizer;
+pub use decoder::Decoder;
+pub use denoiser::Denoiser;
+pub use inputs::*;
+pub use resut_model_mlx::Result;
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub const STEPS: usize = 40;
-pub const PACKED_FEATURES: usize = 64;
-pub const TEXT_LIMIT: usize = 8191;
-const SYSTEM: &str = "<|im_start|>system\nComprehend and analyze the provided prompt.<|im_end|>\n";
-const PREFIX: [u32; 14] = [
-    151644, 8948, 198, 1092, 30782, 408, 323, 23643, 279, 3897, 9934, 13, 151645, 198,
-];
-pub const DROP: usize = PREFIX.len();
+use mlx_rs::{Array, Dtype};
+use resut_contracts::ComponentRole;
+use resut_model_mapped as mapped;
+use resut_model_mlx::{
+    ops::{self, Weights},
+    qwen3,
+};
+use resut_model_store::{CachedWeights, QWEN_IMAGE, open_bf16_weights, runtime_paths};
+use std::path::{Path, PathBuf};
 
-pub struct PromptTokenizer(Tokenizer);
+const ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv");
+const VAE_CONFIG: &str = "vae/config.json";
 
-impl PromptTokenizer {
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let mut tokenizer = Tokenizer::from_bytes(bytes)?;
-        tokenizer.with_padding(None);
-        tokenizer.with_truncation(None)?;
-        Ok(Self(tokenizer))
-    }
-
-    pub fn encode(&self, caption: &str) -> Result<ConditioningInput> {
-        let rendered = render(caption);
-        // Keep merges across the user turn's whitespace boundaries.
-        let tokens = self.0.encode(rendered, false)?;
-        ConditioningInput::new(tokens.get_ids())
-    }
+pub struct Pipeline {
+    source: Source,
+    tokenizer: PromptTokenizer,
+    stats: Box<decoder::Stats>,
 }
 
-fn render(caption: &str) -> String {
-    let caption = if caption.is_empty() { " " } else { caption };
-    format!("{SYSTEM}<|im_start|>user\n{caption}<|im_end|>\n<|im_start|>assistant\n")
+enum Source {
+    Store { root: PathBuf, converted: PathBuf },
+    Cache(CachedWeights),
 }
 
-/// Encode every row causally. Drop the system states only after block 35.
-#[derive(Debug)]
-pub struct ConditioningInput {
-    token_ids: Vec<i64>,
+pub enum Boundary<'a> {
+    Checkpoint,
+    TextEncoder(&'a Array),
+    Denoiser(usize, &'a Array),
+    Scheduler(usize, &'a Array),
+    VaeDecode(&'a Array),
 }
 
-impl ConditioningInput {
-    fn new(ids: &[u32]) -> Result<Self> {
-        let retained = ids
-            .strip_prefix(&PREFIX)
-            .ok_or("unexpected Qwen system prefix")?;
-        if retained.len() > TEXT_LIMIT {
-            return Err(format!(
-                "prompt has {} retained tokens, maximum is {TEXT_LIMIT}",
-                retained.len()
-            )
-            .into());
+impl Pipeline {
+    /// The caller verifies the pin and holds the read lease across generation.
+    fn load(cache: Option<CachedWeights>, root: &Path) -> Result<Self> {
+        if let Some(weights) = cache {
+            return Ok(Self {
+                tokenizer: PromptTokenizer::from_bytes(&weights.tokenizer)?,
+                stats: Box::new(decoder::Stats::parse(
+                    weights
+                        .configs
+                        .get(VAE_CONFIG)
+                        .ok_or("missing decoder configuration")?,
+                )?),
+                source: Source::Cache(weights),
+            });
         }
-        if let Some(id) = retained.iter().find(|&&id| matches!(id, 151655 | 151656)) {
-            return Err(
-                format!("image and video placeholders are unsupported (token {id})").into(),
-            );
-        }
+        let (converted, path) = runtime_paths(root, &QWEN_IMAGE, None)?;
+        let runtime = path
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("invalid processor directory")?;
         Ok(Self {
-            token_ids: ids.iter().copied().map(i64::from).collect(),
+            tokenizer: PromptTokenizer::from_bytes(&std::fs::read(&path)?)?,
+            stats: Box::new(decoder::Stats::parse(&std::fs::read(
+                runtime.join(VAE_CONFIG),
+            )?)?),
+            source: Source::Store {
+                root: root.into(),
+                converted,
+            },
         })
     }
 
-    pub fn token_ids(&self) -> &[i64] {
-        &self.token_ids
+    pub fn tokenize(&self, prompt: &str) -> Result<ConditioningInput> {
+        self.tokenizer.encode(prompt)
     }
 
-    pub fn attention_mask(&self) -> Vec<i64> {
-        vec![1; self.token_ids.len()]
+    fn component(
+        &self,
+        role: ComponentRole,
+        checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<Weights> {
+        match &self.source {
+            Source::Cache(weights) => mapped::cached(weights, role, checkpoint),
+            Source::Store { root, converted } => {
+                if role != ComponentRole::Vae
+                    && let Some(shards) = open_bf16_weights(role, root, &QWEN_IMAGE, None)?
+                {
+                    return mapped::load(&shards);
+                }
+                let (names, dtype): (&[&str], _) = match role {
+                    ComponentRole::TextEncoder => (
+                        &[
+                            "text_encoder/model-00001-of-00004.safetensors",
+                            "text_encoder/model-00002-of-00004.safetensors",
+                            "text_encoder/model-00003-of-00004.safetensors",
+                            "text_encoder/model-00004-of-00004.safetensors",
+                        ],
+                        Dtype::Bfloat16,
+                    ),
+                    ComponentRole::Transformer => (
+                        &[
+                            "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+                            "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
+                        ],
+                        Dtype::Bfloat16,
+                    ),
+                    ComponentRole::Vae => {
+                        (&["vae/diffusion_pytorch_model.safetensors"], Dtype::Float32)
+                    }
+                    _ => return Err("unexpected weight component".into()),
+                };
+                Weights::load(converted, names, ROLES, dtype)
+            }
+        }
     }
 
-    pub fn position_ids(&self) -> Vec<i64> {
-        (0..self.token_ids.len() as i64).collect()
+    pub fn encode(
+        &self,
+        input: &ConditioningInput,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<Array> {
+        let w = self.component(ComponentRole::TextEncoder, &mut checkpoint)?;
+        language(&w, input, checkpoint)
     }
 
-    pub fn retained(&self) -> usize {
-        self.token_ids.len() - DROP
+    pub fn denoiser(
+        &self,
+        caption: &Array,
+        input: &ConditioningInput,
+        g: Geometry,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<Denoiser> {
+        let w = self.component(ComponentRole::Transformer, &mut checkpoint)?;
+        Denoiser::new(w, caption, input, g, checkpoint)
     }
 
-    pub fn joint_positions(&self, image: Geometry) -> Vec<[i64; 3]> {
-        let t = self.retained() as i64;
-        let h = image.rows as i64;
-        let w = image.columns as i64;
-        (0..t)
-            .map(|p| [p; 3])
-            .chain((0..h).flat_map(|r| (0..w).map(move |c| [t, r - h / 2, c - w / 2])))
-            .collect()
+    pub fn decoder(&self, checkpoint: impl FnMut() -> Result<()>) -> Result<Decoder> {
+        Ok(Decoder::new(
+            self.component(ComponentRole::Vae, checkpoint)?,
+            (*self.stats).clone(),
+        ))
     }
 
-    /// The metadata groups four consecutive image tokens per true slot.
-    pub fn slot_mask(&self, image: Geometry) -> Vec<bool> {
-        let mut slots = vec![false; self.retained()];
-        slots.resize(self.retained() + image.tokens() / 4, true);
-        slots
+    pub fn run(
+        &self,
+        input: &ConditioningInput,
+        g: Geometry,
+        noise: &Array,
+        mut observe: impl FnMut(Boundary<'_>) -> Result<()>,
+    ) -> Result<Array> {
+        ops::check(
+            noise,
+            &[1, g.tokens() as i32, 64],
+            Dtype::Bfloat16,
+            "initial sample",
+        )?;
+        let mut sample = noise.clone();
+        let schedule = Schedule::new(g);
+        {
+            let caption = self.encode(input, || observe(Boundary::Checkpoint))?;
+            observe(Boundary::TextEncoder(&caption))?;
+            let denoiser = self.denoiser(&caption, input, g, || observe(Boundary::Checkpoint))?;
+            drop(caption);
+            for (step, &time) in schedule.model_times.iter().enumerate() {
+                let velocity = denoiser.predict(&sample, time, || observe(Boundary::Checkpoint))?;
+                observe(Boundary::Denoiser(step, &velocity))?;
+                sample = schedule.update(step, &sample, &velocity)?;
+                sample.eval()?;
+                observe(Boundary::Scheduler(step, &sample))?;
+            }
+        }
+        let decoder = self.decoder(|| observe(Boundary::Checkpoint))?;
+        let latent = decoder.unpack(&sample, g)?;
+        let raw = decoder.decode(&latent, || observe(Boundary::Checkpoint))?;
+        observe(Boundary::VaeDecode(&raw))?;
+        decoder::rgb(&raw)
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Geometry {
-    rows: usize,
-    columns: usize,
+fn language(
+    w: &Weights,
+    input: &ConditioningInput,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Array> {
+    let ids: Vec<_> = input.token_ids().iter().map(|&id| id as u32).collect();
+    let positions: Vec<_> = (0..ids.len() as i32).map(|p| [p]).collect();
+    let outputs = qwen3::encode_positioned_chunked(
+        w,
+        &ids,
+        &vec![true; ids.len()],
+        &[35],
+        qwen3::Rotary {
+            positions: &positions,
+            base: 5_000_000.,
+            prefix: "model.language_model",
+        },
+        512,
+        checkpoint,
+    )?;
+    let retained = outputs[0]
+        .split_at_indices(&[DROP as i32], 1)?
+        .remove(1)
+        .contiguous()?;
+    retained.eval()?;
+    Ok(retained)
 }
 
 impl Geometry {
-    pub fn new(width: i32, height: i32) -> Result<Self> {
-        let valid = |side: i32| (256..=2560).contains(&side) && side % 32 == 0;
-        if !valid(width) || !valid(height) || width * height > 4_194_304 {
-            return Err("Qwen-Image-2.1 requires sides of 256–2560 pixels in multiples of 32 and at most 4,194,304 pixels".into());
-        }
-        Ok(Self {
-            rows: height as usize / 16,
-            columns: width as usize / 16,
-        })
+    pub fn initial_sample(self, seed: u64) -> Array {
+        Array::from_slice(&self.noise(seed), &[1, self.tokens() as i32, 64])
     }
-
-    pub fn rows(self) -> usize {
-        self.rows
-    }
-    pub fn columns(self) -> usize {
-        self.columns
-    }
-    pub fn tokens(self) -> usize {
-        self.rows * self.columns
-    }
-}
-
-pub struct Schedule {
-    pub sigmas: [f32; STEPS + 1],
-    pub timesteps: [f32; STEPS],
-    pub model_times: [bf16; STEPS],
 }
 
 impl Schedule {
-    pub fn new(image: Geometry) -> Self {
-        // Extrapolate in f64. The grid and shift enter the array math as f32.
-        let slope = (0.9 - 0.5) / (8192. - 256.);
-        let intercept = 0.5 - slope * 256.;
-        let shift = (image.tokens() as f64 * slope + intercept).exp() as f32;
-        let mut sigmas = [0.; STEPS + 1];
-        for (i, sigma) in sigmas[..STEPS].iter_mut().enumerate() {
-            let u = (1. - i as f64 / STEPS as f64) as f32;
-            *sigma = shift / (shift + (u.recip() - 1.));
+    pub fn update(&self, step: usize, sample: &Array, velocity: &Array) -> Result<Array> {
+        if step >= STEPS
+            || sample.dtype() != Dtype::Bfloat16
+            || velocity.dtype() != sample.dtype()
+            || sample.shape() != velocity.shape()
+        {
+            return Err("expected a valid Euler step and matching BF16 sample and velocity".into());
         }
-        let stretch = (1. - sigmas[STEPS - 1]) / 0.98;
-        for sigma in &mut sigmas[..STEPS] {
-            *sigma = 1. - (1. - *sigma) / stretch;
-        }
-        let timesteps = std::array::from_fn(|i| sigmas[i] * 1000.);
-        let model_times = timesteps.map(|t| bf16::from_f32(bf16::from_f32(t).to_f32() / 1000.));
-        Self {
-            sigmas,
-            timesteps,
-            model_times,
-        }
+        // A scalar on the left rounds to the operand dtype before multiplication.
+        let delta =
+            Array::from_f32(self.sigmas[step + 1] - self.sigmas[step]).as_dtype(Dtype::Bfloat16)?;
+        let term = delta.multiply(velocity)?;
+        Ok(sample
+            .as_dtype(Dtype::Float32)?
+            .add(term.as_dtype(Dtype::Float32)?)?
+            .as_dtype(Dtype::Bfloat16)?)
     }
 }
-
-#[cfg(test)]
-mod tests;

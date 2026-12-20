@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (in development)
+
+- Register the Qwen-Image-2.1 reference profile for research and evaluation
+  under the [publisher's terms](README.md#qwen-image-21-development-preview).
+  GPU comparisons and size qualification are pending.
+- Add an optional license notice to model summaries and capabilities.
+  Strict clients should [refresh five revision 1 schemas](schemas/README.md#model-readiness-and-ownership).
+
 ## 0.3.0 (unreleased)
 
 ### Models from the Hugging Face cache

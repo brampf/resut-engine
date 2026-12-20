@@ -362,6 +362,26 @@ Use `generate --detach` for the job ID and `job status ID`, `job wait ID`
 or `job cancel ID` from another process. Use `--events jsonl` on
 generation or wait to stream events. See the [CLI and lifecycle contract](docs/adr/0008-lifecycle.md).
 
+### Qwen-Image-2.1 development preview
+
+The 0.4.0 development branch lists `Qwen/Qwen-Image-2.1`. GPU validation
+and image review are [pending](docs/validation/Q3-qwen-image-inference.md).
+The [Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE)
+allows **research and evaluation use only**. Review the agreement before
+use. The Engine never downloads this model. Authorized users can obtain
+the 27 pinned files (33,131,616,761 bytes) with the Hugging Face client.
+
+```sh
+hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3 \
+  --include '.gitattributes' 'LICENSE' 'README.md' '*.json' '*.safetensors' '*.txt' '*.jinja'
+```
+
+Use the same revision in requests. Select `reference` and `bf16`. Omit
+`steps` and `guidance`. The profile runs 40 steps and returns RGB.
+Use multiples of 32 from 256 through 2560 with at most 4,194,304 pixels.
+Prompts may contain up to 8,191 tokens after the 14 system tokens,
+including the user and assistant delimiters.
+
 ### FLUX 3 Image Klein
 
 The only profile is `reference`. The request precision `bf16` selects
