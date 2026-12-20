@@ -11,9 +11,13 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 **N4 FLUX 3 Image Klein inference — review.** Implementation candidate
 `a1f8716` on `m/n4-flux3-inference`. **Numerical acceptance failed.**
-70 of 260 frozen trajectory comparisons exceed their limits. Independent
-review of code, measurements and images is next. No merge or approval.
-Only the user can amend a ceiling or freeze isolated limits.
+70 of 260 frozen trajectory comparisons exceed their limits. The review
+follow-up isolated an accelerated FP32 decoder error. Excluding that
+path left the same 70 failures. A widened FP32 replay closely matched
+the witness. The only code change since review was whitespace in
+`e7fe50c`. No precision setting changed. Claude reviews the new evidence.
+No merge or approval. Only the user can amend a ceiling, freeze isolated
+limits or authorize a change to existing model output.
 [Results, investigation and teacher-forced proposal](docs/validation/N4-flux3-inference.md).
 
 Formatting, four Clippy configurations, CPU and Metal workspace tests,

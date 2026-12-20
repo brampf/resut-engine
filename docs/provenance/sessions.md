@@ -1763,3 +1763,34 @@ fc907a78d6a5598c79c85a32e7924bea24280ab891ecbadab0b719097055bc9b  artifacts/n1-a
 33d98e2b5964026bff16ef5b9c175cdf7830cd70a1c6185f11e701535eacb5a7  docs/validation/N4-flux3-inference.md
 63ac491ae93e9e8d0d02aeb07e0d8ab8ebde316821192b793dd805c8889aadfb  tests/fixtures/n4-pear.json
 ```
+
+### N4 precision follow-up · 2026-12-20
+
+- **Session** Same N4 implementer and tester, continuing from `ad84dc2`.
+  Claude supplied the review lead and independent CPU decoder results.
+  The only source edit was whitespace in three shared MLX helpers,
+  commit `e7fe50c`. No diagnostic setting was shipped.
+- **Inputs** Original N4 handoffs and authorized stores above. Inspected
+  the pinned MLX Metal dispatch, convolution, attention, matrix kernels
+  and build configuration plus the installed Metal Performance Primitives
+  descriptor and cooperative tensor declarations. These are native
+  compute dependencies. No other image runtime source, oracle code,
+  research corpus, login material or downloads. No accidental exposure.
+- **Boundary** Controlled builds and widened-weight diagnostics used
+  ignored copies. The native pins, lockfiles, captures and tolerances
+  were preserved. The same lock, idle swap baseline, private roots and
+  pressure, thermal and plan checks continued across the two rounds.
+- **Handoff** [Precision controls and results](../validation/N4-flux3-inference.md#precision-investigation-after-independent-review).
+  The following digests identify the libraries, local diagnostic test
+  executables and final record. The original N4 digest above remains
+  the record as delivered at `ad84dc2`.
+
+```text
+d6e9c94f7f704812f7a8bc23ee0d22d51c9009b18b55084a005d583480a34d45  descriptor-false mlx.metallib
+eccdf99dd7bd42f947c0e130855cfb0b2efb347340daa9d91a951677e316fe3a  default mlx.metallib
+fd6c87c4cf2bb330e57196c83009809a1c4ba06aa681c4456cda48549cd98731  timed
+78946a43dde08d211867570dcf338a1ecaa8bc120425720fae762c5078efe95b  micro
+f2078ba13d09f2210efddf5a884041fe9f4040bb1fd6a5ca62324819aa23d24d  wide
+b7a4ebedcf02fc195e7978a46a8c6d1e855357abfc1a818d7bf8e0b15f9e2654  layout
+f043b6a9e9e1287dcb401d20df9988df5ba235d4ec4dbc7d3a46a35bc306dc1a  docs/validation/N4-flux3-inference.md
+```
