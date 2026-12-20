@@ -305,7 +305,7 @@ conversion installed in the configured store.
 | --- | --- | --- |
 | FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16, `optimized` / U8 or U4 |
 | Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16, `optimized` / U8 or U4 |
-| FLUX 3 Image Klein, distilled (under review) | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16, FP32 decoder |
+| FLUX 3 Image Klein, distilled (under review) | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16 storage, FP32 arithmetic and decoder |
 
 One store can hold BF16, 8-bit and 4-bit conversions together. The
 [offline store and conversion commands](docs/validation/engine-development.md#offline-model-store)
@@ -330,8 +330,16 @@ generation or wait to stream events. See the [CLI and lifecycle contract](docs/a
 
 ### FLUX 3 Image Klein
 
-**Numerical acceptance is open.** The N4 implementation exceeds some
-frozen trajectory limits. See the [validation record](docs/validation/N4-flux3-inference.md).
+The only profile is `reference`. The request precision `bf16` selects
+the stored conversion. The Engine widens the text and transformer weights
+and computes the text features, 16 flow-map updates and decoding in FP32.
+The decoder weights are stored in FP32. Full-precision products are
+automatic. All 260 [frozen comparisons](docs/validation/N4-flux3-inference.md)
+passed. Numerical agreement does not guarantee prompt fidelity.
+
+On the M5 Pro with 64 GB, 1024×1024 took **135.6 seconds per image**
+(warm CLI median across 3 full scene descriptions). The first request
+took 145.7 seconds. Prompt length and available memory affect timing.
 
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
@@ -355,7 +363,9 @@ both installation steps. The Engine cannot acquire this model online.
 
 Use a full scene description with subject placement, lighting and any
 quoted lettering. Short prompts give weaker results. The Engine preserves
-your prompt and refuses more than 8,192 tokens including chat delimiters.
+your prompt and refuses more than **240 tokens including chat delimiters**
+before loading weights. The tokenizer's 8,192-token capacity exceeds
+the measured FP32 serving limit.
 The low 32 bits of the seed determine the noise. Use 16 steps and omit
 guidance. The measured sizes are **256×256, 320×256, 512×512, 768×768,
 1024×768, 768×1024 and 1024×1024**. Revision 1 discovery reports bounding

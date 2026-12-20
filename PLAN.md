@@ -9,23 +9,19 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N4 FLUX 3 Image Klein inference — review.** Implementation candidate
-`a1f8716` on `m/n4-flux3-inference`. **Numerical acceptance failed.**
-70 of 260 frozen trajectory comparisons exceed their limits. The review
-follow-up isolated an accelerated FP32 decoder error. Excluding that
-path left the same 70 failures. A widened FP32 replay closely matched
-the witness. The only code change since review was whitespace in
-`e7fe50c`. No precision setting changed. Claude reviews the new evidence.
-No merge or approval. Only the user can amend a ceiling, freeze isolated
-limits or authorize a change to existing model output.
-[Results, investigation and teacher-forced proposal](docs/validation/N4-flux3-inference.md).
+**N4 FLUX 3 Image Klein inference — review.** Candidate `9985691` on
+`m/n4-flux3-inference` passed all 260 frozen trajectory comparisons.
+The decision owner selected FP32 arithmetic from the stored BF16
+coefficients. [ADR 0028](docs/adr/0028-flux3-fp32.md) records the
+startup policy and the 240-token serving limit. Seven sizes through
+1024² are supported. Larger shapes remain N5 work.
 
 Formatting, four Clippy configurations, CPU and Metal workspace tests,
-22 unchanged schemas and four release variants passed. On the reference
-Mac the public three-model test, both earlier frozen BF16 suites and
-six byte comparisons against `84268e5` passed. Seven measured sizes
-through 1024². Median warm CLI 39.01 s for the nine warm N0 requests.
-The full-length cold stress case took 148.76 s. No larger shapes in N4.
+22 unchanged schemas and four release builds passed. The reference Mac
+passed public switching and cancellation, both earlier frozen suites,
+and six PNG comparisons against `a1f8716` across BF16, U8 and U4.
+Claude reviews the [candidate evidence and images](docs/validation/N4-flux3-inference.md).
+Teacher-forced limits remain proposals for the user. No merge or approval.
 
 **N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
 `m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)

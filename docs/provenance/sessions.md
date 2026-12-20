@@ -1794,3 +1794,38 @@ f2078ba13d09f2210efddf5a884041fe9f4040bb1fd6a5ca62324819aa23d24d  wide
 b7a4ebedcf02fc195e7978a46a8c6d1e855357abfc1a818d7bf8e0b15f9e2654  layout
 f043b6a9e9e1287dcb401d20df9988df5ba235d4ec4dbc7d3a46a35bc306dc1a  docs/validation/N4-flux3-inference.md
 ```
+
+### N4 FP32 serving decision · 2026-12-20
+
+- **Session** Same N4 implementer and tester, continuing from `7d75534`.
+  Claude accepted the precision investigation. The decision owner
+  requested FP32 arithmetic from the stored coefficients, with quality
+  taking precedence over the former timing target. The code candidate
+  and [ADR 0028](../adr/0028-flux3-fp32.md) are in `9985691`.
+- **Inputs** Same sanitized specifications, tables, acceptance data,
+  N0 prompts, stored conversions, N1 captures and diagnostic build as
+  the two earlier records. Rechecked the handoff hashes. Used the G8b
+  and G8c stores for compatibility checks and the previous N4 Standard
+  build for control images. No other image runtime source, oracle code,
+  research corpus, stored logins or downloads. No accidental exposure.
+- **Evidence** [Served profile and measurements](../validation/N4-flux3-inference.md#served-fp32-profile).
+  The full-precision replay, public receipts, compatibility hashes and
+  new PNGs are kept separately from the original BF16 exports. No
+  frozen comparison, fixture, native dependency or lockfile changed.
+  The original review records identify the earlier diagnostic binaries.
+  The following hashes identify the served artifacts and evidence.
+
+```text
+c80bacd7ce7fe224d3aca2409a7eb4854383323fbb336d536576a8490a576729  resut
+18900b4ca3c6a10555a84f5a5e9a5f29943fa3e39039f520792c4436721c0566  resutd
+b7b1962a04b3f59b5b9a370bd639fa4e446eb64637db63457561eab129f9b7ba  model-3b1df8ae342af313
+80ae02d11827291b2918119eb849b12232af57a3044a55fb740ea566317d451e  daemon-4cb066035472fe5e
+2e61fc7576baeb3a9dda3e84390bc6f8dcb39f6cf58dbd2559cb508e4c5ea5e2  f-accept.log
+a47d76c588913af2a3b79d1654fd73f44d5292b000820648f769a4e91c547ad9  f-wide-0.log
+a24039031eeb49a767b690ddda08a24cb25c0b30089e480ac840b0602ef0928e  f-wide-1.log
+a3ee6094ab0c719518ab0ea3ff309aea775fc0a76830545d0bf52d3eb0ec7288  f-three-private.log
+248aa9c18982ff5d628e0dd50241bf12b18df9109259ff8585c519ee55374d22  f-gallery.log
+1a823039b13cae39ca0969214c546c430c2b64848c38f265f8a546cad834c7d5  lock.log
+1e9f5e904d3d6b86c11a622b9f72931fd2153517185be7d103719fb21ae58455  docs/validation/N4-flux3-inference.md
+48bdca747dede91e3a9df12985355742aa737e61236c8bf567ce1f29f9c9cbb6  docs/adr/0028-flux3-fp32.md
+```

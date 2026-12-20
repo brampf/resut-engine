@@ -1,14 +1,335 @@
 # N4 · FLUX 3 Image Klein inference
 
-**Review candidate `a1f8716`, 2026-12-20. Numerical acceptance failed.**
-The initial run and candidate both exceed the [frozen limits](tolerances-flux3.toml).
-No fixture, capture or ceiling changed.
-See the [precision follow-up](#precision-investigation-after-independent-review).
-The test deliberately fails if any measured value exceeds its limit.
-Claude reviews the implementation, measurements and images. Only the user may change a limit or freeze the
-[separate replay proposal](#proposed-teacher-forced-limits).
+**Review candidate `9985691` · 2026-12-20 · 260/260 frozen comparisons passed.**
+The served arithmetic is FP32. The conversion, [frozen limits](tolerances-flux3.toml)
+and reference captures remain unchanged.
+[ADR 0028](../adr/0028-flux3-fp32.md) records the product policy.
+The [isolated limits](#proposed-teacher-forced-limits-for-fp32) are proposals.
+Only the decision owner can freeze them. The investigation and failed
+BF16 candidate are retained below for audit.
 
-## Implementation and evidence
+## Served FP32 profile
+
+The decision owner selected full precision over speed. The only served
+FLUX 3 profile is `reference` with BF16 storage for the language model
+and transformer. The service widens one coefficient at a time, evaluates
+that copy, then releases the mapped source view. It checks cancellation
+and deadlines between tensors. The widened transformer is reused across
+the 16 steps. Recasting it for every block of every prediction would
+repeat the same conversions. Only the handle and tokenizer persist
+between jobs. The decoder uses native FP32 weights.
+
+See [ADR 0028](../adr/0028-flux3-fp32.md). MLX runs eligible FP32
+products at full precision. The daemon, model tests and tools inherit
+the policy from the shared crate's macOS startup initializer. There
+is no per-job switch. In the release acceptance test an FP32 matrix of
+fractions multiplied by a 512² identity must remain exact. The test
+and public drivers start with a conflicting parent setting of `1`.
+
+### Differences from the N1 primary
+
+The [sanitized specification](../specs/flux3-image-klein.md) describes
+the primary BF16 capture. The served implementation follows the N1
+**FP32 witness** in the following places.
+
+- Draw the same host FP32 noise using the low 32 seed bits, round to
+  the primary BF16 realization and pack in the same order. Widen
+  exactly once before denoising. Both captures agree with this draw.
+- Retain the rendering, right padding, attention mask, position IDs and
+  eight taps. Use FP32 throughout the language and prediction paths,
+  including rotary tables, gains, activations, attention and modulation.
+  The arithmetic starts from the original stored BF16 coefficients.
+- Keep the 17 FP32 sigmas and 16 FP32 scheduler times. Divide each time
+  by 1,000 in FP32 to obtain the source or next target. Use zero for
+  the last target. Multiply by 1,000 in FP32 inside the embedding.
+  Keep both the velocity term and updated state in FP32.
+- Invert batch normalization in FP32. Keep unpacking, VAE, clipping and
+  normalized RGB in FP32. Only the export rounds pixels to even.
+- Both manifest checks and all eight tensor-file checks remain in the
+  suite. The free trajectory starts from Engine-generated noise. The
+  teacher map resolves inputs and expected outputs in the FP32 file.
+  It never injects captured features into the free trajectory.
+
+The serving envelope caps the full rendered turn at 240 tokens. The
+tokenizer retains the reference 8,192-token behavior for fixture tests.
+No service truncation is permitted. The service counts before padding
+and checks before queueing. N1 repairs and N0 C6 exercise the 240-slot
+shape at 1024². The other N0 requests use 160 slots.
+
+### Product path comparison
+
+Both diagnostic runs used the same staged FP32 binary with the original
+Metal library, Winograd enabled, the earlier 37 GiB MLX limit and the
+same preflight and peak checks. Only the process-start TF32 setting
+varied. A step here averages the 32 predictions and updates at 1024²,
+including first-step transformer preparation and excluding reference
+comparisons. The public timings below use the served build.
+
+| TF32 | Over / 260 | Worst ratio | RGB RMSE | Isolated VAE RMSE | s/step |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On | 0 | 0.32988795 | 0.0007254319–0.0025620498 | 0.0006224978–0.00097007719 | 3.691 |
+| Off | 0 | 0.0011366741 | 1.9775456e-06–7.883976e-06 | 5.4105162e-07–2.4716517e-06 | 8.207 |
+
+Largest ratio per case, with unrounded comparisons. All distances and
+limits below are to the same frozen FP32 witness.
+
+| TF32 | Case / stage / metric | Distance | Limit | Ratio | RGB RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On | pear / denoiser_15 / max_absolute | 0.29844189 | 0.96537322 | 0.30914664 | 0.0016774713 |
+| On | boat / text_encoder / max_channel_relative_l2 | 0.02442423 | 0.19422366 | 0.12575311 | 0.00075470619 |
+| On | pitcher / text_encoder / max_absolute | 12.086914 | 104.04663 | 0.11616824 | 0.0007254319 |
+| On | repairs / final_image / max_absolute | 0.31845832 | 0.96535299 | 0.32988795 | 0.0025620498 |
+| Off | pear / denoiser_15 / max_absolute | 0.00063323975 | 0.96537322 | 0.0006559533 | 3.5486795e-06 |
+| Off | boat / denoiser_08 / max_absolute | 0.00013804436 | 0.17658956 | 0.00078172432 | 3.9619054e-06 |
+| Off | pitcher / final_image / max_absolute | 0.00030955672 | 0.69791187 | 0.00044354701 | 1.9775456e-06 |
+| Off | repairs / final_image / max_absolute | 0.0010972917 | 0.96535299 | 0.0011366741 | 7.883976e-06 |
+
+**Decision.** Keep TF32 off. The maximum final RGB RMSE fell from
+0.00256205 to 0.000007884. The largest ratio to any ceiling fell by a
+factor of 290. The speed advantage of reduced-precision products does
+not override the fidelity decision.
+
+**Winograd.** Keep MLX's normal selection. With TF32 off and Winograd
+available, isolated decoder RMSE was at most 2.472 × 10⁻⁶. The earlier
+full FP32 diagnostic without NAX or Winograd gave 2.375 × 10⁻⁶.
+Worst final RGB RMSE was 7.884 × 10⁻⁶ versus 7.873 × 10⁻⁶.
+The earlier controlled decoder runs also separated Winograd from the
+product path. The small residual at full precision does not justify
+maintaining a custom convolution dispatcher.
+
+### Frozen acceptance of the served build
+
+The release integration test for `9985691` ran with full-precision
+products. It exercised the generated initial sample and the same
+pipeline as the adapter. Each cell below is the largest of the five
+distance-to-limit ratios. All 260 comparisons passed. All 20 isolated
+updates and all four inverse-BN unpacks were exact. All 260 trajectory distances
+and 240 isolated distances matched the TF32-off control exactly.
+
+| Stage | pear | boat | pitcher | repairs |
+| --- | ---: | ---: | ---: | ---: |
+| text_encoder | 9.2183317e-05 | 0.00022624999 | 0.00022751302 | 0.00042075082 |
+| denoiser_00 | 0.00020648291 | 0.00013563611 | 0.00030816823 | 0.00019502957 |
+| scheduler_00 | 3.9699357e-05 | 5.0332755e-05 | 2.6187727e-05 | 3.6278943e-05 |
+| denoiser_04 | 0.0001489133 | 0.0003133392 | 0.00011192242 | 0.00066805262 |
+| scheduler_04 | 5.6396562e-05 | 0.00010727538 | 7.5455588e-05 | 0.00023004675 |
+| denoiser_08 | 0.00017309223 | 0.00078172432 | 4.36032e-05 | 0.00054614905 |
+| scheduler_08 | 0.00011397131 | 0.00031271969 | 5.5771394e-05 | 0.00037526597 |
+| denoiser_12 | 0.00049315529 | 0.00028930737 | 5.5092466e-05 | 0.00029384637 |
+| scheduler_12 | 0.00045659439 | 0.00051329326 | 4.7556684e-05 | 0.00029872545 |
+| denoiser_15 | 0.0006559533 | 0.00072701031 | 7.5506596e-05 | 0.00065463483 |
+| scheduler_15 | 0.00060999991 | 0.00057669038 | 6.5746351e-05 | 0.00052551501 |
+| vae_decode | 0.0004992407 | 0.00060028575 | 0.00044353633 | 0.0011366596 |
+| final_image | 0.00049924068 | 0.00060052317 | 0.00044354701 | 0.0011366741 |
+
+### Proposed teacher-forced limits for FP32
+
+These limits are **proposed only**. Use 1.25 times the largest
+distance across the four FP32-input replays per stage and metric.
+Keep exact zeros. The record rounds to eight significant digits.
+The logs retain all 240 distances. These proposals replace the earlier
+BF16 proposals for the served profile. No frozen limit changed.
+
+| Stage | Max abs | RMSE | 1 − cosine | Max relative L₂ | P99 relative L₂ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| text_encoder | 0.0061035156 | 1.5469559e-05 | 1.2850832e-13 | 5.9265547e-05 | 2.584251e-05 |
+| denoiser_00 | 0.00010933727 | 7.9052148e-06 | 8.6818053e-12 | 7.9247948e-06 | 7.6678797e-06 |
+| scheduler_00 | 0 | 0 | 0 | 0 | 0 |
+| denoiser_04 | 9.9688768e-05 | 5.3831455e-06 | 8.1792906e-12 | 6.2972687e-06 | 6.1569905e-06 |
+| scheduler_04 | 0 | 0 | 0 | 0 | 0 |
+| denoiser_08 | 4.4107437e-05 | 3.1889201e-06 | 3.0357661e-12 | 3.5942693e-06 | 3.5891404e-06 |
+| scheduler_08 | 0 | 0 | 0 | 0 | 0 |
+| denoiser_12 | 5.5059791e-05 | 4.3132068e-06 | 5.5216942e-12 | 5.4680438e-06 | 5.1132986e-06 |
+| scheduler_12 | 0 | 0 | 0 | 0 | 0 |
+| denoiser_15 | 0.00038355589 | 9.4345302e-06 | 2.7670782e-11 | 1.1323472e-05 | 1.0694757e-05 |
+| scheduler_15 | 0 | 0 | 0 | 0 | 0 |
+| vae_decode | 4.2542815e-05 | 3.0895647e-06 | 6.3868355e-12 | 5.867645e-06 | 5.8523772e-06 |
+
+### Admission and measured footprint
+
+Use the complete 17,192,561,420-byte conversion as the residency charge
+and 384 MiB for cache. Charge `13 GiB + 4,096 × width × height +
+1,048,576 × T` for widening and workspace, where T is the padded length.
+The fixed term plus residency covers even three times the transformer
+file bytes during buffered widening. The area and length terms cover
+the simultaneous image and language activations. On dispatch, recheck
+the current residency, including the outgoing model on a switch.
+
+For the [P4 margin](P4-qhd.md#how-the-allowance-was-chosen), subtract
+only 9,756,494,848 bytes from MLX and physical high-water marks.
+This is half the live, non-file-backed FP32 transformer payload, equal
+to its original BF16 payload. Thus the entire extra copy due to widening
+counts against the allowance. No mapped weight bytes, text weights,
+cache or process baseline are subtracted. Take the larger rise, divide
+the allowance by it and subtract one. The acceptance minimum is 10%.
+The plan includes full conversion, allowance and cache.
+
+The 8,192-token BF16 measurement does not qualify FP32. An extrapolation
+of the served formula to that length at 1024² would use 41.39 GiB before
+any additional quadratic attention workspace. For scale, one dense
+FP32 attention score tensor across 24 heads and 12,288 joint slots
+would take 13.5 GiB. Reserving even one such extra buffer would exceed
+the default budget. This is a conservative fallback scenario. Fused
+attention need not allocate it. A full stress run would also compete
+with required regression and gallery runs under the remaining lock
+allowance. No long-context memory or timing claim is made for FP32.
+
+The first two rows use the acceptance process, including retained
+captures and the full physical high-water mark across all four cases.
+Their per-case MLX peaks were reset separately. The four intermediate
+sizes use fresh foreground daemons with 232 repetitions of a space and
+`a` plus eight rendering tokens. The gallery rows use the highest
+MLX peak per T and charge each row the entire gallery daemon lifetime
+footprint. The time shown is the run with that MLX peak. All sizes
+are GiB except the dimensions, slot count T, percentages and seconds.
+
+### Shape measurements
+
+At 1024² the longest approved rendering has a 33.62 GiB solo plan.
+This leaves 14.38 GiB of admission headroom. The public 1024² runs
+peaked at 19.325 GiB MLX and 19.819 GiB physical. A handle hit still
+widens the coefficients again. No additional GPU tuning was attempted
+after the full-precision comparison.
+
+| Shape | T | MLX | Physical | Larger rise | Allowance | Plan | Margin | Run, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256×256 | 80 | 18.326 | 20.747 | 11.660 | 13.328 | 29.715 | 14.3% | — |
+| 320×256 | 80 | 18.405 | 20.747 | 11.660 | 13.391 | 29.777 | 14.8% | — |
+| 512×512 | 240 | 18.511 | 19.092 | 10.005 | 14.234 | 30.621 | 42.3% | 44.419 |
+| 768×768 | 240 | 18.850 | 19.343 | 10.257 | 15.484 | 31.871 | 51.0% | 81.173 |
+| 768×1024 | 240 | 19.054 | 19.549 | 10.463 | 16.234 | 32.621 | 55.2% | 104.761 |
+| 1024×768 | 240 | 19.054 | 19.534 | 10.447 | 16.234 | 32.621 | 55.4% | 105.129 |
+| 1024×1024 | 240 | 19.325 | 19.819 | 10.733 | 17.234 | 33.621 | 60.6% | 145.599 |
+| 1024×1024 | 160 | 19.303 | 19.819 | 10.733 | 17.156 | 33.543 | 59.9% | 135.602 |
+
+### Compatibility with the existing models
+
+One 256² R2 image per model and installed precision, seed 42. A fresh
+foreground daemon and the public CLI generated and exported each PNG.
+The pre-change Standard build was `a1f8716`. The comparison build
+contained the new code before commit. Both launched with the parent
+setting TF32 to 1. Request bytes, effective settings and full PNGs
+matched in all six pairs. Times include cold model load. Single cold
+observations are not a throughput estimate.
+
+| Model | Storage | Shared SHA-256 prefix | Before, s | After, s |
+| --- | ---: | ---: | ---: | ---: |
+| FLUX.2 | bf16 | f2950405a0135c82 | 13.185 | 13.175 |
+| Z-Image | bf16 | 5365cca2c668a108 | 22.510 | 22.430 |
+| FLUX.2 | u8 | 66ef00483c471414 | 11.819 | 11.982 |
+| Z-Image | u8 | 01c129ac03695406 | 20.510 | 20.431 |
+| FLUX.2 | u4 | a76d5be003baae13 | 11.557 | 11.175 |
+| Z-Image | u4 | cc1eb3cb79e5fbb0 | 19.050 | 19.012 |
+
+### Verification
+
+Repeat the [build and test selections](#verification-and-reproduction-at-the-original-candidate)
+on `9985691`. Build outside the GPU lock, then run the test binaries
+under the same guard. For a conflicting-environment check add
+`MLX_ENABLE_TF32=1` to the launch environment. It is not a user setup
+step. The current N1 test writes `build/n4-fp32-<case>.png`. The two
+diagnostic variants used the ignored widened copy described in the
+[precision investigation](#precision-investigation-after-independent-review),
+the stock Metal library and no NAX or convolution overrides.
+
+Formatting, four Clippy configurations with warnings denied, headless
+workspace tests and the pinned tokenizer replay passed. Both schema
+exports matched all 22 files. Minimal, Standard, Observable and Research
+release variants reported a clean `9985691`. All four daemon executables
+contained the startup initializer. Compilation was outside the lock and
+some builds overlapped GPU measurements.
+
+Both the headless workspace and the 27 Metal test executables passed
+98 tests with 26 ignored. The startup test also re-ran itself in a
+child with the conflicting environment, counted once here. All 255
+FLUX.2 and 315 Z-Image frozen metric lines matched the previous run.
+The missing-installation test returned local import help without a
+load. A first switching test failed at daemon startup with a nonprivate
+test store root. Recreating the private copy-on-write store with a
+private root and lock file at creation resolved it. No installed model
+or system permission changed.
+
+Public switching at the default 48 GiB budget produced the following
+MLX peaks in bytes. Both FLUX 3 exports were identical. The test
+checked five FP32 arithmetic rows, two BF16 and one FP32 learned
+storage rows and the corresponding telemetry. It refused a rendered
+241-token prompt and guidance with an empty queue, and cancelled a
+running 1024² FLUX 3 request.
+
+| Model | MLX peak | Plan | Retained | Unloaded |
+| --- | ---: | ---: | ---: | ---: |
+| FLUX 3 | 19,632,860,480 | 31,906,179,852 | 0 | 0 |
+| FLUX.2 | 14,571,639,330 | 33,222,538,450 | 17,192,561,420 | 0 |
+| Z-Image | 20,735,034,018 | 31,673,791,698 | 0 | 31,271,138,514 |
+| FLUX 3 | 20,252,043,398 | 31,906,179,852 | 0 | 20,252,118,470 |
+
+The last peak includes the outgoing Z-Image allocation at job start.
+The daemon continued to use its original combined residency policy.
+
+### Public gallery at 1024²
+
+Each request used the original N0 JSON prompt, seed 42, the same
+reference profile, a fresh gallery daemon for the first job and the
+same daemon for subsequent jobs. The driver verified request equality
+with the BF16 run, checked each peak against admission, exported the
+artifact through the CLI and saved a separate copy in `images-fp32/`.
+The original exports stayed untouched. Times below are daemon seconds.
+The first step includes transformer widening. The load column is store
+verification and handle creation.
+
+| N0 | Load | Text | 16 steps | Mean step | VAE | Run | PNG SHA-256 prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| C6 | 5.755 | 2.005 | 135.210 | 8.451 | 2.518 | 145.599 | 0f59328de3e87355 |
+| R3 | 0.000 | 2.578 | 130.465 | 8.154 | 2.463 | 135.602 | 0eb66e494ac891f5 |
+| C4 | 0.000 | 2.519 | 132.570 | 8.286 | 2.476 | 137.663 | 2b87161a88db355b |
+| R4 | 0.000 | 2.557 | 129.306 | 8.082 | 2.628 | 134.585 | cb57e4d68bb60386 |
+
+The cold CLI time was 145.70 s. The three warm requests took
+134.60–137.68 s, with median 135.63 s. These are measurements on
+the reference Mac with 160 or 240 padded slots. The speed target
+from the BF16 review no longer applies.
+
+The gallery completed C6, R3, C4 and R4 in order. The driver had
+111 s left from this round’s 43 usable minutes when it checked R2.
+The fastest warm image had taken 134.60 s. It stopped before R2 to
+preserve the mandatory reserve. R2, C2, C3, R1, C1 and C5 were not run.
+
+### Visual observations for review
+
+- **C6** Both adults are head to toe. The green apron, brass bell held
+  with both hands, red coat and folded blue umbrella are present. Two
+  stools flank the opening, a black cat lies just in front of the left
+  stool and a partly occluded white bicycle is inside. A clock hangs
+  above. Gold REPAIRS appears against the brickwork inside the opening.
+  The open door is at the left and does not carry the word.
+- **R3** Two cyclists in yellow and dark gray are fully framed with
+  both bicycles. The wet road reflects the riders and all four wheels.
+  The front wheels face each other across a small gap. The scene reads
+  as a head-on meeting. I cannot verify both feet on both sets of pedals.
+- **C4** The centered white sign reads NORTH & SON over OPEN 08:30 in
+  the green window frame. There are small print-like markings on the
+  books, contrary to the request for plain covers without other text.
+- **R4** The spoon narrows and shifts at the waterline. The leftward
+  shadow contains bright curved bands. Scratches and drops are visible.
+  The view looks down into the glass despite the eye-level request.
+
+These observations are for Claude's review. Passing the numerical
+suite does not establish that the generated scene obeys every detail.
+
+### Final GPU accounting
+
+The FP32 serving round used 19 acquisitions totaling 2,465.982 s, including
+the private-store retry. Charging 0.1 s per acquisition and rounding
+up gives **41 min 08 s** in this round and **114 min 36 s of 120 min**
+over all 69 acquisitions. The remaining **5 min 24 s** includes the
+mandatory three-minute reserve. Pressure remained at level 1, thermal
+state nominal and swap below the original idle baseline. All reported
+MLX peaks remained within admission. The private daemons stopped and
+the retained GPU lock was free at handoff.
+
+---
+
+## Historical BF16 implementation and evidence
 
 See the [contract](../specs/flux3-image-klein.md), [N1 procedure](N1-flux3-reference.md),
 [N3 conversion](N3-flux3-store.md) and [staging decision](../adr/0027-flux3-inference.md).
@@ -38,7 +359,7 @@ was used as numerical evidence. Both model stores and the N1 attempt 2
 captures were read without modification. The switch test used private
 copy-on-write clones of the existing conversions. No acquisition ran.
 
-## Method and isolation
+## BF16 method and isolation
 
 The native harness verifies both manifest hashes, all eight tensor file
 hashes, shapes, dtypes and finite values. It checks tokens, padding,
@@ -90,7 +411,7 @@ for acceptance.
 The initial and optimized runs gave identical values for all 260 trajectory
 and 240 isolated comparisons. The candidate still fails the numerical gate.
 
-## Frozen trajectory results
+## BF16 frozen trajectory results
 
 **70 of 260 comparisons exceed their ceilings** across 33 of 52 case and stage pairs. The counts for pear, boat, pitcher and repairs are 16, 15, 12, 27 respectively. Each cell below shows the largest of the five measured-to-limit ratios. Bold means above 1 before rounding. Steps are zero-based.
 
@@ -110,9 +431,9 @@ and 240 isolated comparisons. The candidate still fails the numerical gate.
 | vae_decode | **1.13830** | **1.34039** | **1.11398** | **1.29250** |
 | final_image | **1.12344** | **1.40203** | **1.11363** | **1.28845** |
 
-## Proposed teacher-forced limits
+## Superseded BF16 teacher-forced proposal
 
-Pending user decision. For each stage and metric take 1.25 times the largest isolated distance to the BF16 run over the four cases. Keep exact zeros. These are separate from the frozen trajectories. The table shows proposals rounded to eight significant digits. The underlying log retains all 240 measurements. The two right columns give the maximum and interpolated 99th percentile of relative channel L₂.
+Historical only. For each stage and metric take 1.25 times the largest isolated distance to the BF16 run over the four cases. Keep exact zeros. These are separate from the frozen trajectories. The table shows proposals rounded to eight significant digits. The underlying log retains all 240 measurements. The two right columns give the maximum and interpolated 99th percentile of relative channel L₂.
 
 | Stage | Max abs | RMSE | 1 − cosine | Max L₂ | P99 L₂ |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -129,7 +450,7 @@ Pending user decision. For each stage and metric take 1.25 times the largest iso
 | scheduler_15 | 0 | 0 | 0 | 0 | 0 |
 | vae_decode | 0.036943017 | 0.001221544 | 1.1664323e-06 | 0.0023989652 | 0.0023916601 |
 
-## Admission and speed
+## BF16 admission and speed
 
 Charge 17,192,561,420 conversion bytes and 384 MiB of allocator cache.
 Activation bytes are `2 GiB + 10,240 × width × height + 524,288 × T`
@@ -205,7 +526,7 @@ further tuning after the speed and footprint targets were met.
 | C5 | 0.000 | 1.318 | 34.677 | 2.167 | 2.277 | 0.150 | 38.450 | 38.48 |
 | C6 | 0.000 | 1.288 | 35.376 | 2.211 | 2.250 | 0.068 | 39.012 | 39.02 |
 
-## Visual observations for review
+## BF16 visual observations for review
 
 The four Engine replays and corresponding N1 BF16 and FP32 captures
 have closely similar layouts at inspection scale. A green pear lies
@@ -237,7 +558,7 @@ in the N4 review logs. Claude owns the verdict.
 | C5 | The white ticket has two centered black lines, “BERLIN 27” and “北京南站”, on a dark gray background. |
 | C6 | Both adults are head to toe with the requested clothing, bell and blue umbrella. There are two stools, a clock, a black cat at the left stool and a partially occluded white bicycle. Gold REPAIRS appears on the dark brick surface inside the opening. |
 
-## Verification and reproduction
+## Verification and reproduction at the original candidate
 
 After the documented native setup, use the locked workspace and
 `CARGO_TARGET_DIR=build/target`. Build outside the GPU lock. Run compiled
@@ -264,7 +585,7 @@ for suite in "$flux_test" "$z_image_test"; do
 done
 ```
 
-The N4 harness expects `build/n3-flux3-store` and
+At `a1f8716` the N4 harness expects `build/n3-flux3-store` and
 `artifacts/n1-attempt2/flux3-image-klein`. It writes four review PNGs
 under `build/`. The N0 gallery used a private foreground daemon with
 the default budget, one `resut generate --request … --json` per prompt
@@ -608,7 +929,7 @@ cannot establish a repeatable speed change.
 | FLUX 3 | TF32 off | 44.530 | 39.222 | 2.223 | 2.356 | no / no |
 | FLUX 3 | NAX off | 124.430 | 121.767 | 7.378 | 2.391 | no / no |
 
-### Recommendation
+### Recommendation before the FP32 decision
 
 Keep the shipped settings unchanged. The literal descriptor change
 fails exact identity tests. Disabling all NAX changes both existing
@@ -659,7 +980,7 @@ Formatting, the four Clippy configurations with warnings denied and the
 headless workspace suite (95 passed, 26 ignored) passed again. The
 handoff hashes matched, including the frozen tables and N1 manifests.
 
-### Cumulative GPU accounting
+### GPU accounting through the precision investigation
 
 The follow-up used 22 lock acquisitions totaling 2,325.543 s. With the same
 0.1 s charge per acquisition and rounding up, this is **38 min 48 s
@@ -669,7 +990,7 @@ nominal and swap below the original idle baseline. Every measured MLX
 peak stayed within its plan. All nine private daemon runs stopped
 and the retained GPU lock was free at handoff.
 
-## Individual exceedances
+## Historical BF16 exceedances
 
 Distances and ceilings rounded here to nine significant digits. All comparisons use unrounded values. Relative L₂ columns in the proposal use the same definitions as the last two metric names below.
 
