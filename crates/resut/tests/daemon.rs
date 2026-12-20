@@ -1785,6 +1785,7 @@ fn public_distilled_profile_checks_options_before_missing_installation() {
     assert_eq!(profile["admissible_max_square"], 0);
     assert_eq!(profile["precision"], json!(["bf16"]));
     assert!(profile.get("guidance").is_none());
+    assert_eq!(profile["max_prompt_tokens"], 8192);
     assert_eq!(profile["steps"], json!({"min":16,"max":16}));
     for (params, code, field) in [
         (
@@ -1833,13 +1834,20 @@ fn public_three_model_daemon_acceptance() {
         pinned(&caps, bundle.model, bundle.revision)["admissible_max_square"],
         1024
     );
+    assert_eq!(
+        pinned(&caps, bundle.model, bundle.revision)["max_prompt_tokens"],
+        8192
+    );
     let error = refused(
         &f,
-        &third_request(&f, json!({}), &" a".repeat(233)),
+        &third_request(&f, json!({}), &" apple".repeat(8185)),
         ErrorCode::InvalidInput,
     );
     assert_eq!(error["context"]["field"], "/prompt");
-    assert!(error["message"].as_str().unwrap().contains("241"));
+    assert_eq!(
+        error["message"],
+        "rendered prompt has 8193 tokens, maximum is 8192"
+    );
     refused(
         &f,
         &third_request(&f, json!({"guidance":1}), "test"),
@@ -1854,13 +1862,17 @@ fn public_three_model_daemon_acceptance() {
         f.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
         json!([])
     );
-    let pear = repo().join("tests/fixtures/n4-pear.json");
+    let scene = third_request(
+        &f,
+        json!({}),
+        include_str!("../../../tests/fixtures/n4-bakery.txt"),
+    );
     let mut first = None;
     for path in [
-        &pear,
+        &scene,
         &repo().join("tests/fixtures/g5c/pear.json"),
         &repo().join("tests/fixtures/g6c/pear-z-image.json"),
-        &pear,
+        &scene,
     ] {
         let result = f.generate(path);
         let png = valid_png(&f, &result, 256);
@@ -1873,7 +1885,7 @@ fn public_three_model_daemon_acceptance() {
             metric(&result, "unloaded_other_model_bytes")
         );
         assert!(peak > 0. && peak <= plan && plan <= (48_u64 << 30) as f64);
-        if path == &pear {
+        if path == &scene {
             let settings = &result["outcome"]["effective_settings"];
             assert_eq!(settings["steps"], 16);
             for (name, count) in [
@@ -1909,7 +1921,7 @@ fn public_three_model_daemon_acceptance() {
             }
         }
     }
-    let job = f.detach(&resized(&f, &pear, "cancel.json", 1024));
+    let job = f.detach(&resized(&f, &scene, "cancel.json", 1024));
     f.active(&job);
     thread::sleep(Duration::from_secs(2));
     f.json(&["job", "cancel", &job, "--json"], 0, "ipc-response");

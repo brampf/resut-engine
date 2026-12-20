@@ -55,7 +55,7 @@ impl Pipeline {
     }
 
     pub fn tokenize(&self, caption: &str) -> Result<ConditioningInput> {
-        self.tokenizer.encode_for_inference(caption)
+        self.tokenizer.encode(caption)
     }
 
     fn component(

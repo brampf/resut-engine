@@ -1,7 +1,7 @@
 //! Typed service adapter for the pinned FLUX reference profile.
 use mlx_rs::{Device, Dtype, random, with_device};
 use resut_contracts::{EffectiveSettings, GenerationRequest, Progress};
-use resut_model_mlx::service::{self, ProgressUpdate, ReferenceProfile};
+use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
@@ -17,6 +17,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     reference_bytes_per_pixel: 7 * 1024,
     dimensions: (256, 2560, 16),
     max_image_area: 2048 * 2048,
+    prompt_limit: PromptLimit::Scalars(16_384),
     // Include one page per mapped text tensor for alignment prefixes.
     fixed_activation_bytes: (1 << 30) + (5 << 20),
     steps: (1, 50, 4),

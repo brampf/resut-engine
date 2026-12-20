@@ -6,6 +6,13 @@ use crate::{Result, png};
 
 pub const CACHE_BYTES: u64 = 384 << 20;
 
+pub enum PromptLimit {
+    /// Original request bound for profiles without token-based admission.
+    Scalars(usize),
+    /// Checked with the installed tokenizer before admission.
+    RenderedTokens(usize),
+}
+
 pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
@@ -15,6 +22,7 @@ pub struct ReferenceProfile {
     pub vae_dtype: DType,
     pub dimensions: (u64, u64, u64),
     pub max_image_area: u64,
+    pub prompt_limit: PromptLimit,
     pub fixed_activation_bytes: u64,
     pub reference_bytes_per_pixel: u64,
     pub steps: (u64, u64, u64),
@@ -65,6 +73,10 @@ impl ReferenceProfile {
             width: size,
             height: size,
             max_image_area: Some(positive(self.max_image_area)),
+            max_prompt_tokens: match self.prompt_limit {
+                PromptLimit::RenderedTokens(n) => Some(positive(n as u64)),
+                PromptLimit::Scalars(_) => None,
+            },
             admissible_max_square: None,
             steps: PositiveRange {
                 min: positive(self.steps.0),
@@ -94,6 +106,15 @@ impl ReferenceProfile {
                 },
             })
         };
+        if let PromptLimit::Scalars(limit) = self.prompt_limit
+            && request.prompt.as_str().chars().count() > limit
+        {
+            return Err(invalid(
+                "/prompt",
+                ErrorCode::InvalidInput,
+                &format!("Prompt exceeds the maximum of {limit} Unicode scalar values"),
+            ));
+        }
         if self.guidance.is_none() && request.parameters.guidance.is_some() {
             return Err(invalid(
                 "/parameters/guidance",

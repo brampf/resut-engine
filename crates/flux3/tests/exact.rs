@@ -123,36 +123,39 @@ fn bundled_tokenizer_matches_all_rendered_prompts() {
             "{name}"
         );
     }
-    let limit = resut_flux3::TEXT_LIMIT;
-    let full = tokenizer
-        .encode_for_inference(&" a".repeat(limit - 8))
-        .unwrap();
-    assert_eq!(full.attention_mask.iter().sum::<u32>() as usize, limit);
-    let error = tokenizer
-        .encode_for_inference(&" a".repeat(limit - 7))
-        .unwrap_err();
-    assert!(error.to_string().contains(&format!("maximum is {limit}")));
+    for (real, padded) in [
+        (79, 80),
+        (80, 80),
+        (81, 160),
+        (239, 240),
+        (240, 240),
+        (241, 320),
+        (8159, 8160),
+        (8160, 8160),
+        (8161, 8192),
+        (8191, 8192),
+        (8192, 8192),
+    ] {
+        let input = tokenizer.encode(&" a".repeat(real - 8)).unwrap();
+        assert_eq!(input.token_ids.len(), padded);
+        assert!(input.attention_mask[..real].iter().all(|&x| x == 1));
+        assert!(input.attention_mask[real..].iter().all(|&x| x == 0));
+        assert_eq!(input.position_ids[real - 1], (real - 1) as u32);
+        assert!(input.position_ids[real..].iter().all(|&x| x == 1));
+    }
+    assert_eq!(
+        tokenizer
+            .encode(&" a".repeat(8185))
+            .unwrap_err()
+            .to_string(),
+        "rendered prompt has 8193 tokens, maximum is 8192"
+    );
     let literal = tokenizer.encode("<|endoftext|>").unwrap();
     assert_eq!(literal.token_ids[3], 151643);
     assert_eq!(literal.attention_mask[3], 1);
     assert_ne!(
         tokenizer.encode(" a ").unwrap().token_ids,
         tokenizer.encode("a").unwrap().token_ids
-    );
-    assert_eq!(
-        tokenizer
-            .encode(&" a".repeat(8184))
-            .unwrap()
-            .token_ids
-            .len(),
-        8192
-    );
-    assert!(
-        tokenizer
-            .encode(&" a".repeat(8185))
-            .unwrap_err()
-            .to_string()
-            .contains("8193")
     );
 }
 

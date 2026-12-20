@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 
 use super::*;
 use Model::{Fixture, Flux, ZImage};
-use resut_model_mlx::service::{ProgressUpdate, ReferenceProfile};
+use resut_model_mlx::service::{ProgressUpdate, PromptLimit, ReferenceProfile};
 
 const GIB: u64 = 1 << 30;
 pub(super) const PROFILE: ReferenceProfile = ReferenceProfile {
@@ -15,6 +15,7 @@ pub(super) const PROFILE: ReferenceProfile = ReferenceProfile {
     vae_dtype: DType::F32,
     dimensions: (256, 512, 16),
     max_image_area: 512 * 512,
+    prompt_limit: PromptLimit::Scalars(16_384),
     fixed_activation_bytes: GIB,
     reference_bytes_per_pixel: 2048,
     steps: (1, 1, 1),
@@ -417,4 +418,60 @@ fn reference_only_admission_uses_its_own_workspace_rate_and_exact_budget() {
             assert!(matches!(result, Ok(Reply::Accepted { .. })));
         }
     }
+}
+
+#[test]
+fn scalar_bound_still_applies_to_the_original_profiles() {
+    for model in [Flux, ZImage] {
+        assert!(
+            model
+                .profile()
+                .capability(ModelState::Absent, None)
+                .max_prompt_tokens
+                .is_none()
+        );
+        for len in [16_384, 16_385] {
+            let Command::Generate { request, .. } = generate(model, DType::Bf16, &"é".repeat(len))
+            else {
+                unreachable!()
+            };
+            let settings = model.profile().settings(&request, None);
+            if len == 16_384 {
+                settings.unwrap();
+            } else {
+                let error = settings.unwrap_err();
+                assert_eq!(error.code, ErrorCode::InvalidInput);
+                assert_eq!(error.context.field.unwrap().as_str(), "/prompt");
+            }
+        }
+    }
+}
+
+#[test]
+fn flux3_discovery_reserves_the_longest_prompt_but_shorter_jobs_can_fit() {
+    let model = Model::Flux3;
+    let weights = 17_192_561_420;
+    let image = model.profile().activation_bytes(1024, 1024, DType::Bf16);
+    let longest = model.max_prompt_bytes();
+    assert_eq!(longest, 4 * GIB);
+    let peak = weights + image + longest + backend::CACHE_BYTES;
+    let plan = |budget, text| {
+        admission::MemoryPlan::new(
+            weights,
+            0,
+            false,
+            image + text,
+            backend::CACHE_BYTES,
+            MemoryLimits::new(64 * GIB, budget, true),
+            0,
+        )
+    };
+    assert!(plan(peak, longest).is_ok());
+    assert_eq!(
+        plan(peak - 1, longest).err().unwrap().code,
+        ErrorCode::ResourceRefused
+    );
+    let shorter = resut_flux3::service::text_allowance(8160);
+    assert_eq!(longest - shorter, 16 << 20);
+    assert!(plan(peak - 1, shorter).is_ok());
 }

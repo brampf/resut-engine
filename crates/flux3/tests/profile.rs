@@ -16,6 +16,7 @@ fn request(w: u64, h: u64, parameters: serde_json::Value) -> GenerationRequest {
 #[test]
 fn discovery_and_effective_settings_describe_the_distilled_profile() {
     let cap = PROFILE.capability(ModelState::Absent, None);
+    assert_eq!(cap.max_prompt_tokens.unwrap().get(), 8192);
     assert_eq!(cap.steps.min.get(), 16);
     assert_eq!(cap.steps.max.get(), 16);
     assert_eq!(cap.guidance, None);
@@ -95,6 +96,6 @@ fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
             + text_allowance(TEXT_LIMIT)
             + resut_model_mlx::service::CACHE_BYTES;
         assert!(plan >= 3 * transformer);
-        assert!(plan < 34 << 30);
+        assert!(plan <= 38 << 30);
     }
 }

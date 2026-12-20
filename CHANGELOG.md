@@ -9,8 +9,14 @@ First source release. Build it from a Git clone of the tag; there are no binarie
 - FLUX 3 Image Klein is available for review with local import and
   FP32 inference from BF16 text and transformer weights. The decoder
   uses FP32 weights. All 260 [frozen comparisons](docs/validation/N4-flux3-inference.md)
-  passed. The 16-step profile accepts up to 240 rendered tokens and
-  seven sizes through 1024×1024.
+  passed. The 16-step profile accepts up to 8,192 rendered tokens
+  across seven sizes through 1024×1024. The Engine refuses longer
+  requests without truncation. Admission charges the padded length.
+- Refresh the [unpublished revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
+  and use matching CLI and daemon builds. Discovery adds the optional
+  `max_prompt_tokens` field. The request type and snapshots allow
+  longer prompts within the existing byte limits. FLUX.2 and Z-Image
+  retain the 16,384-scalar bound.
 - The Engine selects full-precision MLX products at startup. FLUX.2
   and Z-Image retained byte-identical PNGs in the BF16, 8-bit and
   4-bit compatibility checks.

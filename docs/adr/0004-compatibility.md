@@ -61,3 +61,19 @@ members continue to decode both forms. The pre-P4 schemas and generated
 strict decoders reject the additional property under [ADR 0006](0006-schema-conformance.md).
 Refresh both schema copies and use matching CLI and daemon builds.
 An optional field alone would not preserve a published closed contract.
+
+## N4 long prompts before first publication
+
+[ADR 0029](0029-flux3-prompt-length.md) extends the unpublished
+revision 1 contracts. The CLI, IPC and discovery revisions stay at 1.
+Both evidence revisions are unchanged.
+
+| Revision 1 documents | Change | Reader action |
+| --- | --- | --- |
+| Capabilities, server hello | Optional positive `max_prompt_tokens` per model, including rendering delimiters | Accept omission or null for models without an advertised token limit |
+| Generation request, IPC request and response, job snapshot, model download result and operation event | Shared `Prompt` maximum grows from 16,384 to 65,536 Unicode scalars | Accept the wider field wherever the request type occurs, including nested snapshots |
+
+Existing requests remain valid. Old strict readers can reject the
+additional discovery field or longer stored prompts. Refresh schema
+copies and generated readers and use matching CLI and daemon builds
+before submitting long prompts. The encoded frame bounds still apply.

@@ -339,7 +339,9 @@ passed. Numerical agreement does not guarantee prompt fidelity.
 
 On the M5 Pro with 64 GB, 1024×1024 took **135.6 seconds per image**
 (warm CLI median across 3 full scene descriptions). The first request
-took 145.7 seconds. Prompt length and available memory affect timing.
+took 145.7 seconds. With longer scenes, a cold request took 183 seconds
+at 1,003 rendered tokens and 544.5 seconds at 8,192. These are single
+[measurements](docs/validation/N4-flux3-inference.md#long-prompts).
 
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
@@ -363,9 +365,14 @@ both installation steps. The Engine cannot acquire this model online.
 
 Use a full scene description with subject placement, lighting and any
 quoted lettering. Short prompts give weaker results. The Engine preserves
-your prompt and refuses more than **240 tokens including chat delimiters**
-before loading weights. The tokenizer's 8,192-token capacity exceeds
-the measured FP32 serving limit.
+your prompt and accepts **8,192 rendered tokens including chat delimiters**
+at every supported size. That is roughly **6,000–7,000 English words**,
+depending on vocabulary and punctuation. Discovery reports
+`max_prompt_tokens`. Longer prompts are refused before weights load,
+with the actual count and limit. The request JSON and IPC command must
+each fit in 65,536 bytes including their respective overhead. A scene
+can fit the limit and still lose details in the image.
+
 The low 32 bits of the seed determine the noise. Use 16 steps and omit
 guidance. The measured sizes are **256×256, 320×256, 512×512, 768×768,
 1024×768, 768×1024 and 1024×1024**. Revision 1 discovery reports bounding

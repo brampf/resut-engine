@@ -2,7 +2,7 @@
 use crate::{Boundary, Geometry, Pipeline, Result};
 use mlx_rs::{Device, with_device};
 use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress, QuantizedBits};
-use resut_model_mlx::service::{self, ProgressUpdate, ReferenceProfile};
+use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
 use resut_model_store::FLUX3;
@@ -20,6 +20,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     reference_bytes_per_pixel: 4 * 1024,
     dimensions: (256, 1024, 16),
     max_image_area: 1024 * 1024,
+    prompt_limit: PromptLimit::RenderedTokens(crate::TEXT_LIMIT),
     sizes: &[
         (256, 256),
         (320, 256),
@@ -34,10 +35,11 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     scheduler: "flux3_flow_map",
 };
 
-/// In addition to the image workspace, charge padded queries, including the
-/// stacked caption, projected features, activations and causal mask.
+/// Reserve 512 KiB per padded slot for the joint stream. The measured
+/// growth also bounds the earlier caption and mask through TEXT_LIMIT
+/// (ADR 0029). Requalify before changing attention dispatch or length.
 pub fn text_allowance(padded: usize) -> u64 {
-    padded as u64 * (1 << 20)
+    padded as u64 * (512 << 10)
 }
 
 pub fn load(

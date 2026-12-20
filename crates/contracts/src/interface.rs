@@ -225,6 +225,9 @@ pub struct ModelCapability {
     pub height: DimensionLimit,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_image_area: Option<Positive>,
+    /// Maximum rendered prompt tokens, including the model's chat delimiters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_prompt_tokens: Option<Positive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admissible_max_square: Option<Count>,
     pub steps: PositiveRange,
