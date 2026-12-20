@@ -1066,3 +1066,19 @@ Distances and ceilings rounded here to nine significant digits. All comparisons 
 | repairs | final_image | cosine_distance | 0.00178558896 | 0.00138584115 | 1.288451 |
 | repairs | final_image | max_channel_relative_l2 | 0.0683636829 | 0.0649097428 | 1.053211 |
 | repairs | final_image | p99_channel_relative_l2 | 0.0681587401 | 0.0647643288 | 1.052412 |
+
+## Independent review of the FP32 profile
+
+Claude reviewed code, tests and records at `83b08f7` on 2026-12-20 and accepts the implementation. No blocking code
+defect was found. The acceptance, identity and timing results are Codex's runs on the reference Mac and were
+not repeated. Limits, fixtures and schemas are unchanged.
+
+**Visual verdict.** C6, R3, C4 and R4 were compared at full size with the BF16 images. Composition is the same and
+so are the failures: the word on no door (C6), riders head-on (R3), writing on books (C4), no eye-level view (R4).
+R2 also fails in BF16 because one hand is cropped. These are model errors. Arithmetic precision does not fix them.
+
+**Required before N6.** The serving limit of 240 rendered tokens is too short for a model that expects full scene
+descriptions. Measure longer prompts and raise it.
+
+**Open for a decision.** FP32 arithmetic with accelerated products also passed all 260 comparisons, at 3.69 instead
+of 8.21 s per step and at most 0.33 of a limit. Its images have not been compared visually.
