@@ -197,3 +197,14 @@ with `resut generate --request` and `resut artifact export`. The private
 N5 evidence retains forecasts, lock and wait ledgers, request and result
 JSON, footprint logs, identity comparisons and PNGs. The model store,
 reference captures, frozen limits and earlier galleries are unchanged.
+
+## Independent review
+
+Claude reviewed `1e5c078` and `886cf32` on 2026-12-20 and accepts the sizes. No blocking defect was found. The decoder
+bound is checked by a test at the largest sizes, and every aligned pair is checked against the advertised area.
+Measurements and regression results are Codex's runs on the reference Mac and were not repeated.
+
+**Visual verdict.** The five images above 1536×1024 show no stretching, repeated parts or damaged edges. The shop at 1920×1088
+and the pitcher at 2048² meet their prompts. The cyclists at 2560×1440 ride head-on like at smaller sizes. The portrait at
+1440×2560 is convincing at reduced view. The 8,192-token harbor keeps the balloon and loses other requested objects.
+One seed per size does not prove general quality.

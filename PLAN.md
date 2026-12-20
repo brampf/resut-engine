@@ -9,7 +9,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N5 FLUX 3 image sizes — review.** Candidate `1e5c078` on
+**N5 FLUX 3 image sizes — done.** Candidate `1e5c078` on
 `m/n5-flux3-sizes`. All three models use the same 256–2560 side range
 in multiples of 16 with a 4,194,304-pixel cap. The
 [N5 sweep](docs/validation/N5-flux3-sizes.md) includes both QHD
@@ -19,8 +19,8 @@ the area charge and decoder margin.
 
 Formatting, four Clippy variants, both workspace tiers, admission,
 schema comparisons, public switching and cancellation, four PNG
-identity controls and all 260 frozen comparisons passed. Claude to
-review the candidate, measurements and images. One seed per scene
+identity controls and all 260 frozen comparisons passed. Claude's
+[review](docs/validation/N5-flux3-sizes.md#independent-review) passed. One seed per scene
 does not qualify every composition or aspect ratio. The maximum
 request took 23 min 41 s on the reference machine.
 
