@@ -9,20 +9,8 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**E5 Use the Hugging Face cache directly — review passed, not merged.**
-Candidate `bb9fe9f` on `m/e5-cache-models`. Claude's review passed after
-corrections. CPU checks, 2,465 identical active tensors and the GPU
-comparison passed. All three PNGs are byte-identical to 0.3.0 and cold
-loads are faster. The footprint of FLUX.2 Klein and Z-Image is 0.4–0.9 GB
-higher. [ADR 0031](docs/adr/0031-hugging-face-cache.md) and
-[validation](docs/validation/E5-cache.md#reviewer-run-gpu-comparison)
-record the decisions and results. Version and release notes are unchanged.
-
-**Next action for E5** is the owner's decision to merge it into 0.3.0.
-No merge or publication is authorized.
-
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
-N2 through N5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
+N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
 cover the three models, gated FLUX 3 installation and measured limits.
 The earlier 0.1.0 candidate was never published separately.
 
@@ -31,6 +19,15 @@ Studio 0.3.0 integration passed against this build with all three models.
 **Release decision** remains with the user. No tag or publication is authorized.
 
 ## Completed milestones
+
+**E5 Use the Hugging Face cache directly — done.** Candidate `bb9fe9f` on
+`m/e5-cache-models`, merged into `release/0.3.0` with the owner's approval
+on 2026-12-20. Complete pinned snapshots serve BF16 without import or
+conversion. Claude's review, the CPU suite, 2,465 identical active tensors
+and byte-identical PNGs for all three models passed. The 0.4–0.9 GB higher
+footprint of FLUX.2 Klein and Z-Image is accepted and unexplained.
+[ADR 0031](docs/adr/0031-hugging-face-cache.md),
+[validation](docs/validation/E5-cache.md).
 
 **N5 FLUX 3 image sizes — done.** Candidate `1e5c078` on
 `m/n5-flux3-sizes`. All three models use the same 256–2560 side range

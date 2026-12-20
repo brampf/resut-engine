@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (unreleased)
+
+### Models from the Hugging Face cache
 
 - Generate directly from a verified Hugging Face snapshot of any supported
   pin. The daemon detects additions and removals. Existing Engine conversions
@@ -11,16 +13,12 @@
 - Refresh the [revision 1 model contracts](schemas/README.md#model-management)
   for per-precision source and separate private and shared byte counts.
 
-## 0.3.0 (unreleased)
-
 ### FLUX 3 Image Klein
 
 - Generate images with a third model in the same CLI and daemon.
   Accept the publisher's terms and download the gated snapshot yourself.
-  [Import and convert it locally](README.md#flux-3-image-klein) or install
-  from an authorized local cache with `model download --offline`.
-  Removing originals preserves the tokenizer, runtime configuration
-  and license files needed with the conversion.
+  The Engine uses a complete pinned snapshot in the Hugging Face cache
+  directly. See [FLUX 3 setup](README.md#flux-3-image-klein).
 - Use the `reference` profile with 16 fixed steps and no guidance.
   Text and transformer weights are stored in BF16. The Engine computes
   in FP32 and uses an FP32 decoder. Only the low 32 seed bits affect
