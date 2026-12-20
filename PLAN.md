@@ -9,14 +9,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.3.0 — review.** Local source candidate on `release/0.3.0`.
+**Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
 cover the three models, gated FLUX 3 installation and measured limits.
 The earlier 0.1.0 candidate was never published separately.
 
-**Next action** is Studio 0.3.0 integration against this Engine build
-and its revision 1 schemas. After integration, the user decides whether
-to publish the two source releases. No tag or publication is authorized.
+Studio 0.3.0 integration passed against this build with all three models.
+
+**Next action:** the user decides whether to publish the two source releases. No tag or publication is authorized.
 
 ## Completed milestones
 
