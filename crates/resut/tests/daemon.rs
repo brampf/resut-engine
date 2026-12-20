@@ -1935,3 +1935,38 @@ fn public_three_model_daemon_acceptance() {
     assert_eq!(f.wait(&job, 6)["outcome"]["state"], "cancelled");
     f.stop();
 }
+
+#[test]
+fn live_inventory_uses_the_starters_cache_until_restart() {
+    let f = Fixture::new(false);
+    f.start();
+    let state = || {
+        let output = f
+            .cli(&["model", "list", "--json"])
+            .env("HF_HUB_CACHE", f.path("other"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        pinned(&reply["reply"], MODEL, REVISION)["state"].clone()
+    };
+    assert_eq!(state(), "absent");
+    let snapshot = f
+        .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
+        .join(REVISION);
+    fs::create_dir_all(&snapshot).unwrap();
+    fs::write(snapshot.join("model_index.json"), b"truncated").unwrap();
+    assert_eq!(state(), "error");
+    for extra in [None, Some("--rehash")] {
+        let mut args = vec!["model", "inspect", MODEL, "--revision", REVISION, "--json"];
+        args.extend(extra);
+        let output = f.cli(&args).output().unwrap();
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["code"], "integrity_failed");
+        assert_eq!(error["context"]["field"], "model_index.json");
+    }
+    fs::remove_dir_all(snapshot).unwrap();
+    assert_eq!(state(), "absent");
+    f.stop();
+}

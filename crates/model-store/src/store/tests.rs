@@ -818,6 +818,50 @@ fn check_affine_conversion(bits: QuantizedBits) {
     assert!(convert_mode(alternative).is_ok());
     remove(Removal::All);
     assert!(!fixture.entry().exists());
+    // The identical packer consumes verified snapshot bytes without an import.
+    fs::create_dir_all(fixture.snapshot().parent().unwrap()).unwrap();
+    fs::rename(&fixture.source, fixture.snapshot()).unwrap();
+    let cache = Cache {
+        root: &fixture.root,
+        store: &fixture.root,
+        hub: Some(&fixture.hub()),
+        rehash: false,
+    };
+    for requested in [bits, alternative] {
+        let response = execute_with_packer(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelConvert {
+                model: ModelId::new(FLUX.model.into()).unwrap(),
+                revision: GitHash::new(FLUX.revision.into()).unwrap(),
+            },
+            Some(&cache),
+            Some((requested, pack)),
+            Removal::All,
+        )
+        .unwrap();
+        let Reply::Model {
+            model,
+            manifest: Some(manifest),
+        } = response.reply
+        else {
+            panic!()
+        };
+        if requested == bits {
+            assert_eq!(manifest.conversion.as_ref(), Some(recipe));
+        }
+        assert_eq!(model.original_bytes.unwrap().get(), 0);
+        assert!(model.cache_bytes.unwrap().get() > 0);
+        assert!(!fixture.entry().join("original").exists());
+    }
+    fs::remove_dir_all(fixture.snapshot()).unwrap();
+    let remaining = fixture.discover(false).unwrap();
+    assert_eq!(remaining.installed_precisions.unwrap().len(), 2);
+    assert_eq!(remaining.cache_bytes.unwrap().get(), 0);
+    assert_eq!(
+        fs::read(fixture.entry().join("runtime").join(TOKENIZER)).unwrap(),
+        tokenizer
+    );
 }
 
 #[test]
@@ -1175,8 +1219,7 @@ fn snapshot_layouts_and_clone_survive_shared_file_changes() {
         hub: Some(&f.hub()),
         rehash: false,
     };
-    let verify =
-        || crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start(), true).unwrap();
+    let verify = || crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start()).unwrap();
     let before = verify();
     fs::write(&shared, b"").unwrap();
     assert!(before.weights(&root, &f.catalog).is_err());
@@ -1236,4 +1279,31 @@ fn every_active_tensor_matches_conversion_across_recipes() {
         fs::rename(&f.source, f.snapshot()).unwrap();
         safetensors::compare_to_conversion(&f.catalog, &f.hub(), &f.root);
     }
+}
+
+#[test]
+fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.snapshot().parent().unwrap()).unwrap();
+    fs::rename(&f.source, f.snapshot()).unwrap();
+    let cache = Cache {
+        root: &f.root,
+        store: &f.root,
+        hub: Some(&f.hub()),
+        rehash: false,
+    };
+    let verified = crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start()).unwrap();
+    let root = Directory::absolute(&f.root, true).unwrap().unwrap();
+    let weights = verified.weights(&root, &f.catalog).unwrap();
+    let held = weights.shards(ComponentRole::Transformer).next().unwrap();
+    assert!(held.mapped_file().is_none());
+    let path = f.snapshot().join(SHARD);
+    let mut changed = fs::read(&path).unwrap();
+    *changed.last_mut().unwrap() ^= 1;
+    assert!(
+        held.read_tensor(0, |_| fs::write(&path, &changed).unwrap())
+            .is_err()
+    );
+    fs::write(path, b"").unwrap();
+    assert!(held.read_tensor(0, |_| panic!("truncated tensor")).is_err());
 }

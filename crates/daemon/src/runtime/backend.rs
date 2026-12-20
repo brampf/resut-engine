@@ -84,13 +84,13 @@ macro_rules! adapters {
         impl Pipeline {
             fn load(
                 model: Model,
-                cached:Option<resut_model_store::CachedWeights>,
+                cached: Option<resut_model_store::CachedWeights>,
                 root: &Path,
                 packed: Option<resut_contracts::QuantizedBits>,
                 checkpoint: impl FnMut() -> Result<()>,
             ) -> Result<Self> {
                 match model {
-                    $(Model::$model => $adapter::service::load(cached,root, packed, checkpoint).map(Self::$model),)*
+                    $(Model::$model => $adapter::service::load(cached, root, packed, checkpoint).map(Self::$model),)*
                 }
             }
 

@@ -22,7 +22,7 @@ Hash the open files, validate indexes and headers, and resolve again before
 recording a private receipt. Bind the receipt to the pin, paths, digests,
 device, inode, length, mode, mtime and ctime with nanosecond precision.
 Rehash on a miss or explicit request. Receipt storage is best effort.
-A hello checks receipts only to respect the handshake deadline. Inventory
+A hello checks file identities against memory or a receipt to respect the handshake deadline. Inventory
 and submission can verify new files outside the queue mutex. The capabilities
 CLI obtains inventory before reading the refreshed hello. Dispatch rechecks
 availability, including on a resident hit. Invalidate changed handles and
@@ -50,6 +50,33 @@ disk usage. The largest temporary tensor is 777,912,320 bytes and the read
 buffer at most 1 MiB. Both fit the existing fixed workspace during loading.
 Mapping prefix and staged widening allowances still apply. GPU image and
 memory comparisons are outstanding.
+
+## Explicit acquisition and ownership
+
+This replaces ADR 0025's read-only acquisition and mandatory store
+publication for Hub files. Follow the [Hub local cache specification](https://huggingface.co/docs/hub/en/local-cache)
+and [cache guide](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache).
+Use the catalog blob identifier (Git object ID or large-file digest)
+and verify the file itself against the separate pinned SHA-256. Read
+flat snapshots, repository blob links and supported shared Xet links
+through the constrained resolver. Only a complete snapshot counts.
+
+For FLUX.2 and Z-Image, take the private download lock, then one Hub
+`.locks/<repository>/<blob>.lock` at a time. Check the locked inode and
+recheck local files under the lock. Resume in private staging. Sync and
+publish each verified blob by a no-replace rename. Across volumes copy
+into an exclusive temporary file beside the blob and verify again before
+publication. A hard crash during that copy can leave a hidden temporary
+file. Create relative snapshot links exclusively. A retry can reuse a blob
+published before its link. Leave existing entries, locks and refs intact.
+Conflicts require the user's cache manager. FLUX 3 has no network path.
+
+Private conversions still require a stopped daemon. Pack U8 or U4 directly
+from verified inputs and publish the first conversion with its manifest
+and required runtime files. Further conversions share those files.
+Removal affects only private entries. A surviving shared snapshot can
+immediately supply BF16 after removal. A packed variant remains usable
+after shared originals disappear.
 
 ## Compatibility
 

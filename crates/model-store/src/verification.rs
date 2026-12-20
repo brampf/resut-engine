@@ -22,6 +22,20 @@ pub(crate) struct Cache<'a> {
 }
 
 impl Cache<'_> {
+    pub fn check_roots(&self) -> Result<()> {
+        if let Some(hub) = self.hub
+            && [self.root, self.store]
+                .iter()
+                .any(|root| root.starts_with(hub) || hub.starts_with(root))
+        {
+            return Err(Failure::new(
+                resut_contracts::ErrorCode::UnsafePath,
+                "Engine data and model roots must be separate from the shared Hugging Face cache",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn open(&self, pipeline: &str) -> Option<File> {
         let root = Directory::absolute(self.root, true).ok()??;
         root.require_private().ok()?;
@@ -130,7 +144,7 @@ pub(crate) fn identity(metadata: &std::fs::Metadata) -> [u8; 64] {
         u64::from(metadata.mode()),
     ];
     let mut bytes = [0; 64];
-    for (chunk, component) in bytes.chunks_exact_mut(8).zip(components) {
+    for (chunk, component) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(components) {
         chunk.copy_from_slice(&component.to_le_bytes());
     }
     bytes

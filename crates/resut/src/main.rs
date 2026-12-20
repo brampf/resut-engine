@@ -147,10 +147,38 @@ fn run_model(operation: ModelOperation, events: bool) -> resut_daemon::client::R
                     .map(ModelOutput::Plan)
                     .map_err(failure);
             }
-            let stage = acquisition.stage(&root, offline).map_err(failure)?;
-            let _guard = client::model_mutation_guard()?;
-            let download = stage.publish().map_err(failure)?;
+            let download = acquisition.acquire(&root, offline).map_err(failure)?;
+            let _guard = if download.precisions.iter().any(|p| *p != DType::Bf16)
+                || download.conversion_bytes_needed > 0
+            {
+                Some(client::model_mutation_guard()?)
+            } else {
+                None
+            };
             let mut responses = download.precisions.iter().map(|&precision| {
+                if precision == DType::Bf16
+                    && (download.conversion_bytes_needed == 0
+                        || download.cache_bytes > 0
+                        || download.original_bytes_needed > 0)
+                {
+                    let response = resut_model_store::execute(
+                        &root,
+                        Command::ModelInspect {
+                            model: download.model.clone(),
+                            revision: download.revision.clone(),
+                        },
+                    )
+                    .map_err(failure)?;
+                    if let Reply::Model { model, .. } = &response.reply
+                        && model.installed_precisions.iter().flatten().any(|row| row.precision == precision)
+                    {
+                        return Ok(response);
+                    }
+                    return Err(Box::new(error(
+                        ErrorCode::Unavailable,
+                        "The verified BF16 source disappeared. Check the pinned snapshot in the shared Hugging Face cache.",
+                    )));
+                }
                 convert(
                     &root,
                     download.model.clone(),

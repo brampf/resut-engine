@@ -21,7 +21,7 @@ use crate::{
 
 pub(crate) struct Snapshot {
     pub files: Vec<File>,
-    pub(crate) fingerprint: [u8; 32],
+    fingerprint: [u8; 32],
     identities: Vec<[u8; 64]>,
 }
 
@@ -52,22 +52,30 @@ impl Snapshot {
 
     /// The receipt covers the very descriptors returned here. Re-resolve the
     /// entire namespace after hashing to catch renames as well as in-place edits.
-    pub fn verified(
+    pub fn verified(cache: &Cache<'_>, catalog: &Catalog, deadline: Deadline) -> Result<Self> {
+        Self::verify(cache, catalog, deadline, true, None)
+    }
+
+    pub fn verify(
         cache: &Cache<'_>,
         catalog: &Catalog,
         deadline: Deadline,
         hash_missing: bool,
+        previous: Option<CacheInfo>,
     ) -> Result<Self> {
         let hub = cache
             .hub
             .ok_or_else(|| Failure::new(ErrorCode::NotFound, "no Hugging Face cache configured"))?;
         let mut snapshot = Self::open(hub, catalog)?;
-        let mut receipt = Cache {
-            root: cache.root,
+        if !cache.rehash && previous.is_some_and(|info| info.fingerprint == snapshot.fingerprint) {
+            return Ok(snapshot);
+        }
+        let receipt_cache = Cache {
             store: hub,
             ..*cache
-        }
-        .open(&format!("hub-{}", catalog.bundle.pipeline));
+        };
+        let open_receipt = || receipt_cache.open(&format!("hub-{}", catalog.bundle.pipeline));
+        let mut receipt = cache.root.exists().then(open_receipt).flatten();
         if !cache.rehash
             && receipt
                 .as_mut()
@@ -84,21 +92,30 @@ impl Snapshot {
         if let Some(file) = &mut receipt {
             let _ = file.set_len(0);
         }
-        for (file, asset) in snapshot.files.iter_mut().zip(&catalog.assets) {
+        // APFS may defer the ctime update after a sibling clone is deleted.
+        // Retry once with fresh descriptors, never carry hashes across identities.
+        for retry in [false, true] {
+            for (file, asset) in snapshot.files.iter_mut().zip(&catalog.assets) {
+                deadline.check()?;
+                progress::begin(Phase::Rehash, &asset.path, asset.bytes);
+                safetensors::import(file, io::sink(), asset, catalog, deadline)?;
+                file.rewind().map_err(|e| asset_error(&asset.path, e))?;
+            }
             deadline.check()?;
-            progress::begin(Phase::Rehash, &asset.path, asset.bytes);
-            safetensors::import(file, io::sink(), asset, catalog, deadline)?;
-            file.rewind().map_err(|e| asset_error(&asset.path, e))?;
+            let current = Self::open(hub, catalog)?;
+            if current.fingerprint == snapshot.fingerprint {
+                break;
+            }
+            if retry {
+                return Err(Failure::integrity(
+                    "snapshot",
+                    "Hugging Face cache changed during verification",
+                ));
+            }
+            snapshot = current;
         }
-        deadline.check()?;
-        if Self::open(hub, catalog)?.fingerprint != snapshot.fingerprint {
-            return Err(Failure::integrity(
-                "snapshot",
-                "Hugging Face cache changed during verification",
-            ));
-        }
-        if let Some(file) = &mut receipt {
-            verification::record(file, &snapshot.fingerprint);
+        if let Some(mut file) = receipt.or_else(open_receipt) {
+            verification::record(&mut file, &snapshot.fingerprint);
         }
         Ok(snapshot)
     }
@@ -188,14 +205,22 @@ pub(crate) fn check_identity(file: &File, path: &str, identity: &[u8; 64]) -> Re
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CacheInfo {
-    fingerprint: [u8; 32],
+    pub fingerprint: [u8; 32],
     pub bytes: u64,
     pub weight_bytes: u64,
 }
 
 impl CacheInfo {
     pub(crate) fn new(snapshot: &Snapshot, catalog: &Catalog) -> Self {
-        let weight_bytes = catalog
+        Self {
+            fingerprint: snapshot.fingerprint,
+            bytes: catalog.assets.iter().map(|a| a.bytes).sum(),
+            weight_bytes: Self::active_bytes(catalog),
+        }
+    }
+
+    fn active_bytes(catalog: &Catalog) -> u64 {
+        catalog
             .assets
             .iter()
             .flat_map(|a| a.tensors.values())
@@ -208,12 +233,7 @@ impl CacheInfo {
                 };
                 spec.tensor.shape.iter().map(|n| n.get()).product::<u64>() * width
             })
-            .sum();
-        Self {
-            fingerprint: snapshot.fingerprint,
-            bytes: catalog.assets.iter().map(|a| a.bytes).sum(),
-            weight_bytes,
-        }
+            .sum()
     }
     pub fn report(self, summary: &mut ModelSummary) {
         summary.cache_bytes = Some(Count::new(self.bytes).unwrap());
@@ -237,6 +257,7 @@ pub(crate) fn add_to_summary(
     catalog: &Catalog,
     cache: &Cache<'_>,
     deadline: Deadline,
+    inspecting: bool,
 ) -> Result<()> {
     if summary
         .installed_precisions
@@ -246,7 +267,7 @@ pub(crate) fn add_to_summary(
     {
         return Ok(());
     }
-    match Snapshot::verified(cache, catalog, deadline, true) {
+    match Snapshot::verified(cache, catalog, deadline) {
         Ok(snapshot) => CacheInfo::new(&snapshot, catalog).report(summary),
         Err(e) if e.code == ErrorCode::NotFound => {}
         Err(e)
@@ -256,10 +277,24 @@ pub(crate) fn add_to_summary(
             ) =>
         {
             if summary.state == ModelState::Absent {
+                if inspecting {
+                    return Err(e);
+                }
                 summary.state = ModelState::Error;
             }
         }
         Err(e) => return Err(e),
     }
     Ok(())
+}
+
+#[test]
+fn charge_active_runtime_payload_independently_of_shared_disk_size() {
+    for (bundle, bytes) in [
+        (&crate::FLUX, 14_078_506_566),
+        (&crate::Z_IMAGE, 20_251_977_862),
+        (&crate::FLUX3, 17_192_461_452),
+    ] {
+        assert_eq!(CacheInfo::active_bytes(&Catalog::pinned(bundle)), bytes);
+    }
 }

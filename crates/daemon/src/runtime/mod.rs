@@ -108,7 +108,7 @@ struct State {
     lease: Option<LifecycleLease>,
     models: [ModelState; SLOTS],
     cached: [Option<resut_model_store::CacheInfo>; SLOTS],
-    cache_error: [bool; SLOTS],
+    cache_error: [Option<StructuredError>; SLOTS],
     stale: [bool; SLOTS],
     resident_charge: [u64; SLOTS],
     active_model: Option<usize>,
@@ -150,6 +150,7 @@ impl State {
 struct Runtime {
     config: Config,
     state: Mutex<State>,
+    verification: [Mutex<()>; Model::ALL.len()],
     changed: Condvar,
     connections: AtomicUsize,
     rejecting: AtomicUsize,
@@ -384,13 +385,14 @@ impl Runtime {
             limits,
         };
         Ok(Self {
+            verification: std::array::from_fn(|_| Mutex::new(())),
             state: Mutex::new(State {
                 jobs: Jobs::new(store),
                 phase: DaemonState::Ready,
                 lease: None,
                 models: model_states,
                 cached: [None; SLOTS],
-                cache_error: [false; SLOTS],
+                cache_error: std::array::from_fn(|_| None),
                 stale: [false; SLOTS],
                 resident_charge: weights.map(Option::unwrap_or_default),
                 active_model: None,
@@ -422,19 +424,47 @@ impl Runtime {
         if self.config.weights[i].is_some() {
             return;
         }
+        let lock = &self.verification[model as usize];
+        let _guard = if verify {
+            lock.lock().unwrap()
+        } else if let Ok(guard) = lock.try_lock() {
+            guard
+        } else {
+            return;
+        };
+        let previous = self.state.lock().unwrap().cached[i];
         let profile = model.profile();
-        let result = self
-            .config
-            .store
-            .cache_info(profile.model, profile.revision, verify);
+        let result =
+            self.config
+                .store
+                .cache_info(profile.model, profile.revision, verify, previous);
         let mut state = self.state.lock().unwrap();
-        state.cache_error[i] = result.as_ref().is_err_and(|e| {
-            matches!(
-                e.structured().code,
-                ErrorCode::IntegrityFailed | ErrorCode::UnsafePath | ErrorCode::PermissionDenied
-            )
-        });
+        if !verify
+            && result
+                .as_ref()
+                .is_err_and(|e| e.structured().code == ErrorCode::Unavailable)
+            && previous.is_none()
+        {
+            // A receipt miss cannot clear a known integrity failure.
+            return;
+        }
+        state.cache_error[i] = result
+            .as_ref()
+            .err()
+            .map(|e| e.structured())
+            .filter(|error| {
+                !matches!(
+                    error.code,
+                    ErrorCode::NotFound | ErrorCode::Unavailable | ErrorCode::UnsupportedCapability
+                )
+            });
         let info = result.ok();
+        #[cfg(test)]
+        let info = if model == Model::Fixture {
+            tests::HUB.get()
+        } else {
+            info
+        };
         if state.cached[i] != info {
             state.cached[i] = info;
             match state.models[i] {
@@ -557,7 +587,7 @@ impl Runtime {
                 .flatten()
                 .any(|variant| variant.state == *state)
         })
-        .unwrap_or(if state.cache_error[bf16] {
+        .unwrap_or(if state.cache_error[bf16].is_some() {
             ModelState::Error
         } else {
             ModelState::Absent
@@ -617,19 +647,27 @@ impl Runtime {
         protect_queue: bool,
     ) -> Api<MemoryPlan> {
         let precision = PRECISIONS[index % PRECISIONS.len()];
-        let requested = self.weight(state,index).ok_or_else(|| {
+        let requested = self.weight(state, index).ok_or_else(|| {
             let entry = &self.config.models[model as usize];
-            let installed = entry.summary.state != ModelState::Absent || state.cached[slot(model,DType::Bf16)].is_some();
+            let installed = entry.summary.state != ModelState::Absent
+                || state.cached[slot(model, DType::Bf16)].is_some();
             let precision = match precision {
                 DType::Bf16 => "bf16",
                 DType::U8 => "u8",
                 DType::U4 => "u4",
                 _ => unreachable!("supported precision"),
             };
+            if let Some(error) = &state.cache_error[index] {
+                return Box::new(error.clone());
+            }
             let reason = if installed {
                 format!("Precision {precision} is not installed")
             } else {
-                "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache".to_owned()
+                concat!(
+                    "No installed conversion or complete verified pinned snapshot ",
+                    "in the shared Hugging Face cache"
+                )
+                .to_owned()
             };
             let mut error = failure(
                 if installed {
@@ -976,6 +1014,11 @@ impl Runtime {
                 let model = self.model(&model, &revision)?;
                 let entry = &self.config.models[model as usize];
                 let summary = self.summary(&state, model);
+                if summary.state == ModelState::Error
+                    && let Some(error) = &state.cache_error[slot(model, DType::Bf16)]
+                {
+                    return Err(Box::new(error.clone()));
+                }
                 Reply::Model {
                     model: summary,
                     manifest: Some(entry.manifest.clone()),
@@ -1208,7 +1251,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
         let (model, index, packed) = runtime
             .request_model(request)
             .map_err(|error| io::Error::other(error.message.as_str().to_owned()))?;
-        if state.cached[index].is_some() {
+        if packed.is_none() && runtime.config.weights[index].is_none() {
             drop(state);
             runtime.refresh(model, true);
             state = runtime.state.lock().unwrap();
@@ -1226,7 +1269,11 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
             Err(error) => {
                 let outcome = failed(
                     &record,
-                    JobFailureCode::ResourceRefused,
+                    if error.code == ErrorCode::ResourceRefused {
+                        JobFailureCode::ResourceRefused
+                    } else {
+                        JobFailureCode::IntegrityFailed
+                    },
                     error.message.as_str(),
                 );
                 state.jobs.complete(&record.snapshot.job_id, outcome)?;

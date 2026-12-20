@@ -746,7 +746,7 @@ pub(crate) fn compare_to_conversion(
         hub: Some(hub),
         rehash: true,
     };
-    let verified = Snapshot::verified(&cache, catalog, Deadline::start(), true).unwrap();
+    let verified = Snapshot::verified(&cache, catalog, Deadline::start()).unwrap();
     let weights = verified
         .weights(&Directory::absolute(root, true).unwrap().unwrap(), catalog)
         .unwrap();

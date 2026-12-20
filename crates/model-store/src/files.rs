@@ -86,6 +86,104 @@ impl Directory {
         Ok(Some(current))
     }
 
+    pub fn hub_child(&self, name: &str) -> Result<Self> {
+        Self::ensure(&self.0, name).map_err(|e| Failure::io("open Hugging Face cache directory", e))
+    }
+
+    pub fn hub_lock(&self, name: &str, deadline: Deadline) -> Result<File> {
+        let flags =
+            OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+        loop {
+            deadline.check()?;
+            let file: File = fs::openat(&self.0, name, flags, Mode::from_bits_truncate(0o600))
+                .map_err(|e| Failure::io("open Hub blob lock", e))?
+                .into();
+            check_file(&file, false).map_err(|e| Failure::io("check Hub lock", e))?;
+            match file.try_lock() {
+                Ok(()) => {
+                    // Some clients unlink their lock. Never proceed on a detached inode.
+                    let held = fs::fstat(&file).map_err(|e| Failure::io("check Hub lock", e))?;
+                    match fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+                        Ok(current)
+                            if held.st_dev == current.st_dev && held.st_ino == current.st_ino =>
+                        {
+                            return Ok(file);
+                        }
+                        Ok(_) | Err(Errno::NOENT) => continue,
+                        Err(e) => return Err(Failure::io("resolve Hub lock", e)),
+                    }
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+                Err(TryLockError::Error(e)) => return Err(Failure::io("acquire Hub blob lock", e)),
+            }
+        }
+    }
+
+    pub fn publish_blob(
+        &self,
+        stage: &Self,
+        name: &str,
+        asset: &Asset,
+        catalog: &crate::catalog::Catalog,
+    ) -> Result<()> {
+        match fs::renameat_with(
+            &stage.0,
+            name,
+            &self.0,
+            asset.blob.as_str(),
+            fs::RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => {
+                self.sync()?;
+                stage.sync()
+            }
+            Err(Errno::XDEV) => self.copy_blob(stage, name, asset, catalog),
+            Err(e) => Err(Failure::io("publish Hub blob without replacement", e)),
+        }
+    }
+
+    pub fn copy_blob(
+        &self,
+        stage: &Self,
+        name: &str,
+        asset: &Asset,
+        catalog: &crate::catalog::Catalog,
+    ) -> Result<()> {
+        // Only our exclusively created file is eligible for cleanup.
+        let temporary = format!(".resut-{}-{}-{}", std::process::id(), name, asset.blob);
+        let out = self.create(&temporary)?;
+        let result = (|| {
+            let mut input = stage.read(name)?;
+            let deadline = Deadline::start();
+            crate::safetensors::import(&mut input, &out, asset, catalog, deadline)?;
+            out.sync_all()
+                .map_err(|e| Failure::io("sync Hub blob", e))?;
+            deadline.check()?;
+            self.rename(&temporary, &asset.blob)
+        })();
+        if result.is_err() {
+            let _ = self.unlink(&temporary);
+        }
+        result?;
+        stage.unlink(name)
+    }
+
+    pub fn link_snapshot(&self, path: &str, target: &str) -> Result<()> {
+        let mut parts = path.split('/').peekable();
+        let mut parent = self;
+        let mut child;
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                fs::symlinkat(target, &parent.0, part)
+                    .map_err(|e| Failure::io("publish Hub link without replacement", e).at(path))?;
+                return parent.sync();
+            }
+            child = parent.hub_child(part)?;
+            parent = &child;
+        }
+        unreachable!("nonempty catalog path")
+    }
+
     pub fn require_private(&self) -> Result<()> {
         let stat =
             fs::fstat(&self.0).map_err(|error| Failure::io("check store directory", error))?;
@@ -233,12 +331,6 @@ impl Directory {
             fs::RenameFlags::NOREPLACE,
         )
         .map_err(|error| Failure::io(&format!("publish {destination}"), error))?;
-        self.sync()
-    }
-
-    pub fn exchange(&self, first: &str, second: &str) -> Result<()> {
-        fs::renameat_with(&self.0, first, &self.0, second, fs::RenameFlags::EXCHANGE)
-            .map_err(|error| Failure::io(&format!("replace {second}"), error))?;
         self.sync()
     }
 
@@ -518,13 +610,6 @@ impl Source {
         }
     }
 
-    pub fn read_cached(&self, asset: &Asset) -> Option<File> {
-        self.read(asset)
-            .ok()
-            .or_else(|| self.repository_blob(asset).ok())
-            .or_else(|| self.xet_blobs.as_ref()?.regular(&asset.blob, false).ok())
-    }
-
     pub fn read(&self, asset: &Asset) -> Result<File> {
         self.directory
             .as_ref()
@@ -571,7 +656,7 @@ impl Source {
             .map_err(|error| asset_error(&asset.path, error))
     }
 
-    fn repository_blob(&self, asset: &Asset) -> io::Result<File> {
+    pub(crate) fn repository_blob(&self, asset: &Asset) -> io::Result<File> {
         let blobs = self.blobs.as_ref().ok_or(io::ErrorKind::NotFound)?;
         let blob = blobs.regular(&asset.blob, false);
         if !is_symlink_error(&blob) {

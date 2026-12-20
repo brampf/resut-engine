@@ -84,10 +84,9 @@ fn gated_plan_and_refusal_precede_staging_and_transfer() {
     assert!(!plan.supported);
     assert_eq!(plan.files.len(), 26);
     assert_eq!(plan.original_bytes_needed, ORIGINALS);
-    assert_eq!(plan.conversion_bytes_needed, PAYLOAD + 6 * 1024 * 1024);
     assert_eq!(
-        plan.required_free_bytes,
-        ORIGINALS + plan.conversion_bytes_needed
+        (plan.conversion_bytes_needed, plan.required_free_bytes),
+        (0, 0)
     );
     assert_eq!(plan.transfer_bytes, 0);
     assert_eq!(plan.license, request.catalog.manifest().license.as_str());
@@ -103,7 +102,7 @@ fn gated_plan_and_refusal_precede_staging_and_transfer() {
     }
     for offline in [false, true] {
         let error = request
-            .stage_with(&root, (!offline).then_some(base.as_path()))
+            .acquire_with(&root, (!offline).then_some(base.as_path()), |_| Ok(()))
             .err()
             .unwrap();
         assert!(
@@ -144,17 +143,14 @@ fn gated_cache_requires_a_verified_snapshot_and_leaves_it_intact() {
     assert!(!request.plan(&root).unwrap().supported);
     std::fs::create_dir_all(snapshot).unwrap();
     std::fs::write(&path, b"corrupt").unwrap();
-    assert!(request.stage(&root, true).is_err());
+    assert!(request.acquire(&root, true).is_err());
     assert!(!root.exists());
     std::fs::write(&path, bytes).unwrap();
-    let plan = request.stage(&root, true).unwrap().publish().unwrap();
+    let plan = request.acquire(&root, true).unwrap();
     assert!(plan.supported);
     assert_eq!((plan.cache_bytes, plan.transfer_bytes), (7, 0));
     assert_eq!(std::fs::read(path).unwrap(), bytes);
-    assert_eq!(
-        std::fs::read(FLUX3.entry_path(&root).join("original/LICENSE.md")).unwrap(),
-        bytes
-    );
+    assert!(!FLUX3.entry_path(&root).exists());
 }
 
 #[test]
@@ -165,16 +161,6 @@ fn flux3_real_conversion() {
         root.is_absolute() && !root.try_exists().unwrap(),
         "use a new absolute store path"
     );
-    let request = Acquisition::for_bundle(&FLUX3, false, vec![DType::Bf16]).unwrap();
-    let stage = request.stage(&root, true).unwrap();
-    assert_eq!(stage.plan.cache_bytes, ORIGINALS);
-    assert_eq!(stage.plan.transfer_bytes, 0);
-    println!(
-        "Before import: {} originals, {} estimated conversion bytes. {}",
-        stage.plan.original_bytes_needed, stage.plan.conversion_bytes_needed, stage.plan.license
-    );
-    stage.publish().unwrap();
-
     let model = ModelId::new(FLUX3.model.into()).unwrap();
     let revision = GitHash::new(FLUX3.revision.into()).unwrap();
     let catalogs = &[Catalog::pinned(&FLUX3)];
@@ -183,6 +169,16 @@ fn flux3_real_conversion() {
             .unwrap()
             .reply
     };
+    let snapshot = cache_root()
+        .unwrap()
+        .join(FLUX3.cache_repository)
+        .join("snapshots")
+        .join(FLUX3.revision);
+    execute(Command::ModelImport {
+        model: model.clone(),
+        revision: revision.clone(),
+        directory: resut_contracts::AbsolutePath::new(snapshot.to_str().unwrap().into()).unwrap(),
+    });
     let Reply::Model {
         manifest: Some(converted),
         ..

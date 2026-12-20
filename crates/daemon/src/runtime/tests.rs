@@ -497,3 +497,69 @@ fn discovery_checks_every_aligned_square_with_full_text_reserve() {
         );
     }
 }
+
+thread_local! {
+    pub(super) static HUB: Cell<Option<resut_model_store::CacheInfo>> = const { Cell::new(None) };
+}
+
+#[test]
+fn live_cache_appearance_admission_disappearance_and_replacement() {
+    let info = resut_model_store::CacheInfo {
+        fingerprint: [1; 32],
+        bytes: 24 * GIB,
+        weight_bytes: 9 * GIB,
+    };
+    let peak = 10 * GIB + (512 << 20);
+    for budget in [peak - 1, peak] {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = runtime(&temp.path().canonicalize().unwrap(), budget, false);
+        HUB.set(None);
+        assert_eq!(
+            runtime.capabilities().models[Fixture as usize].state,
+            ModelState::Absent
+        );
+        HUB.set(Some(info));
+        let caps = runtime.capabilities();
+        let model = &caps.models[Fixture as usize];
+        assert_eq!(model.cache_bytes, Some(count(24 * GIB)));
+        assert_eq!(model.store_bytes, Some(count(0)));
+        assert_eq!(
+            model.installed_precisions.as_ref().unwrap()[0].source,
+            Some(ModelSource::HuggingFaceCache)
+        );
+        if budget < peak {
+            assert_eq!(
+                reply(&runtime, generate(Fixture, DType::Bf16, "test"))
+                    .unwrap_err()
+                    .code,
+                ErrorCode::ResourceRefused
+            );
+            continue;
+        }
+        let queued = submit(&runtime, Fixture, "queued");
+        HUB.set(None);
+        drain(&runtime);
+        assert_eq!(job(&runtime, &queued).state, JobState::Failed);
+        HUB.set(Some(info));
+        let loaded = submit(&runtime, Fixture, "load");
+        drain(&runtime);
+        assert_eq!(job(&runtime, &loaded).state, JobState::Succeeded);
+        assert_eq!(state(&runtime, Fixture), ModelState::Resident);
+        HUB.set(None);
+        assert_eq!(
+            runtime.capabilities().models[Fixture as usize].state,
+            ModelState::Absent
+        );
+        let error = reply(&runtime, generate(Fixture, DType::Bf16, "deleted")).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert!(error.message.as_str().contains("shared Hugging Face cache"));
+        HUB.set(Some(resut_model_store::CacheInfo {
+            fingerprint: [2; 32],
+            ..info
+        }));
+        let restored = submit(&runtime, Fixture, "restored");
+        drain(&runtime);
+        assert_eq!(job(&runtime, &restored).state, JobState::Succeeded);
+    }
+    HUB.set(None);
+}
