@@ -1719,3 +1719,47 @@ d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flu
 68f16356b3f65526d8c828a1b86bb0c1d5c32a7f72c2ec28a2cd8e809c525a5f  docs/validation/N3-flux3-store.md
 d4a0a6e884776475bd3b334ce497fdf6ed289ee6b403ff152ec82fcef88ca2e8  PLAN.md
 ```
+
+## N4 · FLUX 3 Image Klein inference · 2026-12-20
+
+- **Session** `n4-flux3-inference-2026-12-20`, Codex implementer and tester,
+  branch `m/n4-flux3-inference` from `63303d179d2788006a13c1bcede5214a0f207c98`.
+  Candidate `a1f871689e5f831a54e76c53339a83ff83a583e1`. Claude reviews independently.
+- **Inputs** User assignment and GPU constraints, AGENTS, PLAN, README,
+  requirements, development and validation guidance, N1–N3, P3/P4,
+  G3a and isolated metric records, license inventory, ADRs and prior
+  session entries. Read the sanitized contracts and fixtures below,
+  Engine model, store, daemon, CLI, build and test code, generated schema
+  outputs and native test results. Used the authorized local conversions,
+  N1 attempt 2 metadata, captures and images, previous model acceptance
+  inputs, the N0 prompt list and a clean local build of `84268e5`.
+- **Boundary** Implementation and native tests only. No research workspace,
+  oracle implementation, other image runtime source, credentials, download
+  or external runtime image comparison. No accidental exposure observed.
+  The attempt 2 manifest binds the captures. The N0 digest identifies
+  the external prompt list without reproducing its location.
+- **Handoff** [N4 evidence and unresolved numerical failures](../validation/N4-flux3-inference.md).
+  The isolated thresholds are proposals. No frozen limit changed.
+
+```text
+4124d300a91743b583af692548caaf3b15b6a2d8ed2d45d88516afab9d381930  docs/specs/flux3-image-klein-assets.json
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d  docs/specs/flux2-klein-4b.md
+f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea  docs/specs/qwen3-and-vae.md
+5f4f1dd78e39aa411239ec8405e11bd365487b12a66751f4f5b7e7e876f1b177  tests/fixtures/reference/flux3-image-klein-boat-noise.bin
+78da191278ff446d6a5a6ba522245c1aaaea827b96fa4e6d471eea3b2ade6ba0  tests/fixtures/reference/flux3-image-klein-inputs.json
+5a0b13cbb768198229377a4ea0bb3901700aa3939073f28db3ba62d1191931e9  tests/fixtures/reference/flux3-image-klein-pear-noise.bin
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+227bc04c05afe7c95fe893d8012d40e1ee821084d2c140b29b484fcaa5b0da74  docs/validation/N2-model-registry.md
+f197b7859897d3b3acb280333089e6bb39e716060947c1627c5d9efd79db432a  docs/validation/N3-flux3-store.md
+eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821  docs/validation/tolerances-flux3.toml
+943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3  docs/validation/tolerances.toml
+00804fb8199fd474167e5e8dfe5244a6b072533a7c48805b4a1d3c188ce9c172  crates/model-store/src/flux3-assets.json
+af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6  artifacts/n1-attempt2/flux3-image-klein/fixtures.json
+fc907a78d6a5598c79c85a32e7924bea24280ab891ecbadab0b719097055bc9b  artifacts/n1-attempt2/flux3-image-klein/manifest.json
+5ce3929ac4e6f0596b9dec47c266b11fd307b3298defeb750636c83d3ee77a03  N0 prompts.json
+51952b11f58bcc26f43c51d4a87d720ff61e105e5198e6fd60d95641e3e45e66  docs/adr/0027-flux3-inference.md
+33d98e2b5964026bff16ef5b9c175cdf7830cd70a1c6185f11e701535eacb5a7  docs/validation/N4-flux3-inference.md
+63ac491ae93e9e8d0d02aeb07e0d8ab8ebde316821192b793dd805c8889aadfb  tests/fixtures/n4-pear.json
+```

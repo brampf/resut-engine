@@ -338,15 +338,15 @@ and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-
 Obtain approval at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein)
 and supply the complete authorized snapshot locally. Allow 36 GiB for a
 full copy and conversion. Stop the daemon before modifying the store.
-Set `snapshot` to the directory containing the pinned files.
+Set `snapshot` to the absolute path of the directory containing the pinned files.
 
 ```sh
 model=black-forest-labs/flux-3-image-klein
 revision=3b767ff9b5261d71645e2ec49d87d298d955238d
 "$resut_cli" model import "$model" --revision "$revision" --directory "$snapshot" &&
 "$resut_cli" model convert "$model" --revision "$revision" --json &&
-"$resut_cli" start &&
-"$resut_cli" generate --request tests/fixtures/n4-pear.json --json
+"$resut_cli" start --json &&
+"$resut_cli" generate --request "$PWD/tests/fixtures/n4-pear.json" --json
 ```
 
 With the authorized snapshot already in the local Hugging Face cache,

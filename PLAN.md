@@ -9,9 +9,19 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**N4 FLUX 3 Image Klein inference — in-progress.** GPU work authorized.
-The implementation runs. Some frozen trajectory limits failed. Complete
-candidate checks and record the isolated replays for independent review.
+**N4 FLUX 3 Image Klein inference — review.** Implementation candidate
+`a1f8716` on `m/n4-flux3-inference`. **Numerical acceptance failed.**
+70 of 260 frozen trajectory comparisons exceed their limits. Independent
+review of code, measurements and images is next. No merge or approval.
+Only the user can amend a ceiling or freeze isolated limits.
+[Results, investigation and teacher-forced proposal](docs/validation/N4-flux3-inference.md).
+
+Formatting, four Clippy configurations, CPU and Metal workspace tests,
+22 unchanged schemas and four release variants passed. On the reference
+Mac the public three-model test, both earlier frozen BF16 suites and
+six byte comparisons against `84268e5` passed. Seven measured sizes
+through 1024². Median warm CLI 39.01 s for the nine warm N0 requests.
+The full-length cold stress case took 148.76 s. No larger shapes in N4.
 
 **N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
 `m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)
