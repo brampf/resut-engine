@@ -89,3 +89,29 @@ Same seed and request give the same image to the eye on the same machine, but by
 may differ across macOS/MLX versions because kernel rounding can change. Results are
 always recorded with OS, MLX and build identity; cross-version bitwise equality is not
 claimed.
+
+## 11. Order of long reference and model runs
+
+Reference passes and model-tier runs can take hours, and the GPU runs one job at a
+time. A defect found at the end of a long pass wastes the whole pass (Q1, 2026-12-21:
+a BF16 reference that ignored the prompt went unnoticed through two passes, about four
+GPU hours, although the smallest case showed it within a minute). Therefore:
+
+1. **Smoke gate first.** Before any multi-hour pass, run the smallest fixture cases in
+   both the primary precision and the witness precision, compare every stage with the
+   metrics in §2, and look at the images. Stage distances far beyond rounding (for
+   example a text-encoder cosine distance above about 0.05 where 0.001–0.005 is
+   expected) or a missing prompt subject stop the run before the long passes start.
+2. **Smallest cases first, native size last.** Order cases by cost; the native-size
+   case, usually most of a pass, runs only after all smaller cases have passed their
+   checks. Review each finished case while later ones run instead of waiting for the
+   whole pass.
+3. **Lock per case, not per pass.** Take `$RESUT_GPU_LOCK` around each case or worker,
+   so short jobs (an Engine smoke image, a regression comparison) can run between
+   cases instead of waiting hours behind a pass.
+4. **Engine image early.** As soon as a candidate builds, generate one fixture image
+   with the Engine and compare it visually with the reference. Disagreement on which
+   one follows the prompt is investigated before more passes run.
+5. **Repeat passes are proportionate.** A determinism repeat covers the small and
+   medium cases; repeating the native case needs a stated reason in the validation
+   record.
