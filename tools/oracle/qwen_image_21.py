@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,8 @@ SNAPSHOT = Path(HF_HUB_CACHE) / ("models--" + ASSETS["model"].replace("/", "--")
 RUNS = ("bf16", "repeat", "fp32")
 STEPS = (0, 10, 20, 30, 39)
 GIB = 1024 ** 3
+FIRST_MANIFEST = "a84c23e1311e1be4be8f843370d0be7506b2010b4751c65619eebf6d5d2980c2"
+FIRST_ORACLE = "dd82f594d91075de5678950a2d4e37725d71ce4c66ebe614049bd2c3cc67be70"
 C6 = 'Wide color photograph of a small repair shop seen straight on. A door stands in the middle. At left an adult in a green apron holds a brass bell in both hands. At right an adult in a red coat holds one folded blue umbrella. The two people stand well apart, and both are shown in full from head to feet. There is one wooden stool on each side of the door. A round clock hangs above the door, between the two people. The door is open, and through the doorway a single white bicycle leans against a brick wall. A black cat sleeps on the floor below the left stool. The only writing in the image is the word "REPAIRS" in gold letters on the door. Natural daylight, realistic materials, sharp detail throughout.'
 REQUESTS = dict(CASES, repairs=dict(prompt=C6, width=1024, height=1024, seed=8675309),
                 native=dict(CASES["pitcher"], width=2048, height=2048))
@@ -268,6 +271,33 @@ def sample(samples, label, device):
         raise MemoryError(f"48 GiB exceeded at {label}")
 
 
+def language_attention():
+    """Avoid the incorrect implicit causal mask in PyTorch 2.10 MPS BF16 SDPA."""
+    original = F.scaled_dot_product_attention
+
+    def attend(query, key, value, **kw):
+        if (not kw.get("is_causal") or kw.get("attn_mask") is not None or query.size(-2) != key.size(-2)
+                or any(x.dtype != torch.bfloat16 for x in (query, key, value))):
+            raise ValueError("Unexpected single-prompt language attention")
+        attend.calls += 1
+        n = query.size(-2)
+        kw["attn_mask"] = torch.ones(n, n, dtype=torch.bool, device="cpu").tril().to(query.device)
+        kw["is_causal"] = False
+        return original(query, key, value, **kw)
+
+    attend.calls = 0
+    return patch.object(F, "scaled_dot_product_attention", attend)
+
+
+def check_language_attention(device):
+    # The mean of the visible values 0,...,i is i/2. Future values must have zero influence.
+    q = torch.zeros(1, 32, 37, 128, device=device, dtype=torch.bfloat16)
+    ramp = torch.arange(37, dtype=torch.float32).reshape(1, 1, 37, 1).expand(q.shape).contiguous()
+    with language_attention():
+        actual = F.scaled_dot_product_attention(q, q, ramp.to(q), is_causal=True)
+    verify_exact("causal language attention", actual.cpu(), (ramp / 2).bfloat16())
+
+
 def encode(folder, device, dtype, prompt, record):
     model = stage(folder / "text_encoder", device, dtype, True)
     pipe = pipeline(device, text=model)
@@ -285,7 +315,11 @@ def encode(folder, device, dtype, prompt, record):
 
     model.register_forward_pre_hook(inputs, with_kwargs=True)
     lang.rotary_emb.register_forward_pre_hook(rotary)
-    result, mask, images = pipe.encode_prompt(prompt=prompt, device=torch.device(device))
+    with ExitStack() as stack:
+        attention = stack.enter_context(language_attention()) if device == "mps" and dtype == torch.bfloat16 else None
+        result, mask, images = pipe.encode_prompt(prompt=prompt, device=torch.device(device))
+        if attention is not None and attention.calls != len(lang.layers):
+            raise ValueError("Missing language attention observations")
     if mask is not None or images.any() or lang.rotary_emb.inv_freq.dtype != torch.float32:
         raise ValueError("Unexpected text profile")
     record("text_encoder", result)
@@ -533,6 +567,7 @@ def profile(run):
 def environment(run, tiny):
     return dict(model_id=ASSETS["model"], revision=ASSETS["revision"], device="cpu" if tiny else "mps",
                 parameter_dtypes=profile(run), decoder_device="cpu", rotary_device="cpu",
+                language_sdpa="native" if tiny or run == "fp32" else "bfloat16_explicit_causal_mask",
                 model_tier=not tiny, mps_allocator_cap_bytes=None if tiny else 32*GIB,
                 packages={k: version(k) for k in (*STACK, "torchvision")}, macos_version=platform.mac_ver()[0],
                 arch=platform.machine(), torch_revision=torch.version.git_version, python=platform.python_version(),
@@ -541,19 +576,38 @@ def environment(run, tiny):
                 tools={k:digest(Path(__file__).with_name(k)) for k in ("reference.py","summarize.py","requirements-q1.txt")})
 
 
+def verify_witness(root, manifest):
+    """Only the unchanged FP32 pass from the reviewed attempt can cross oracle versions."""
+    if digest(manifest) != FIRST_MANIFEST:
+        raise ValueError("Unknown attempt 1 manifest")
+    files = {k: v for k, v in read_json(manifest).items() if k.startswith("fp32/")}
+    if set(files) != {p.relative_to(root).as_posix() for p in (root / "fp32").rglob("*") if p.is_file()}:
+        raise ValueError("Unexpected FP32 evidence set")
+    for key, row in files.items():
+        path = root / key
+        if path.stat().st_size != row["bytes"] or digest(path) != row["sha256"]:
+            raise ValueError(f"Witness file changed: {key}")
+
+
 def summarize(root, tiny=False):
     environments = {run: read_json(root / run / "environment.json") for run in RUNS}
     base = environments["bf16"]
     if base != environment("bf16", tiny):
         raise ValueError("Different capture environment")
+    source = root / "fp32-source-manifest.json"
+    if not tiny and source.exists():
+        verify_witness(root, source)
     for run, env in environments.items():
-        if (env != dict(base, parameter_dtypes=profile(run)) or env["revision"] != ASSETS["revision"]
-                or env["model_id"] != ASSETS["model"] or not env["deterministic_algorithms"]
-                or env["assets_sha256"] != digest(ASSET_FILE)
-                or env["device"] != ("cpu" if tiny else "mps") or env["oracle_sha256"] != digest(Path(__file__))):
+        expected = environment(run, tiny)
+        if run == "fp32" and not tiny and source.exists():
+            expected["oracle_sha256"] = FIRST_ORACLE
+            del expected["language_sdpa"]
+        if env != expected or not env["deterministic_algorithms"]:
             raise ValueError(f"Inconsistent environment for {run}")
     checks = teacher_forced()
     manifest = dict(environment=base, teacher_forced=checks, reference_profile=profile("bf16"), cases={})
+    if not tiny and source.exists():
+        manifest["fp32_source"] = dict(oracle_sha256=FIRST_ORACLE, manifest_sha256=FIRST_MANIFEST)
     results, proposal = {}, {}
     for name, case in cases(tiny).items():
         obs, runs = {}, {}
@@ -660,7 +714,7 @@ def guard_worker():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("verify", "self-test", *RUNS, "summarize"))
+    parser.add_argument("action", choices=("verify", "self-test", "reuse-fp32", *RUNS, "summarize"))
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/q1")
     parser.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -678,11 +732,14 @@ def main():
             if not torch.backends.mps.is_available():
                 raise RuntimeError("Reference MPS device required")
             torch.mps.set_per_process_memory_fraction(32 * GIB / torch.mps.recommended_max_memory())
+            if args.action != "fp32":
+                check_language_attention("mps")
             trajectory(root, args.action, name, False)
         else:
             decode(root, args.action, name, False)
         return
     if args.action == "self-test":
+        check_language_attention("cpu")
         root = Path(tempfile.mkdtemp(prefix="q1-test-", dir=ROOT / "build")) / MODEL
         torch.random.default_generator.manual_seed(29)
         miniature(root / "miniature")
@@ -693,6 +750,12 @@ def main():
         for case in read_json(root / "measurements.json")["cases"].values():
             if any(any(stage["repeat"].values()) for stage in case["metrics"].values()):
                 raise ValueError("Miniature repeat changed")
+    elif args.action == "reuse-fp32":
+        prior = ROOT / "artifacts/q1-attempt1" / MODEL
+        verify_witness(prior, prior / "manifest.json")
+        shutil.copytree(prior / "fp32", root / "fp32")
+        shutil.copyfile(prior / "manifest.json", root / "fp32-source-manifest.json")
+        verify_witness(root, root / "fp32-source-manifest.json")
     elif args.action == "summarize":
         summarize(root)
     else:

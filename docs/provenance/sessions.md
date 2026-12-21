@@ -2036,3 +2036,18 @@ dd82f594d91075de5678950a2d4e37725d71ce4c66ebe614049bd2c3cc67be70  tools/oracle/q
 696d852851755339d753a04443e38a6185547bde399163a143310d4720c3c7c0  tools/oracle/requirements-q1.txt
 a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenance/license-inventory.md
 ```
+
+### Q1 follow-up · BF16 language attention · 2026-12-21
+
+- **Role.** Codex researcher/specifier only, branch `r/q1-qwen-reference`, starting commit `6c9d62cff0148749874f0bce565f9f53f28569c4`. User-authorized locked model runs, offline with the existing Q1 environment. No product edits, commits, publication, approval or tolerance freeze.
+- **Inputs.** User follow-up and Claude's visual and proposal findings, project isolation instructions, Q1 contract, inputs, inventory, validation and provenance at the starting commit, the Q1 oracle and its project reference and summary utilities. Original Q1g driver and run records, attempt 1 receipts, image and tensor evidence, measurements, proposal and manifest. Same pinned `Qwen/Qwen-Image-2.1@d26bb61231c349cf6b7896fa83353113880e1ba3` cache and Q1 wheel lock as above, including PyTorch 2.10.0 build 2, Transformers 5.27.1 and Diffusers 0.43.0. Used installed interfaces, staged weights, independent CPU arithmetic and controlled MPS probes. No new third-party source inspection, downloads, credentials or client inputs.
+- **Finding and disposition.** [Diagnosis, commands, memory stops, recovery and results](../validation/Q1-qwen-image-reference.md#causal-attention-finding). The first material discrepancy was implicit causal BF16 MPS attention in language block zero. The corrected oracle uses explicit per-query visibility. Repeated BF16 with its repeat and summary, reusing only the unchanged hash-verified FP32 pass. Both native decodes succeeded on separate retries from verified trajectories. All five corrected repeat pairs matched exactly. Discard the first BF16 reference and its proposal for acceptance. Review the corrected evidence and the specification's causal check and measured Euler rounding boundary independently. Engine parity remains untested here.
+- **Exposure.** No accidental exposure observed. Private probe scripts and console logs remain in the research workspace. Captures and proposed limits remain ignored evidence. This entry adds no third-party implementation text, trained tensor dumps or source references to the handoff.
+- **Evidence SHA-256.** Attempt 1 manifest `a84c23e1311e1be4be8f843370d0be7506b2010b4751c65619eebf6d5d2980c2` and attempt 2 manifest `f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614`. The latter binds all 82 entries, including the original witness, its source manifest and the new summary.
+- **Handoff SHA-256.** Changed files apart from this register.
+
+```text
+43cf91889d99718bbc158c861506752dca504c35ef199b8f73c753e89d3cc759  docs/specs/qwen-image-2.1.md
+fcf77ffdba476be17e27787d09fc0476d73de8a4bb6379efcc976a2694b11b55  docs/validation/Q1-qwen-image-reference.md
+3b4ed5a381030726481affb507d86cb62a0b9c54f0e92306b57ed9671d558092  tools/oracle/qwen_image_21.py
+```
