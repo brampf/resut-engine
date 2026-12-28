@@ -2118,3 +2118,30 @@ f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  manifest.json
 7baff73409d10b75aa8f024e18fca4d8e7017e3ddb9b2444e7e99bc6e1ef82ea  fixtures.json
 1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c  proposal.json
 ```
+
+### Q3 follow-up 2 · step-zero controls · 2026-12-28
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over `05ce1db`.
+  Uncommitted diagnostic for Claude to run and review. Native remains blocked.
+- **Inputs** User report, project instructions, PLAN, Q3 validation, corrected
+  Q1 spec, tensor roles and validation, Engine code, native test helpers and
+  the daemon guard test. Rechecked the spec and attempt 2 manifest hashes
+  recorded above. The roles TSV SHA-256 was
+  `0c8368000208143cad51ebea8db322018d8cbee6fd5257894995d59c170a6acb`.
+  Read the authorized Q1 captures through the verified manifest and Claude's
+  five local GPU logs. No research corpus, oracle code, third-party model
+  source, credentials, trained weights, GPU access or accidental exposure.
+- **Work** Added and tested the [diagnostic](../validation/Q3-qwen-image-inference.md#step-zero-diagnostic)
+  with synthetic arrays and a read-only CPU evidence preflight. The four
+  model measurements and visual reports are Claude's. No proposal, fixture
+  or evidence changes. GPU diagnostic measurements remain pending.
+
+GPU handoff log SHA-256 values follow.
+
+```text
+e49c30289145ce5b8c948b586c7ae729641438e7c3478c9ce593c4056a219c5f  causal.log
+dc0bb4ddde7e8c25847cd0f3b2986fb86572992091429d7955102b92ecd301ac  pear.log
+b011b7dd943159316b5ed3e24eaeba1acf6724ee07c36dbef2326e16628668f7  boat.log
+df92b6ab621f92e594335ceabf40ac49300f14e99828ba21db587b2774ac2f8b  pitcher.log
+48899095f10ac16a3471c37173458a339f301bc42008f5e6e9d62acfc85066e0  repairs.log
+```

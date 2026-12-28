@@ -1,12 +1,12 @@
 # Q3 · Qwen-Image-2.1 inference
 
-**Review pending GPU, 2026-12-28.** Branch `m/q2-qwen-image`. The initial
-Q3 commits were `442336f` and `bb61e9c`. This follow-up is uncommitted
-over the corrected Q1 merge `2ad2bb9`. The changed Rust files have
-candidate SHA-256 `0b56c173ebf23d4475ad273b4ed25c53b6672d0013c6418b1607e35114c77a1b`.
+**Native 2048 blocked, 2026-12-28.** Branch `m/q2-qwen-image`. Initial
+Q3 commits `442336f` and `bb61e9c`, corrected Q1 merge `2ad2bb9`, Euler and
+per-case review fixes `05ce1db`. The uncommitted diagnostic over `05ce1db`
+has Rust file SHA-256 `a33ef67128370d22df7c1c5fff23c631019ac77e8cde0d82f114d4ab6e741063`.
 
 ```sh
-git diff --name-only 2ad2bb9 -- crates | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
+git ls-files -m -o --exclude-standard -- crates | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
 ```
 
 [ADR 0033](../adr/0033-qwen-image-inference.md) covers the adapter,
@@ -15,6 +15,115 @@ measurements for MOD-004, RUN-007, NFR-002 and AT-02. Claude verified the
 [Q2 snapshot](Q2-qwen-image-store.md) before Q3. The implementation session
 used no trained weights or GPU. No tolerance file or schema changed in
 this follow-up.
+
+## Four measured GPU cases
+
+Claude ran the weight-free BF16 Metal causality check successfully and
+the four cases below on `05ce1db`. Sources are `build/q3/causal.log` and
+`build/q3/<case>.log`. The peak is the larger MLX peak in bytes across
+both free runs. Time includes the isolated replay and both free runs.
+
+| Case | Seconds | Peak bytes | Trajectory exceedances | Repeat including PNG |
+| --- | ---: | ---: | ---: | --- |
+| pear | 51.64 | 15,157,759,118 | 0/65 | identical |
+| boat | 46.29 | 15,159,450,234 | 0/65 | identical |
+| pitcher | 373.32 | 15,441,594,200 | 1/65 | identical |
+| repairs | 373.81 | 15,524,025,479 | 0/65 | identical |
+
+Claude reported prompt adherence for pear, boat and repairs. All 260
+teacher observations remain without limits. Of 260 trajectory distances,
+only pitcher's `denoiser_00` cosine distance exceeded its proposal,
+**7.50093745e-5 against 6.57988219e-5**. The unmultiplied reference
+distance is 5.26390576e-5, a ratio of 1.425. RMSE was 0.02059795 against
+0.02140692, or 1.203 times the reference distance. With recorded BF16
+text the teacher cosine distance to BF16 was 1.31998214e-5. The proposal
+stands. Repeatability alone cannot explain this discrepancy.
+
+## Step-zero diagnostic
+
+The [denoiser and precision contract](../specs/qwen-image-2.1.md#denoiser)
+at lines 81–105 agrees with the explicit rounding points reviewed in
+caption normalization, time features, Q/K normalization, rotary pairs,
+activations and residuals. Internal kernel accumulation is unverified.
+No avoidable precision loss was identified. The private helpers now take
+their rounding dtype from the inputs. The served entry points still
+require BF16 and use 512 image queries per chunk.
+
+The opt-in test verifies the corrected manifest and both tensor files.
+It encodes the recorded token IDs once, releases the language weights,
+and runs six predictions of step 0 only. No Euler update or decoder runs.
+It reuses the same denoiser weights across the BF16 passes, drops each
+prefix, then widens one weight at a time for the FP32 control. The plan
+checked before model loading charges both complete denoiser copies
+(42,690,748,416 bytes), the existing fixed reserve and cache, and twice
+the normal per-pixel and per-token allowances. The four plans range
+from 45,247,700,992 to 50,501,066,752 bytes, at least 1,038,540,800 bytes
+below 48 GiB. Native is excluded. Allow roughly a minute per case with
+a warm build and cache. Diagnostic timings and peaks are unmeasured.
+
+From the root, run the build once, then each case separately. Keep the
+original GPU logs intact. Check the first small case before continuing.
+
+```sh
+export CARGO_TARGET_DIR=build/target CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+. ./tools/native/env.sh
+mkdir -p build/q3
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
+cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib --no-run
+run_qwen_step_zero() {
+  RESUT_GPU_TESTS=1 RESUT_QWEN_CASE="$1" lockf -k "${RESUT_GPU_LOCK:?}" env time -l cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib denoiser::diagnostic::step_zero_gpu -- --exact --ignored --nocapture >"build/q3/step-zero-$1.log" 2>&1
+}
+run_qwen_step_zero pear
+run_qwen_step_zero boat
+run_qwen_step_zero pitcher
+run_qwen_step_zero repairs
+```
+
+Read all five metrics against both captures. `reference` gives the raw
+BF16-to-FP32 distance. The four BF16 alternatives also report distance to
+`served`. The diagnostic applies no thresholds.
+
+1. Reproduce the original trajectory with `served` against FP32 and the
+   teacher result with `primary_text` against BF16. Investigate any
+   failure to reproduce before attributing the difference.
+2. Read `variant=fp32 target=fp32` first for arithmetic parity. It uses
+   witness text, sample and time and verified identical positions and
+   visibility. A residual comparable to BF16 errors warrants arithmetic
+   investigation and targeted intermediate checks. A much smaller one
+   supports parity at FP32 precision.
+3. Compare `served`, `primary_text` and `rounded_witness_text` to separate
+   the effect of text conditioning from the remaining BF16 path. Compare
+   `chunk128` and `joint` with `served` at fixed Engine text to measure
+   scatter from equivalent attention layouts. Similar variation with a
+   small FP32 residual supports BF16 rounding scatter. Identical layouts
+   or a persistent unexplained BF16 discrepancy leave attribution open.
+   Never select a serving path by its proximity to a capture.
+
+**Diagnostic results pending Claude.** Record each case's FP32 residual,
+conditioning and layout effects, peak and runtime here. Keep native
+blocked until the pitcher finding has a reviewed explanation.
+
+### Diagnostic CPU checks
+
+Formatting, diff checks and locked workspace Clippy with warnings denied
+passed for default, all targets and all targets without default features.
+The focused Qwen and MLX suites passed 22 top-level tests. The widened
+miniature kept FP32 in the features, prefix and output, produced identical
+results across two query partitions and rejected FP32 at the serving
+boundary. The release evidence checks verified all four step-zero input
+pairs, 75 recorded updates and 65 reference repeat pairs.
+
+```sh
+RESUT_CPU_ONLY=1 cargo test --locked --release -p resut-qwen-image --lib denoiser::diagnostic::step_zero_inputs -- --exact --ignored --nocapture
+```
+
+In the first four-thread run of each workspace configuration the daemon's
+`offline_mutations_share_the_stopped_endpoint_guard` failed when reacquiring
+the shared lock after releasing the exclusive one. Three isolated retries
+and a parallel default workspace rerun passed. With `RUST_TEST_THREADS=1`,
+both workspace suites passed, 142 default and 140 without default features,
+35 ignored each. The cause of the intermittent failure is unconfirmed.
+Daemon code and tests were unchanged.
 
 ## Corrected reference and CPU findings
 
@@ -230,7 +339,8 @@ run_qwen_case pitcher
 run_qwen_case repairs
 ```
 
-Only after all four smaller cases have passed review, run native last.
+Native is blocked by the open pitcher finding. Only after resolution
+and review of all four smaller cases, run native last.
 
 ```sh
 run_qwen_case native

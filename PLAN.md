@@ -9,18 +9,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.4.0 — Q3 review pending GPU, 2026-12-28.** The
-[Q3 follow-up](docs/validation/Q3-qwen-image-inference.md) on
-`m/q2-qwen-image` is uncommitted over `2ad2bb9`. It corrects Euler
-rounding, checks language causality and runs one GPU case per process.
-All 75 captured scheduler updates matched bit for bit on CPU.
-[ADR 0033](docs/adr/0033-qwen-image-inference.md) records the precision,
-memory and discovery decisions. Quality has priority over speed.
+**Engine 0.4.0 — Q3 review, native blocked, 2026-12-28.**
+Claude verified GPU causality and four deterministic cases on `05ce1db`
+on `m/q2-qwen-image`. Pitcher exceeded one trajectory proposal at
+`denoiser_00` cosine distance. All other comparisons with proposals passed.
 
-**Next action** Claude runs the [locked GPU causality check and smoke cases](docs/validation/Q3-qwen-image-inference.md#reviewer-commands).
-Review the first Engine image and both reference precisions before
-continuing. Run pitcher and repairs before native, with a separate lock
-per case. Return the logs and visual findings. No Qwen tolerance is frozen.
+**Next action** Claude runs the [step-zero diagnostic](docs/validation/Q3-qwen-image-inference.md#step-zero-diagnostic)
+on the uncommitted follow-up, one GPU lock per case. Resolve the pitcher
+finding before native 2048. No proposal changed or became a frozen limit.
 Q4 covers size qualification, switching and release work.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.

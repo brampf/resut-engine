@@ -7,6 +7,9 @@ mod inputs;
 mod noise;
 pub mod service;
 #[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+pub mod support;
+#[cfg(test)]
 mod tests;
 
 pub use decoder::Decoder;

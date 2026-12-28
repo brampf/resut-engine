@@ -59,27 +59,27 @@ struct Modulation {
     embedding: Array,
 }
 
-fn time_features(time: bf16) -> Result<Array> {
-    let z = 1000. * time.to_f32();
+fn time_features(time: f32, dtype: Dtype) -> Result<Array> {
+    let z = 1000. * time;
     let angles: [f32; 128] = std::array::from_fn(|j| z * (-10000_f32.ln() * j as f32 / 128.).exp());
     let a = Array::from_slice(&angles, &[1, 128]);
-    Ok(concatenate(&[a.cos()?, a.sin()?], -1)?.as_dtype(Dtype::Bfloat16)?)
+    Ok(concatenate(&[a.cos()?, a.sin()?], -1)?.as_dtype(dtype)?)
 }
 
 fn gain(scale: &Array) -> Result<Array> {
-    Ok(scale.add(Array::from_f32(1.).as_dtype(Dtype::Bfloat16)?)?)
+    Ok(scale.add(Array::from_f32(1.).as_dtype(scale.dtype())?)?)
 }
 
 impl Modulation {
-    fn new(w: &Weights, time: bf16) -> Result<Self> {
+    fn new(w: &Weights, time: f32, dtype: Dtype) -> Result<Self> {
         let x = w.linear(
-            &time_features(time)?,
+            &time_features(time, dtype)?,
             "time_text_embed.timestep_embedder.linear_1",
         )?;
         let embedding = silu(&w.linear(&silu(&x)?, "time_text_embed.timestep_embedder.linear_2")?)?;
         let parts = w.linear(&embedding, "modulation.1")?.split_equal(4, -1)?;
         let gate = |x: &Array| -> Result<Array> {
-            Ok(mlx_rs::ops::tanh(x.as_dtype(Dtype::Float32)?)?.as_dtype(Dtype::Bfloat16)?)
+            Ok(mlx_rs::ops::tanh(x.as_dtype(Dtype::Float32)?)?.as_dtype(dtype)?)
         };
         Ok(Self {
             scale_a: gain(&parts[0])?,
@@ -92,13 +92,14 @@ impl Modulation {
 }
 
 fn caption(w: &Weights, x: &Array) -> Result<Array> {
+    let dtype = x.dtype();
     let gain = w
         .get("txt_in.text_norm.weight")?
         .as_dtype(Dtype::Float32)?
         .add(Array::from_f32(1.))?;
     let x = fast::rms_norm(x.as_dtype(Dtype::Float32)?, None, 1e-6)?
         .multiply(gain)?
-        .as_dtype(Dtype::Bfloat16)?;
+        .as_dtype(dtype)?;
     let x = w.linear(&x, "txt_in.in_layer")?.as_dtype(Dtype::Float32)?;
     let cubic = x
         .square()?
@@ -111,7 +112,7 @@ fn caption(w: &Weights, x: &Array) -> Result<Array> {
     let gelu = x
         .multiply(Array::from_f32(0.5))?
         .multiply(t.add(Array::from_f32(1.))?)?;
-    w.linear(&gelu.as_dtype(Dtype::Bfloat16)?, "txt_in.out_layer")
+    w.linear(&gelu.as_dtype(dtype)?, "txt_in.out_layer")
 }
 
 fn scaled(x: &Array, scale: &Array) -> Result<Array> {
@@ -179,7 +180,7 @@ impl Denoiser {
         let rotary = Rotary::new(text_pos)?;
         let mask = causal(n);
         let mut x = caption(&w, text)?;
-        let m = Modulation::new(&w, bf16::ZERO)?;
+        let m = Modulation::new(&w, 0., text.dtype())?;
         let mut prefix = Vec::with_capacity(layers);
         for layer in 0..layers {
             let name = format!("transformer_blocks.{layer}");
@@ -200,7 +201,7 @@ impl Denoiser {
         &self,
         sample: &Array,
         time: bf16,
-        mut checkpoint: impl FnMut() -> Result<()>,
+        checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Array> {
         check(
             sample,
@@ -208,8 +209,18 @@ impl Denoiser {
             Dtype::Bfloat16,
             "image sample",
         )?;
+        self.predict_chunked(sample, time.to_f32(), 512, checkpoint)
+    }
+
+    fn predict_chunked(
+        &self,
+        sample: &Array,
+        time: f32,
+        query_rows: i32,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<Array> {
         let w = &self.w;
-        let m = Modulation::new(w, time)?;
+        let m = Modulation::new(w, time, sample.dtype())?;
         let mut x = w.linear(sample, "img_in")?;
         for (layer, prefix) in self.prefix.iter().enumerate() {
             let name = format!("transformer_blocks.{layer}");
@@ -218,7 +229,7 @@ impl Denoiser {
                 k: concatenate(&[&prefix.k, &image.k], 2)?,
                 v: concatenate(&[&prefix.v, &image.v], 2)?,
             };
-            let a = attention_chunks(&q, &joint.k, &joint.v, None, 512)?;
+            let a = attention_chunks(&q, &joint.k, &joint.v, None, query_rows)?;
             x = finish_block(w, &name, &x, &m, &a)?;
             checkpoint()?;
         }
@@ -228,6 +239,9 @@ impl Denoiser {
         Ok(velocity)
     }
 }
+
+#[cfg(test)]
+mod diagnostic;
 
 #[cfg(test)]
 mod tests {
@@ -272,7 +286,7 @@ mod tests {
                 )
             });
             assert_eq!(caption(&w, &x)?.as_slice::<bf16>(), want);
-            let m = Modulation::new(&w, bf16::ZERO)?;
+            let m = Modulation::new(&w, 0., Dtype::Bfloat16)?;
             let act = |v: f32| b(v / (1. + (-v).exp()));
             let e = act(2. * act(1.));
             for (a, value) in [
@@ -301,33 +315,12 @@ mod tests {
                 [3, 0, 0],
             ];
             let d = Denoiser::prepare(miniature("transformer"), &text, &pos, 2, || Ok(()))?;
-            let rotary = Rotary::new(&pos)?;
-            let w = &d.w;
-            let mt = Modulation::new(w, bf16::ZERO)?;
-            let mask: Vec<_> = (0..7)
-                .flat_map(|i| (0..7).map(move |j| i >= 3 || j <= i))
-                .collect();
-            let mask = Array::from_slice(&mask, &[1, 1, 7, 7]);
             for (time, mut seed) in [(bf16::ONE, 44), (bf16::from_f32(0.23), 93)] {
                 let sample = random(&[1, 4, 64], &mut seed, 2.).as_dtype(Dtype::Bfloat16)?;
                 let got = d.predict(&sample, time, || Ok(()))?;
-                let mi = Modulation::new(w, time)?;
-                let mut t = caption(w, &text)?;
-                let mut x = w.linear(&sample, "img_in")?;
-                for layer in 0..2 {
-                    let name = format!("transformer_blocks.{layer}");
-                    let both =
-                        concatenate(&[scaled(&t, &mt.scale_a)?, scaled(&x, &mi.scale_a)?], 1)?;
-                    let (q, kv) = rotary.qkv(w, &both, &name)?;
-                    let full = resut_model_mlx::ops::attention(&q, &kv.k, &kv.v, Some(&mask))?;
-                    let chunked = attention_chunks(&q, &kv.k, &kv.v, Some(&mask), 2)?;
-                    assert_eq!(full.as_slice::<bf16>(), chunked.as_slice::<bf16>());
-                    let a = full.split_at_indices(&[3], 2)?;
-                    t = finish_block(w, &name, &t, &mt, &a[0])?;
-                    x = finish_block(w, &name, &x, &mi, &a[1])?;
-                }
-                let scale = gain(&w.linear(&mi.embedding, "norm_out.linear")?)?;
-                let want = w.linear(&scaled(&x, &scale)?, "proj_out")?;
+                let want = diagnostic::joint(&d.w, &text, &pos, &sample, time, 2, 7)?;
+                let chunks = diagnostic::joint(&d.w, &text, &pos, &sample, time, 2, 2)?;
+                assert_eq!(want.as_slice::<bf16>(), chunks.as_slice::<bf16>());
                 assert!(got.as_slice::<bf16>().iter().all(|n| n.is_finite()));
                 assert_eq!(got.as_slice::<bf16>(), want.as_slice::<bf16>());
             }
@@ -339,7 +332,7 @@ mod tests {
     fn time_and_three_axis_pairs_follow_scalar_phases() -> Result<()> {
         mlx_rs::with_device(mlx_rs::Device::cpu(), || {
             let time = bf16::from_f32(0.725);
-            let f = time_features(time)?;
+            let f = time_features(time.to_f32(), Dtype::Bfloat16)?;
             for j in 0..128 {
                 let a = 1000. * time.to_f32() * (-10000_f32.ln() * j as f32 / 128.).exp();
                 for (i, v) in [(j, a.cos()), (128 + j, a.sin())] {

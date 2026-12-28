@@ -1,19 +1,5 @@
 //! Q1 evidence replay. The proposal is diagnostic and has no acceptance authority.
-#[path = "../../../tests/support/allocator.rs"]
-mod allocator;
-#[path = "../../../tests/support/reference.rs"]
-pub mod reference;
-mod common {
-    use sha2::{Digest, Sha256};
-    pub fn digest(bytes: impl AsRef<[u8]>) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
-}
-
-use common::digest;
+pub mod support;
 use half::bf16;
 use mlx_rs::{Array, Device, Dtype, memory, with_device};
 use reference::{METRICS, Tensors, checked_load, distances, values};
@@ -25,18 +11,12 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
+use support::{allocator, common::digest, reference, repo};
 
 const CASES: [&str; 5] = ["pear", "boat", "pitcher", "repairs", "native"];
 const SELECTED: [usize; 5] = [0, 10, 20, 30, 39];
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
-}
 
 struct Evidence {
     dir: PathBuf,
@@ -47,19 +27,7 @@ struct Evidence {
 
 impl Evidence {
     fn open(cases: &[&str]) -> Self {
-        let dir = repo()
-            .join("artifacts/q1-reference")
-            .join(QWEN_IMAGE.pipeline);
-        let bytes = fs::read(dir.join("manifest.json"))
-            .expect("copy the complete Q1 summary and three passes first");
-        // Attempt 1 is internally reproducible but has invalid language attention.
-        let hash = digest(&bytes);
-        assert_eq!(
-            hash,
-            "f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614"
-        );
-        println!("Q1 attempt 2 manifest SHA-256 {hash}");
-        let files: Value = serde_json::from_slice(&bytes).unwrap();
+        let (dir, files) = support::manifest();
         let read = |name: &str| {
             let bytes = fs::read(dir.join(name)).unwrap();
             assert_eq!(files[name]["bytes"], bytes.len(), "{name}");
