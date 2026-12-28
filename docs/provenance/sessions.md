@@ -2172,3 +2172,33 @@ Reviewer handoff log SHA-256 values follow.
 35f2b8a11c138b407fb608bdea384b2479cf5b631bc0fc948ef88cce73062847  step-zero-pitcher.log
 1f90798a499fd4337f09328944d068ef46811ff4230d3b1fef24ea1ad6be0893  step-zero-repairs.log
 ```
+
+### Q4 download correction and interim measurements · 2026-12-28
+
+- **Role** Codex implementer and tester over `b25f8f7` on `m/q2-qwen-image`.
+  Uncommitted follow-up for Claude's review.
+- **Inputs** Claude's CLI 2.8.0 dry-run finding, GPU logs, five completed
+  size summaries and visual review. Consulted the project instructions,
+  PLAN, README, change and release notes, Q3 and Q4 validation, ADR 0032,
+  existing acquisition guidance, model store and CLI tests. No research
+  corpus, oracle scripts, third-party model implementation, weights,
+  credentials, GPU use or accidental exposure.
+- **Work** Corrected the pinned revision command and checked readiness
+  with a synthetic extra file. Entered the [native comparison](../validation/Q3-qwen-image-inference.md#native-2048-and-overall-result)
+  and [interim qualification results](../validation/Q4-qwen-image-qualification.md).
+  The full download observation and hardware measurements are Claude's.
+  No release build, limit change or version bump.
+
+Reviewer handoff SHA-256 values follow. Size labels identify the
+corresponding `metrics.json`.
+
+```text
+83e36e2f748ef54d8f2454d3d247c899ecff9d1e735ff8153817917ec4e34ce9  native.log
+820e05c8e81b87915da5c1f6d3d4143ad90227e8449e7c4a665625952971b559  legacy.log
+931e6a4728f2658ecca0296bc4337409e8dd601132585a4e57ce2606c332941f  switch.log
+4e5651fe56556f0870fee0030988bea05309026ac1f2f888d4f269a886b7e13e  256x256
+47c5f4dd521edb7f5e5981ba868a0eeda6a96d90250b1481c9cb680614b2efd0  1280x736
+9bf05c1a89708a661ff0bf0ee6bc614d2df66a983bbcce011c4852636e628ae3  1024x1024
+ae25ed9eaa9c0cd395cc1d388a338f8881f2e7b5041cac58dbc4e083e6504f44  1536x1024
+34b0c57e366563f1863a9a114e2627ba3691d08c001ab017c63404c865ccee62  1920x1088
+```

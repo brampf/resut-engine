@@ -178,10 +178,10 @@ impl Bundle {
         if self.pipeline == QWEN_IMAGE.pipeline {
             return format!(
                 concat!(
-                    "A complete pinned snapshot of {0} is required (27 files, 33,131,616,761 bytes). ",
+                    "The Engine requires 27 pinned files from {0} (33,131,616,761 bytes). ",
+                    "The full download also includes assets/qr.png, which the Engine ignores. ",
                     "{2} Review the terms before use. If authorized, use the Hugging Face client.\n",
-                    "hf download {0} --revision {1} --include '.gitattributes' 'LICENSE' 'README.md' ",
-                    "'*.json' '*.safetensors' '*.txt' '*.jinja'\n",
+                    "hf download {0} --revision {1}\n",
                     "The Engine reads the cache directly. For local files use ",
                     "resut model import {0} --revision {1} --directory PATH."
                 ),

@@ -368,23 +368,24 @@ generation or wait to stream events. See the [CLI and lifecycle contract](docs/a
 
 ### Qwen-Image-2.1 development preview
 
-The 0.4.0 development branch lists `Qwen/Qwen-Image-2.1`. Four
-[reference cases](docs/validation/Q3-qwen-image-inference.md#four-measured-gpu-cases)
-repeated identically. One proposed numerical limit was exceeded.
-Native validation, [size and switching measurements](docs/validation/Q4-qwen-image-qualification.md)
+The 0.4.0 development branch lists `Qwen/Qwen-Image-2.1`. Across five
+[reference cases](docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result),
+one of 325 trajectory comparisons exceeded its proposal. The largest
+[public CLI workloads](docs/validation/Q4-qwen-image-qualification.md)
 and release approval are pending.
 The [Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE)
 allows **research and evaluation use only**. Review the agreement before
-use. The Engine never downloads this model. Authorized users can obtain
-the 27 pinned files (33,131,616,761 bytes) with the Hugging Face client.
+use. The Engine never downloads this model. Authorized users can download
+the entire pinned revision with the Hugging Face client.
 
 ```sh
-hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3 \
-  --include '.gitattributes' 'LICENSE' 'README.md' '*.json' '*.safetensors' '*.txt' '*.jinja'
+hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3
 ```
 
-The Engine verifies the pinned snapshot in the shared cache and uses it
-directly. With the preview daemon running, use this example from the
+Of the 28 downloaded files, the Engine verifies and uses 27 in the
+shared cache (33,131,616,761 bytes, including `.gitattributes`). It ignores
+`assets/qr.png`. If an earlier download missed a file, run the command
+above again. With the preview daemon running, use this example from the
 checkout root after obtaining the model.
 
 ```sh

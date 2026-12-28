@@ -93,6 +93,22 @@ fn pins_roles_and_buffered_load_match_q1() {
 }
 
 #[test]
+fn qwen_download_command_is_the_whole_revision_without_patterns() {
+    let help = QWEN_IMAGE.import_help();
+    let command = format!(
+        "hf download {} --revision {}",
+        QWEN_IMAGE.model, QWEN_IMAGE.revision
+    );
+    assert_eq!(
+        help.lines()
+            .filter(|line| line.starts_with("hf download "))
+            .collect::<Vec<_>>(),
+        [command.as_str()]
+    );
+    assert!(!help.contains("--include") && !help.contains("--exclude"));
+}
+
+#[test]
 fn local_only_pin_explains_the_missing_snapshot() {
     assert!(crate::lookup(QWEN_IMAGE.model, QWEN_IMAGE.revision).is_some());
     assert!(Acquisition::parse(QWEN_IMAGE.model, vec![DType::Bf16]).is_ok());
@@ -123,8 +139,7 @@ fn local_only_pin_explains_the_missing_snapshot() {
             "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/",
             "/LICENSE",
             "33,131,616,761 bytes",
-            "hf download Qwen/Qwen-Image-2.1 --revision",
-            QWEN_IMAGE.revision,
+            "hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3\n",
             "model import",
         ] {
             assert!(failure.message.contains(detail), "{detail}");

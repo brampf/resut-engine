@@ -1,9 +1,9 @@
 # Q3 · Qwen-Image-2.1 inference
 
-**Native 2048 pending, 2026-12-28.** Branch `m/q2-qwen-image`. Initial
+**Five cases measured, 2026-12-28.** Branch `m/q2-qwen-image`. Initial
 Q3 commits `442336f` and `bb61e9c`, corrected Q1 merge `2ad2bb9`, Euler and
-per-case review fixes `05ce1db`, step-zero diagnostic `47cc74f`. Claude
-has released the native case for one free run. No native result is recorded yet.
+per-case review fixes `05ce1db`, step-zero diagnostic `47cc74f`. The
+owner's decision on the unfrozen proposals remains pending.
 
 [ADR 0033](../adr/0033-qwen-image-inference.md) covers the adapter,
 discovery and memory policy. [Q1](Q1-qwen-image-reference.md) defines the
@@ -11,6 +11,21 @@ measurements for MOD-004, RUN-007, NFR-002 and AT-02. Claude verified the
 [Q2 snapshot](Q2-qwen-image-store.md) before Q3. The implementation session
 used no trained weights or GPU. No tolerance file or schema changed in
 this follow-up.
+
+## Native 2048 and overall result
+
+Claude ran the 2048×2048 comparison once after reviewing the step-zero
+controls. The native case had **0 of 65 trajectory exceedances**. Its
+MLX peak was 17,958,458,200 bytes against a plan of 43,324,004,944 bytes.
+The command took 1,014.49 seconds wall time including comparison stages
+(1,011.12 seconds in the test harness, `build/q3/native.log`). Claude
+inspected the image at full resolution and found that it followed the
+prompt with no visible seams. There was one free run and no native repeat.
+The [public CLI size test](Q4-qwen-image-qualification.md) is separate.
+
+Across all five cases, **1 of 325 trajectory comparisons** exceeded its
+proposal, the pitcher step-zero cosine distance explained below. All 325
+teacher observations remain without limits. No proposal was changed or frozen.
 
 ## Four measured GPU cases
 
@@ -26,8 +41,8 @@ both free runs. Time includes the isolated replay and both free runs.
 | pitcher | 373.32 | 15,441,594,200 | 1/65 | identical |
 | repairs | 373.81 | 15,524,025,479 | 0/65 | identical |
 
-Claude reported prompt adherence for pear, boat and repairs. All 260
-teacher observations remain without limits. Of 260 trajectory distances,
+Claude reported prompt adherence for pear, boat and repairs. Of the 260
+trajectory distances in these four cases,
 only pitcher's `denoiser_00` cosine distance exceeded its proposal,
 **7.50093745e-5 against 6.57988219e-5**. The unmultiplied reference
 distance is 5.26390576e-5, a ratio of 1.425. RMSE was 0.02059795 against
@@ -116,7 +131,6 @@ both controls. Claude attributes the excess to BF16 rounding, chiefly
 through text conditioning. The original served result remains **one
 exceedance of an unfrozen proposal** for the owner's decision. No limits,
 serving precision or attention layouts changed in response.
-
 
 ### Diagnostic CPU checks
 

@@ -30,7 +30,14 @@ bundle, handles credentials or accepts terms. Missing inputs must identify
 the missing snapshot or member, the expected 33,131,616,761 bytes, the
 [Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE)
 and its **research and evaluation use only** restriction. Give the
-authorized user a pinned Hugging Face client command. Carry the publisher,
+authorized user the full-revision Hugging Face client command.
+
+```sh
+hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3
+```
+
+The client fetches 28 files. Verify the 27 catalog members including
+`.gitattributes` and ignore the unlisted `assets/qr.png`. Carry the publisher,
 restriction and agreement link in the existing license field. Publication
 rights remain a separate decision under GOV-006.
 

@@ -14,14 +14,18 @@ Claude verified GPU causality and four deterministic cases on `05ce1db`.
 The [FP32 controls](docs/validation/Q3-qwen-image-inference.md#diagnostic-results)
 on `47cc74f` support BF16 rounding through text conditioning as the main
 cause of pitcher's one trajectory exceedance. The original proposal
-remains unfrozen for the owner's decision. **Native 2048 is pending.**
-Claude released it for one free run.
+remains unfrozen for the owner's decision. The [native comparison](docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result)
+had zero exceedances in one free run. Overall, 1 of 325 trajectory
+comparisons exceeded its proposal.
 
-**Next action** Claude returns the native result and reviews the uncommitted
-[Q4 preparation](docs/validation/Q4-qwen-image-qualification.md) on
-`m/q2-qwen-image`. Run the Standard CLI checks under the GPU lock, including
-the fresh 0.3.0 regression, switching, cancellation and one size per process.
-Record measurements and visual findings before the version bump.
+Claude's [Q4 checks](docs/validation/Q4-qwen-image-qualification.md) on
+`b25f8f7` passed the 0.3.0 PNG regression, four-model switching, repeat
+generation, cancellation and recovery. Five CLI sizes through 1920×1088
+passed visual review. The download help correction is uncommitted.
+
+**Next action** Claude completes 1440×2560, then 2560×1440, 2048² and
+the maximum-prompt case, with one lock per run. Record the remaining
+measurements and visual findings before the version bump.
 [Release notes](docs/validation/0.4.0-release-notes.md) are a draft.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.

@@ -1,14 +1,15 @@
 # Q4 · Qwen sizes, switching and 0.4.0 qualification
 
-**Preparation only, 2026-12-28.** Candidate over `47cc74f`. All Q4 GPU
-measurements and visual judgments are pending. The separate [Q3 native
-comparison](Q3-qwen-image-inference.md) is pending one free run. Do not
-substitute reference-test timing for public CLI timing. No version bump
-or tolerance decision is included.
+**Qualification in progress, 2026-12-28.** Claude measured `b25f8f7` on
+the reference Mac. The regression and switching checks passed and five
+public sizes have measurements. Both QHD orientations, 2048² and the
+long prompt are pending. The [Q3 native comparison](Q3-qwen-image-inference.md#native-2048-and-overall-result)
+included comparison work outside a public CLI job. No version bump or
+tolerance decision is included.
 
 ## Reviewer setup
 
-Use the reference Mac after the running Q3 job has released the GPU.
+Use the reference Mac with one GPU lock per invocation.
 Use the normal authorized cache with all four complete pins and the
 default 48 GiB budget. For [E5](E5-cache.md#reviewer-run-gpu-comparison)
 set `RESUT_BASELINE_CLI` to the clean 0.3.0 Standard executable with its
@@ -45,11 +46,11 @@ lockf -k "${RESUT_GPU_LOCK:?}" sh tools/e5-compare
 lockf -k "${RESUT_GPU_LOCK:?}" ruby tools/q4-switch
 ```
 
-The existing [E5 driver](../../tools/e5-compare) needs no changes. Its
-three cold 256² pairs still exercise the public CLI, old conversions and
-new direct cache path. Rerun after the shared language attention
-refactor in `05ce1db`. Require byte equality of each exported PNG pair.
-Allow 3–15 minutes. **Result pending.**
+Claude reran the unchanged [E5 driver](../../tools/e5-compare) after the
+shared language attention refactor in `05ce1db`. The three cold 256²
+pairs compared 0.3.0 conversions with the new direct cache path.
+**Passed, exit 0.** All three exported PNG pairs were byte-identical
+for FLUX.2, Z-Image and FLUX 3 (`build/q4/legacy.log`).
 
 The [switch driver](../../tools/q4-switch) keeps one Standard daemon and
 one lock for the entire sequence. At seed 42, run FLUX.2 → Z-Image →
@@ -68,7 +69,9 @@ After the first 256² Qwen job, cancel a 1024² Qwen request after observing
 a completed denoising step in JSONL. Require the cancelling reply, final
 cancelled outcome without outputs and exit 6. Immediately regenerate the
 256² Qwen image in the same daemon and compare its PNG. Keep the event
-log and cancel reply. Allow 2–6 minutes. **Result pending.**
+log and cancel reply. **Passed.** Claude's `build/q4/switch.log` confirms
+the switches, memory release checks, identical repeats, cancellation
+and successful recovery in the same daemon.
 
 ## Size order and measurements
 
@@ -97,15 +100,32 @@ any unavailable terminal measurements.
 
 | Case | Forecast | Plan GiB | MLX peak GiB | Physical peak | Mean step s | Run s | Visual review |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 256×256 | 30–90 s | pending | pending | pending | pending | pending | pending |
-| 1280×736 | 2–4 min | pending | pending | pending | pending | pending | pending |
-| 1024×1024 | 2–4 min | pending | pending | pending | pending | pending | pending |
-| 1536×1024 | 4–7 min | pending | pending | pending | pending | pending | pending |
-| 1920×1088 | 6–10 min | pending | pending | pending | pending | pending | pending |
+| 256×256 | 30–90 s | 30.509 | 14.113 | 1.9G | 0.3016 | 16.172 | Acceptable, very fine cloth checks |
+| 1280×736 | 2–4 min | 32.637 | 14.172 | 4.2G | 3.7948 | 159.868 | Acceptable |
+| 1024×1024 | 2–4 min | 32.879 | 14.321 | 4.2G | 4.0653 | 171.984 | Acceptable, potter's head cropped |
+| 1536×1024 | 4–7 min | 34.141 | 14.574 | 5.6G | 6.2913 | 262.221 | Acceptable |
+| 1920×1088 | 6–10 min | 35.372 | 14.861 | 6.8G | 8.6425 | 358.629 | Acceptable |
 | 1440×2560 | 12–20 min | pending | pending | pending | pending | pending | pending |
 | 2560×1440 | 12–20 min | pending | pending | pending | pending | pending | pending |
 | 2048×2048 | 14–24 min | pending | pending | pending | pending | pending | pending |
 | 2048×2048 long | 20–35 min | 46.327 calculated | pending | pending | pending | pending | memory only |
+
+Claude found all five completed images acceptable. Subject counts were
+correct, hands and wheels looked coherent where applicable, straight
+structures stayed straight and no seams were visible. The 256² cloth
+pattern is very fine. Framing crops the potter's head at 1024².
+
+The following stage times in seconds come from the corresponding
+`metrics.json` files. The preceding table preserves the physical footprint
+units printed by `vmmap`. The MLX and admission columns use binary GiB.
+
+| Case | Retained tokens | Load | Text | VAE | Pixels | PNG |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256×256 | 33 | 0.098 | 3.364 | 0.582 | 0.003 | 0.004 |
+| 1280×736 | 86 | 0.100 | 3.306 | 4.535 | 0.009 | 0.056 |
+| 1024×1024 | 70 | 0.100 | 3.279 | 5.808 | 0.011 | 0.117 |
+| 1536×1024 | 86 | 0.100 | 3.278 | 7.012 | 0.010 | 0.100 |
+| 1920×1088 | 86 | 0.095 | 3.291 | 9.331 | 0.012 | 0.135 |
 
 The [driver](../../tools/q4-size) records the daemon plan and MLX high
 water in bytes, current and peak physical footprint as reported by
@@ -131,7 +151,29 @@ subjects, stretched structures, abrupt texture changes and seams across
 the frame and near borders. One seed per scene cannot establish a
 success rate.
 
+## Download correction
+
+Claude's Hugging Face CLI 2.8.0 dry run showed that the previous command
+treated all but the first include pattern as positional filenames. It
+omitted `.gitattributes` from the 27 required files. Use the plain command
+after reviewing the [license and access instructions](../../README.md#qwen-image-21-development-preview).
+
+```sh
+hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3
+```
+
+The full revision contains the required files plus `assets/qr.png`.
+The synthetic cache test confirms that the extra file leaves availability,
+source and byte counts unchanged on rehash. A missing required file still
+prevents readiness. FLUX 3 instructions contain no grouped include patterns.
+
 ## Headless checks
+
+The download correction passed formatting, six locked Clippy configurations
+with warnings denied, 79 focused tests and both workspace suites
+(144 default, 142 without default features, 35 ignored each).
+
+### Initial preparation at `b25f8f7`
 
 With six Cargo build jobs, an isolated empty Hub root and CPU-only native
 inputs, formatting and locked Clippy with warnings denied passed for

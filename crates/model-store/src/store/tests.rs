@@ -1427,6 +1427,30 @@ fn stray_incomplete_files_do_not_count_toward_snapshot_or_staging() {
 }
 
 #[test]
+fn qwen_snapshot_readiness_ignores_the_unlisted_qr_image() {
+    let f = Fixture::with_shard(
+        &crate::QWEN_IMAGE,
+        wire(HEADER),
+        DType::Bf16,
+        &[("drop", 1, false), ("keep", 2, true)],
+    );
+    let snapshot = f.snapshot();
+    fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
+    fs::rename(&f.source, &snapshot).unwrap();
+    let ready = f.discover(true).unwrap();
+    assert_eq!(ready.state, ModelState::Available);
+    assert_eq!(
+        ready.installed_precisions.as_ref().unwrap()[0].source,
+        Some(resut_contracts::ModelSource::HuggingFaceCache)
+    );
+    fs::create_dir(snapshot.join("assets")).unwrap();
+    fs::write(snapshot.join("assets/qr.png"), b"unlisted").unwrap();
+    assert_eq!(f.discover(true).unwrap(), ready);
+    fs::remove_file(snapshot.join(SHARD)).unwrap();
+    assert_ne!(f.discover(true).unwrap().state, ModelState::Available);
+}
+
+#[test]
 fn qwen_snapshot_and_explicit_import_keep_the_same_runtime_inputs() {
     use crate::{QWEN_IMAGE, hub::Snapshot};
 

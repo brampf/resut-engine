@@ -4,8 +4,8 @@
 
 - Add [Qwen-Image-2.1](README.md#qwen-image-21-development-preview) under
   the Qwen Research License Agreement for **research and evaluation use only**.
-  The Engine ships no weights and never downloads Qwen. Obtain the pinned
-  files with the Hugging Face client for direct verified cache use.
+  The Engine ships no weights and never downloads Qwen. Download the
+  full pinned revision with the Hugging Face client for direct cache use.
 - Use 40 fixed steps, BF16 language and denoising, FP32 decoding and RGB
   output. Omit guidance. As with FLUX 3, clients may omit the step count
   or send the exact fixed value.
@@ -14,8 +14,9 @@
   prompts without silently changing them. Earlier models keep 16-pixel alignment.
 - Add an optional license notice to model summaries and capabilities.
   Strict clients should [refresh five revision 1 schemas](schemas/README.md#model-readiness-and-ownership).
-- [Native validation and release measurements](docs/validation/0.4.0-release-notes.md)
-  are pending. One Qwen trajectory proposal remains exceeded and unfrozen.
+- [Native comparison, regression and switching](docs/validation/0.4.0-release-notes.md)
+  are complete. Larger CLI measurements are pending. One Qwen trajectory
+  proposal remains exceeded and unfrozen.
 
 ## 0.3.0 (unreleased)
 

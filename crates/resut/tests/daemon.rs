@@ -2086,10 +2086,9 @@ fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
             .contains("required file is missing")
     );
     for detail in [
-        "hf download Qwen/Qwen-Image-2.1 --revision",
+        "hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3\n",
         "33,131,616,761",
         row["license"].as_str().unwrap(),
-        b.revision,
     ] {
         assert!(missing["message"].as_str().unwrap().contains(detail));
         assert!(partial["message"].as_str().unwrap().contains(detail));
