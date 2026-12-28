@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -45,15 +46,20 @@ struct Evidence {
 }
 
 impl Evidence {
-    fn open() -> Self {
+    fn open(cases: &[&str]) -> Self {
         let dir = repo()
             .join("artifacts/q1-reference")
             .join(QWEN_IMAGE.pipeline);
         let bytes = fs::read(dir.join("manifest.json"))
             .expect("copy the complete Q1 summary and three passes first");
-        println!("Q1 manifest SHA-256 {}", digest(&bytes));
-        let manifest: Value = serde_json::from_slice(&bytes).unwrap();
-        let files = manifest.get("files").unwrap_or(&manifest);
+        // Attempt 1 is internally reproducible but has invalid language attention.
+        let hash = digest(&bytes);
+        assert_eq!(
+            hash,
+            "f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614"
+        );
+        println!("Q1 attempt 2 manifest SHA-256 {hash}");
+        let files: Value = serde_json::from_slice(&bytes).unwrap();
         let read = |name: &str| {
             let bytes = fs::read(dir.join(name)).unwrap();
             assert_eq!(files[name]["bytes"], bytes.len(), "{name}");
@@ -62,13 +68,20 @@ impl Evidence {
         };
         let fixtures = read("fixtures.json");
         let proposal = read("proposal.json");
+        assert_eq!(proposal["teacher_forced"], "pending");
+        assert_eq!(proposal["status"], "proposed");
+        assert_eq!(proposal["model"], QWEN_IMAGE.pipeline);
+        assert_eq!(
+            fixtures["environment"]["language_sdpa"],
+            "bfloat16_explicit_causal_mask"
+        );
         assert_eq!(fixtures["environment"]["model_id"], QWEN_IMAGE.model);
         assert_eq!(fixtures["environment"]["revision"], QWEN_IMAGE.revision);
         let inputs: Value = serde_json::from_str(include_str!(
             "../../../tests/fixtures/reference/qwen-image-2.1-inputs.json"
         ))
         .unwrap();
-        for name in CASES {
+        for &name in cases {
             let case = &fixtures["cases"][name];
             for key in ["width", "height", "seed", "prompt"] {
                 assert_eq!(
@@ -140,41 +153,30 @@ fn dtype(stage: &str) -> Dtype {
     }
 }
 
-// Locate a single case/stage metric table, independent of the summary's
-// enclosing metadata. Never use another stage's numbers or pool cases.
 fn limits(proposal: &Value, name: &str, stage: &str) -> [f64; 5] {
-    fn visit<'a>(node: &'a Value, path: &[&str], hits: &mut Vec<&'a Value>) {
-        if path.is_empty() && METRICS.iter().all(|m| node[*m].is_number()) {
-            hits.push(node);
-        } else if let Some(map) = node.as_object() {
-            for (key, value) in map {
-                let rest = if path.first() == Some(&key.as_str()) {
-                    &path[1..]
-                } else {
-                    path
-                };
-                visit(value, rest, hits);
-            }
-        }
-    }
-    let mut hits = Vec::new();
-    visit(proposal, &[name, stage], &mut hits);
-    assert_eq!(hits.len(), 1, "expected one proposal for {name}/{stage}");
     METRICS.map(|m| {
-        let v = hits[0][m].as_f64().unwrap();
+        let v = proposal["trajectory"][name][stage][m]
+            .as_f64()
+            .unwrap_or_else(|| panic!("missing trajectory proposal for {name}/{stage}/{m}"));
         assert!(v.is_finite() && v >= 0.);
         v
     })
 }
 
+enum Mode {
+    Teacher,
+    Trajectory,
+}
+
 struct Report<'a> {
     name: &'a str,
     proposal: &'a Value,
-    comparisons: usize,
+    teacher: usize,
+    trajectory: usize,
     above: usize,
 }
 impl Report<'_> {
-    fn compare(&mut self, mode: &str, stage: &str, x: &Array, target: &Array) {
+    fn compare(&mut self, mode: Mode, stage: &str, x: &Array, target: &Array) {
         assert_eq!(x.dtype(), dtype(stage), "{stage}");
         let axis = if stage == "vae_decode" {
             1
@@ -182,17 +184,28 @@ impl Report<'_> {
             x.shape().len() - 1
         };
         let distances = distances(x, target, axis, 1e-12, Some(1e-12));
-        let bars = limits(self.proposal, self.name, stage);
-        for ((metric, value), bar) in METRICS.into_iter().zip(distances).zip(bars) {
-            assert!(value.is_finite());
-            self.comparisons += 1;
-            self.above += usize::from(value > bar);
-            println!(
-                "{mode} {} {stage} {metric} observed={value:e} proposal={bar:e} {}",
-                self.name,
-                if value <= bar { "PASS" } else { "FAIL" }
-            );
+        assert!(distances.iter().all(|x| x.is_finite()));
+        let name = self.name;
+        match mode {
+            Mode::Teacher => {
+                for (metric, value) in METRICS.into_iter().zip(distances) {
+                    self.teacher += 1;
+                    println!("teacher {name} {stage} {metric} observed={value:e} limit=pending");
+                }
+            }
+            Mode::Trajectory => {
+                let bars = limits(self.proposal, name, stage);
+                for ((metric, value), bar) in METRICS.into_iter().zip(distances).zip(bars) {
+                    self.trajectory += 1;
+                    self.above += usize::from(value > bar);
+                    println!(
+                        "trajectory {name} {stage} {metric} observed={value:e} proposal={bar:e} {}",
+                        if value <= bar { "PASS" } else { "FAIL" }
+                    );
+                }
+            }
         }
+        io::stdout().flush().unwrap();
     }
 }
 
@@ -239,29 +252,20 @@ fn verify_inputs(
             recorded(data, d, "model_time").as_slice::<bf16>(),
             [sch.model_times[i]]
         );
-        let args: Vec<_> = d["inputs"]
-            .as_object()
-            .unwrap()
-            .values()
-            .filter_map(|v| v.as_str().and_then(|k| data.get(k)))
-            .collect();
-        for expected in [get("sample"), &data["text_encoder"]] {
-            assert!(
-                args.iter().any(|a| a.shape() == expected.shape()
-                    && a.as_slice::<bf16>() == expected.as_slice::<bf16>()),
-                "denoiser {i} input"
-            );
-        }
-        assert!(
-            args.iter()
-                .any(|a| a.dtype() == Dtype::Int64 && a.as_slice::<i64>() == coords.as_flattened()),
-            "joint positions"
+        let arg = |key| recorded(data, d, key);
+        assert_eq!(
+            arg("hidden_states").as_slice::<bf16>(),
+            get("sample").as_slice::<bf16>()
         );
-        let slots = input.slot_mask(g);
-        assert!(
-            args.iter()
-                .any(|a| a.dtype() == Dtype::Bool && a.as_slice::<bool>() == slots),
-            "image slots"
+        assert_eq!(
+            arg("encoder_hidden_states").as_slice::<bf16>(),
+            data["text_encoder"].as_slice::<bf16>()
+        );
+        assert_eq!(arg("positions").as_slice::<i64>(), coords.as_flattened());
+        assert_eq!(arg("img_mask").as_slice::<bool>(), input.slot_mask(g));
+        assert_eq!(
+            arg("img_shapes").as_slice::<i64>(),
+            [1, g.rows() as i64, g.columns() as i64]
         );
         if i == 0 {
             assert_eq!(get("sample").as_slice::<bf16>(), noise.as_slice::<bf16>());
@@ -278,7 +282,7 @@ fn isolated(
     report: &mut Report<'_>,
 ) {
     let text = p.encode(input, || Ok(())).unwrap();
-    report.compare("teacher", "text_encoder", &text, &data["text_encoder"]);
+    report.compare(Mode::Teacher, "text_encoder", &text, &data["text_encoder"]);
     let sch = Schedule::new(g);
     {
         let d = p
@@ -290,10 +294,10 @@ fn isolated(
             let update = format!("scheduler_{i:02}");
             let sample = recorded(data, &teacher[&update], "sample");
             let v = d.predict(sample, time, || Ok(())).unwrap();
-            report.compare("teacher", &key, &v, &data[&key]);
+            report.compare(Mode::Teacher, &key, &v, &data[&key]);
             let velocity = recorded(data, &teacher[&update], "velocity");
             let next = sch.update(i, sample, velocity).unwrap();
-            report.compare("teacher", &update, &next, &data[&update]);
+            report.compare(Mode::Teacher, &update, &next, &data[&update]);
         }
     }
     let decoder = p.decoder(|| Ok(())).unwrap();
@@ -303,7 +307,7 @@ fn isolated(
         values(latent)
     );
     let raw = decoder.decode(latent, || Ok(())).unwrap();
-    report.compare("teacher", "vae_decode", &raw, &data["vae_decode"]);
+    report.compare(Mode::Teacher, "vae_decode", &raw, &data["vae_decode"]);
 }
 
 fn fingerprint(x: &Array) -> String {
@@ -312,10 +316,47 @@ fn fingerprint(x: &Array) -> String {
     digest(bytes)
 }
 
+// The served scheduler is BF16. Check the FP32 witness separately with
+// ordinary scalar arithmetic, using each pass's own sample and velocity.
+fn verify_updates(name: &str, pass: &str, data: &Tensors, teacher: &Value, g: Geometry) {
+    let sch = Schedule::new(g);
+    for i in SELECTED {
+        let stage = format!("scheduler_{i:02}");
+        let entry = &teacher[&stage];
+        let get = |key| recorded(data, entry, key);
+        assert_eq!(entry["step_index"], i);
+        assert_eq!(get("sigmas").as_slice::<f32>(), sch.sigmas);
+        let (x, v) = (get("sample"), get("velocity"));
+        let target = &data[entry["expected"].as_str().unwrap()];
+        assert_eq!(x.shape(), target.shape());
+        assert_eq!(v.shape(), target.shape());
+        let mismatches = if pass == "fp32" {
+            let delta = sch.sigmas[i + 1] - sch.sigmas[i];
+            x.as_slice::<f32>()
+                .iter()
+                .zip(v.as_slice::<f32>())
+                .zip(target.as_slice::<f32>())
+                .filter(|&((&sample, &velocity), &expected)| {
+                    (sample + delta * velocity).to_bits() != expected.to_bits()
+                })
+                .count()
+        } else {
+            let next = sch.update(i, x, v).unwrap();
+            next.as_slice::<bf16>()
+                .iter()
+                .zip(target.as_slice::<bf16>())
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count()
+        };
+        println!("CPU {name} {pass} {stage} bit_mismatches={mismatches}");
+        assert_eq!(mismatches, 0, "{name} {pass} {stage}");
+    }
+}
+
 #[test]
 #[ignore = "read-only Q1 captures, CPU only, no weights"]
 fn q1_evidence() {
-    let e = Evidence::open();
+    let e = Evidence::open(&CASES);
     let inputs: Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/reference/qwen-image-2.1-inputs.json"
     ))
@@ -335,6 +376,7 @@ fn q1_evidence() {
             let primary = e.load(name, "bf16");
             let teacher = &e.fixtures["teacher_forced"];
             verify_inputs(&primary, teacher, &input, g, &noise);
+            verify_updates(name, "bf16", &primary, teacher, g);
             let latent = recorded(&primary, &teacher["vae_decode"], "latent");
             assert_eq!(
                 latent.shape(),
@@ -342,22 +384,41 @@ fn q1_evidence() {
             );
             assert_eq!(latent.dtype(), Dtype::Float32);
             let repeat = e.load(name, "repeat");
+            verify_updates(name, "repeat", &repeat, teacher, g);
             for stage in stages() {
                 let same = fingerprint(&primary[&stage]) == fingerprint(&repeat[&stage]);
                 println!("reference repeat {name} {stage} identical={same}");
+                assert!(same, "{name} {stage} reference repeat differs");
             }
             let witness = e.load(name, "fp32");
+            verify_updates(name, "fp32", &witness, teacher, g);
             assert_eq!(values(&witness["initial_noise"]), values(&noise));
         }
     });
 }
 
+fn run_count(name: &str, repeat_native: Option<&str>) -> Result<usize, &'static str> {
+    if !CASES.contains(&name) {
+        return Err("RESUT_QWEN_CASE must be one of pear, boat, pitcher, repairs, native");
+    }
+    match repeat_native {
+        None | Some("0") if name == "native" => Ok(1),
+        None | Some("0" | "1") => Ok(2),
+        _ => Err("RESUT_QWEN_REPEAT_NATIVE must be unset, 0 or 1"),
+    }
+}
+
 #[test]
-#[ignore = "RESUT_GPU_TESTS=1, complete cached Qwen pin and Q1 summary"]
+#[ignore = "RESUT_GPU_TESTS=1, one RESUT_QWEN_CASE, complete cached Qwen pin and Q1 summary"]
 fn q1_reference() {
+    let name = std::env::var("RESUT_QWEN_CASE").expect("set RESUT_QWEN_CASE to exactly one case");
+    let name = name.as_str();
+    let repeat = std::env::var("RESUT_QWEN_REPEAT_NATIVE").ok();
+    let runs = run_count(name, repeat.as_deref()).unwrap();
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     assert_eq!(std::env::var("MLX_ENABLE_TF32").as_deref(), Ok("0"));
-    let e = Evidence::open();
+    println!("case={name} free_runs={runs}");
+    let e = Evidence::open(&[name]);
     let out = repo().join("build/q3");
     fs::create_dir_all(&out).unwrap();
     let store = out.join("store");
@@ -368,105 +429,156 @@ fn q1_reference() {
     assert!(cache.is_some());
     let p = service::load(cache, &store, None, || Ok(())).unwrap();
     let teacher = &e.fixtures["teacher_forced"];
-    let mut above = 0;
     with_device(Device::gpu(), || {
         allocator::configure_default_budget();
-        for name in CASES {
-            let r = &e.fixtures["cases"][name]["inputs"];
-            let (w, h) = (r["width"].as_u64().unwrap(), r["height"].as_u64().unwrap());
-            let g = Geometry::new(w as i32, h as i32).unwrap();
-            let input = p.tokenize(r["prompt"].as_str().unwrap()).unwrap();
-            let noise = g.initial_sample(r["seed"].as_u64().unwrap());
-            let primary = e.load(name, "bf16");
-            let witness = e.load(name, "fp32");
-            verify_inputs(&primary, teacher, &input, g, &noise);
-            assert_eq!(values(&witness["initial_noise"]), values(&noise));
-            let plan = 30_379_334_224
-                + service::PROFILE.activation_bytes(w, h, DType::Bf16)
-                + service::text_allowance(input.retained())
-                + resut_model_mlx::service::CACHE_BYTES;
-            assert!(plan <= 48 << 30);
-            memory::reset_peak_memory().unwrap();
-            let mut report = Report {
-                name,
-                proposal: &e.proposal,
-                comparisons: 0,
-                above: 0,
-            };
-            isolated(&p, &input, g, &primary, teacher, &mut report);
-            let mut first = BTreeMap::new();
-            for run in 0..2 {
-                let mut seen = BTreeMap::new();
-                let mut record = |key: &str, x: &Array| {
-                    assert_eq!(x.dtype(), dtype(key));
-                    assert!(seen.insert(key.to_owned(), fingerprint(x)).is_none());
-                    if run == 0 && stages().iter().any(|s| s == key) {
-                        report.compare("trajectory", key, x, &witness[key]);
-                        // The thirteenth primary boundary is the whole request
-                        // from the same realized noise, not another VAE replay.
-                        if key == "final_image" {
-                            report.compare("teacher", key, x, &primary[key]);
-                        }
+        let r = &e.fixtures["cases"][name]["inputs"];
+        let (w, h) = (r["width"].as_u64().unwrap(), r["height"].as_u64().unwrap());
+        let g = Geometry::new(w as i32, h as i32).unwrap();
+        let input = p.tokenize(r["prompt"].as_str().unwrap()).unwrap();
+        let noise = g.initial_sample(r["seed"].as_u64().unwrap());
+        let primary = e.load(name, "bf16");
+        let witness = e.load(name, "fp32");
+        verify_inputs(&primary, teacher, &input, g, &noise);
+        assert_eq!(values(&witness["initial_noise"]), values(&noise));
+        let plan = 30_379_334_224
+            + service::PROFILE.activation_bytes(w, h, DType::Bf16)
+            + service::text_allowance(input.retained())
+            + resut_model_mlx::service::CACHE_BYTES;
+        assert!(plan <= 48 << 30);
+        memory::reset_peak_memory().unwrap();
+        let mut report = Report {
+            name,
+            proposal: &e.proposal,
+            teacher: 0,
+            trajectory: 0,
+            above: 0,
+        };
+        isolated(&p, &input, g, &primary, teacher, &mut report);
+        let selected = stages();
+        let mut first = BTreeMap::new();
+        for run in 0..runs {
+            let mut seen = BTreeMap::new();
+            let mut record = |key: &str, x: &Array| {
+                assert_eq!(x.dtype(), dtype(key));
+                assert!(seen.insert(key.to_owned(), fingerprint(x)).is_none());
+                if run == 1 {
+                    assert_eq!(first[key], seen[key], "nondeterministic {name} {key}");
+                    println!("repeat {name} {key} PASS");
+                } else if selected.iter().any(|s| s == key) {
+                    report.compare(Mode::Trajectory, key, x, &witness[key]);
+                    // The thirteenth primary boundary is the whole request
+                    // from the same realized noise, not another VAE replay.
+                    if key == "final_image" {
+                        report.compare(Mode::Teacher, key, x, &primary[key]);
                     }
-                };
-                let mut steps = 0;
-                let image = p
-                    .run(&input, g, &noise, |event| {
-                        match event {
-                            Boundary::Checkpoint => (),
-                            Boundary::TextEncoder(x) => record("text_encoder", x),
-                            Boundary::Denoiser(i, x) => {
-                                assert_eq!(i, steps);
-                                record(&format!("denoiser_{i:02}"), x)
-                            }
-                            Boundary::Scheduler(i, x) => {
-                                assert_eq!(i, steps);
-                                record(&format!("scheduler_{i:02}"), x);
-                                steps += 1;
-                            }
-                            Boundary::VaeDecode(x) => record("vae_decode", x),
-                        }
-                        Ok(())
-                    })
-                    .unwrap();
-                assert_eq!(steps, STEPS);
-                record("final_image", &image);
-                let pixels = values(&image);
-                assert!(pixels.iter().all(|x| (0.0..=1.0).contains(x)));
-                assert!(pixels.iter().any(|&v| v != pixels[0]));
-                let png = resut_model_mlx::encode_with_rounding(
-                    w as u32,
-                    h as u32,
-                    &pixels,
-                    f32::round_ties_even,
-                )
-                .unwrap();
-                seen.insert("png".into(), digest(&png));
-                assert_eq!(seen.len(), 2 * STEPS + 4);
-                if run == 0 {
-                    fs::write(out.join(format!("{name}.png")), png).unwrap();
-                    first = seen;
                 } else {
-                    assert_eq!(seen, first, "nondeterministic {name}");
-                    println!("repeat {name} PASS png={}", seen["png"]);
+                    println!("trajectory {name} {key} completed");
                 }
-                let peak = memory::peak_memory().unwrap() as u64;
-                println!("{name} run={run} peak={peak} plan={plan}");
-                assert!(peak <= plan);
+            };
+            let mut steps = 0;
+            let image = p
+                .run(&input, g, &noise, |event| {
+                    match event {
+                        Boundary::Checkpoint => (),
+                        Boundary::TextEncoder(x) => record("text_encoder", x),
+                        Boundary::Denoiser(i, x) => {
+                            assert_eq!(i, steps);
+                            record(&format!("denoiser_{i:02}"), x)
+                        }
+                        Boundary::Scheduler(i, x) => {
+                            assert_eq!(i, steps);
+                            record(&format!("scheduler_{i:02}"), x);
+                            steps += 1;
+                        }
+                        Boundary::VaeDecode(x) => record("vae_decode", x),
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(steps, STEPS);
+            record("final_image", &image);
+            let pixels = values(&image);
+            assert!(pixels.iter().all(|x| (0.0..=1.0).contains(x)));
+            assert!(pixels.iter().any(|&v| v != pixels[0]));
+            let png = resut_model_mlx::encode_with_rounding(
+                w as u32,
+                h as u32,
+                &pixels,
+                f32::round_ties_even,
+            )
+            .unwrap();
+            seen.insert("png".into(), digest(&png));
+            assert_eq!(seen.len(), 2 * STEPS + 4);
+            if run == 0 {
+                fs::write(out.join(format!("{name}.png")), png).unwrap();
+                println!("image {name} png={}", seen["png"]);
+                first = seen;
+            } else {
+                assert_eq!(seen, first, "nondeterministic {name}");
+                println!("repeat {name} PASS png={}", seen["png"]);
             }
-            assert_eq!(report.comparisons, 2 * 13 * METRICS.len());
-            above += report.above;
+            let peak = memory::peak_memory().unwrap() as u64;
+            println!("{name} run={run} peak={peak} plan={plan}");
+            assert!(peak <= plan);
         }
+        assert_eq!(report.teacher, 13 * METRICS.len());
+        assert_eq!(report.trajectory, 13 * METRICS.len());
+        println!(
+            "case={name} comparisons={} teacher_pending={} trajectory_proposed={} exceedances={} free_runs={runs}",
+            report.teacher + report.trajectory,
+            report.teacher,
+            report.trajectory,
+            report.above
+        );
     });
-    println!("650 provisional comparisons, {above} above proposal. No frozen limits.");
+}
+
+#[test]
+fn exactly_one_case_and_only_native_can_skip_repeat() {
+    for invalid in ["", "all", "pear,boat", "native ", "Pear"] {
+        assert!(run_count(invalid, None).is_err());
+    }
+    for name in ["pear", "boat", "pitcher", "repairs"] {
+        assert_eq!(run_count(name, None), Ok(2));
+        assert_eq!(run_count(name, Some("0")), Ok(2));
+    }
+    assert_eq!(run_count("native", None), Ok(1));
+    assert_eq!(run_count("native", Some("0")), Ok(1));
+    assert_eq!(run_count("native", Some("1")), Ok(2));
+    assert!(run_count("native", Some("yes")).is_err());
 }
 
 #[test]
 fn proposal_lookup_preserves_case_stage_and_zero_limits() {
     let row = json!({"max_absolute":0.0,"rmse":1.0,"cosine_distance":2.0,"max_channel_relative_l2":3.0,"p99_channel_relative_l2":4.0});
-    let table = json!({"cases":{"pear":{"stages":{"scheduler_39":row,"scheduler_30":row}},"boat":{"scheduler_39":row}}});
+    let table = json!({"teacher_forced":"pending","trajectory":{"pear":{"scheduler_39":row,"scheduler_30":{}},"boat":{"scheduler_39":{}}}});
     assert_eq!(limits(&table, "pear", "scheduler_39"), [0., 1., 2., 3., 4.]);
     assert_eq!(stages().len(), 13);
+}
+
+#[test]
+fn teacher_distances_do_not_count_as_trajectory_exceedances() {
+    with_device(Device::cpu(), || {
+        let bars: Value = METRICS
+            .into_iter()
+            .map(|m| (m.to_owned(), json!(0.)))
+            .collect();
+        let proposal =
+            json!({"teacher_forced":"pending","trajectory":{"pear":{"final_image":bars}}});
+        let mut report = Report {
+            name: "pear",
+            proposal: &proposal,
+            teacher: 0,
+            trajectory: 0,
+            above: 0,
+        };
+        let a = Array::from_slice(&[0f32, 1., 0.], &[1, 1, 1, 3]);
+        let b = Array::from_slice(&[1f32, 0., 0.], &[1, 1, 1, 3]);
+        report.compare(Mode::Teacher, "final_image", &a, &b);
+        assert_eq!((report.teacher, report.trajectory, report.above), (5, 0, 0));
+        report.compare(Mode::Trajectory, "final_image", &a, &b);
+        assert_eq!((report.teacher, report.trajectory, report.above), (5, 5, 5));
+    });
 }
 
 #[test]

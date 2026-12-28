@@ -221,20 +221,11 @@ impl Geometry {
 
 impl Schedule {
     pub fn update(&self, step: usize, sample: &Array, velocity: &Array) -> Result<Array> {
-        if step >= STEPS
-            || sample.dtype() != Dtype::Bfloat16
-            || velocity.dtype() != sample.dtype()
-            || sample.shape() != velocity.shape()
-        {
-            return Err("expected a valid Euler step and matching BF16 sample and velocity".into());
+        if step >= STEPS {
+            return Err("invalid Euler step".into());
         }
-        // A scalar on the left rounds to the operand dtype before multiplication.
-        let delta =
-            Array::from_f32(self.sigmas[step + 1] - self.sigmas[step]).as_dtype(Dtype::Bfloat16)?;
-        let term = delta.multiply(velocity)?;
-        Ok(sample
-            .as_dtype(Dtype::Float32)?
-            .add(term.as_dtype(Dtype::Float32)?)?
-            .as_dtype(Dtype::Bfloat16)?)
+        // Keep Δσ and the widened velocity in FP32 through multiplication.
+        // Round the product to BF16 before the widened sum and final BF16 cast.
+        ops::euler(sample, velocity, self.sigmas[step + 1] - self.sigmas[step])
     }
 }

@@ -1,24 +1,59 @@
 # Q3 · Qwen-Image-2.1 inference
 
-**Review pending GPU, 2026-12-21.** Branch `m/q2-qwen-image`, base
-`67abaeb`. Git denied creation of the worktree index lock. The uncommitted
-code, tests and exported schemas have candidate SHA-256
-`4f62b66dcdda5652301b15b17a99f8d809febb21a592879fc76ebe3abdd97d47`.
-Reproduce the candidate identifier against the base before merging.
+**Review pending GPU, 2026-12-28.** Branch `m/q2-qwen-image`. The initial
+Q3 commits were `442336f` and `bb61e9c`. This follow-up is uncommitted
+over the corrected Q1 merge `2ad2bb9`. The changed Rust files have
+candidate SHA-256 `0b56c173ebf23d4475ad273b4ed25c53b6672d0013c6418b1607e35114c77a1b`.
 
 ```sh
-{
-  git diff --name-only 67abaeb -- Cargo.lock crates schemas/v1 tests/support
-  git ls-files --others --exclude-standard -- crates schemas/v1 tests/support
-} | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
+git diff --name-only 2ad2bb9 -- crates | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
 ```
 
 [ADR 0033](../adr/0033-qwen-image-inference.md) covers the adapter,
 discovery and memory policy. [Q1](Q1-qwen-image-reference.md) defines the
 measurements for MOD-004, RUN-007, NFR-002 and AT-02. Claude verified the
 [Q2 snapshot](Q2-qwen-image-store.md) before Q3. The implementation session
-used no trained weights or GPU. No numerical or image-quality result is
-claimed. No tolerance file changed.
+used no trained weights or GPU. No tolerance file or schema changed in
+this follow-up.
+
+## Corrected reference and CPU findings
+
+The [Q1 solver check](Q1-qwen-image-reference.md#solver-precision-check)
+distinguishes the miniature CPU scheduler from the MPS target. The original
+Q3 update rounded Δσ prematurely. Use the shared Euler operation with
+FP32 Δσ and widened velocity, round the product to BF16, add to the
+widened sample in FP32, then round the sum to BF16. At step 39 with
+sample 0 and velocity 7, early scalar rounding gives −144/1024. The
+specified result is −143/1024. Only the Rust unit test's scalar expectation
+encoded the old rule. The input fixtures contain schedules, times, tokens,
+coordinates and noise and required no change.
+
+The read-only CPU preflight pinned the [attempt 2 manifest](Q1-qwen-image-reference.md#attempt-2-corrected-reference)
+and verified the fixture and proposal files plus 15 tensor files. It
+checked the recorded sample and velocity at steps 00, 10, 20, 30 and 39
+in all five cases against the saved outputs, including signed-zero bits.
+The Engine update matched **25/25 primary and 25/25 repeat** updates.
+Independent FP32 multiplication and addition matched **25/25 witness**
+updates. All 65 primary and repeat output boundaries were identical.
+This tests the solver with recorded inputs, independently of model inference.
+
+Q1 attempt 1 leaked future tokens in BF16 MPS language attention.
+The Engine already supplies an explicit per-query boolean mask. The
+37-row test shares the encoder's mask construction and chunked attention
+call, with 32 query heads, eight KV heads and width 128. It uses zero
+queries and keys and fills each value vector with its slot index.
+The first four outputs were 0, 0.5, 1 and 1.5. A separate BF16 basis
+vector per key confirmed uniform visible weights through the diagonal
+and zero weight on every future key, including for all 14 system rows.
+
+**CPU precision finding.** The raw BF16 CPU ramp differs from i/2 at
+zero-based rows 12, 14, 25 and 29. For example, rounding 1/13 to BF16
+before multiplying by the sum 78 gives 6.03125 at row 12. The CPU test
+checks the exact BF16 result from this arithmetic at every row and head.
+An FP32 control through the same attention path rounded at output gives
+exactly i/2 at every row. The Metal test requires i/2 directly from
+BF16 attention and also checks every key's visibility. A mismatch stops
+the smoke gate for review. No production attention precision changed.
 
 ## Admission calculation
 
@@ -79,7 +114,7 @@ budget if a case fails. Capture the last completed stage and the peak.
 | repairs | 1024 × 1024 | 163 | 32.948 |
 | native | 2048 × 2048 | 28 | 40.349 |
 
-## Headless checks
+## Initial Q3 headless checks · 2026-12-21
 
 Rust and Cargo 1.99.1, pinned native inputs, MLX Rust bindings 0.34.0,
 `RESUT_CPU_ONLY=1`, no GPU opt-in, empty Hub root. Used
@@ -125,94 +160,112 @@ Q2. No new third-party dependencies.
   inspection JSON replies matched the pre-Q3 bytes with `cmp` and their
   list rows matched in order after compact JSON serialization.
 
+## Follow-up checks · 2026-12-28
+
+The follow-up used the same headless settings, four build jobs and four
+test threads. Cargo commands sharing a target ran serially. Formatting,
+diff checks, hashing and a separate replay of the built CPU test binary
+ran alongside them.
+
+- `cargo fmt --all -- --check` and `git diff --check` passed.
+- `cargo clippy --locked --workspace -- -D warnings` passed, also with
+  `--all-targets` and with `--all-targets --no-default-features`.
+- `cargo test --locked -p resut-qwen-image -p resut-model-mlx --no-fail-fast`
+  passed 21 top-level tests, including case selection and the distinction
+  between pending teacher measurements and trajectory exceedances.
+- `cargo test --locked --workspace --no-fail-fast` passed 141 top-level
+  tests with default features and 139 with `--no-default-features`.
+  Both ignored 33. Each suite also passed the nested precision subprocess.
+- Release CPU checks passed for both Euler tests, the language ramp and
+  the read-only evidence preflight below. No model or GPU run was made.
+
 ## Reviewer commands
 
-Use the prepared native inputs on the 64 GiB reference Mac. Keep the
-authorized model in the normal Hub cache. Put the complete Q1 output
-under `artifacts/q1-reference/qwen-image-2.1/` including all three passes,
-fixtures, manifest and proposal. This evidence was absent during
-implementation. The reader follows the Q1 description and G3a/N1 naming
-conventions. First check the actual summary layout and capture keys on CPU.
-The preflight prints the manifest digest, verifies the fixture, proposal and
-15 tensor file sizes and digests, checks primary inputs and reports
-reference repeat differences. Compare the manifest digest independently
-with the research handoff. Return any mismatch before spending GPU time.
+Use the prepared native inputs, complete authorized Hub cache and corrected
+Q1 output under `artifacts/q1-reference/qwen-image-2.1/`. The CPU preflight
+needs only the evidence. Run from the repository root.
 
 ```sh
 export CARGO_TARGET_DIR=build/target CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 . ./tools/native/env.sh
 mkdir -p build/q3
-RESUT_CPU_ONLY=1 cargo test --locked -p resut-qwen-image --test model q1_evidence -- --exact --ignored --nocapture
+RESUT_CPU_ONLY=1 cargo test --locked --release -p resut-qwen-image --test model q1_evidence -- --exact --ignored --nocapture
 ```
 
-Use a separate target triple inside the target directory to avoid reusing
-the CPU-only native build. Run the following in the same shell after a
-successful preflight. Keep the logs under ignored `build/q3/`.
+Use a separate target triple for the Metal build. Run the weight-free
+causality test first and stop if it fails.
 
 ```sh
-unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES RESUT_QWEN_REPEAT_NATIVE
 export RESUT_GPU_TESTS=1
+cargo test --locked --release --target aarch64-apple-darwin -p resut-model-mlx --lib --no-run
 cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --test model --no-run
-lockf -k "${RESUT_GPU_LOCK:?}" env time -l cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --test model q1_reference -- --exact --ignored --nocapture >build/q3/reference.log 2>&1
+lockf -k "${RESUT_GPU_LOCK:?}" cargo test --locked --release --target aarch64-apple-darwin -p resut-model-mlx --lib qwen3::tests::causal_ramp_gpu -- --exact --ignored --nocapture
 ```
 
-The test holds a cache lease and uses the real pipeline. For each of the
-five cases it verifies tokens, masks, positions, noise, times, schedules,
-primary inputs and the FP32 decode latent. It forces the primary text
-boundary, five predictions and five updates at 00/10/20/30/39, and
-decode. The thirteenth primary comparison is the whole request from the
-same noise. The first free run also compares all 13 outputs to the
-independent FP32 trajectory. All 650 metric lines print the observation,
-corresponding proposal and PASS or FAIL. Isolated comparisons use the
-same proposal for context only. Above-proposal results are counted and
-reported without treating the proposal as a frozen gate. Check the log
-even on exit zero. Structural errors, nonfinite values, plan overruns
-and repeat mismatches fail the test.
-
-The second free run compares all 40 velocities, all 40 updated samples,
-the caption, raw RGBA, final pixels and PNG bytes by SHA-256. Inspect
-`build/q3/{pear,boat,pitcher,repairs,native}.png` at full size for the
-[Q1 scene criteria](Q1-qwen-image-reference.md#evidence-and-proposed-tolerance-method),
-especially text, clipping, seams and the native image. Return
-`reference.log`, the evidence manifest hash and visual findings to the
-implementation session. Investigate deviations before a tolerance decision.
-
-For the legacy regression, set `RESUT_BASELINE_CLI` to the clean 0.3.0
-Standard CLI with matching sibling daemon and Metal library, and
-`RESUT_BASELINE_STORE` to the three existing private BF16 conversions.
-Use the same shell and [E5 comparison](E5-cache.md) with the three
-authorized cache pins. Each of six cold jobs must succeed and each PNG
-pair must match byte for byte.
+Each call starts a separate process with one required, validated case
+and takes the lock for that case only. Review each log even on exit zero.
+Follow progress with `tail -f build/q3/pear.log` or the corresponding case log.
 
 ```sh
-cargo build --locked --release --target aarch64-apple-darwin -p resut --bins
-cp "$MLX_RS_METAL_PATH/mlx.metallib" build/target/aarch64-apple-darwin/release/
-export RESUT_CANDIDATE_CLI="$PWD/build/target/aarch64-apple-darwin/release/resut"
-lockf -k "${RESUT_GPU_LOCK:?}" sh tools/e5-compare >build/q3/legacy.log 2>&1
+run_qwen_case() {
+  RESUT_QWEN_CASE="$1" lockf -k "${RESUT_GPU_LOCK:?}" env time -l cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --test model q1_reference -- --exact --ignored --nocapture >"build/q3/$1.log" 2>&1
+}
+run_qwen_case pear
 ```
 
-| Operation | Wall allowance | Memory allowance | Additional disk |
-| --- | --- | --- | --- |
-| Evidence preflight | 1–5 min | 2–5 GiB | Under 0.1 GiB with warm CPU build |
-| Metal test and Standard builds together | 5–25 min | 4–12 GiB | 2–5 GiB |
-| Five isolated replays and ten complete Qwen runs | 1–6 h | 20–41 GiB estimated, 48 GiB budget | Under 0.2 GiB |
-| Six legacy jobs | 3–15 min | 15–36 GiB per process | Under 0.2 GiB |
+Compare `build/q3/pear.png` immediately with the corrected BF16 primary
+and FP32 witness at `artifacts/q1-reference/qwen-image-2.1/{bf16,fp32}/pear/image.png`.
+Check prompt adherence and every stage. Stop on missing subjects, large
+drift or structural failures. Apply the same checks to the second smoke case.
 
-Estimates assume existing caches and conversions. Allow another 2 GiB
-for the Q1 evidence. The time range extrapolates from N4 and E5 with
-40 steps, the much larger native grid and repeated decoder work.
-Throughput and peak memory are unmeasured. Q4 still needs size and
-switching qualification. No release or tolerance approval is implied.
+```sh
+run_qwen_case boat
+```
 
-## Proposed commits
+After both smoke cases pass inspection, run each medium case separately.
 
-1. **Implement and register staged Qwen-Image-2.1 inference** — `Cargo.lock`,
-   `crates/qwen-image/{Cargo.toml,src/}`, the changed files under
-   `crates/{contracts,daemon,model-mlx,model-store,resut}/`,
-   `crates/flux/tests/domain_purity.rs`, `schemas/README.md`, the five
-   generated `schemas/v1/` responses, `README.md`, `CHANGELOG.md` and
-   `docs/adr/0033-qwen-image-inference.md`.
-2. **Compare Qwen inference with Q1 captures and document GPU review** —
-   `crates/qwen-image/tests/model.rs`, `tests/support/reference.rs`,
-   `docs/validation/Q3-qwen-image-inference.md`,
-   `docs/provenance/sessions.md` and `PLAN.md`.
+```sh
+run_qwen_case pitcher
+run_qwen_case repairs
+```
+
+Only after all four smaller cases have passed review, run native last.
+
+```sh
+run_qwen_case native
+```
+
+Pear, boat, pitcher and repairs always repeat the full BF16 run. Native
+defaults to one run. Only with a reason recorded here under
+[verification strategy §11](verification-strategy.md#11-order-of-long-reference-and-model-runs)
+use `(export RESUT_QWEN_REPEAT_NATIVE=1 && run_qwen_case native)` instead.
+Unset or `0` means the default and other values besides `1` are rejected.
+Repeats check SHA-256 equality for the caption, all 40 velocities and
+updated samples, raw RGBA, final RGB and PNG bytes. The first run writes
+`build/q3/<case>.png`. Inspect the full images for text, clipping, seams
+and [scene fidelity](Q1-qwen-image-reference.md#evidence-and-proposed-tolerance-method).
+
+Each measured stage immediately prints five distances. The 13 stages are
+text, prediction and update at 00/10/20/30/39, raw decode and final RGB.
+The primary comparisons use recorded inputs for the first 12 boundaries
+and a whole request from the same noise for final RGB. The corrected
+proposal marks `teacher_forced` as `pending`. These 65 observations print
+`limit=pending` without verdicts and cannot increment exceedances. Only the
+65 free-running comparisons against the FP32 witness use the unchanged
+case, stage and metric trajectory proposals, with PASS or FAIL. A result
+above a proposal is reported for review. No tolerance is frozen.
+Structural errors, nonfinite results, peak overruns and repeat differences
+fail the test. Expect a final line of this form for each successful case.
+
+```text
+case=<name> comparisons=130 teacher_pending=65 trajectory_proposed=65 exceedances=<count> free_runs=<1 or 2>
+```
+
+Return all five logs, the GPU causality result and visual findings.
+The separate [E5 comparison](E5-cache.md) remains the legacy regression
+check. Allow roughly 5–25 minutes and 2–5 GiB of disk for warm Metal
+builds, and 1–6 hours for the five isolated replays and nine free runs
+combined, with under 0.2 GiB for logs and PNGs. The case plans above
+range from 30.501 to 40.349 GiB. These are estimates, not measured GPU
+peaks or timings. Q4 still needs size and switching qualification.

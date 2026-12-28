@@ -34,9 +34,10 @@ values once. Compute fresh image queries, keys and values on every step.
 Keep every visible key when partitioning queries. The other language
 profiles still issue their original unpartitioned attention call.
 
-Round the FP32 sigma difference to BF16 on the left of the velocity
-product. Round the product before the FP32 addition, then round the next
-state. Use the supplied BF16 model times only for conditioning. Release
+Keep the sigma difference and widened velocity in FP32 through the
+product. Round the product to BF16 before the FP32 addition, then round
+the next state to BF16. This follows the [corrected Q1 solver check](../validation/Q1-qwen-image-reference.md#solver-precision-check).
+Use the supplied BF16 model times only for conditioning. Release
 the transformer and prefix after the final evaluated update. Decode FP32
 with full spatial attention, then evaluate the last local convolutions
 in overlapping rows with their complete receptive fields. Keep only the
@@ -53,5 +54,6 @@ Use maximum retained length for discovery. The 48 GiB default stands.
 Validate the estimates against MLX and physical peaks before qualification.
 
 Compare fixed primary boundaries to the BF16 run and whole trajectories
-to the FP32 witness. Report the Q1 proposal alongside both. Isolated
-limits still require a decision. A numerical proposal is never a freeze.
+to the FP32 witness. Apply Q1's proposed limits only to trajectory
+distances. Report teacher distances without limits or verdicts while
+their limits are pending. A numerical proposal is never a freeze.

@@ -2093,3 +2093,28 @@ a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenanc
 fcf77ffdba476be17e27787d09fc0476d73de8a4bb6379efcc976a2694b11b55  docs/validation/Q1-qwen-image-reference.md
 3b4ed5a381030726481affb507d86cb62a0b9c54f0e92306b57ed9671d558092  tools/oracle/qwen_image_21.py
 ```
+
+### Q3 follow-up · corrected reference replay · 2026-12-28
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over the
+  corrected Q1 merge `2ad2bb9`. Uncommitted candidate for Claude's review.
+- **Inputs** User findings, AGENTS, PLAN, verification strategy §11,
+  ADR 0033, Q3 validation, Engine Qwen and MLX code and tests, input
+  fixtures and native build settings. Rechecked the corrected spec and
+  Q1 validation SHA-256 values in the preceding handoff. Read only the
+  sanitized handoff and evidence, with no research corpus, oracle scripts,
+  third-party image-generation source, client inputs or accidental exposure.
+- **Evidence** The corrected manifest bound the fixture and proposal
+  summaries and all 15 BF16, repeat and FP32 tensor files used for CPU
+  replay. No trained weights, credentials or GPU access. All 75 recorded
+  updates and 65 reference repeat pairs matched exactly. The
+  [follow-up record](../validation/Q3-qwen-image-inference.md#corrected-reference-and-cpu-findings)
+  distinguishes CPU BF16 weight rounding from future-token leakage.
+  Claude owns Metal verification, model runs, visual inspection and review.
+  No limits were added or frozen.
+
+```text
+f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  manifest.json
+7baff73409d10b75aa8f024e18fca4d8e7017e3ddb9b2444e7e99bc6e1ef82ea  fixtures.json
+1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c  proposal.json
+```

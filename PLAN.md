@@ -9,15 +9,18 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.4.0 — Q3 review pending GPU.** On `m/q2-qwen-image` the
-[Q3 candidate](docs/validation/Q3-qwen-image-inference.md) adds inference,
-registration, admission and comparison tests over `67abaeb`.
+**Engine 0.4.0 — Q3 review pending GPU, 2026-12-28.** The
+[Q3 follow-up](docs/validation/Q3-qwen-image-inference.md) on
+`m/q2-qwen-image` is uncommitted over `2ad2bb9`. It corrects Euler
+rounding, checks language causality and runs one GPU case per process.
+All 75 captured scheduler updates matched bit for bit on CPU.
 [ADR 0033](docs/adr/0033-qwen-image-inference.md) records the precision,
 memory and discovery decisions. Quality has priority over speed.
 
-**Next action** Claude supplies the Q1 evidence, runs the
-[preflight, GPU replay and legacy regression](docs/validation/Q3-qwen-image-inference.md#reviewer-commands),
-reviews the images and returns the logs. No Qwen tolerance is frozen.
+**Next action** Claude runs the [locked GPU causality check and smoke cases](docs/validation/Q3-qwen-image-inference.md#reviewer-commands).
+Review the first Engine image and both reference precisions before
+continuing. Run pitcher and repairs before native, with a separate lock
+per case. Return the logs and visual findings. No Qwen tolerance is frozen.
 Q4 covers size qualification, switching and release work.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.

@@ -306,7 +306,24 @@ fn language_retains_only_the_causal_post_block_35_states() {
 }
 
 #[test]
-fn euler_rounds_the_left_operand_then_product_including_step_39() {
+fn euler_keeps_delta_in_fp32_until_after_the_product() -> Result<()> {
+    mlx_rs::with_device(mlx_rs::Device::cpu(), || {
+        let s = Schedule::new(Geometry::new(256, 256)?);
+        let delta = s.sigmas[40] - s.sigmas[39];
+        assert_eq!(delta, -0.01999998_f32);
+        // Δσ × 7 is just above the midpoint between these two BF16 values.
+        let old = bf16::from_f32(bf16::from_f32(delta).to_f32() * 7.);
+        assert_eq!(old.to_f32(), -144. / 1024.);
+        let x = Array::from_slice(&[bf16::ZERO], &[1]);
+        let v = Array::from_slice(&[bf16::from_f32(7.)], &[1]);
+        let next = s.update(39, &x, &v)?;
+        assert_eq!(next.as_slice::<bf16>()[0].to_f32(), -143. / 1024.);
+        Ok(())
+    })
+}
+
+#[test]
+fn euler_rounds_product_then_sum_including_step_39() {
     mlx_rs::with_device(mlx_rs::Device::cpu(), || {
         let s = Schedule::new(Geometry::new(2048, 2048).unwrap());
         let sample = random(&[512], &mut 12, 0.3)
@@ -317,7 +334,7 @@ fn euler_rounds_the_left_operand_then_product_including_step_39() {
             .unwrap();
         let b = |x| bf16::from_f32(x).to_f32();
         for i in 0..STEPS {
-            let d = b(s.sigmas[i + 1] - s.sigmas[i]);
+            let d = s.sigmas[i + 1] - s.sigmas[i];
             let want: Vec<_> = sample
                 .as_slice::<bf16>()
                 .iter()
