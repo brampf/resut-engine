@@ -33,7 +33,13 @@ impl Snapshot {
         let mut hash = Sha256::new();
         hash.update(catalog.bundle.revision);
         for asset in &catalog.assets {
-            let file = source.read(asset)?;
+            let file = source.read(asset).map_err(|mut error| {
+                if catalog.bundle.pipeline == crate::QWEN_IMAGE.pipeline {
+                    error.message.push_str(". ");
+                    error.message.push_str(&catalog.bundle.import_help());
+                }
+                error
+            })?;
             safetensors::require_size(&file, &asset.path, asset.bytes)?;
             hash.update(&asset.path);
             hash.update(asset.sha256.as_str());

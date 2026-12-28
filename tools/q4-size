@@ -1,0 +1,19 @@
+#!/usr/bin/env ruby
+require_relative "q4-support"
+
+name = ARGV.first
+abort "Usage: ruby tools/q4-size #{Q4::SIZES.keys.join('|')}" unless ARGV.length == 1 && Q4::SIZES.key?(name)
+request = Q4.request(name)
+Q4::Run.new.serve do |run|
+  if name == "long"
+    path = "#{run.root}/over-limit.json"
+    File.write(path, JSON.generate(request.merge("prompt" => request["prompt"] + " a")))
+    error = run.cli("#{run.root}/refusal.json", "generate", "--request", path, "--detach", exit_code: 2)
+    raise "missing refusal at 8192" unless error["code"] == "invalid_input" && error.dig("context", "field") == "/prompt" && error["message"].include?("8192 tokens, maximum is 8191")
+  end
+  data = run.generate(name, request)
+  raise "expected cold job" unless data["model_cache_hit"] == 0 && data["stage_seconds"].key?("model_load")
+  if name == "long"
+    raise "wrong maximum plan" unless data["retained_tokens"] == 8191 && data["estimated_peak_bytes"] == 49_743_649_360
+  end
+end

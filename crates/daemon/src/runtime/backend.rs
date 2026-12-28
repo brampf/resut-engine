@@ -199,10 +199,6 @@ fn tokenizer<'a, T>(
 }
 
 impl Model {
-    pub fn accepts_step_override(self) -> bool {
-        self != Self::QwenImage
-    }
-
     pub fn max_prompt_bytes(self) -> u64 {
         match self {
             Self::Flux3 => resut_flux3::service::text_allowance(resut_flux3::TEXT_LIMIT),

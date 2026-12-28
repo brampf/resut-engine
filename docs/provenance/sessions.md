@@ -2145,3 +2145,30 @@ b011b7dd943159316b5ed3e24eaeba1acf6724ee07c36dbef2326e16628668f7  boat.log
 df92b6ab621f92e594335ceabf40ac49300f14e99828ba21db587b2774ac2f8b  pitcher.log
 48899095f10ac16a3471c37173458a339f301bc42008f5e6e9d62acfc85066e0  repairs.log
 ```
+
+### Q3 diagnostic record and Q4 preparation · 2026-12-28
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over `47cc74f`.
+  Uncommitted work for Claude's review. No version bump or approval.
+- **Inputs** User report and four reviewer step-zero logs, AGENTS, PLAN,
+  Q3 validation, ADRs 0032–0033, license inventory, schema documentation,
+  README, CHANGELOG, 0.3.0 release notes, N5, E5, Engine development
+  guidance, existing CLI requests, Rust code, tests, native setup and
+  `tools/e5-compare`. Used earlier local E5 response and footprint samples
+  to check driver parsing. No native run log, artifacts, research corpus,
+  oracle scripts, third-party model implementation, credentials, trained
+  weights or GPU accessed. No accidental exposure observed.
+- **Work** Recorded [Claude's step-zero results](../validation/Q3-qwen-image-inference.md#diagnostic-results)
+  with the original pitcher exceedance. Updated fixed-count validation and
+  missing-member help, prepared [Q4 CLI checks](../validation/Q4-qwen-image-qualification.md)
+  and release texts. Used local test doubles for subprocess control flow
+  only. Native, Q4 measurements and review remain with Claude.
+
+Reviewer handoff log SHA-256 values follow.
+
+```text
+770b7dce16c49cdee797ac57d3619ae4dade828a7bf430d70f8798f9d77ea051  step-zero-pear.log
+70609e751d5329a7471603f78850e0b208d77283020f9bc9d6df3c97884944fe  step-zero-boat.log
+35f2b8a11c138b407fb608bdea384b2479cf5b631bc0fc948ef88cce73062847  step-zero-pitcher.log
+1f90798a499fd4337f09328944d068ef46811ff4230d3b1fef24ea1ad6be0893  step-zero-repairs.log
+```

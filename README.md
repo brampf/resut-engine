@@ -4,11 +4,13 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 Use `resut` to manage models and jobs, and `resutd` to run them. Observable
 and Research builds also include the optional read-only `resut-mcp` server.
 
-[Engine 0.3.0](docs/validation/0.3.0-release-notes.md) adds FLUX 3 Image Klein
-alongside FLUX.2 Klein 4B and Z-Image-Turbo. The first example uses
-FLUX.2. [FLUX 3](#flux-3-image-klein) requires a separate download.
+[Engine 0.4.0 is in development](docs/validation/0.4.0-release-notes.md).
+This checkout adds [Qwen-Image-2.1](#qwen-image-21-development-preview)
+for **research and evaluation use only** alongside FLUX.2 Klein 4B,
+Z-Image-Turbo and [FLUX 3 Image Klein](#flux-3-image-klein). The first
+example uses FLUX.2. Obtain Qwen and FLUX 3 separately.
 
-Releases contain source and release notes, no binaries.
+Releases contain source and release notes. The Engine ships no weights or binaries.
 Build the Engine on the Mac that will run it.
 
 ## Prerequisites
@@ -58,9 +60,9 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-Direct cache use is an unreleased change. Build this checkout to try it.
-The commands below are for reproducing the earlier 0.3.0 build once published.
-If you already have the 0.3.0 source checkout, skip this block.
+Build the current checkout for the Qwen preview. Skip the following block
+if you already have it. The block selects the earlier 0.3.0 source once
+published and does not include Qwen.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
@@ -94,7 +96,9 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 )
 ```
 
-Check that `engine_version` is `0.3.0` and `dirty` is `false`.
+For the 0.3.0 release checkout, check that `engine_version` is `0.3.0`
+and `dirty` is `false`. The Qwen preview still reports `0.3.0` until
+qualification finishes. Use the commit and capabilities to identify it.
 Run the next block now to select the built CLI and Klein revision. Run
 it again in every new terminal before continuing the quickstart. The
 checkout, installed tools, cached inputs, built files, downloaded models,
@@ -364,8 +368,11 @@ generation or wait to stream events. See the [CLI and lifecycle contract](docs/a
 
 ### Qwen-Image-2.1 development preview
 
-The 0.4.0 development branch lists `Qwen/Qwen-Image-2.1`. GPU validation
-and image review are [pending](docs/validation/Q3-qwen-image-inference.md).
+The 0.4.0 development branch lists `Qwen/Qwen-Image-2.1`. Four
+[reference cases](docs/validation/Q3-qwen-image-inference.md#four-measured-gpu-cases)
+repeated identically. One proposed numerical limit was exceeded.
+Native validation, [size and switching measurements](docs/validation/Q4-qwen-image-qualification.md)
+and release approval are pending.
 The [Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE)
 allows **research and evaluation use only**. Review the agreement before
 use. The Engine never downloads this model. Authorized users can obtain
@@ -376,11 +383,33 @@ hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1
   --include '.gitattributes' 'LICENSE' 'README.md' '*.json' '*.safetensors' '*.txt' '*.jinja'
 ```
 
-Use the same revision in requests. Select `reference` and `bf16`. Omit
-`steps` and `guidance`. The profile runs 40 steps and returns RGB.
-Use multiples of 32 from 256 through 2560 with at most 4,194,304 pixels.
-Prompts may contain up to 8,191 tokens after the 14 system tokens,
-including the user and assistant delimiters.
+The Engine verifies the pinned snapshot in the shared cache and uses it
+directly. With the preview daemon running, use this example from the
+checkout root after obtaining the model.
+
+```sh
+mkdir -p build
+cat >build/qwen-request.json <<'JSON'
+{
+  "request_revision": 1, "task": "text_to_image",
+  "model": "Qwen/Qwen-Image-2.1",
+  "revision": "d26bb61231c349cf6b7896fa83353113880e1ba3",
+  "prompt": "One cobalt blue pitcher and three lemons on a white linen tablecloth.",
+  "width": 1024, "height": 1024, "seed": "000000000000002a",
+  "profile": "reference", "parameters": {"precision": "bf16"}
+}
+JSON
+"$resut_cli" generate --request "$PWD/build/qwen-request.json" --json >build/qwen-result.json
+```
+
+The profile runs **40 fixed steps**. Omit `steps` or send 40. Omit
+`guidance`. The BF16 language model and denoiser feed an FP32 decoder
+that returns RGB. Use sides from 256 through 2560 in **multiples of 32**,
+with at most 4,194,304 pixels. For example, 1280×736 is accepted and
+1280×720 is refused. The other three models use multiples of 16.
+The advertised 8,205 rendered tokens include 14 system tokens. The
+remaining 8,191 include user and assistant delimiters. Longer prompts
+are refused without truncation. An empty prompt becomes a single space.
 
 ### FLUX 3 Image Klein
 
@@ -444,7 +473,9 @@ These single-image observations used 160 or 240 padded slots. At
 
 ## Compatibility
 
-Engine 0.3.0 uses CLI, IPC and discovery revision 1. The schema set also describes external evidence
+The 0.4.0 preview keeps CLI, IPC and discovery revision 1. Strict clients
+should refresh the [five response schemas](schemas/README.md#model-readiness-and-ownership)
+that can carry the optional model license notice. The schema set also describes external evidence
 revisions 1 and 2. `resut-mcp` provides the optional revision 1 read-only
 tool contract via stdio using explicitly authorized roots. Inspect
 `resut --version --json` and `resut capabilities --json` for the running

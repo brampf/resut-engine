@@ -255,8 +255,8 @@ require `width × height <= max_image_area`. This geometry limit applies across
 precisions. `admissible_max_square` estimates a square side under the
 current memory plan. The daemon checks the requested rectangle itself.
 
-Qwen-Image-2.1 requires multiples of 32. Its fixed range of 40 to 40
-means clients should omit `steps`. Omit `guidance` as well. The advertised
+Qwen-Image-2.1 requires multiples of 32. Omit `steps` or send the sole
+advertised count, 40 for Qwen or 16 for FLUX 3. Omit `guidance`. Qwen's
 `max_prompt_tokens` of 8,205 counts the whole rendering. Refusals report
 the retained count after removing the 14 system rows.
 

@@ -606,14 +606,6 @@ impl Runtime {
                 error.context.field = Some(crate::message("/model"));
                 error
             })?;
-        if !model.accepts_step_override() && request.parameters.steps.is_some() {
-            let mut error = failure(
-                ErrorCode::UnsupportedCapability,
-                "This profile has a fixed step count. Omit steps.",
-            );
-            error.context.field = Some(crate::message("/parameters/steps"));
-            return Err(Box::new(error));
-        }
         let precision = request.parameters.precision.unwrap_or(DType::Bf16);
         if !PRECISIONS.contains(&precision) || !model.profile().precisions.contains(&precision) {
             let reason = if PRECISIONS.contains(&precision) {

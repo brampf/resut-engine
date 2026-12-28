@@ -8,8 +8,10 @@ Q3 candidate, 2026-12-21. Extends [0032](0032-qwen-image-inputs.md),
 
 Append the pin to the shared catalog and typed adapter registry. Use the
 existing dimension limits, 32-pixel multiple, area ceiling and fixed step
-range. Omit the guidance range. Refuse explicit steps or guidance before
-queueing. Effective guidance zero denotes inactivity. Report 8,205 rendered
+range. Omit the guidance range. Q4 aligns fixed counts with FLUX 3 and
+the advertised range. An omitted count and an explicit 40 select the
+same profile. Reject any other count and any guidance before queueing.
+Effective guidance zero denotes inactivity. Report 8,205 rendered
 tokens and check 8,191 retained tokens under the tokenizer lease. Use
 `qwen_image_euler` for the fixed 40 updates.
 

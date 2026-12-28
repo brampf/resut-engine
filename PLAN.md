@@ -9,15 +9,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.4.0 — Q3 review, native blocked, 2026-12-28.**
-Claude verified GPU causality and four deterministic cases on `05ce1db`
-on `m/q2-qwen-image`. Pitcher exceeded one trajectory proposal at
-`denoiser_00` cosine distance. All other comparisons with proposals passed.
+**Engine 0.4.0 — Q3 review, Q4 in progress, 2026-12-28.**
+Claude verified GPU causality and four deterministic cases on `05ce1db`.
+The [FP32 controls](docs/validation/Q3-qwen-image-inference.md#diagnostic-results)
+on `47cc74f` support BF16 rounding through text conditioning as the main
+cause of pitcher's one trajectory exceedance. The original proposal
+remains unfrozen for the owner's decision. **Native 2048 is pending.**
+Claude released it for one free run.
 
-**Next action** Claude runs the [step-zero diagnostic](docs/validation/Q3-qwen-image-inference.md#step-zero-diagnostic)
-on the uncommitted follow-up, one GPU lock per case. Resolve the pitcher
-finding before native 2048. No proposal changed or became a frozen limit.
-Q4 covers size qualification, switching and release work.
+**Next action** Claude returns the native result and reviews the uncommitted
+[Q4 preparation](docs/validation/Q4-qwen-image-qualification.md) on
+`m/q2-qwen-image`. Run the Standard CLI checks under the GPU lock, including
+the fresh 0.3.0 regression, switching, cancellation and one size per process.
+Record measurements and visual findings before the version bump.
+[Release notes](docs/validation/0.4.0-release-notes.md) are a draft.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)

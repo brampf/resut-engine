@@ -1,13 +1,9 @@
 # Q3 · Qwen-Image-2.1 inference
 
-**Native 2048 blocked, 2026-12-28.** Branch `m/q2-qwen-image`. Initial
+**Native 2048 pending, 2026-12-28.** Branch `m/q2-qwen-image`. Initial
 Q3 commits `442336f` and `bb61e9c`, corrected Q1 merge `2ad2bb9`, Euler and
-per-case review fixes `05ce1db`. The uncommitted diagnostic over `05ce1db`
-has Rust file SHA-256 `a33ef67128370d22df7c1c5fff23c631019ac77e8cde0d82f114d4ab6e741063`.
-
-```sh
-git ls-files -m -o --exclude-standard -- crates | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
-```
+per-case review fixes `05ce1db`, step-zero diagnostic `47cc74f`. Claude
+has released the native case for one free run. No native result is recorded yet.
 
 [ADR 0033](../adr/0033-qwen-image-inference.md) covers the adapter,
 discovery and memory policy. [Q1](Q1-qwen-image-reference.md) defines the
@@ -58,8 +54,7 @@ checked before model loading charges both complete denoiser copies
 (42,690,748,416 bytes), the existing fixed reserve and cache, and twice
 the normal per-pixel and per-token allowances. The four plans range
 from 45,247,700,992 to 50,501,066,752 bytes, at least 1,038,540,800 bytes
-below 48 GiB. Native is excluded. Allow roughly a minute per case with
-a warm build and cache. Diagnostic timings and peaks are unmeasured.
+below 48 GiB. Native is excluded from this diagnostic.
 
 From the root, run the build once, then each case separately. Keep the
 original GPU logs intact. Check the first small case before continuing.
@@ -99,9 +94,29 @@ BF16-to-FP32 distance. The four BF16 alternatives also report distance to
    or a persistent unexplained BF16 discrepancy leave attribution open.
    Never select a serving path by its proximity to a capture.
 
-**Diagnostic results pending Claude.** Record each case's FP32 residual,
-conditioning and layout effects, peak and runtime here. Keep native
-blocked until the pitcher finding has a reviewed explanation.
+### Diagnostic results
+
+Claude ran `47cc74f`. The first four numeric columns give cosine distance
+to the FP32 witness at `denoiser_00`. The first three use BF16 inference
+with different text inputs. The fourth and the RMSE column use the
+widened Engine control. Seconds are test times from `build/q3/step-zero-*.log`.
+
+| Case | Served | BF16 capture text | Rounded witness text | FP32 | FP32 RMSE | MLX peak bytes | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pear | 1.0081475737344636e-4 | 1.4098288502495393e-4 | 7.094535560836501e-5 | 7.497336085293682e-13 | 2.1639818264273293e-6 | 28566419065 | 10.55 |
+| boat | 4.271578929238018e-5 | 4.222219461824661e-5 | 4.1559973746663204e-5 | 1.422528761452213e-12 | 2.885478873394325e-6 | 28587508482 | 10.55 |
+| pitcher | 7.50093744664726e-5 | 4.0370335995798534e-5 | 5.3505822376731516e-5 | 3.7091441029701855e-12 | 4.6094728578468955e-6 | 29772909002 | 41.47 |
+| repairs | 5.632256468379726e-5 | 6.224513474240023e-5 | 4.712377957849512e-5 | 3.91897625462434e-12 | 5.051333821581461e-6 | 30032318220 | 42.36 |
+
+Both alternate attention layouts matched the served output exactly on all
+four cases. All five distances to served were zero. FP32 agreement across
+the four controls supports the denoiser arithmetic. Changing only the text
+input put pitcher's BF16 result below the original trajectory proposal in
+both controls. Claude attributes the excess to BF16 rounding, chiefly
+through text conditioning. The original served result remains **one
+exceedance of an unfrozen proposal** for the owner's decision. No limits,
+serving precision or attention layouts changed in response.
+
 
 ### Diagnostic CPU checks
 
@@ -339,8 +354,7 @@ run_qwen_case pitcher
 run_qwen_case repairs
 ```
 
-Native is blocked by the open pitcher finding. Only after resolution
-and review of all four smaller cases, run native last.
+Claude released native after reviewing the four controls. Run it last.
 
 ```sh
 run_qwen_case native

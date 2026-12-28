@@ -1821,6 +1821,11 @@ fn public_distilled_profile_checks_options_before_missing_installation() {
         ErrorCode::Unavailable,
     );
     assert!(missing["message"].as_str().unwrap().contains("--offline"));
+    refused(
+        &f,
+        &third_request(&f, json!({"steps":16}), "test"),
+        ErrorCode::Unavailable,
+    );
     assert_eq!(
         f.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
         json!([])
@@ -2005,7 +2010,7 @@ fn failing_cache_entry_does_not_break_list_or_capabilities() {
 }
 
 #[test]
-fn public_fixed_profile_exposes_license_and_refuses_overrides_before_loading() {
+fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
     let f = Fixture::new(false);
     f.start();
     let b = &resut_model_store::QWEN_IMAGE;
@@ -2030,33 +2035,64 @@ fn public_fixed_profile_exposes_license_and_refuses_overrides_before_loading() {
     assert_eq!(row["max_prompt_tokens"], 8205);
     assert!(row.get("guidance").is_none());
     assert_eq!(row["precision"], json!(["bf16"]));
+    assert_eq!(row["schedulers"], json!(["qwen_image_euler"]));
+    assert_eq!(row["profiles"], json!(["reference"]));
     let path = f.path("fixed.json");
     let request = |width, height, parameters: Value, code| {
         let doc = json!({"request_revision":1,"task":"text_to_image","model":b.model,"revision":b.revision,"prompt":"","width":width,"height":height,"seed":"000000000000002a","profile":"reference","parameters":parameters});
         fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
         refused(&f, &path, code)
     };
-    for key in ["steps", "guidance"] {
-        let err = request(
-            256,
-            256,
-            json!({(key):40}),
-            ErrorCode::UnsupportedCapability,
-        );
-        assert_eq!(err["context"]["field"], format!("/parameters/{key}"));
+    for steps in [39, 41] {
+        let err = request(256, 256, json!({"steps":steps}), ErrorCode::InvalidInput);
+        assert_eq!(err["context"]["field"], "/parameters/steps");
+        assert!(err["message"].as_str().unwrap().contains("40"));
     }
-    for (w, h, field) in [(272, 256, "/width"), (2560, 1664, "/height")] {
+    let err = request(
+        256,
+        256,
+        json!({"guidance":0}),
+        ErrorCode::UnsupportedCapability,
+    );
+    assert_eq!(err["context"]["field"], "/parameters/guidance");
+    for (w, h, field) in [
+        (272, 256, "/width"),
+        (1280, 720, "/height"),
+        (2560, 1664, "/height"),
+    ] {
         let err = request(w, h, json!({}), ErrorCode::InvalidInput);
         assert_eq!(err["context"]["field"], field);
+        let reason = if w == 2560 {
+            "4194304 pixels"
+        } else {
+            "256 to 2560 and divisible by 32"
+        };
+        assert!(err["message"].as_str().unwrap().contains(reason));
     }
     let missing = request(2048, 2048, json!({}), ErrorCode::Unavailable);
+    assert_eq!(
+        missing,
+        request(2048, 2048, json!({"steps":40}), ErrorCode::Unavailable)
+    );
+    let snapshot = f
+        .path("hub/models--Qwen--Qwen-Image-2.1/snapshots")
+        .join(b.revision);
+    fs::create_dir_all(snapshot).unwrap();
+    let partial = request(1280, 736, json!({}), ErrorCode::IntegrityFailed);
+    assert!(
+        partial["message"]
+            .as_str()
+            .unwrap()
+            .contains("required file is missing")
+    );
     for detail in [
-        "hf download",
+        "hf download Qwen/Qwen-Image-2.1 --revision",
         "33,131,616,761",
-        "Research and evaluation use only",
+        row["license"].as_str().unwrap(),
         b.revision,
     ] {
         assert!(missing["message"].as_str().unwrap().contains(detail));
+        assert!(partial["message"].as_str().unwrap().contains(detail));
     }
     f.stop();
 }
