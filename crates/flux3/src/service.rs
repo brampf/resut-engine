@@ -1,7 +1,8 @@
 //! Public distilled text-to-image profile.
 use crate::{Boundary, Geometry, Pipeline, Result};
-use mlx_rs::{Device, with_device};
+use mlx_rs::Device;
 use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress, QuantizedBits};
+use resut_model_mlx::precision::with_fp32_products;
 use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
@@ -14,6 +15,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     precisions: FLUX3.precisions,
     compute_dtype: DType::F32,
     vae_dtype: DType::F32,
+    fp32_products: resut_model_mlx::precision::Fp32Products::Accelerated,
     // Together with the full conversion charge this covers even buffered
     // widening (one BF16 plus two times its bytes for FP32).
     fixed_activation_bytes: 13 << 30,
@@ -67,7 +69,7 @@ pub fn generate(
     let seed = u64::from_str_radix(settings.seed.as_str(), 16)?;
     let input = pipeline.tokenize(request.prompt.as_str())?;
     checkpoint(None)?;
-    with_device(Device::gpu(), || {
+    with_fp32_products(Device::gpu(), PROFILE.fp32_products, || {
         #[cfg(feature = "telemetry")]
         let mut trace = {
             if let Some(log) = trace.as_deref_mut().filter(|log| log.collectors.telemetry) {
@@ -144,7 +146,12 @@ fn record_precision(trace: &mut Trace, settings: &EffectiveSettings) {
             );
         };
         if row.arithmetic == DType::F32 {
-            record("arithmetic_dtype_f32");
+            match stage {
+                "text_encoder" | "denoiser" | "vae" => {
+                    record(resut_model_mlx::precision::ACCELERATED_FP32_PRODUCTS);
+                }
+                _ => record("arithmetic_dtype_f32"),
+            }
         }
         // Scheduler and pixels have no learned weights.
         match (stage, row.weights) {

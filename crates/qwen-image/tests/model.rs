@@ -1,5 +1,7 @@
 //! Q1 replay enforces [frozen trajectory limits](../../../docs/validation/tolerances-qwen.toml).
 //! Teacher-forced observations remain diagnostic.
+#[path = "../../../tests/support/fp32_products.rs"]
+mod fp32_products;
 pub mod support;
 use half::bf16;
 use mlx_rs::{Array, Device, Dtype, memory, with_device};
@@ -491,7 +493,6 @@ fn q1_reference() {
     let repeat = std::env::var("RESUT_QWEN_REPEAT_NATIVE").ok();
     let runs = run_count(name, repeat.as_deref()).unwrap();
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("MLX_ENABLE_TF32").as_deref(), Ok("0"));
     println!("case={name} free_runs={runs}");
     let e = Evidence::open(&[name]);
     let out = repo().join("build/q3");
@@ -505,6 +506,8 @@ fn q1_reference() {
     let p = service::load(cache, &store, None, || Ok(())).unwrap();
     let teacher = &e.fixtures["teacher_forced"];
     with_device(Device::gpu(), || {
+        let (input, output) = fp32_products::identity_product(Dtype::Float32);
+        assert_eq!(input, output);
         allocator::configure_default_budget();
         let r = &e.fixtures["cases"][name]["inputs"];
         let (w, h) = (r["width"].as_u64().unwrap(), r["height"].as_u64().unwrap());

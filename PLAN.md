@@ -9,6 +9,13 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**P6 accelerated FLUX 3 products — review, 2026-12-29.**
+The F3a candidate is in `m/p6-flux3-accelerated` over `90b6360`.
+Claude reviewed the code and all GPU checks passed. The decision owner's
+confirmation for sizes above 1024² is open before the merge. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
+records the decision and the scoped job policy. [P6 validation](docs/validation/P6-flux3-accelerated.md)
+lists the checks, the large-image comparisons and one lost detail.
+
 **E6 model tests use the Hugging Face cache — done, 2026-12-29.**
 Candidate `ed16fb8` on `m/e6-cache-tests` over `4ad330f`. The BF16 model
 and daemon tests and the native measurement scripts read the pinned

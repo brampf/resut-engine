@@ -2312,3 +2312,30 @@ sandbox blocked Git writes, so Claude committed the implementation as
 861b2df5be9ecde3ec61ba940ae83f1d5a1344a179f57b625b8d071027480a59  docs/adr/0031-hugging-face-cache.md
 5383be116b36abb8a146e9fe390d399342e6aaf02d8ffbd5165345366f486f64  docs/validation/E5-cache.md
 ```
+
+## F3a implementation session, 2026-12-29
+
+- **Role and scope** Codex implementer for P6 accelerated FLUX 3 products
+  on `m/p6-flux3-accelerated` over `90b6360`. The decision owner selected
+  accelerated products after comparing diagnostic images. Claude owns GPU
+  execution and independent review.
+- **Engine inputs** User assignment, AGENTS.md, README, PLAN, ADRs 0005,
+  0028 and 0033, the requirements and verification strategy, N4 product
+  path comparisons, model and daemon code and tests, native build tools,
+  and tracked fixtures and schema sources.
+- **Dependency inputs** Pinned MLX 0.32.2 Metal product selection,
+  evaluation, scheduler, licensing and build code. Pinned `mlx-rs 0.34.0`
+  and `mlx-sys 0.7.0` for stream ownership, synchronization and the
+  native build. No reference implementation source or research corpus read.
+- **Effective access** Engine worktree, authorized F3a logs and installed
+  build inputs. Setup fetched only pinned build archives. No weights or
+  reference captures were opened. No target-source exposure observed.
+- **Handoff SHA-256** The unchanged frozen `tolerances-flux3.toml` is
+  `eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821`.
+  It identifies the frozen fixture manifest by SHA-256. The replay
+  verifies that manifest and the capture manifest before using either.
+  The native patch is
+  `abe3fc337160b87c247ae950aa1d0bfecd876a0c1d36e17700b2d3cbf203895e`.
+  Its native input lock digest is
+  `abb1a6ae33ae95da8b2ded4bd40c1cad896c370087f5bc8c6deeceb8f7784be8`.
+- **Disposition** [P6 validation and GPU handoff](../validation/P6-flux3-accelerated.md).

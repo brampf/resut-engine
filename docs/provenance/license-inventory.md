@@ -455,3 +455,11 @@ Research check on 2026-12-20 for GOV-003/006. These findings are for rights revi
 [q1-meta]: https://huggingface.co/api/models/Qwen/Qwen-Image-2.1/revision/d26bb61231c349cf6b7896fa83353113880e1ba3?blobs=true
 [q1-pe]: https://huggingface.co/Qwen/Qwen-Image-2.1-PE-T2I/blob/f3ed7985c788ad75b3ab7223e0c4c51e2a43545b/README.md
 [q1-pe-license]: https://huggingface.co/Qwen/Qwen-Image-2.1-PE-T2I/blob/f3ed7985c788ad75b3ab7223e0c4c51e2a43545b/LICENSE
+
+## P6 MLX FP32 products patch
+
+[The checked-in patch](../../tools/native/mlx-fp32-products.patch) modifies
+`mlx/utils.h` and `mlx/utils.cpp` from the pinned MLX 0.32.2 archive.
+The patch retains upstream licensing and includes the
+[MLX MIT notice](licenses/MLX-MIT). The license also remains in the
+verified source archive. The existing MLX and MLX C pins are unchanged.

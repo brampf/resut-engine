@@ -1,0 +1,43 @@
+--- a/mlx/utils.h
++++ b/mlx/utils.h
+@@ -211,10 +211,7 @@
+   return metal_fast_synch;
+ }
+ 
+-inline bool enable_tf32() {
+-  static bool enable_tf32_ = get_var("MLX_ENABLE_TF32", 1);
+-  return enable_tf32_;
+-}
++MLX_API bool enable_tf32();
+ 
+ inline int nccl_timeout(int default_value) {
+   static int nccl_timeout = get_var("MLX_NCCL_TIMEOUT", default_value);
+--- a/mlx/utils.cpp
++++ b/mlx/utils.cpp
+@@ -1,5 +1,6 @@
+ // Copyright © 2023 Apple Inc.
+ 
++#include <atomic>
+ #include <cstdlib>
+ #include <iomanip>
+ #include <iostream>
+@@ -11,7 +12,19 @@
+ #include "mlx/types/limits.h"
+ #include "mlx/utils.h"
+ 
++namespace {
++constinit std::atomic<bool> accelerated_fp32_products{false};
++} // namespace
++
++extern "C" MLX_API bool resut_mlx_set_accelerated_fp32_products(bool enabled) {
++  return accelerated_fp32_products.exchange(enabled, std::memory_order_relaxed);
++}
++
+ namespace mlx::core {
++
++bool env::enable_tf32() {
++  return accelerated_fp32_products.load(std::memory_order_relaxed);
++}
+ 
+ Stream to_stream(StreamOrDevice s) {
+   if (std::holds_alternative<std::monostate>(s)) {

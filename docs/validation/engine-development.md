@@ -487,7 +487,8 @@ the default user cache, in that order. The tests verify existing files
 and fail if a required snapshot is missing or incomplete.
 Full FLUX.2 and Z-Image acceptance also requires the approved G3a handoff
 under `artifacts/g3a/`, including its manifest and BF16 and FP32 tensors.
-The FLUX 3 replay uses `artifacts/n1-attempt2/` and `MLX_ENABLE_TF32=0`.
+The FLUX 3 replay uses `artifacts/n1-attempt2/`. Run the accelerated and
+exact variants using the [P6 GPU commands](P6-flux3-accelerated.md#claude-gpu-results).
 Prepare the separate `build/g8b-model-store` using the 8-bit conversion
 commands above for paired model and serving checks. Prepare
 `build/g8c-model-store` using the 4-bit commands for the G8c checks.
@@ -502,6 +503,6 @@ lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut-flux -p resut-z-image --test model r3_q8_paired_acceptance -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release --no-fail-fast -p resut-flux -p resut-z-image --test model r3_q4_paired_acceptance -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
-lockf -n -k "$RESUT_GPU_LOCK" env MLX_ENABLE_TF32=0 cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
 ```

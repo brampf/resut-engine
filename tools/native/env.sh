@@ -8,9 +8,11 @@ if [ ! -x "$resut_cmake" ]; then
     return 1
 fi
 
-mkdir -p "$PWD/build/native-metal" "$PWD/build/tmp" || return 1
 export CMAKE="$resut_cmake" CMAKE_TOOLCHAIN_FILE="$PWD/tools/native/offline.cmake"
 export PATH="$PWD/tools/metal:$PATH"
-export MLX_RS_METAL_PATH="$PWD/build/native-metal" TMPDIR="$PWD/build/tmp"
+# mlx-sys tracks this environment input, so switching the native digest
+# invalidates its build even in an existing Cargo target directory.
+export MLX_RS_METAL_PATH="$PWD/build/native-metal/${resut_native_checksum%% *}" TMPDIR="$PWD/build/tmp"
+mkdir -p "$MLX_RS_METAL_PATH" "$TMPDIR" || return 1
 export CARGO_NET_OFFLINE=true
 unset resut_native_checksum resut_native_dir resut_cmake

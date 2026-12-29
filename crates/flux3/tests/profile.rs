@@ -49,6 +49,10 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
         assert_eq!(s.steps.get(), 16);
         assert_eq!(s.guidance.get(), 0.);
         assert_eq!(s.scheduler.as_str(), "flux3_flow_map");
+        assert_eq!(
+            serde_json::to_value(&s.optimizations).unwrap(),
+            json!({"accelerated_fp32_products": true})
+        );
         assert_eq!(s.seed, r.seed);
         assert_eq!(s.precision.len(), 5);
         for c in s.precision {
@@ -71,6 +75,10 @@ fn invalid_options_and_dimensions_are_rejected_without_assets() {
         ("steps", json!({"steps":15})),
         ("steps", json!({"steps":17})),
         ("scheduler", json!({"scheduler":"flux2_euler"})),
+        (
+            "optimizations",
+            json!({"optimizations":{"accelerated_fp32_products":false}}),
+        ),
         ("precision", json!({"precision":"u4"})),
         ("precision", json!({"precision":"u8"})),
         ("precision", json!({"precision":"f16"})),

@@ -2,7 +2,10 @@
 use mlx_rs::{Array, memory};
 use resut_contracts::*;
 
-use crate::{Result, png};
+use crate::{
+    Result, png,
+    precision::{ACCELERATED_FP32_PRODUCTS, Fp32Products},
+};
 
 pub const CACHE_BYTES: u64 = 384 << 20;
 
@@ -17,9 +20,10 @@ pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
     pub precisions: &'static [DType],
-    /// Arithmetic of the language model and denoiser, and sampler state dtype.
+    /// Array dtype of the language model, denoiser and sampler state.
     pub compute_dtype: DType,
     pub vae_dtype: DType,
+    pub fp32_products: Fp32Products,
     pub dimensions: (u64, u64, u64),
     pub max_image_area: u64,
     pub prompt_limit: PromptLimit,
@@ -226,6 +230,8 @@ impl ReferenceProfile {
             precision,
             optimizations: if let Some(bits) = packed {
                 [(id(&format!("affine_{}", bits.tag())), true)].into()
+            } else if matches!(self.fp32_products, Fp32Products::Accelerated) {
+                [(id(ACCELERATED_FP32_PRODUCTS), true)].into()
             } else {
                 Default::default()
             },

@@ -6,6 +6,13 @@ tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 "$tool_dir/preflight"
 root=$(CDPATH='' cd -- "$tool_dir/../.." && pwd -P)
 pins="$tool_dir/inputs.lock"
+patch_file="$tool_dir/mlx-fp32-products.patch"
+patch_sha=$(awk '$2 == "mlx-fp32-products.patch" && $3 == "sha256" {print $4}' "$pins")
+actual=$(/usr/bin/shasum -a 256 "$patch_file")
+if [ "${actual%% *}" != "$patch_sha" ]; then
+    printf 'SHA-256 mismatch for the MLX FP32 products patch\n' >&2
+    exit 1
+fi
 checksum=$(/usr/bin/shasum -a 256 "$pins")
 destination="$root/build/native/${checksum%% *}"
 
@@ -36,6 +43,7 @@ while read -r name version archive_dir sha url; do
     mv "$staging/$name/$archive_dir" "$staging/inputs/$name"
 done < "$pins"
 
+/usr/bin/patch --batch --forward --fuzz=0 -p1 -d "$staging/inputs/mlx" -i "$patch_file"
 cp "$pins" "$staging/inputs/inputs.lock"
 mv -n "$staging/inputs" "$destination"
 test -f "$destination/inputs.lock"

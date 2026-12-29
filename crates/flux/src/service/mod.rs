@@ -14,6 +14,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     precisions: resut_model_store::FLUX.precisions,
     compute_dtype: resut_contracts::DType::Bf16,
     vae_dtype: resut_contracts::DType::Bf16,
+    fp32_products: resut_model_mlx::precision::Fp32Products::Exact,
     reference_bytes_per_pixel: 7 * 1024,
     dimensions: (256, 2560, 16),
     max_image_area: 2048 * 2048,

@@ -1918,8 +1918,13 @@ fn public_three_model_daemon_acceptance() {
         if path == &scene {
             let settings = &result["outcome"]["effective_settings"];
             assert_eq!(settings["steps"], 16);
+            assert_eq!(
+                settings["optimizations"],
+                json!({"accelerated_fp32_products":true})
+            );
             for (name, count) in [
-                ("arithmetic_dtype_f32", 5),
+                ("arithmetic_dtype_f32", 2),
+                ("accelerated_fp32_products", 3),
                 ("stored_weights_bf16", 2),
                 ("stored_weights_f32", 1),
             ] {
@@ -1956,6 +1961,53 @@ fn public_three_model_daemon_acceptance() {
     thread::sleep(Duration::from_secs(2));
     f.json(&["job", "cancel", &job, "--json"], 0, "ipc-response");
     assert_eq!(f.wait(&job, 6)["outcome"]["state"], "cancelled");
+    f.stop();
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1 and complete Qwen-Image-2.1 and FLUX 3 snapshots"]
+fn public_flux3_preserves_qwen_products_in_one_daemon() {
+    use std::os::unix::fs::MetadataExt;
+
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let qwen = &resut_model_store::QWEN_IMAGE;
+    let f = Fixture::with_cache(&[qwen, &FLUX3]);
+    let prompt = "A green pear on a white ceramic plate, side view, soft daylight.";
+    let qwen_request = f.path("qwen.json");
+    fs::write(
+        &qwen_request,
+        serde_json::to_vec(&json!({
+            "request_revision": 1, "task": "text_to_image",
+            "model": qwen.model, "revision": qwen.revision, "prompt": prompt,
+            "width": 256, "height": 256, "seed": "000000000000002a",
+            "profile": "reference", "parameters": {}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let flux3_request = third_request(&f, json!({}), prompt);
+    f.start();
+    let socket_inode = fs::symlink_metadata(f.socket()).unwrap().ino();
+    let first = f.generate(&qwen_request);
+    let original = valid_png(&f, &first, 256);
+    let flux3 = f.generate(&flux3_request);
+    valid_png(&f, &flux3, 256);
+    assert_eq!(
+        flux3["outcome"]["effective_settings"]["optimizations"],
+        json!({"accelerated_fp32_products":true})
+    );
+    let last = f.generate(&qwen_request);
+    for result in [&first, &last] {
+        assert_eq!(
+            result["outcome"]["effective_settings"]["optimizations"],
+            json!({})
+        );
+    }
+    assert_eq!(valid_png(&f, &last, 256), original);
+    assert_eq!(
+        fs::symlink_metadata(f.socket()).unwrap().ino(),
+        socket_inode
+    );
     f.stop();
 }
 
