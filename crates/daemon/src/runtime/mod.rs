@@ -500,6 +500,7 @@ impl Runtime {
         {
             let summary = self.summary(&state, model);
             capability.state = summary.state;
+            capability.license = summary.license;
             capability.original_bytes = summary.original_bytes;
             capability.store_bytes = Some(summary.store_bytes);
             capability.cache_bytes = summary.cache_bytes;

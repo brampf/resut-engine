@@ -1195,3 +1195,6 @@ exit 99
 
 #[cfg(test)]
 mod flux3_tests;
+
+#[cfg(test)]
+mod qwen_tests;

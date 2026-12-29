@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+[Release notes](docs/validation/0.4.0-release-notes.md) · Source only.
+
+- Add [Qwen-Image-2.1](README.md#qwen-image-21) under
+  the Qwen Research License Agreement for **research and evaluation use only**.
+  The Engine ships no weights and never downloads Qwen. Download the
+  full pinned revision with the Hugging Face client for direct cache use.
+- Use 40 fixed steps, BF16 language and denoising, FP32 decoding and RGB
+  output. Omit guidance. As with FLUX 3, clients may omit the step count
+  or send the exact fixed value.
+- Accept 256–2560 pixels per side in multiples of 32 up to 4,194,304
+  pixels and up to 8,191 retained tokens. Refuse invalid sizes and long
+  prompts without silently changing them. Earlier models keep 16-pixel alignment.
+- Add an optional license notice to model summaries and capabilities.
+  Strict clients should [refresh five revision 1 schemas](schemas/README.md#model-readiness-and-ownership).
+- Complete [eight CLI sizes and the 8,191-token capacity check](docs/validation/Q4-qwen-image-qualification.md).
+  Two qualification images missed prompt requirements for instrument
+  count and cycling direction. Switching, cancellation and recovery passed.
+  Regression PNGs for the three earlier models matched 0.3.0 byte for byte.
+- Enforce the [frozen Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml).
+  In the [five reference cases](docs/validation/0.4.0-release-notes.md#verification-time-and-memory),
+  1 of 325 comparisons exceeded its ceiling. The user accepted the pitcher
+  step-zero cosine distance as a documented exception. The ceiling is unchanged.
+
 ## 0.3.0 (2026-12-29)
 
 [Release notes](docs/validation/0.3.0-release-notes.md) · Source only.

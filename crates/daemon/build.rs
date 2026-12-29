@@ -36,6 +36,7 @@ fn main() {
         "../contracts",
         "../flux",
         "../flux3",
+        "../qwen-image",
         "../model-mlx",
         "../model-mapped",
         "../model-store",
