@@ -69,7 +69,6 @@ macro_rules! adapters {
                 model: Model,
                 cached: Option<resut_model_store::CachedWeights>,
                 root: &Path,
-
                 checkpoint: impl FnMut() -> Result<()>,
             ) -> Result<Self> {
                 match model {
@@ -120,7 +119,6 @@ impl Resident {
         model: Model,
         cached: Option<resut_model_store::CachedWeights>,
         root: &Path,
-
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<()> {
         self.pipeline = Some(Pipeline::load(model, cached, root, checkpoint)?);

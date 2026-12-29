@@ -1146,7 +1146,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "resut"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "jsonschema",
  "libc",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "resut-contracts"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "jsonschema",
  "regex",
@@ -1172,7 +1172,7 @@ dependencies = [
 
 [[package]]
 name = "resut-daemon"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "libc",
  "resut-contracts",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "resut-flux"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "half",
  "mlx-rs",
@@ -1208,7 +1208,7 @@ dependencies = [
 
 [[package]]
 name = "resut-flux3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "half",
  "mlx-rs",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "resut-mcp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "resut-contracts",
  "rustix",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "resut-model-mapped"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cc",
  "half",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "resut-model-mlx"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "half",
  "mlx-rs",
@@ -1261,7 +1261,7 @@ dependencies = [
 
 [[package]]
 name = "resut-model-store"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "libc",
  "resut-contracts",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "resut-qwen-image"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "half",
  "mlx-rs",
@@ -1290,7 +1290,7 @@ dependencies = [
 
 [[package]]
 name = "resut-z-image"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "mlx-rs",
  "resut-contracts",
