@@ -65,7 +65,15 @@ fn schedule_matches_every_fp32_and_bf16_bit() {
         };
         check("sigmas", &schedule.sigmas);
         check("timesteps", &schedule.timesteps);
-        check("model_times_bf16", &schedule.model_times.map(bf16::to_f32));
+        check(
+            "model_times_bf16",
+            &schedule
+                .model_times
+                .iter()
+                .copied()
+                .map(bf16::to_f32)
+                .collect::<Vec<_>>(),
+        );
     }
 }
 
@@ -419,4 +427,105 @@ fn grouped_language_attention_matches_causal_means_and_scalar_mlp() -> Result<()
         assert_eq!(out[0].as_slice::<bf16>(), expected);
         Ok(())
     })
+}
+
+pub(super) const TURBO_SIGMA_BITS: [u32; 9] = [
+    0x3f800000, 0x3f7a7be5, 0x3f744524, 0x3f6d375d, 0x3f6523f6, 0x3f585b9f, 0x3f345c57, 0x3ed44242,
+    0,
+];
+
+#[test]
+fn turbo_schedule_is_bit_exact_at_every_geometry() {
+    for case in fixture()["cases"].as_object().unwrap().values() {
+        let schedule = Variant::Turbo.schedule(geometry(case));
+        assert_eq!(
+            schedule
+                .sigmas
+                .iter()
+                .map(|n| n.to_bits())
+                .collect::<Vec<_>>(),
+            TURBO_SIGMA_BITS
+        );
+        assert_eq!(
+            schedule
+                .timesteps
+                .iter()
+                .map(|n| n.to_bits())
+                .collect::<Vec<_>>(),
+            [
+                0x447a0000, 0x44749cfe, 0x446e8b85, 0x4467a811, 0x445fc51e, 0x44534979, 0x4430222d,
+                0x43cf48b4
+            ]
+        );
+        assert_eq!(
+            schedule
+                .model_times
+                .iter()
+                .map(|n| n.to_bits())
+                .collect::<Vec<_>>(),
+            [
+                0x3f80, 0x3f7b, 0x3f75, 0x3f6e, 0x3f65, 0x3f58, 0x3f34, 0x3ed4
+            ]
+        );
+    }
+}
+
+#[test]
+fn decoder_widening_preserves_bf16_coefficients_exactly() -> Result<()> {
+    mlx_rs::with_device(mlx_rs::Device::cpu(), || {
+        let bits = [0x3f81_u16, 0x8000, 0xc031, 0x4155];
+        let stored = Array::from_slice(&bits.map(bf16::from_bits), &[2, 2]);
+        let weights = Weights::from_named_arrays([("weight".into(), stored)].into());
+        let widened = weights.widen_bf16(|| Ok(()))?;
+        let value = widened.get("weight")?;
+        assert_eq!(value.dtype(), Dtype::Float32);
+        assert_eq!(value.shape(), &[2, 2]);
+        let actual: Vec<_> = value
+            .try_as_slice::<f32>()?
+            .iter()
+            .map(|n| n.to_bits())
+            .collect();
+        assert_eq!(actual, bits.map(|n| u32::from(n) << 16));
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires two publisher tokenizer JSON files, with no weights or Metal"]
+fn turbo_tokenizer_matches_base_metadata() -> Result<()> {
+    let dir = PathBuf::from(std::env::var_os("RESUT_T1_METADATA").expect("set RESUT_T1_METADATA"));
+    check_turbo_tokenizers(
+        &std::fs::read(dir.join("base/processor/tokenizer.json"))?,
+        &std::fs::read(dir.join("turbo/processor/tokenizer.json"))?,
+    )
+}
+
+pub(super) fn check_turbo_tokenizers(base: &[u8], turbo: &[u8]) -> Result<()> {
+    let base_json: Value = serde_json::from_slice(base)?;
+    let turbo_json: Value = serde_json::from_slice(turbo)?;
+    let added = base_json["added_tokens"].as_array().unwrap();
+    assert_eq!(added, turbo_json["added_tokens"].as_array().unwrap());
+    let base_tokenizer = tokenizers::Tokenizer::from_bytes(base)?;
+    let turbo_tokenizer = tokenizers::Tokenizer::from_bytes(turbo)?;
+    for token in added {
+        let name = token["content"].as_str().unwrap();
+        let id = token["id"].as_u64().unwrap() as u32;
+        let rendered = render(name);
+        let expected = base_tokenizer.encode(rendered.as_str(), false)?;
+        let actual = turbo_tokenizer.encode(rendered.as_str(), false)?;
+        assert_eq!(base_tokenizer.token_to_id(name), Some(id));
+        assert!(actual.get_ids().contains(&id), "{name}");
+        assert_eq!(actual.get_ids(), expected.get_ids(), "{name}");
+        assert!(actual.get_ids().starts_with(&PREFIX));
+    }
+    let base = PromptTokenizer::from_bytes(base)?;
+    let turbo = PromptTokenizer::from_bytes(turbo)?;
+    for (name, case) in fixture()["cases"].as_object().unwrap() {
+        let prompt = case["inputs"]["prompt"].as_str().unwrap();
+        let baseline = base.encode(prompt)?;
+        let actual = turbo.encode(prompt)?;
+        assert_eq!(json!(actual.token_ids()), case["token_ids"], "{name}");
+        assert_eq!(actual.token_ids(), baseline.token_ids(), "{name}");
+    }
+    Ok(())
 }

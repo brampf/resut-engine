@@ -34,7 +34,7 @@ impl Snapshot {
         hash.update(catalog.bundle.revision);
         for asset in &catalog.assets {
             let file = source.read(asset).map_err(|mut error| {
-                if catalog.bundle.pipeline == crate::QWEN_IMAGE.pipeline {
+                if catalog.bundle.is_qwen() {
                     error.message.push_str(". ");
                     error.message.push_str(&catalog.bundle.import_help());
                 }
@@ -129,12 +129,17 @@ impl Snapshot {
 
 /// Owned descriptors and verified runtime bytes. No path is reopened by an adapter.
 pub struct CachedWeights {
+    bundle: &'static crate::Bundle,
     pub tokenizer: Vec<u8>,
     pub configs: std::collections::BTreeMap<String, Vec<u8>>,
     shards: Vec<(resut_contracts::ComponentRole, safetensors::WeightShard)>,
 }
 
 impl CachedWeights {
+    pub fn model(&self) -> &'static str {
+        self.bundle.model
+    }
+
     pub fn shards(
         &self,
         role: resut_contracts::ComponentRole,
@@ -165,7 +170,7 @@ impl Snapshot {
         use std::io::Read;
         let mut tokenizer = Vec::new();
         let mut configs = std::collections::BTreeMap::new();
-        let qwen = catalog.bundle.pipeline == crate::QWEN_IMAGE.pipeline;
+        let qwen = catalog.bundle.is_qwen();
         let mut shards = Vec::new();
         for ((file, identity), asset) in self
             .files
@@ -224,6 +229,7 @@ impl Snapshot {
             shards.push((asset.role, shard));
         }
         Ok(CachedWeights {
+            bundle: catalog.bundle,
             tokenizer,
             configs,
             shards,
@@ -261,10 +267,13 @@ impl CacheInfo {
         catalog
             .assets
             .iter()
-            .flat_map(|a| a.tensors.values())
-            .filter(|spec| spec.active)
-            .map(|spec| {
-                let width = if spec.converted_dtype() == DType::F32 {
+            .flat_map(|asset| asset.tensors.values().map(move |spec| (asset, spec)))
+            .filter(|(_, spec)| spec.active)
+            .map(|(asset, spec)| {
+                let width = if spec.converted_dtype() == DType::F32
+                    || (catalog.bundle.widens_vae()
+                        && asset.role == resut_contracts::ComponentRole::Vae)
+                {
                     4
                 } else {
                     2
@@ -331,6 +340,7 @@ fn charge_active_runtime_payload_independently_of_shared_disk_size() {
         (&crate::Z_IMAGE, 20_251_977_862),
         (&crate::FLUX3, 17_192_461_452),
         (&crate::QWEN_IMAGE, 30_379_334_224),
+        (&crate::QWEN_IMAGE_TURBO, 30_379_334_224),
     ] {
         assert_eq!(CacheInfo::active_bytes(&Catalog::pinned(bundle)), bytes);
     }

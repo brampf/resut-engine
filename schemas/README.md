@@ -160,7 +160,7 @@ and three consecutive attempts with no progress end the transfer.
 ### Model readiness and ownership
 
 Model summaries and capabilities can carry an optional `license` message.
-Display the notice even when the model is absent. Qwen-Image-2.1 carries
+Display the notice even when the model is absent. Both Qwen-Image-2.1 models carry
 the agreement name, research and evaluation restriction and pinned link.
 Earlier model entries omit the field. Strict readers should refresh
 `capabilities`, `server-hello`, `ipc-response`, `model-download-result` and
@@ -210,7 +210,7 @@ are cached. More verified files are required.” Each `files[]` entry has
 `file`, `size_bytes`, `cache_bytes`, `staged_bytes` and `transfer_bytes`.
 A reusable file has `cache_bytes == size_bytes`. Report `transfer_bytes`
 as the proposed network amount only for supported online models.
-For FLUX 3 and Qwen-Image-2.1, `supported: false` on a BF16 plan means
+For FLUX 3 and both Qwen-Image-2.1 models, `supported: false` on a BF16 plan means
 “Supply the complete authorized snapshot locally.” The Engine never
 downloads these pins.
 
@@ -278,8 +278,9 @@ require `width × height <= max_image_area`. This geometry limit applies across
 precisions. `admissible_max_square` estimates a square side under the
 current memory plan. The daemon checks the requested rectangle itself.
 
-Qwen-Image-2.1 requires multiples of 32. Omit `steps` or send the sole
-advertised count, 40 for Qwen or 16 for FLUX 3. Omit `guidance`. Qwen's
+Both Qwen-Image-2.1 models require multiples of 32. Omit `steps` or send
+the sole advertised count (8 for Qwen Turbo, 40 for Qwen base, 16 for
+FLUX 3). Omit `guidance`. Qwen's
 `max_prompt_tokens` of 8,205 counts the whole rendering. Refusals report
 the retained count after removing the 14 system rows.
 

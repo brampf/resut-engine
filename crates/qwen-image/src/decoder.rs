@@ -362,3 +362,7 @@ mod tests {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "turbo_gpu.rs"]
+mod turbo_gpu;

@@ -31,7 +31,11 @@ Usage:
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args == ["--help"] || args == ["model", "--help"] {
-        print!("{USAGE}{}", live_cli::help());
+        print!(
+            "{USAGE}{}{}",
+            resut_model_store::MODEL_RECOMMENDATION,
+            live_cli::help()
+        );
         return ExitCode::SUCCESS;
     }
     let machine = args.iter().any(|arg| arg == "--json");

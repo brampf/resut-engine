@@ -1,5 +1,5 @@
 //! Fixed Qwen-Image-2.1 text-to-image profile.
-use crate::{Boundary, Geometry, Pipeline, Result};
+use crate::{Boundary, Geometry, Pipeline, Result, Variant};
 use mlx_rs::{Device, with_device};
 use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress};
 use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
@@ -12,6 +12,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: QWEN_IMAGE.model,
     revision: QWEN_IMAGE.revision,
     compute_dtype: DType::Bf16,
+    vae_weights: DType::F32,
     vae_dtype: DType::F32,
     accelerated_fp32_max_area: None,
     fixed_activation_bytes: QWEN_LOAD_TEMPORARY_BYTES + (512 << 20),
@@ -33,9 +34,18 @@ pub fn text_allowance(retained: usize) -> u64 {
 pub fn load(
     cached: Option<resut_model_store::CachedWeights>,
     root: &Path,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Pipeline> {
+    load_variant(Variant::Base, cached, root, checkpoint)
+}
+
+pub(crate) fn load_variant(
+    variant: Variant,
+    cached: Option<resut_model_store::CachedWeights>,
+    root: &Path,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
-    let pipeline = Pipeline::load(cached, root)?;
+    let pipeline = Pipeline::load(variant, cached, root)?;
     checkpoint()?;
     Ok(pipeline)
 }
@@ -134,7 +144,7 @@ fn record_precision(trace: &mut Trace, settings: &EffectiveSettings) {
         }
         // Scheduler and pixels have no learned weights.
         match (stage, row.weights) {
-            ("text_encoder" | "denoiser", DType::Bf16) => record("stored_weights_bf16"),
+            ("text_encoder" | "denoiser" | "vae", DType::Bf16) => record("stored_weights_bf16"),
             ("vae", DType::F32) => record("stored_weights_f32"),
             _ => {}
         }

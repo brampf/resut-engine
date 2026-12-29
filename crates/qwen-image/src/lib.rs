@@ -11,6 +11,7 @@ pub mod service;
 pub mod support;
 #[cfg(test)]
 mod tests;
+pub mod turbo;
 
 pub use decoder::Decoder;
 pub use denoiser::Denoiser;
@@ -24,13 +25,46 @@ use resut_model_mlx::{
     ops::{self, Weights},
     qwen3,
 };
-use resut_model_store::{CachedWeights, QWEN_IMAGE, open_bf16_weights, runtime_paths};
+use resut_model_store::{
+    Bundle, CachedWeights, QWEN_IMAGE, QWEN_IMAGE_TURBO, open_bf16_weights, runtime_paths,
+};
 use std::path::{Path, PathBuf};
 
 const ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv");
+const TURBO_ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv");
 const VAE_CONFIG: &str = "vae/config.json";
 
+#[derive(Clone, Copy)]
+enum Variant {
+    Base,
+    Turbo,
+}
+
+impl Variant {
+    fn bundle(self) -> &'static Bundle {
+        match self {
+            Self::Base => &QWEN_IMAGE,
+            Self::Turbo => &QWEN_IMAGE_TURBO,
+        }
+    }
+
+    fn schedule(self, geometry: Geometry) -> Schedule {
+        match self {
+            Self::Base => Schedule::new(geometry),
+            Self::Turbo => Schedule::turbo(),
+        }
+    }
+
+    fn vae_dtype(self) -> Dtype {
+        match self {
+            Self::Base => Dtype::Float32,
+            Self::Turbo => Dtype::Bfloat16,
+        }
+    }
+}
+
 pub struct Pipeline {
+    variant: Variant,
     source: Source,
     tokenizer: PromptTokenizer,
     stats: Box<decoder::Stats>,
@@ -51,9 +85,13 @@ pub enum Boundary<'a> {
 
 impl Pipeline {
     /// The caller verifies the pin and holds the read lease across generation.
-    fn load(cache: Option<CachedWeights>, root: &Path) -> Result<Self> {
+    fn load(variant: Variant, cache: Option<CachedWeights>, root: &Path) -> Result<Self> {
         if let Some(weights) = cache {
+            if weights.model() != variant.bundle().model {
+                return Err("Qwen weights belong to a different checkpoint".into());
+            }
             return Ok(Self {
+                variant,
                 tokenizer: PromptTokenizer::from_bytes(&weights.tokenizer)?,
                 stats: Box::new(decoder::Stats::parse(
                     weights
@@ -64,12 +102,13 @@ impl Pipeline {
                 source: Source::Cache(weights),
             });
         }
-        let (converted, path) = runtime_paths(root, &QWEN_IMAGE)?;
+        let (converted, path) = runtime_paths(root, variant.bundle())?;
         let runtime = path
             .parent()
             .and_then(Path::parent)
             .ok_or("invalid processor directory")?;
         Ok(Self {
+            variant,
             tokenizer: PromptTokenizer::from_bytes(&std::fs::read(&path)?)?,
             stats: Box::new(decoder::Stats::parse(&std::fs::read(
                 runtime.join(VAE_CONFIG),
@@ -93,34 +132,38 @@ impl Pipeline {
         match &self.source {
             Source::Cache(weights) => mapped::cached(weights, role, checkpoint),
             Source::Store { root, converted } => {
-                if role != ComponentRole::Vae
-                    && let Some(shards) = open_bf16_weights(role, root, &QWEN_IMAGE)?
+                let dtype = if role == ComponentRole::Vae {
+                    self.variant.vae_dtype()
+                } else {
+                    Dtype::Bfloat16
+                };
+                if dtype == Dtype::Bfloat16
+                    && let Some(shards) = open_bf16_weights(role, root, self.variant.bundle())?
                 {
                     return mapped::load(&shards);
                 }
-                let (names, dtype): (&[&str], _) = match role {
-                    ComponentRole::TextEncoder => (
-                        &[
-                            "text_encoder/model-00001-of-00004.safetensors",
-                            "text_encoder/model-00002-of-00004.safetensors",
-                            "text_encoder/model-00003-of-00004.safetensors",
-                            "text_encoder/model-00004-of-00004.safetensors",
-                        ],
-                        Dtype::Bfloat16,
-                    ),
-                    ComponentRole::Transformer => (
-                        &[
-                            "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
-                            "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
-                        ],
-                        Dtype::Bfloat16,
-                    ),
-                    ComponentRole::Vae => {
-                        (&["vae/diffusion_pytorch_model.safetensors"], Dtype::Float32)
+                let names: &[&str] = match role {
+                    ComponentRole::TextEncoder if matches!(self.variant, Variant::Turbo) => {
+                        &["text_encoder/model.safetensors"]
                     }
+                    ComponentRole::TextEncoder => &[
+                        "text_encoder/model-00001-of-00004.safetensors",
+                        "text_encoder/model-00002-of-00004.safetensors",
+                        "text_encoder/model-00003-of-00004.safetensors",
+                        "text_encoder/model-00004-of-00004.safetensors",
+                    ],
+                    ComponentRole::Transformer => &[
+                        "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+                        "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
+                    ],
+                    ComponentRole::Vae => &["vae/diffusion_pytorch_model.safetensors"],
                     _ => return Err("unexpected weight component".into()),
                 };
-                Weights::load(converted, names, ROLES, dtype)
+                let roles = match self.variant {
+                    Variant::Base => ROLES,
+                    Variant::Turbo => TURBO_ROLES,
+                };
+                Weights::load(converted, names, roles, dtype)
             }
         }
     }
@@ -145,11 +188,13 @@ impl Pipeline {
         Denoiser::new(w, caption, input, g, checkpoint)
     }
 
-    pub fn decoder(&self, checkpoint: impl FnMut() -> Result<()>) -> Result<Decoder> {
-        Ok(Decoder::new(
-            self.component(ComponentRole::Vae, checkpoint)?,
-            (*self.stats).clone(),
-        ))
+    pub fn decoder(&self, mut checkpoint: impl FnMut() -> Result<()>) -> Result<Decoder> {
+        let weights = self.component(ComponentRole::Vae, &mut checkpoint)?;
+        let weights = match self.variant {
+            Variant::Base => weights,
+            Variant::Turbo => weights.widen_bf16(checkpoint)?,
+        };
+        Ok(Decoder::new(weights, (*self.stats).clone()))
     }
 
     pub fn run(
@@ -166,7 +211,7 @@ impl Pipeline {
             "initial sample",
         )?;
         let mut sample = noise.clone();
-        let schedule = Schedule::new(g);
+        let schedule = self.variant.schedule(g);
         {
             let caption = self.encode(input, || observe(Boundary::Checkpoint))?;
             observe(Boundary::TextEncoder(&caption))?;
@@ -224,7 +269,7 @@ impl Geometry {
 
 impl Schedule {
     pub fn update(&self, step: usize, sample: &Array, velocity: &Array) -> Result<Array> {
-        if step >= STEPS {
+        if step >= self.model_times.len() {
             return Err("invalid Euler step".into());
         }
         // Keep Δσ and the widened velocity in FP32 through multiplication.

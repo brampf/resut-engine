@@ -21,6 +21,7 @@ pub struct ReferenceProfile {
     pub revision: &'static str,
     /// Array dtype of the language model, denoiser and sampler state.
     pub compute_dtype: DType,
+    pub vae_weights: DType,
     pub vae_dtype: DType,
     pub accelerated_fp32_max_area: Option<u64>,
     pub dimensions: (u64, u64, u64),
@@ -194,7 +195,7 @@ impl ReferenceProfile {
             ("text_encoder", DType::Bf16, self.compute_dtype),
             ("denoiser", DType::Bf16, self.compute_dtype),
             ("scheduler", self.compute_dtype, DType::F32),
-            ("vae", self.vae_dtype, self.vae_dtype),
+            ("vae", self.vae_weights, self.vae_dtype),
             ("pixels", self.vae_dtype, DType::F32),
         ]
         .into_iter()

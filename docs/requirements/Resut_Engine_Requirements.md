@@ -111,6 +111,7 @@ Initial upstream identifiers (verify and pin immutable revisions at model regist
 | MOD-007 | P0 | D | Configurable central local model cache; report disk use and referenced/resident state; no hidden download or model license acceptance. | CLI lists expected assets and size before explicit acquisition; offline missing model returns actionable failure. |
 | MOD-008 | P1 | C | LoRA loading/application, image editing and multiple reference images exposed according to model capability; no implied support across all models. | Valid compatible adapter/reference input succeeds; incompatible architecture, invalid dimensions or unsupported editing task rejected. |
 | MOD-009 | Future | C | Support future trainable parameter access, distinct adapter/checkpoint artifacts and differentiable MLX operation paths without requiring inference users to install training dependencies. | Architecture ADR and seam tests; no dummy training commands or claimed trainability. |
+| MOD-010 | P0 | C | Offer Qwen-Image-2.1-Turbo as the recommended Qwen model alongside the base pin. Serve the pinned eight-step, no-guidance profile directly from the verified Hub snapshot. Widen Turbo decoder weights exactly from BF16 to FP32 and report stored and arithmetic types. | Check pin isolation, fixed schedule bits across sizes, input refusal, tokenizer parity, admission, switching, and revision 1 schema compatibility. Record Turbo GPU smoke and capacity separately from reference qualification. *(decision 2026-12-29)* |
 
 ## 6. Engine: runtime, scheduling and resources
 

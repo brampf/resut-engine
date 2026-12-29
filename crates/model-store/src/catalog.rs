@@ -142,6 +142,47 @@ pub static QWEN_IMAGE: Bundle = Bundle {
     cast_component: None,
 };
 
+/// Stored BF16 payload of the active Turbo decoder coefficients. The FP32
+/// widening can overlap their source allocations until evaluation completes.
+pub const QWEN_TURBO_VAE_BF16_BYTES: u64 = 506_140_968;
+
+pub static QWEN_IMAGE_TURBO: Bundle = Bundle {
+    tokenizer: "processor/tokenizer.json",
+    extra_runtime: &[
+        "LICENSE",
+        "README.md",
+        "model_index.json",
+        "processor/chat_template.jinja",
+        "processor/processor_config.json",
+        "processor/tokenizer_config.json",
+        "scheduler/scheduler_config.json",
+        "text_encoder/config.json",
+        "text_encoder/generation_config.json",
+        "transformer/config.json",
+        "vae/config.json",
+    ],
+    local_only: true,
+    model: "Qwen/Qwen-Image-2.1-Turbo",
+    revision: "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+    pipeline: "qwen-image-2.1-turbo",
+    cache_repository: "models--Qwen--Qwen-Image-2.1-Turbo",
+    conversion_revision: 3,
+    license: concat!(
+        "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). ",
+        "Research and evaluation use only. ",
+        "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE"
+    ),
+    receipt: include_bytes!("qwen-image-turbo-assets.json"),
+    roles: include_str!("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv"),
+    indexes: &["transformer/diffusion_pytorch_model.safetensors.index.json"],
+    cast_component: None,
+};
+
+pub const MODEL_RECOMMENDATION: &str = concat!(
+    "  Qwen-Image-2.1-Turbo is the recommended Qwen model (8 fixed steps).\n",
+    "  Qwen-Image-2.1 remains available with 40 fixed steps.\n",
+);
+
 // One ordered list for the offline catalog and the daemon's typed adapters.
 // The store never links an inference crate. Only the daemon resolves the crate names.
 #[macro_export]
@@ -151,6 +192,7 @@ macro_rules! pinned_models {
             Flux => FLUX, resut_flux;
             ZImage => Z_IMAGE, resut_z_image;
             Flux3 => FLUX3, resut_flux3;
+            QwenImageTurbo => QWEN_IMAGE_TURBO, qwen_image_turbo;
             QwenImage => QWEN_IMAGE, resut_qwen_image;
         }
     };
@@ -164,8 +206,29 @@ macro_rules! catalog {
 pinned_models!(catalog);
 
 impl Bundle {
+    pub(crate) fn is_qwen(&self) -> bool {
+        matches!(self.pipeline, "qwen-image-2.1" | "qwen-image-2.1-turbo")
+    }
+
+    pub(crate) fn widens_vae(&self) -> bool {
+        self.pipeline == QWEN_IMAGE_TURBO.pipeline
+    }
+
     pub fn import_help(&self) -> String {
-        if self.pipeline == QWEN_IMAGE.pipeline {
+        if self.widens_vae() {
+            return format!(
+                concat!(
+                    "{0} is the recommended Qwen model (8 fixed steps). ",
+                    "The Engine requires 18 pinned files (32,451,624,677 bytes). ",
+                    "{2} Review the terms before use. If authorized, use the Hugging Face client.\n",
+                    "hf download {0} --revision {1} --exclude 'assets/*'\n",
+                    "The Engine reads the cache directly. For local files use ",
+                    "resut model import {0} --revision {1} --directory PATH."
+                ),
+                self.model, self.revision, self.license
+            );
+        }
+        if self.is_qwen() {
             return format!(
                 concat!(
                     "The Engine requires 27 pinned files from {0} (33,131,616,761 bytes). ",

@@ -1423,3 +1423,90 @@ fn qwen_snapshot_and_explicit_import_keep_the_same_runtime_inputs() {
     );
     f.list().unwrap();
 }
+
+#[test]
+fn qwen_pins_share_a_hub_without_accepting_each_others_shards() {
+    use crate::{QWEN_IMAGE, QWEN_IMAGE_TURBO, hub::Snapshot};
+
+    let base_bytes = wire(HEADER);
+    let mut turbo_bytes = base_bytes.clone();
+    *turbo_bytes.last_mut().unwrap() ^= 1;
+    let base = Fixture::with_shard(
+        &QWEN_IMAGE,
+        base_bytes.clone(),
+        DType::Bf16,
+        &[("drop", 1, false), ("keep", 2, true)],
+    );
+    let mut turbo = Fixture::with_shard(
+        &QWEN_IMAGE_TURBO,
+        turbo_bytes.clone(),
+        DType::Bf16,
+        &[("drop", 1, false), ("keep", 2, true)],
+    );
+    let text_path = "text_encoder/model.safetensors";
+    fs::create_dir(turbo.source.join("text_encoder")).unwrap();
+    fs::write(turbo.source.join(text_path), &turbo_bytes).unwrap();
+    let mut text = turbo.catalog.assets[0].clone();
+    text.path = text_path.into();
+    text.role = ComponentRole::TextEncoder;
+    turbo.catalog.assets.push(text);
+    let hub = base.hub();
+    let snapshot = |fixture: &Fixture| {
+        hub.join(fixture.catalog.bundle.cache_repository)
+            .join("snapshots")
+            .join(fixture.catalog.bundle.revision)
+    };
+    for f in [&base, &turbo] {
+        let target = snapshot(f);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::rename(&f.source, target).unwrap();
+    }
+    let cache = Cache {
+        root: &base.root,
+        store: &base.root,
+        hub: Some(&hub),
+        rehash: false,
+    };
+    let verify = |f: &Fixture| Snapshot::verified(&cache, &f.catalog, Deadline::start());
+    for (f, payload) in [(&base, &base_bytes), (&turbo, &turbo_bytes)] {
+        let cached = verify(f)
+            .unwrap()
+            .weights_with(&f.catalog, |_| Ok(None))
+            .unwrap();
+        assert_eq!(cached.model(), f.catalog.bundle.model);
+        let text_shards: Vec<_> = cached.shards(ComponentRole::TextEncoder).collect();
+        if f.catalog.bundle.model == QWEN_IMAGE_TURBO.model {
+            assert_eq!(text_shards.len(), 1);
+            let mut actual = Vec::new();
+            text_shards[0]
+                .read_tensor(0, |bytes| actual.extend_from_slice(bytes))
+                .unwrap();
+            assert_eq!(actual, payload[payload.len() - 4..]);
+        } else {
+            assert!(text_shards.is_empty());
+        }
+        let mut shards = cached.shards(ComponentRole::Transformer);
+        let mut actual = Vec::new();
+        shards
+            .next()
+            .unwrap()
+            .read_tensor(0, |bytes| actual.extend_from_slice(bytes))
+            .unwrap();
+        assert!(shards.next().is_none());
+        assert_eq!(actual, payload[payload.len() - 4..]);
+    }
+    let target = snapshot(&turbo).join(SHARD);
+    fs::remove_file(&target).unwrap();
+    assert!(verify(&turbo).is_err());
+    fs::write(&target, base_bytes).unwrap();
+    assert!(matches!(
+        verify(&turbo),
+        Err(Failure {
+            code: ErrorCode::IntegrityFailed,
+            ..
+        })
+    ));
+    assert!(verify(&base).is_ok());
+    fs::write(&target, turbo_bytes).unwrap();
+    assert!(verify(&turbo).is_ok());
+}

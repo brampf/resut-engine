@@ -2050,7 +2050,7 @@ fn failing_cache_entry_does_not_break_list_or_capabilities() {
     let check = |document: &Value| {
         assert_eq!(pinned(document, MODEL, REVISION)["state"], "error");
         assert_eq!(pinned(document, Z_MODEL, Z_REVISION)["state"], "absent");
-        assert_eq!(document["models"].as_array().unwrap().len(), 4);
+        assert_eq!(document["models"].as_array().unwrap().len(), 5);
     };
     let list = || f.json(&["model", "list", "--json"], 0, "ipc-response");
     check(&list()["reply"]);
@@ -2064,10 +2064,30 @@ fn failing_cache_entry_does_not_break_list_or_capabilities() {
 fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
     let f = Fixture::new();
     f.start();
-    let b = &resut_model_store::QWEN_IMAGE;
     let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
-    let row = pinned(&caps, b.model, b.revision);
     let list = f.json(&["model", "list", "--json"], 0, "ipc-response");
+    for rows in [&caps["models"], &list["reply"]["models"]] {
+        assert_eq!(rows[3]["model"], resut_model_store::QWEN_IMAGE_TURBO.model);
+        assert_eq!(rows[4]["model"], resut_model_store::QWEN_IMAGE.model);
+    }
+    for (b, count, bytes) in [
+        (&resut_model_store::QWEN_IMAGE_TURBO, 8, "32,451,624,677"),
+        (&resut_model_store::QWEN_IMAGE, 40, "33,131,616,761"),
+    ] {
+        check_qwen_profile(&f, &caps, &list, b, count, bytes);
+    }
+    f.stop();
+}
+
+fn check_qwen_profile(
+    f: &Fixture,
+    caps: &Value,
+    list: &Value,
+    b: &resut_model_store::Bundle,
+    count: u64,
+    bytes: &str,
+) {
+    let row = pinned(caps, b.model, b.revision);
     assert_eq!(
         row["license"],
         pinned(&list["reply"], b.model, b.revision)["license"]
@@ -2082,7 +2102,7 @@ fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
     assert_eq!(row["width"], json!({"min":256,"max":2560,"multiple_of":32}));
     assert_eq!(row["height"], row["width"]);
     assert_eq!(row["max_image_area"], 4194304);
-    assert_eq!(row["steps"], json!({"min":40,"max":40}));
+    assert_eq!(row["steps"], json!({"min":count,"max":count}));
     assert_eq!(row["max_prompt_tokens"], 8205);
     assert!(row.get("guidance").is_none());
     assert_eq!(row["precision"], json!(["bf16"]));
@@ -2092,12 +2112,17 @@ fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
     let request = |width, height, parameters: Value, code| {
         let doc = json!({"request_revision":1,"task":"text_to_image","model":b.model,"revision":b.revision,"prompt":"","width":width,"height":height,"seed":"000000000000002a","profile":"reference","parameters":parameters});
         fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
-        refused(&f, &path, code)
+        refused(f, &path, code)
     };
-    for steps in [39, 41] {
+    for steps in [count - 1, count + 1] {
         let err = request(256, 256, json!({"steps":steps}), ErrorCode::InvalidInput);
         assert_eq!(err["context"]["field"], "/parameters/steps");
-        assert!(err["message"].as_str().unwrap().contains("40"));
+        assert!(
+            err["message"]
+                .as_str()
+                .unwrap()
+                .contains(&count.to_string())
+        );
     }
     let err = request(
         256,
@@ -2123,10 +2148,13 @@ fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
     let missing = request(2048, 2048, json!({}), ErrorCode::Unavailable);
     assert_eq!(
         missing,
-        request(2048, 2048, json!({"steps":40}), ErrorCode::Unavailable)
+        request(2048, 2048, json!({"steps":count}), ErrorCode::Unavailable)
     );
     let snapshot = f
-        .path("hub/models--Qwen--Qwen-Image-2.1/snapshots")
+        .path(&format!(
+            "hub/models--{}/snapshots",
+            b.model.replace('/', "--")
+        ))
         .join(b.revision);
     fs::create_dir_all(snapshot).unwrap();
     let partial = request(1280, 736, json!({}), ErrorCode::IntegrityFailed);
@@ -2136,13 +2164,9 @@ fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
             .unwrap()
             .contains("required file is missing")
     );
-    for detail in [
-        "hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3\n",
-        "33,131,616,761",
-        row["license"].as_str().unwrap(),
-    ] {
+    let download = format!("hf download {} --revision {}", b.model, b.revision);
+    for detail in [download.as_str(), bytes, row["license"].as_str().unwrap()] {
         assert!(missing["message"].as_str().unwrap().contains(detail));
         assert!(partial["message"].as_str().unwrap().contains(detail));
     }
-    f.stop();
 }

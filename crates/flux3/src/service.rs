@@ -15,6 +15,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: FLUX3.model,
     revision: FLUX3.revision,
     compute_dtype: DType::F32,
+    vae_weights: DType::F32,
     vae_dtype: DType::F32,
     accelerated_fp32_max_area: Some(ACCELERATED_FP32_MAX_AREA),
     // Together with the full conversion charge this covers even buffered

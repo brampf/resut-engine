@@ -17,7 +17,10 @@ use resut_contracts::{
     Command, ErrorCode, ErrorContext, IpcResponse, Message, Revision1, StructuredError,
 };
 
-pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, QWEN_IMAGE, QWEN_LOAD_TEMPORARY_BYTES, Z_IMAGE};
+pub use catalog::{
+    BUNDLES, Bundle, FLUX, FLUX3, MODEL_RECOMMENDATION, QWEN_IMAGE, QWEN_IMAGE_TURBO,
+    QWEN_LOAD_TEMPORARY_BYTES, QWEN_TURBO_VAE_BF16_BYTES, Z_IMAGE,
+};
 pub use download::Acquisition;
 pub use hub::{CacheInfo, CachedWeights};
 pub use progress::{Observer, Phase, observe};

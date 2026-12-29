@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
+  fixed steps and runs directly from the pinned Hugging Face snapshot.
+  Its BF16 decoder weights widen to FP32. The 40-step base model remains
+  available. Both pins are for research and evaluation use only.
+
 - Serve full pinned models. Remove `model convert --q8`, `--q4` and
   `--precision u8|u4` for download and conversion. Retired private versions
   remain visible with their size in capabilities, list and inspect.

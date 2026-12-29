@@ -1,7 +1,7 @@
 use super::*;
 use crate::{CacheInfo, QWEN_IMAGE, QWEN_LOAD_TEMPORARY_BYTES, hub::Snapshot, verification::Cache};
-use resut_contracts::ComponentRole;
-use std::collections::BTreeSet;
+use resut_contracts::{ComponentRole, Count};
+use std::collections::{BTreeMap, BTreeSet};
 
 const SNAPSHOT_BYTES: u64 = 33_131_616_761;
 const ACTIVE_BYTES: u64 = 30_379_334_224;
@@ -235,4 +235,65 @@ fn real_snapshot() {
         "27 verified files, {} bytes, {shards} shards, {count} active tensors, {total} bytes",
         info.bytes
     );
+}
+
+#[test]
+fn turbo_has_its_own_receipt_and_single_text_shard() {
+    use crate::{QWEN_IMAGE_TURBO, QWEN_TURBO_VAE_BF16_BYTES};
+    let catalog = Catalog::pinned(&QWEN_IMAGE_TURBO);
+    let base = Catalog::pinned(&QWEN_IMAGE);
+    assert_eq!(catalog.assets.len(), 18);
+    assert_eq!(
+        catalog.assets.iter().map(|a| a.bytes).sum::<u64>(),
+        32_451_624_677
+    );
+    assert!(!catalog.is_index("text_encoder/model.safetensors.index.json"));
+    assert!(catalog.is_index("transformer/diffusion_pytorch_model.safetensors.index.json"));
+    let active_text_shards: Vec<_> = catalog
+        .assets
+        .iter()
+        .filter(|a| a.role == ComponentRole::TextEncoder && a.has_active_tensors())
+        .collect();
+    assert_eq!(active_text_shards.len(), 1);
+    let text = active_text_shards[0];
+    assert_eq!(
+        (text.path.as_str(), text.bytes),
+        ("text_encoder/model.safetensors", 17_534_340_584)
+    );
+    let tensors = |catalog: &Catalog, role| -> BTreeMap<String, (Vec<Count>, bool)> {
+        catalog
+            .assets
+            .iter()
+            .filter(|a| a.role == role)
+            .flat_map(|a| a.tensors.iter())
+            .map(|(name, spec)| (name.clone(), (spec.tensor.shape.clone(), spec.active)))
+            .collect()
+    };
+    for (role, count) in [
+        (ComponentRole::TextEncoder, 750),
+        (ComponentRole::Transformer, 297),
+        (ComponentRole::Vae, 238),
+    ] {
+        let turbo = tensors(&catalog, role);
+        assert_eq!(turbo.len(), count);
+        assert_eq!(turbo, tensors(&base, role));
+    }
+    let mut vae_bytes = 0;
+    for asset in &catalog.assets {
+        for spec in asset.tensors.values() {
+            assert_eq!(spec.tensor.dtype, DType::Bf16);
+            assert!(!spec.cast_to_bf16);
+            if asset.role == ComponentRole::Vae && spec.active {
+                vae_bytes += 2 * spec.tensor.shape.iter().map(|d| d.get()).product::<u64>();
+            }
+        }
+    }
+    assert_eq!(vae_bytes, QWEN_TURBO_VAE_BF16_BYTES);
+    let help = QWEN_IMAGE_TURBO.import_help();
+    assert!(help.contains("32,451,624,677 bytes"));
+    assert!(help.contains(&format!(
+        "hf download {} --revision {} --exclude 'assets/*'",
+        QWEN_IMAGE_TURBO.model, QWEN_IMAGE_TURBO.revision
+    )));
+    assert!(help.contains("Research and evaluation use only"));
 }

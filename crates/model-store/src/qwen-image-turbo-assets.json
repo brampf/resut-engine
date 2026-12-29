@@ -1,0 +1,135 @@
+{
+  "assets": [
+    {
+      "blob": "fc4d1a57717e33389cb9647dcfeef9b7a404ff30",
+      "bytes": 2463,
+      "path": ".gitattributes",
+      "role": "pipeline_config",
+      "sha256": "aacf7c087ca029f114c7086a841c92aef81780275e90ed7507de8106bec4aa15"
+    },
+    {
+      "blob": "13ae08d5a5828f508cf0e852b1b316c0c0bbb9b3",
+      "bytes": 7831,
+      "path": "LICENSE",
+      "role": "license",
+      "sha256": "8dc973f024ff95966bea25866efa443fd16776dcb1001e681e3d467ea572b28d"
+    },
+    {
+      "blob": "37308417b59a016d9a2b147fb4c91f769edf3def",
+      "bytes": 15116,
+      "path": "README.md",
+      "role": "license",
+      "sha256": "9a262724d564444f1fd41a1a3fc1aae75bfb7873cd623abb3acd3d59f02ee4c5"
+    },
+    {
+      "blob": "cdc1dae2997ff637225c42c388196b38a9bbaae8",
+      "bytes": 578,
+      "path": "model_index.json",
+      "role": "pipeline_config",
+      "sha256": "97e2febeb19d93cb41fa44807cde8bd42757950b5dffeacdb0331fb2d390cf20"
+    },
+    {
+      "blob": "124386803f142761528f710e77ae483f5f8c4fc4",
+      "bytes": 5292,
+      "path": "processor/chat_template.jinja",
+      "role": "tokenizer",
+      "sha256": "3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4"
+    },
+    {
+      "blob": "7ad6acdf4203f22b7b990e36ccc3a1fe38563d5e",
+      "bytes": 1300,
+      "path": "processor/processor_config.json",
+      "role": "tokenizer",
+      "sha256": "14932921ca485d458a04dafd8069fbb0a4505622a48208d19ed247115801385b"
+    },
+    {
+      "blob": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506",
+      "bytes": 11422650,
+      "path": "processor/tokenizer.json",
+      "role": "tokenizer",
+      "sha256": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506",
+      "xet": "dde3c5a4d468da6fe61f11ffa8f04af2d101f8f4a0fe118c37bd31bb8c3017b6"
+    },
+    {
+      "blob": "6577e86ca277ad0367551e280ba1d58ad4d42c52",
+      "bytes": 705,
+      "path": "processor/tokenizer_config.json",
+      "role": "tokenizer",
+      "sha256": "fd42a0b35a8d13cd473e88e310b50cbf1bccaa9eb60ed0fd873af5f8f0c59307"
+    },
+    {
+      "blob": "72837792c1944182b3707415cdaeb825e6bf5598",
+      "bytes": 486,
+      "path": "scheduler/scheduler_config.json",
+      "role": "scheduler",
+      "sha256": "16c948c71f9152a34cce6e3a2f309e97ad2dca32beecbe5e2fd3a7925b7eb4bb"
+    },
+    {
+      "blob": "b5881fa79f7c988a9ac2f91e4f1192deed7ac034",
+      "bytes": 1542,
+      "path": "text_encoder/config.json",
+      "role": "text_encoder",
+      "sha256": "89050cba6b66c4f68f52305b54fc37efe28d95232246b94aa8dc0cfa36f3b734"
+    },
+    {
+      "blob": "5d04d3c8d7d02d1092ae021f236c5b1c11661a96",
+      "bytes": 241,
+      "path": "text_encoder/generation_config.json",
+      "role": "text_encoder",
+      "sha256": "d04d0c6fdd1dc056cf68178425a3ecf17a0b9e848cf1a8378ad31c623263472c"
+    },
+    {
+      "blob": "a1eee8233f3063466dd3b06e857b0a2cf13a77c543908374771d51a546beb2e0",
+      "bytes": 17534340584,
+      "path": "text_encoder/model.safetensors",
+      "role": "text_encoder",
+      "sha256": "a1eee8233f3063466dd3b06e857b0a2cf13a77c543908374771d51a546beb2e0",
+      "xet": "7ea4519839c2c16e21cb0fe44b45e93ff858bfdf84fdf0e0e99137712534e875"
+    },
+    {
+      "blob": "b3f8d1cf08a94a1d4ec09e2bfeb5344af25f2983",
+      "bytes": 370,
+      "path": "transformer/config.json",
+      "role": "transformer",
+      "sha256": "2c567038ca190824728844b8d06d94ae02360e668707afd9734e789a7eb58ce3"
+    },
+    {
+      "blob": "6cccd922767f01694461bdcf1f34ea7b771f3442e4d5e338ea9aa55277431cc0",
+      "bytes": 9968332504,
+      "path": "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+      "role": "transformer",
+      "sha256": "6cccd922767f01694461bdcf1f34ea7b771f3442e4d5e338ea9aa55277431cc0",
+      "xet": "0348b3aa6c4c52b90d5c1097014a1dbd35b327e884232a6e96797b63ed2837cd"
+    },
+    {
+      "blob": "69f53ebb063d2f606bdaff7e22e0e2144f28d978d73dc75e6e4293fc5982eab5",
+      "bytes": 4261951904,
+      "path": "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
+      "role": "transformer",
+      "sha256": "69f53ebb063d2f606bdaff7e22e0e2144f28d978d73dc75e6e4293fc5982eab5",
+      "xet": "4dc8e7177ce9e4c9bd4904a21421490ed256ffe6641631ad61b932cca6cd56ec"
+    },
+    {
+      "blob": "bd64579cfd093a6a4ea8fb492217790018c53c0d",
+      "bytes": 30283,
+      "path": "transformer/diffusion_pytorch_model.safetensors.index.json",
+      "role": "transformer",
+      "sha256": "17987f6623b1c814d0ef55a137d99142b7b3b040eb1bf241b5575dd35af803a2"
+    },
+    {
+      "blob": "9b780c2dd9601cb0b93ae8f462b58dd3a7468347",
+      "bytes": 2172,
+      "path": "vae/config.json",
+      "role": "vae",
+      "sha256": "42bfdec412459bbb7bc38a0617ab70edcfc873f84ec47e0c7d01c53ba09885a5"
+    },
+    {
+      "blob": "71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c",
+      "bytes": 675508656,
+      "path": "vae/diffusion_pytorch_model.safetensors",
+      "role": "vae",
+      "sha256": "71879ffd5321e6d10c3c87513e2b474b1252efa7f3dec2969214a9bf06a6dd5c",
+      "xet": "a11649bc4db21063f7ba464cf5a9c1de992796a45adfabe721bf7aea88c1a087"
+    }
+  ]
+}

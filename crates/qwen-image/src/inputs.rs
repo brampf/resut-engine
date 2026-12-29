@@ -3,6 +3,10 @@ use tokenizers::Tokenizer;
 
 use crate::Result;
 pub const STEPS: usize = 40;
+pub const TURBO_STEPS: usize = 8;
+const TURBO_SIGMAS: [f32; TURBO_STEPS + 1] = [
+    1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0,
+];
 pub const PACKED_FEATURES: usize = 64;
 pub const TEXT_LIMIT: usize = 8191;
 const SYSTEM: &str = "<|im_start|>system\nComprehend and analyze the provided prompt.<|im_end|>\n";
@@ -130,9 +134,9 @@ impl Geometry {
 }
 
 pub struct Schedule {
-    pub sigmas: [f32; STEPS + 1],
-    pub timesteps: [f32; STEPS],
-    pub model_times: [bf16; STEPS],
+    pub sigmas: Vec<f32>,
+    pub timesteps: Vec<f32>,
+    pub model_times: Vec<bf16>,
 }
 
 impl Schedule {
@@ -150,8 +154,22 @@ impl Schedule {
         for sigma in &mut sigmas[..STEPS] {
             *sigma = 1. - (1. - *sigma) / stretch;
         }
-        let timesteps = std::array::from_fn(|i| sigmas[i] * 1000.);
-        let model_times = timesteps.map(|t| bf16::from_f32(bf16::from_f32(t).to_f32() / 1000.));
+        Self::from_sigmas(sigmas.to_vec())
+    }
+
+    pub fn turbo() -> Self {
+        Self::from_sigmas(TURBO_SIGMAS.to_vec())
+    }
+
+    fn from_sigmas(sigmas: Vec<f32>) -> Self {
+        let timesteps: Vec<_> = sigmas[..sigmas.len() - 1]
+            .iter()
+            .map(|s| s * 1000.)
+            .collect();
+        let model_times = timesteps
+            .iter()
+            .map(|&t| bf16::from_f32(bf16::from_f32(t).to_f32() / 1000.))
+            .collect();
         Self {
             sigmas,
             timesteps,
