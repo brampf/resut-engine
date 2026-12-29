@@ -2426,10 +2426,11 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 ## P7 phase 2 implementation session, 2026-12-29
 
 - **Role and scope** Codex implementer and CPU tester on
-  `m/p7-repeat-jobs`. The user selected staged direct reads from Claude's
-  phase 1 GPU comparison. Claude owns independent final GPU review.
-- **Inputs** User decision and measurement table, the phase 1 branch
-  and validation handoff with SHA-256
+  `m/p7-repeat-jobs`. The user approved fixing the slow follow-up images.
+  Claude, as coordinator and reviewer, selected staged direct reads based
+  on its phase 1 GPU measurements. Claude owns independent final GPU review.
+- **Inputs** User approval to fix the slowdown, Claude's loading decision
+  and measurement table, the phase 1 branch and validation handoff with SHA-256
   `176fc6e2748c5b57a93f15f391eb4c5c3248585e02dc6fa7f902f1c9e5675267`,
   T1 and affected ADRs, product and test source, catalog role tables,
   native build setup, checked-in schemas and the `v0.4.0` schema directories.
