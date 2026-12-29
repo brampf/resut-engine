@@ -1451,8 +1451,6 @@ Still-open review follow-ups and limits (details in the linked records):
   tokenizer and diagnostic files.
 - `build/g8b-model-store` and `build/g8c-model-store` supply U8 and U4
   weights for the packed tests.
-- `build/g6a-model-store` (FLUX.2 and Z-Image) is no longer read here.
-  The Benchmark suites still use it (Benchmark plan, decision U5).
 - `artifacts/g3a` supplies the approved G3a handoff for FLUX.2 and
   Z-Image. `artifacts/n1-attempt2` supplies the FLUX 3 replay captures.
 - `build/native/` from `tools/native/setup`, and `build/target` as the active
