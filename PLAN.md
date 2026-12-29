@@ -9,7 +9,11 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.4.0 — Q3 and Q4 review, 2026-12-29.** The [source candidate](docs/validation/0.4.0-release-notes.md)
+**Engine 0.4.0 — done, 2026-12-29.** Merged into local `release/0.4.0`
+(`ca00b0d`), with the same tree as the reviewed branch. Formatting, both
+Clippy feature sets and the full workspace tests passed there (148
+default, 146 minimal). The product code is unchanged since the tested
+build `62eb088`. Not pushed, tagged or published. The [source candidate](docs/validation/0.4.0-release-notes.md)
 is `6d1c2ea` plus the completed visual record on `m/q2-qwen-image`.
 Formatting, six Clippy configurations, focused CPU tests, both workspace
 feature sets and both schema comparisons passed. The enforcing
@@ -43,7 +47,7 @@ The clean 0.4.0 build from `62eb088` repeated the PNG regression, switching,
 cancellation and recovery checks. Studio 0.4.0 passed its live check
 against that build with all four models, and its UI journeys.
 
-**Next action** The user decides on merge and publication.
+**Next action** The user decides on publication.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
