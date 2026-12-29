@@ -9,7 +9,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P5 fused denoiser arithmetic — review, 2026-12-29.** Candidate
+**P5 fused denoiser arithmetic — done, 2026-12-29.** Candidate
 `0df1605` on `m/p5-fused-denoisers` over `v0.4.0`. Shared BF16 fusion
 reduced QHD job time for Klein, Z-Image and Qwen by 4.5%, 6.9% and
 6.6%. The bounded overlap experiment did not reliably clear 2% and
@@ -22,7 +22,12 @@ frozen suites and cancellation with recovery passed. All compared
 PNGs matched the release. The existing pitcher exception applies.
 Native 2048² was skipped. Qwen QHD has one pair.
 
-**Next action** Claude reviews the code and measurements.
+Claude reviewed the code and evidence, repeated Clippy and the default
+workspace tests, and accepted the change for a merge into `main`. It is
+not released yet.
+
+**Next action** Find out why the GPU spends much of a Qwen QHD run in
+its Medium performance state.
 
 **Engine 0.4.0 — done, 2026-12-29.** Merged through `release/0.4.0`
 (`ca00b0d`) into `main` and tagged `v0.4.0`. The first merge had the
