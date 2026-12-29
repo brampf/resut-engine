@@ -460,9 +460,9 @@ Research check on 2026-12-20 for GOV-003/006. These findings are for rights revi
 
 [The checked-in patch](../../tools/native/mlx-fp32-products.patch) modifies
 `mlx/utils.h` and `mlx/utils.cpp` from the pinned MLX 0.32.2 archive.
-The patch retains upstream licensing and includes the
-[MLX MIT notice](licenses/MLX-MIT). The license also remains in the
-verified source archive. The existing MLX and MLX C pins are unchanged.
+The repository includes the [MLX MIT notice](licenses/MLX-MIT) alongside
+the patch. The license also remains in the verified source archive. The
+existing MLX and MLX C pins are unchanged.
 
 ## T1 · Qwen-Image-2.1-Turbo
 

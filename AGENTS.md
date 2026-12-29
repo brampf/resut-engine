@@ -63,9 +63,8 @@ clean-room).
 
 ## Verify and deliver
 
-- No product code exists yet. The first implementation milestone creates the Cargo
-  workspace and carries real tests; do not add placeholder tests.
-- Expected commands once the workspace exists (keep README in sync):
+- Carry real tests with each change; do not add placeholder tests.
+- Commands (keep README in sync):
   focused `cargo test -p <crate>`; full suite `cargo test --workspace` plus
   `cargo fmt --check` and `cargo clippy --workspace -- -D warnings`; GPU/model tests are
   opt-in via `RESUT_GPU_TESTS=1` and run only on the reference Mac (M5 Pro, 64 GB).

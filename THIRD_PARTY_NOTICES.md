@@ -23,6 +23,11 @@ their upstream license files and accompanying notices.
 | gguflib, locked commit | MIT, `LICENSE` |
 | Apple metal-cpp 26 | Apache-2.0, `LICENSE.txt` |
 
+Native setup applies the [hash-locked MLX patch](tools/native/mlx-fp32-products.patch)
+to `mlx/utils.h` and `mlx/utils.cpp` for per-job FP32 product selection.
+The modified MLX material is covered by the
+[MLX MIT license and Apple copyright notice](docs/provenance/licenses/MLX-MIT).
+
 Xcode, its macOS SDK and the Metal Toolchain are obtained separately from
 Apple. The build dynamically links macOS-provided libraries and frameworks,
 including SQLite and zlib. Rust and Cargo are obtained using rustup.
@@ -223,3 +228,10 @@ The separate [G3 reference tooling](docs/provenance/license-inventory.md#g3-refe
 has its own Python dependency inventory. GitHub CI uses the upstream
 [actions/checkout](https://github.com/actions/checkout) action (MIT) at
 the commit in the [workflow](.github/workflows/ci.yml).
+
+## Model terms
+
+The [model catalog](README.md#supported-models-and-cli-examples) identifies
+the pins. See the [FLUX 3 component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein)
+and the [Qwen Turbo agreement](docs/provenance/license-inventory.md#t1--qwen-image-21-turbo).
+Both Qwen pins are restricted to research and evaluation use.

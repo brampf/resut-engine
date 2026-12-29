@@ -113,10 +113,11 @@ relative links at the pinned revision. It never creates or updates refs.
 A detached snapshot can disappear during `hf cache prune`. A conflict
 requires repair by the cache owner. `--offline` may publish from local
 staging or verified repository blobs. It never invokes curl. A missing
-input yields `download_required` before publication. FLUX 3 requires a
-complete authorized local snapshot or existing Engine assets and refuses
-online acquisition. `--offline` and `--plan` are mutually exclusive.
-Stop the daemon for private store changes, including conversion and targeted removal.
+input yields `download_required` before publication. FLUX 3 and both
+Qwen pins require a complete authorized local snapshot or existing Engine
+assets and refuse online acquisition. `--offline` and `--plan` are
+mutually exclusive. Stop the daemon for private store changes, including
+conversion and targeted removal.
 
 The daemon inherits `HF_HUB_CACHE`, then `HF_HOME/hub`, then the default
 user Hub cache. Live commands keep using that root until restart. A
@@ -162,9 +163,11 @@ and three consecutive attempts with no progress end the transfer.
 Model summaries and capabilities can carry an optional `license` message.
 Display the notice even when the model is absent. Both Qwen-Image-2.1 models carry
 the agreement name, research and evaluation restriction and pinned link.
-Earlier model entries omit the field. Strict readers should refresh
+Earlier model entries omit the field. Strict readers upgrading from
+before 0.4.0 should refresh
 `capabilities`, `server-hello`, `ipc-response`, `model-download-result` and
-`model-operation-event` before connecting to the development build.
+`model-operation-event` for this field. The exports for 0.5.0 match 0.4.0.
+Turbo appears as its own model and revision.
 
 Read the desired `installed_precisions` row for each pin. Its `state`
 shows readiness and its optional `source` is `engine_store` or
@@ -190,7 +193,8 @@ client messages when no usable precision is present follow.
 | Signal | Suggested message |
 | --- | --- |
 | `state: "absent"` | “No pinned snapshot found.” |
-| `state: "error"` | “The cached snapshot is incomplete or could not be verified.” |
+| `state: "error"` with no installed rows and a cache verification failure | “The cached snapshot is incomplete or could not be verified.” |
+| `state: "error"` with only retired private rows | “Retired precision. Cannot generate.” Inspect BF16 separately. |
 | Inspection fails with `code: "integrity_failed"` and `context.field` | “Check this file in the Hugging Face cache.” Show the field and the returned `message`. |
 | Inspection fails with `permission_denied`, `unsafe_path` or `execution_failed` | “The Engine could not read the cached model.” Show the returned `message`. |
 
@@ -241,11 +245,12 @@ return the old conversion manifest. Capabilities report the same retired
 inventory rows as list and inspect. The `profiles` and `precision` arrays
 describe `reference` and BF16, and the model-level `admissible_max_square`
 comes from BF16. Retired rows omit `admissible_max_square`. Generation
-settings still report enabled FLUX 3 acceleration.
+results report enabled FLUX 3 acceleration as
+`accelerated_fp32_products: true` in effective optimizations.
 
-IPC, CLI document and model manifest schemas remain at revision 1.
-The existing `error` state lets Studio 0.4.0 read the retired row. The
-`optimized` profile, U8/U4 values and grouped quantization metadata
+IPC, CLI document, discovery and model manifest schemas remain at
+revision 1. Strict 0.4.0 readers accept the retired row's existing
+`error` state. The `optimized` profile, U8/U4 values and grouped quantization metadata
 remain valid in older manifests, results and evidence. See [ADR 0035](../docs/adr/0035-full-models-only.md).
 
 A socket hello only recognizes previously verified identities within

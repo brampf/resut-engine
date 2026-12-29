@@ -4,10 +4,11 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 Use `resut` to manage models and jobs, and `resutd` to run them. Observable
 and Research builds also include the optional read-only `resut-mcp` server.
 
-[Engine 0.4.0](docs/validation/0.4.0-release-notes.md) adds [Qwen-Image-2.1](#qwen-image-21)
-for **research and evaluation use only** alongside FLUX.2 Klein 4B,
-Z-Image-Turbo and [FLUX 3 Image Klein](#flux-3-image-klein). The first
-example uses FLUX.2. Obtain Qwen and FLUX 3 separately.
+[Engine 0.5.0](docs/validation/0.5.0-release-notes.md) adds the eight-step
+[Qwen-Image-2.1-Turbo](#qwen-image-21), the recommended Qwen model for
+**research and evaluation use only**. The first example uses FLUX.2
+Klein 4B. The catalog also includes Z-Image-Turbo, FLUX 3 Image Klein
+and the 40-step Qwen base model.
 
 Releases contain source and release notes. The Engine ships no weights or binaries.
 Build the Engine on the Mac that will run it.
@@ -59,12 +60,12 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-If you already have the `v0.4.0` source checkout, skip this block.
+If you already have the `v0.5.0` source checkout, skip this block.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
 cd "$HOME/resut-engine" &&
-git switch --detach v0.4.0
+git switch --detach v0.5.0
 ```
 
 From the checkout root, fetch the verified native inputs and the exact
@@ -94,7 +95,7 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 )
 ```
 
-Check that `engine_version` is `0.4.0`. For a clean release checkout,
+Check that `engine_version` is `0.5.0`. For a clean release checkout,
 `dirty` should be `false`. Use the commit to identify the exact build.
 Run the next block now to select the built CLI and Klein revision. Run
 it again in every new terminal before continuing the quickstart. The
@@ -343,14 +344,12 @@ dirty memory during the stage, which can increase host pressure on Macs
 with less memory. [Hub verification](docs/adr/0031-hugging-face-cache.md)
 and [staged weight loading](docs/adr/0037-staged-direct-weight-reads.md).
 
-Retired 8-bit and 4-bit conversions remain visible with their disk size
+Version 0.5.0 removes 8-bit and 4-bit conversion and generation.
+Existing private versions remain visible with their disk size
 in `capabilities`, `model list` and `model inspect`. Stop the daemon and use
 `model remove MODEL --revision SHA --precision u8` or `--precision u4`
-to reclaim the corresponding private files. Macs with little memory
-lose the lower-memory option. Prior 512 × 512 daemon footprints were
-9.75 GiB versus 6.21 GiB in 8-bit for Klein and 22.16 GiB versus
-16.42 GiB in 8-bit for Z-Image. See [ADR 0035](docs/adr/0035-full-models-only.md)
-and the [model management contract](schemas/README.md#model-management). The
+to reclaim the corresponding private files. See the
+[model management contract](schemas/README.md#model-management). The
 [model license inventory](docs/provenance/license-inventory.md) records
 the publisher declarations for these revisions.
 
@@ -376,6 +375,7 @@ It uses the publisher's eight fixed steps. The
 [Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE)
 allows **research and evaluation use only**. Review the agreement before
 use. Authorized users obtain the pinned files with the Hugging Face client.
+[Install the Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli).
 
 ```sh
 hf download Qwen/Qwen-Image-2.1-Turbo --revision fc13ba1986fcb905854dc8de2f52eee395f49b5b --exclude 'assets/*'
@@ -428,24 +428,9 @@ and four consecutive jobs respectively. One native 2048×2048 job took
 Independent Turbo reference captures and numerical qualification remain
 open. [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review).
 
-On the reference M5 Pro with 64 GB, base cold runs took about 172 seconds at
-1024×1024 and 853 seconds at 2048×2048. A 2048×2048 capacity check with
-8,191 retained tokens took 1,002 seconds. The repeated-token prompt
-produced an abstract pattern and provides no evidence of image quality.
-
-**Base model visual checks.** Qwen sometimes misses explicit prompt instructions.
-In [visual checks](docs/validation/Q4-qwen-image-qualification.md#visual-review-and-controls),
-it drew two violins instead of one at 1440×2560 and sent one of two
-cyclists left instead of right at 2560×1440. Direction and posture errors
-varied with seed and also occurred at smaller sizes. These few examples
-cannot establish failure rates or relative reliability by size.
-
-The user froze the [base Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml)
-as proposed on 2026-12-29. Across five
-[reference cases](docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result),
-1 of 325 comparisons exceeded its ceiling. The user accepted the pitcher
-case's first denoiser cosine distance as a documented exception. The
-ceiling is unchanged and any value above the recorded observation fails.
+Qwen can miss direction and object arrangement instructions. The
+[release notes](docs/validation/0.5.0-release-notes.md#known-limitations)
+describe the prompt comparison and the base model's numerical exception.
 
 ### FLUX 3 Image Klein
 
@@ -469,13 +454,13 @@ are in the [P6 validation record](docs/validation/P6-flux3-accelerated.md).
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
 Accept the terms and obtain access at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein),
-then download the complete pinned snapshot to your Hugging Face cache
-yourself. The Engine never downloads FLUX 3, accepts terms or handles
-credentials. Inspection is optional.
+then download the complete pinned snapshot with an authenticated
+Hugging Face client. The Engine uses that cache directly.
 
 ```sh
 model=black-forest-labs/flux-3-image-klein
 revision=3b767ff9b5261d71645e2ec49d87d298d955238d
+hf download "$model" --revision "$revision" &&
 "$resut_cli" model inspect "$model" --revision "$revision" &&
 "$resut_cli" start --json &&
 "$resut_cli" generate --request "$PWD/tests/fixtures/n4-pear.json" --json
@@ -484,8 +469,7 @@ revision=3b767ff9b5261d71645e2ec49d87d298d955238d
 Use a full scene description with subject placement, lighting and any
 quoted lettering. Short prompts give weaker results. The Engine preserves
 your prompt and accepts **8,192 rendered tokens including chat delimiters**
-at every supported size. That is roughly **6,000–7,000 English words**,
-depending on vocabulary and punctuation. Discovery reports
+at every supported size. Discovery reports
 `max_prompt_tokens`. Longer prompts are refused before weights load,
 with the actual count and limit. The request JSON and IPC command must
 each fit in 65,536 bytes including their respective overhead. A scene
@@ -503,26 +487,18 @@ The reported `admissible_max_square` also accounts for the running
 daemon's budget at the full prompt limit. Submission uses your actual
 padded prompt length and checks residency again at dispatch.
 
-In the [N5 size sweep](docs/validation/N5-flux3-sizes.md), cold requests
-on the same Mac took about **2 min 8 s at 1280×720**, **2 min 29 s at
-1024²**, **3 min 54 s at 1536×1024**, **5 min 9 s at 1920×1088**,
-**11 min 8 s at QHD** in either orientation and **13 min 25 s at 2048²**.
-These single-image observations used 160 or 240 padded slots. At
-2048² the full 8,192-token scene took **23 min 41 s** and reached
-**32.14 GiB** of physical footprint with a 47.39 GiB plan.
+The [N5 size sweep](docs/validation/N5-flux3-sizes.md) records the exact
+product path with the earlier loader, including a 2048² capacity run
+at the full prompt limit.
 
 ## Compatibility
 
-Engine 0.4.0 keeps CLI, IPC and discovery revision 1. Strict clients
-should refresh the [five response schemas](schemas/README.md#model-readiness-and-ownership)
-that can carry the optional model license notice. The schema set also describes external evidence
-revisions 1 and 2. `resut-mcp` provides the optional revision 1 read-only
-tool contract via stdio using explicitly authorized roots. Inspect
-`resut --version --json` and `resut capabilities --json` for the running
-build and its admitted model profiles. Clients using earlier development
-builds should refresh their [revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
-for long prompts and [model source and byte counts](schemas/README.md#model-management).
-Use the CLI and daemon from the same build.
+Engine 0.5.0 keeps CLI, IPC and discovery revision 1 and uses the same
+schemas as 0.4.0. Use the CLI and daemon from the same build. Read model
+rows, license notices and supported settings from capabilities.
+See the [client changes](docs/validation/0.5.0-release-notes.md#compatibility)
+for retired inventory and the additional Turbo entry. External evidence
+retains revisions 1 and 2.
 Before 1.0, a breaking public change bumps the minor version and
 documents migration.
 [Public schemas](schemas/README.md) · [Compatibility policy](docs/adr/0004-compatibility.md).
@@ -564,9 +540,7 @@ down towards the right edge in landscape or the bottom in portrait. The
 original Diffusers implementation shows the same defects. Prefer Klein at QHD, or use Z-Image at 1920×1088, where
 the review did not show this. [Image review](docs/validation/P4-qhd.md#independent-review) · [Reference comparison](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
 
-Earlier FLUX.2 and Z-Image 2048² runs used explicit larger budgets. P4 did not retest
-2048² or qualify other new shapes, hardware or packed modes.
-Packed-profile results apply to the measured workloads. The
+Earlier FLUX.2 and Z-Image 2048² runs used explicit larger budgets. The
 [claims and support matrix](docs/validation/G10-support.md) lists
 the evidence, tested envelopes and outstanding limits.
 

@@ -100,6 +100,13 @@ A clean-room process is an engineering safeguard, not a guarantee of legal immun
 
 Initial upstream identifiers (verify and pin immutable revisions at model registration): `black-forest-labs/FLUX.2-klein-4B` and `Tongyi-MAI/Z-Image-Turbo`. Include each model's required text encoder(s), tokenizer(s), transformer, VAE, configurations and scheduler semantics; model variant is not just the denoiser checkpoint. The upstream model card is not sufficient on its own to define a correct numerical implementation.
 
+The [current pinned catalog](../../README.md#supported-models-and-cli-examples)
+also includes FLUX 3 Image Klein and both Qwen-Image-2.1 models.
+See the approved decisions for
+[FLUX 3 product selection](../adr/0034-flux3-accelerated-products.md),
+[Qwen Turbo](../adr/0036-qwen-image-turbo.md) and
+[staged weight loading](../adr/0037-staged-direct-weight-reads.md).
+
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
 | MOD-001 | P0 | C | Discover, register, inspect, download/import, validate, load, unload and remove local model variants using CLI. Support offline operation from validated local assets. | Import or download both initial model bundles; list capabilities; generate offline; remove only explicitly selected unreferenced assets. |

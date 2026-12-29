@@ -9,6 +9,26 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**Engine 0.5.0 — done, 2026-12-29.** Merged through `release/0.5.0`
+into `main` and tagged `v0.5.0`, as the user approved. Checked candidate
+`d1bf846`, followed only by this record. Claude reviewed the code since `v0.4.0`
+for this release and found no blockers. The
+[release notes](docs/validation/0.5.0-release-notes.md) cover full-model
+serving, Qwen Turbo, FLUX 3 acceleration and staged weight loading.
+
+Headless formatting and both locked all-target Clippy feature sets
+passed. Locked workspace tests with an empty Hub passed with defaults
+(156 passed) and without defaults (154 passed). Both had zero failures
+and 35 opt-ins ignored. Both schema exports matched all 22 checked-in
+documents byte for byte. The checked-in schemas match `v0.4.0`.
+Turbo's independent numerical qualification and other hardware remain
+open.
+
+The [final release checks](docs/validation/0.5.0-release-notes.md#final-release-checks)
+passed on a clean clone and on the reference GPU.
+
+**Next action** The user decides on publication.
+
 **P7 repeat jobs as fast as the first — done, 2026-12-29.**
 Claude accepted candidate `8a22322` on `m/p7-repeat-jobs` with no
 blocking findings. Implementation commit `a9df5b5` is based on
@@ -81,8 +101,7 @@ All 30 passed on the reference Mac, including the native 2048² jobs of
 FLUX.2, Z-Image and Qwen. One 512² PNG per model matched `62a2219` byte
 for byte. On a disposable copy of a real 8-bit store, list reported both
 retired versions beside ready BF16 models, conversion to U8 was refused,
-and removing the FLUX.2 version left everything else in place. Not
-released yet.
+and removing the FLUX.2 version left everything else in place.
 
 **P6 accelerated FLUX 3 products — done, 2026-12-29.**
 Claude reviewed `945a76f` and all GPU checks passed. The decision owner
@@ -90,7 +109,7 @@ then limited acceleration to images through 2,088,960 pixels (1920×1088)
 at any aspect ratio. Larger images use exact products because one of
 three comparisons at 2560×1440 lost a fine detail with acceleration.
 Claude reviewed the limit in `fe55bd7`. Images on both sides of it match
-the comparison images byte for byte. Not released yet. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
+the comparison images byte for byte. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
 records the policy. [P6 validation](docs/validation/P6-flux3-accelerated.md)
 lists the checks and comparisons.
 
@@ -122,11 +141,9 @@ PNGs matched the release. The existing pitcher exception applies.
 Native 2048² was skipped. Qwen QHD has one pair.
 
 Claude reviewed the code and evidence, repeated Clippy and the default
-workspace tests, and accepted the change for a merge into `main`. It is
-not released yet.
-
-**Next action** Find out why the GPU spends much of a Qwen QHD run in
-its Medium performance state.
+workspace tests, and accepted the change for a merge into `main`.
+The GPU performance state observed in the Qwen QHD run remains unexplained.
+P7 addressed the separate startup and repeat-job loading cost.
 
 **Engine 0.4.0 — done, 2026-12-29.** Merged through `release/0.4.0`
 (`ca00b0d`) into `main` and tagged `v0.4.0`. The first merge had the
@@ -169,8 +186,6 @@ against that build with all four models, and its UI journeys.
 On 2026-12-29 the user authorized the `v0.3.0` and `v0.4.0` tags. They
 precede publication because hosted checks run only while the repository
 is public. The tags rest on local checks.
-
-**Next action** The user decides on publication.
 
 **Engine 0.3.0 — done.** Tagged `v0.3.0` on 2026-12-29.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
@@ -257,10 +272,10 @@ commits through `67c549d` merged with P4, which builds on them for QHD. [Experim
 
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
-Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
-one local daemon and CLI, within the frozen BF16 tolerances, and since G8 explicit
-8-bit (G8b, schema 7) and 4-bit (G8c, schema 8) modes for both models, each from
-its own store.
+Engine began serving the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines
+through one local daemon and CLI within the frozen BF16 tolerances. G8 added
+8-bit (G8b, schema 7) and 4-bit (G8c, schema 8) modes for both models. E7
+retired those modes and kept inventory and removal for existing versions.
 Milestones G7a–G8c and R3 below were approved by the user on 2026-12-08
 (plan "Approve", D1 "Add admissible max", D2 memory before MCP,
 D3 "≤ MFLUX, no slowdown"). G7a, R3, G8a, G7b, G7c, G8b and G8c are done and
@@ -278,10 +293,9 @@ The P0 Studio milestones are done.
 Hosted CI runs only once the repository is public (user decision, 2026-12-18); until
 then the checks run on the reference Mac. E2 and Studio S1–S3 are done; the source-only
 decision retires E2 and Studio S3, and Studio S4 became a small milestone for
-source-built Engines. Studio is source-only too, which retires S5. Optional
-follow-ups recorded in the G8 records: Engine cold-start (model load) performance, the
-8-bit warm slowdown, Benchmark 4-bit workloads, and Benchmark block-order/cool-down
-noise.
+source-built Engines. Studio is source-only too, which retires S5.
+Packed-mode timing and workload follow-ups in G8 are closed by E7's
+retirement decision. P7 covers staged load time for Qwen and FLUX 3.
 
 ## How milestones run
 
@@ -1282,9 +1296,10 @@ user's own account is untouched.
   for all users; the record says which.
 - **Do, part B (publication, user decision):** the user reviews the history scan and
   the remaining rights questions, then approves making the repository public. Enable
-  protection for `main` and release tags. Publication makes hosted CI available: get a
-  completed, passing run on the release commit, and only then create the `v0.1.0` tag and GitHub Release with notes and no binaries, and
-  repeat the clone and build from the public URL.
+  protection for `main` and release tags. Authorized tags can precede
+  publication and rest on local checks. Once public, run hosted CI on the
+  release commit and repeat the clone and build from the public URL. Any
+  authorized GitHub Release uses notes and source only.
 - **Stop:** no publication, visibility change, tag, release or history rewrite without
   the user. A change to the CLI, IPC or generation contracts goes to the user; removing
   the unreleased release-manifest schemas is approved.

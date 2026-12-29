@@ -2,35 +2,25 @@
 
 ## Unreleased
 
-- Load Qwen and FLUX 3 stages directly into MLX memory. On the reference
-  Mac, four consecutive Turbo jobs at 1024×1024 took 35.7–37.1 s. The
-  mapped loader took about 40 s on the first run, with a 52.6 s median
-  on later jobs. Turbo took 174.1 s at 2048×2048. All reviewed PNGs
-  matched the mapped loader byte for byte.
+## 0.5.0 (2026-12-29)
+
+[Release notes](docs/validation/0.5.0-release-notes.md) · Source only.
+
+- **Breaking CLI change.** Remove 8-bit and 4-bit conversion and generation.
+  Existing private versions are listed as retired and can be removed by
+  precision. Use BF16 for download, conversion and generation.
+- Recommend [Qwen-Image-2.1-Turbo](README.md#qwen-image-21) for Qwen
+  generation. It uses eight fixed steps and runs from the pinned Hub cache.
+  The 40-step base model remains available. Both are for research and
+  evaluation use only.
+- Read Qwen and FLUX 3 weights directly into MLX memory by stage. Four
+  consecutive 1024×1024 Turbo jobs took 35.7–37.1 s on the reference Mac.
   [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
-
-- Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
-  fixed steps and runs directly from the pinned Hugging Face snapshot.
-  Its BF16 decoder weights widen to FP32. The 40-step base model remains
-  available. Both pins are for research and evaluation use only. Cold
-  Turbo runs took 39.9 s and 40.3 s at 1024×1024 and 183.1 s at 2048×2048
-  with the mapped loader on the reference Mac.
-  [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
-
-- Serve full pinned models. Remove `model convert --q8`, `--q4` and
-  `--precision u8|u4` for download and conversion. Retired private versions
-  remain visible with their size in capabilities, list and inspect.
-  Remove them by exact precision. Existing revision 1 documents remain
-  readable.
-
-- Use accelerated FP32 products for FLUX 3 Image Klein up to 2,088,960
-  pixels (1920×1088) at any aspect ratio. Larger images use exact FP32
-  products after one of three comparisons at 2560×1440 lost a fine detail
-  with acceleration. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
-- Fuse BF16 SwiGLU and pair rotation in FLUX.2 Klein, Z-Image-Turbo
-  and Qwen-Image-2.1. On the reference Mac, [QHD jobs](docs/validation/P5-fused-denoisers.md)
-  took 4.5%, 6.9% and 6.6% less time respectively. All compared
-  PNGs matched 0.4.0 byte for byte.
+- Accelerate FLUX 3 FP32 products through 2,088,960 pixels (1920×1088).
+  Larger images use exact FP32 products. [P6 validation](docs/validation/P6-flux3-accelerated.md)
+- Fuse BF16 denoiser operations for FLUX.2 Klein, Z-Image-Turbo and Qwen
+  base. All compared PNGs matched 0.4.0 byte for byte.
+  [P5 validation](docs/validation/P5-fused-denoisers.md)
 
 ## 0.4.0 (2026-12-29)
 
