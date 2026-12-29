@@ -1,11 +1,18 @@
 # Q4 · Qwen sizes, switching and 0.4.0 qualification
 
-**Qualification in progress, 2026-12-28.** Claude measured `b25f8f7` on
-the reference Mac. The regression and switching checks passed and five
-public sizes have measurements. Both QHD orientations, 2048² and the
-long prompt are pending. The [Q3 native comparison](Q3-qwen-image-inference.md#native-2048-and-overall-result)
-included comparison work outside a public CLI job. No version bump or
-tolerance decision is included.
+**0.4.0 candidate, 2026-12-29.** Claude completed all eight public sizes
+and the maximum-prompt run on the reference M5 Pro with 64 GB. Switching
+and regression passed. Both QHD images failed a prompt requirement at
+the qualification seed. Additional visual controls are pending below.
+The [Q3 native comparison](Q3-qwen-image-inference.md#native-2048-and-overall-result)
+included work outside a public CLI job.
+
+The measurements used the Standard build from `b25f8f7`, before the
+version bump. The download correction was committed as `16b4517`.
+The long-prompt retry used the corrected driver from `13ffc8c`.
+The Qwen numerical proposals remain unfrozen. One of 325 trajectory
+comparisons exceeded its proposal. The user decides whether to freeze
+tolerances, merge the candidate and publish the release.
 
 ## Reviewer setup
 
@@ -91,12 +98,9 @@ run_qwen_size 2048x2048
 run_qwen_size long
 ```
 
-Forecasts extrapolate the four Q3 cases and step-zero controls, allowing
-for attention growth, cold verification and decode. Wall allowances
-include startup. The last row may approach or exceed the daemon's
-**30-minute job deadline**. Keep the normal deadline. A timeout is a
-qualification finding. Preserve the result and footprint and report
-any unavailable terminal measurements.
+Forecasts were based on the four smaller Q3 cases and step-zero controls.
+They include startup. Measured run times are the daemon's cold intervals.
+All nine jobs finished within the unchanged **30-minute job deadline**.
 
 | Case | Forecast | Plan GiB | MLX peak GiB | Physical peak | Mean step s | Run s | Visual review |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -105,15 +109,10 @@ any unavailable terminal measurements.
 | 1024×1024 | 2–4 min | 32.879 | 14.321 | 4.2G | 4.0653 | 171.984 | Acceptable, potter's head cropped |
 | 1536×1024 | 4–7 min | 34.141 | 14.574 | 5.6G | 6.2913 | 262.221 | Acceptable |
 | 1920×1088 | 6–10 min | 35.372 | 14.861 | 6.8G | 8.6425 | 358.629 | Acceptable |
-| 1440×2560 | 12–20 min | pending | pending | pending | pending | pending | pending |
-| 2560×1440 | 12–20 min | pending | pending | pending | pending | pending | pending |
-| 2048×2048 | 14–24 min | pending | pending | pending | pending | pending | pending |
-| 2048×2048 long | 20–35 min | 46.327 calculated | pending | pending | pending | pending | memory only |
-
-Claude found all five completed images acceptable. Subject counts were
-correct, hands and wheels looked coherent where applicable, straight
-structures stayed straight and no seams were visible. The 256² cloth
-pattern is very fine. Framing crops the potter's head at 1024².
+| 1440×2560 | 12–20 min | 39.167 | 16.047 | 10.5G | 17.5067 | 720.841 | Failed, two violins |
+| 2560×1440 | 12–20 min | 39.180 | 16.056 | 10.5G | 17.5684 | 723.367 | Failed, blue cyclist riding left |
+| 2048×2048 | 14–24 min | 40.379 | 16.428 | 11.8G | 20.7761 | 853.033 | Follows prompt, head and bowl cropped |
+| 2048×2048 long | 20–35 min | 46.327 | 20.518 | 11.9G | 24.3260 | 1002.176 | Capacity only, abstract pattern |
 
 The following stage times in seconds come from the corresponding
 `metrics.json` files. The preceding table preserves the physical footprint
@@ -126,6 +125,10 @@ units printed by `vmmap`. The MLX and admission columns use binary GiB.
 | 1024×1024 | 70 | 0.100 | 3.279 | 5.808 | 0.011 | 0.117 |
 | 1536×1024 | 86 | 0.100 | 3.278 | 7.012 | 0.010 | 0.100 |
 | 1920×1088 | 86 | 0.095 | 3.291 | 9.331 | 0.012 | 0.135 |
+| 1440×2560 | 68 | 0.097 | 3.399 | 16.731 | 0.015 | 0.269 |
+| 2560×1440 | 86 | 0.109 | 3.953 | 16.274 | 0.011 | 0.208 |
+| 2048×2048 | 70 | 0.100 | 3.306 | 18.082 | 0.009 | 0.415 |
+| 2048×2048 long | 8191 | 0.098 | 10.638 | 18.077 | 0.012 | 0.236 |
 
 The [driver](../../tools/q4-size) records the daemon plan and MLX high
 water in bytes, current and peak physical footprint as reported by
@@ -136,27 +139,70 @@ time is recorded separately. Model inspection and export are separate
 from both. A successful response must contain the complete telemetry,
 stay within the plan and fit the default budget.
 
-The long case uses the pinned tokenizer test's 8,183 repetitions of
-`" a"` plus eight retained wrapper tokens. First verify the 8,192-token
-refusal, then require 8,191 tokens from the activation charge and the
-exact 49,743,649,360-byte plan. This synthetic prompt tests memory and
-admission only.
+### Prompt capacity
 
-Inspect at full resolution. Count the single pear and plate at 256².
-In square scenes check the potter's hands, vase, bowl and straight tile
-grid. In wide scenes check both riders, four wheels, limb placement and
-the continuous railing and windows. In portrait check the violinist,
-instrument, hands, shoes, columns and floor. Look for clipped or repeated
-subjects, stretched structures, abrupt texture changes and seams across
-the frame and near borders. One seed per scene cannot establish a
-success rate.
+The Engine refused 8,192 retained tokens with `invalid_input` before
+generation. The first attempt stopped there because the measurement
+script expected different wording. No image was generated. Only the
+script's expected text changed for the retry.
+
+The completed run used 8,183 repetitions of `" a"` plus eight retained
+wrapper tokens. The activation charge confirmed 8,191 retained tokens.
+MLX peaked at 22,030,515,666 bytes against the 49,743,649,360-byte plan.
+The image was an abstract pattern. This establishes capacity for the
+measured request and provides no evidence of image quality.
+
+## Visual review and controls
+
+Claude found no visible seams, broken anatomy or distorted straight
+structures in the qualification scenes. **Qwen did not always follow
+the prompt.** At seed `2a`, the 1440×2560 image contained two violins
+when the prompt asked for one. At 2560×1440 the blue cyclist rode left
+when both cyclists should have ridden right. Both are prompt failures.
+
+The first five sizes were acceptable. The 256² cloth checks were very
+fine. At 2048² the potter scene followed the prompt, with the head
+outside the frame as at 1024² and the bowl cut by the edge.
+
+Claude used the same prompts across the following controls. Seeds are
+hexadecimal. The cyclist prompt asks for both riders to head right.
+The violinist should hold one violin under her chin.
+
+| Scene | Size | Seed | Observation |
+| --- | --- | --- | --- |
+| Cyclists | 1920×1088 | `2a`, `1f` | Both rode right |
+| Cyclists | 1920×1088 | `7` | Blue cyclist rode left |
+| Cyclists | 2560×1440 | `2a` | Blue cyclist rode left |
+| Cyclists | 2560×1440 | `7` | Both rode left |
+| Cyclists | 2560×1440 | `1f` | Both rode right |
+| Violinist | 832×1472 | `2a`, `63` | One violin under the chin |
+| Violinist | 832×1472 | `7`, `1f` | One violin held in front of the body |
+| Violinist | 1088×1920 | `2a` | One violin held in front of the body |
+| Violinist | 1440×2560 | `2a` | Two violins |
+
+**Pending violinist controls** — 1088×1920 at `7` and 1440×2560 at
+`7` and `1f`.
+
+Direction and posture varied with seed, and errors also appeared at
+smaller sizes. The sample is too small to estimate failure rates, assign
+a cause or compare reliability between sizes.
+
+### Realistic prompts
+
+At 1024², a detailed scene with 409 retained tokens took 173 seconds.
+Claude found nearly every requested object, count and position correct.
+The sign text was correct. The scale hung almost level even though the
+side holding the apple should have hung lower.
+
+**Pending longer realistic prompt** — record the retained count, size,
+run time and visual findings here.
 
 ## Download correction
 
 Claude's Hugging Face CLI 2.8.0 dry run showed that the previous command
 treated all but the first include pattern as positional filenames. It
 omitted `.gitattributes` from the 27 required files. Use the plain command
-after reviewing the [license and access instructions](../../README.md#qwen-image-21-development-preview).
+after reviewing the [license and access instructions](../../README.md#qwen-image-21).
 
 ```sh
 hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3
@@ -168,6 +214,20 @@ source and byte counts unchanged on rehash. A missing required file still
 prevents readiness. FLUX 3 instructions contain no grouped include patterns.
 
 ## Headless checks
+
+### 0.4.0 candidate over `13ffc8c`
+
+All 11 workspace packages and the Standard debug CLI report 0.4.0.
+With six build jobs, serialized tests and CPU-only native inputs,
+formatting and six locked Clippy runs with warnings denied passed.
+Clippy covered the workspace with and without default features and all
+targets for Standard, Minimal, Observable and Research. The focused
+Qwen, store, daemon, CLI and contracts suites passed 114 tests with
+20 ignored. The workspace passed 144 with default features and 142
+without, 35 ignored in each. Both schema exports matched the checked-in
+files exactly. The version update had no new release build or GPU run.
+
+### Download correction at `16b4517`
 
 The download correction passed formatting, six locked Clippy configurations
 with warnings denied, 79 focused tests and both workspace suites

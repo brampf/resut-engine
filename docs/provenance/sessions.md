@@ -2202,3 +2202,28 @@ corresponding `metrics.json`.
 ae25ed9eaa9c0cd395cc1d388a338f8881f2e7b5041cac58dbc4e083e6504f44  1536x1024
 34b0c57e366563f1863a9a114e2627ba3691d08c001ab017c63404c865ccee62  1920x1088
 ```
+
+### Engine 0.4.0 candidate · 2026-12-29
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over
+  `13ffc8c`. Uncommitted candidate for Claude's review.
+- **Inputs** Project instructions and plan, workspace manifests and
+  lockfile, version reporting and tests, README, change and release
+  notes, Q3, Q4, E5, the size driver and its support code. Claude
+  supplied the visual findings and four completed measurement summaries.
+  Used the first line of each corresponding size log to locate its
+  `metrics.json`. No research corpus, oracle scripts, third-party model
+  implementation, trained weights, credentials or accidental exposure.
+- **Work** Updated the workspace version, recorded the [qualification
+  results and CPU checks](../validation/Q4-qwen-image-qualification.md)
+  and prepared the [candidate notes](../validation/0.4.0-release-notes.md).
+  No GPU access, release build, tolerance change, tag or publication.
+
+Reviewer handoff SHA-256 values for the four `metrics.json` files follow.
+
+```text
+6a6d8938230e5d7d35b759c73db006e44a7041fab24b6ed66b50289e1585349f  1440x2560
+d083577d75ae138f360aa378bb3013e03c8589f89e2dfe9399e50b7ae23458a4  2560x1440
+1019cb3f3d403f4ef50e547e255ef1d92fd4fc605504e43f3bd5d6a655604621  2048x2048
+d7f005133e340c96c94ecc4041d082b68f7420b0a11435b1c79c02b7fcec9a16  long
+```

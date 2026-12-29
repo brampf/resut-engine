@@ -2,7 +2,7 @@
 
 ## 0.4.0 (unreleased)
 
-- Add [Qwen-Image-2.1](README.md#qwen-image-21-development-preview) under
+- Add [Qwen-Image-2.1](README.md#qwen-image-21) under
   the Qwen Research License Agreement for **research and evaluation use only**.
   The Engine ships no weights and never downloads Qwen. Download the
   full pinned revision with the Hugging Face client for direct cache use.
@@ -14,9 +14,13 @@
   prompts without silently changing them. Earlier models keep 16-pixel alignment.
 - Add an optional license notice to model summaries and capabilities.
   Strict clients should [refresh five revision 1 schemas](schemas/README.md#model-readiness-and-ownership).
-- [Native comparison, regression and switching](docs/validation/0.4.0-release-notes.md)
-  are complete. Larger CLI measurements are pending. One Qwen trajectory
-  proposal remains exceeded and unfrozen.
+- Complete [eight CLI sizes and the 8,191-token capacity check](docs/validation/Q4-qwen-image-qualification.md).
+  Two qualification images missed prompt requirements for instrument
+  count and cycling direction. Switching, cancellation and recovery passed.
+  Regression PNGs for the three earlier models matched 0.3.0 byte for byte.
+- Qwen numerical proposals remain **unfrozen**. In the [five reference cases](docs/validation/0.4.0-release-notes.md#verification-time-and-memory),
+  1 of 325 trajectory comparisons exceeded its proposal. The user decides
+  on the tolerance freeze, merge and publication.
 
 ## 0.3.0 (unreleased)
 
