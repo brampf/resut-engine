@@ -23,7 +23,7 @@ pub struct ReferenceProfile {
     /// Array dtype of the language model, denoiser and sampler state.
     pub compute_dtype: DType,
     pub vae_dtype: DType,
-    pub fp32_products: Fp32Products,
+    pub accelerated_fp32_max_area: Option<u64>,
     pub dimensions: (u64, u64, u64),
     pub max_image_area: u64,
     pub prompt_limit: PromptLimit,
@@ -35,6 +35,17 @@ pub struct ReferenceProfile {
 }
 
 impl ReferenceProfile {
+    pub fn fp32_products(&self, width: u64, height: u64) -> Fp32Products {
+        if self
+            .accelerated_fp32_max_area
+            .is_some_and(|max| width.saturating_mul(height) <= max)
+        {
+            Fp32Products::Accelerated
+        } else {
+            Fp32Products::Exact
+        }
+    }
+
     pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
         // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
         let per_pixel = if precision == DType::Bf16 {
@@ -230,7 +241,10 @@ impl ReferenceProfile {
             precision,
             optimizations: if let Some(bits) = packed {
                 [(id(&format!("affine_{}", bits.tag())), true)].into()
-            } else if matches!(self.fp32_products, Fp32Products::Accelerated) {
+            } else if matches!(
+                self.fp32_products(request.width.get(), request.height.get()),
+                Fp32Products::Accelerated
+            ) {
                 [(id(ACCELERATED_FP32_PRODUCTS), true)].into()
             } else {
                 Default::default()

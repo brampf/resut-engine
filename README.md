@@ -429,11 +429,14 @@ ceiling is unchanged and any value above the recorded observation fails.
 
 The only profile is `reference`. The request precision `bf16` selects
 the reference weights. The Engine widens the text and transformer weights
-to FP32 and uses the decoder's stored FP32 weights. Eligible operations in
-the text encoder, denoiser and decoder use accelerated reduced-precision
-products on FP32 arrays. Accumulation and the 16 flow-map updates use
-FP32. The result reports `accelerated_fp32_products: true` in its
-effective optimizations.
+to FP32 and uses the decoder's stored FP32 weights. Through 2,088,960
+pixels (1920×1088), eligible operations in the text encoder, denoiser and
+decoder use accelerated reduced-precision products on FP32 arrays. Area
+determines the mode for every aspect ratio. Larger images use exact FP32
+products because one of three accelerated comparisons at 2560×1440 lost
+a fine detail. Accumulation and the 16 flow-map updates use FP32. The
+result reports `accelerated_fp32_products: true` in its effective
+optimizations for accelerated jobs.
 
 A diagnostic build took about 60 seconds per image at 1024×1024 and 16
 steps, compared with about 136 seconds with exact products. Both peaked at

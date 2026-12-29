@@ -112,21 +112,26 @@ fn isolated(p: &Pipeline, witness: &Tensors, stage: &str, entry: &Value) -> Arra
 #[test]
 #[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
 fn n1_reference_acceptance() {
-    replay(PROFILE.fp32_products, "accelerated");
+    replay(None);
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
+fn n1_reference_acceptance_accelerated() {
+    replay(Some(Fp32Products::Accelerated));
 }
 
 #[test]
 #[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
 fn n1_reference_acceptance_exact() {
-    replay(Fp32Products::Exact, "exact");
+    replay(Some(Fp32Products::Exact));
 }
 
-fn replay(products: Fp32Products, variant: &str) {
+fn replay(override_products: Option<Fp32Products>) {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     let cases = ["pear", "boat", "pitcher", "repairs"];
     let only = std::env::var("RESUT_FLUX3_CASE").ok();
     assert!(only.as_deref().is_none_or(|name| cases.contains(&name)));
-    println!("FP32 product path: {variant}");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let artifacts = root.join("artifacts/n1-attempt2").join(FLUX3.pipeline);
     let frozen: toml::Value = toml::from_str(include_str!(
@@ -159,23 +164,31 @@ fn replay(products: Fp32Products, variant: &str) {
         resut_flux3::service::load(Some(weights), store, None, || Ok(())),
     );
     let mut failures = Vec::new();
-    with_fp32_products(Device::gpu(), products, || {
-        allocator::configure_default_budget();
-        if matches!(products, Fp32Products::Exact) {
-            let (input, output) = fp32_products::identity_product(Dtype::Float32);
-            assert_eq!(input, output);
-        }
-        for name in cases
-            .into_iter()
-            .filter(|name| only.as_deref().is_none_or(|only| only == *name))
-        {
-            let case = &fixture["cases"][name];
-            let request = &case["inputs"];
-            let g = Geometry::new(
-                request["width"].as_i64().unwrap() as i32,
-                request["height"].as_i64().unwrap() as i32,
-            )
-            .unwrap();
+    for name in cases
+        .into_iter()
+        .filter(|name| only.as_deref().is_none_or(|only| only == *name))
+    {
+        let case = &fixture["cases"][name];
+        let request = &case["inputs"];
+        let width = request["width"].as_u64().unwrap();
+        let height = request["height"].as_u64().unwrap();
+        let g = Geometry::new(
+            i32::try_from(width).unwrap(),
+            i32::try_from(height).unwrap(),
+        )
+        .unwrap();
+        let products = override_products.unwrap_or_else(|| PROFILE.fp32_products(width, height));
+        let variant = match products {
+            Fp32Products::Accelerated => "accelerated",
+            Fp32Products::Exact => "exact",
+        };
+        println!("FP32 product path for {name}: {variant}");
+        with_fp32_products(Device::gpu(), products, || {
+            allocator::configure_default_budget();
+            if matches!(products, Fp32Products::Exact) {
+                let (input, output) = fp32_products::identity_product(Dtype::Float32);
+                assert_eq!(input, output);
+            }
             let input = p.tokenize(request["prompt"].as_str().unwrap()).unwrap();
             let plan = 17_192_561_420_u64
                 + PROFILE.activation_bytes(
@@ -328,7 +341,7 @@ fn replay(products: Fp32Products, variant: &str) {
             )
             .unwrap();
             println!("peak {name} {} plan {plan}", memory::peak_memory().unwrap());
-        }
-    });
+        });
+    }
     assert!(failures.is_empty(), "{failures:#?}");
 }

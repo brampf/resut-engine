@@ -92,6 +92,15 @@ with acceleration enabled for the whole process, before the scoped candidate.
 One of three pairs at 2560×1440 therefore lost a fine detail. This sample
 is too small to exclude a systematic effect at large sizes.
 
+## Area limit follow-up
+
+The decision owner selected accelerated FP32 products through 2,088,960
+pixels (1920×1088) at any aspect ratio. Larger images use exact products
+because one of three pairs at 2560×1440 lost a fine detail with acceleration.
+
+Pending Claude GPU check of the effective optimization and telemetry at
+1920×1088 and above the limit.
+
 ## Reproducing the GPU checks
 
 Use the Metal build and the shared GPU lock. The compiled binaries use the
@@ -100,6 +109,8 @@ For replay, the first case is 256², the second is 320×256 and the last two
 are 1024². Visually inspect both replay PNGs from the smallest case
 before proceeding. The frozen replay requires the approved captures under
 `artifacts/n1-attempt2/` and complete authorized cached weights.
+The default replay uses each case's area. The explicit test names are
+`n1_reference_acceptance_accelerated` and `n1_reference_acceptance_exact`.
 
 ```sh
 . ./tools/native/env.sh
