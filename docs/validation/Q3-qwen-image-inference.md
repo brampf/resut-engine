@@ -2,15 +2,16 @@
 
 **Five cases measured, 2026-12-28.** Branch `m/q2-qwen-image`. Initial
 Q3 commits `442336f` and `bb61e9c`, corrected Q1 merge `2ad2bb9`, Euler and
-per-case review fixes `05ce1db`, step-zero diagnostic `47cc74f`. The
-owner's decision on the unfrozen proposals remains pending.
+per-case review fixes `05ce1db`, step-zero diagnostic `47cc74f`. On
+2026-12-29 the user froze the [Qwen trajectory tolerances](tolerances-qwen.toml)
+exactly as proposed, with one documented exception.
 
 [ADR 0033](../adr/0033-qwen-image-inference.md) covers the adapter,
 discovery and memory policy. [Q1](Q1-qwen-image-reference.md) defines the
 measurements for MOD-004, RUN-007, NFR-002 and AT-02. Claude verified the
 [Q2 snapshot](Q2-qwen-image-store.md) before Q3. The implementation session
-used no trained weights or GPU. No tolerance file or schema changed in
-this follow-up.
+used no trained weights or GPU. The reviewer copied the ceilings from
+the pinned proposal and checked all 325 against the recorded runs.
 
 ## Native 2048 and overall result
 
@@ -24,8 +25,10 @@ prompt with no visible seams. There was one free run and no native repeat.
 The [public CLI size test](Q4-qwen-image-qualification.md) is separate.
 
 Across all five cases, **1 of 325 trajectory comparisons** exceeded its
-proposal, the pitcher step-zero cosine distance explained below. All 325
-teacher observations remain without limits. No proposal was changed or frozen.
+ceiling. The user accepted the pitcher `denoiser_00` cosine distance as
+a documented exception up to the exact recorded value, 7.50093744664726e-5.
+The ceiling remains 6.579882193311071e-5. A larger observation fails.
+All 325 teacher observations remain without limits or verdicts.
 
 ## Four measured GPU cases
 
@@ -128,9 +131,9 @@ four cases. All five distances to served were zero. FP32 agreement across
 the four controls supports the denoiser arithmetic. Changing only the text
 input put pitcher's BF16 result below the original trajectory proposal in
 both controls. Claude attributes the excess to BF16 rounding, chiefly
-through text conditioning. The original served result remains **one
-exceedance of an unfrozen proposal** for the owner's decision. No limits,
-serving precision or attention layouts changed in response.
+through text conditioning. The user accepted this exceedance under the
+[recorded exception](tolerances-qwen.toml). No ceiling, serving precision
+or attention layout changed in response. The control remains diagnostic.
 
 ### Diagnostic CPU checks
 
@@ -317,6 +320,28 @@ ran alongside them.
 - Release CPU checks passed for both Euler tests, the language ramp and
   the read-only evidence preflight below. No model or GPU run was made.
 
+## Frozen replay checks · 2026-12-29
+
+The replay verifies the corrected manifest and proposal SHA-256 values,
+model, revision, schema, status, norm floor and pending teacher status.
+It checks all 325 ceilings against the pinned proposal, allowing one
+unit in the last place only for the difference between the JSON and TOML
+parsers. The TOML values govern comparisons directly. The recorded
+`{:e}` observation round-trips exactly, with no slack for the exception.
+
+Formatting and seven crate Clippy configurations with warnings denied
+passed. The CPU suite passed 23 tests with five ignored. Tests cover
+the complete grid, parser precision, ordinary failures, exact exception
+scope, the next representable value and separation of teacher distances.
+The release replay compiled with `--no-run`. The GPU measurements above
+predate enforcement.
+
+The reviewer then ran the enforcing replay for pitcher and pear on the
+reference Mac. Both passed with every distance identical to the earlier
+runs. Pitcher reported one `EXCEPTION` and no failure, pear neither.
+Boat, repairs and native were not repeated. Their recorded values pass
+against the frozen file.
+
 ## Reviewer commands
 
 Use the prepared native inputs, complete authorized Hub cache and corrected
@@ -387,17 +412,19 @@ and [scene fidelity](Q1-qwen-image-reference.md#evidence-and-proposed-tolerance-
 Each measured stage immediately prints five distances. The 13 stages are
 text, prediction and update at 00/10/20/30/39, raw decode and final RGB.
 The primary comparisons use recorded inputs for the first 12 boundaries
-and a whole request from the same noise for final RGB. The corrected
-proposal marks `teacher_forced` as `pending`. These 65 observations print
-`limit=pending` without verdicts and cannot increment exceedances. Only the
-65 free-running comparisons against the FP32 witness use the unchanged
-case, stage and metric trajectory proposals, with PASS or FAIL. A result
-above a proposal is reported for review. No tolerance is frozen.
-Structural errors, nonfinite results, peak overruns and repeat differences
-fail the test. Expect a final line of this form for each successful case.
+and a whole request from the same noise for final RGB. Teacher-forced
+observations print `limit=pending` without verdicts. The 65 free-running
+comparisons against the FP32 witness print `observed` and `limit` with
+`PASS`, `EXCEPTION` or `FAIL`. An exception requires the exact listed
+case, stage and metric and an observation above the unchanged ceiling
+but no greater than `accepted_observed`. It counts separately from
+failures. The replay prints the case summary before failing on any
+other exceedance. Structural errors, nonfinite results, peak overruns
+and repeat differences also fail the test.
 
 ```text
-case=<name> comparisons=130 teacher_pending=65 trajectory_proposed=65 exceedances=<count> free_runs=<1 or 2>
+trajectory pitcher denoiser_00 cosine_distance observed=7.50093744664726e-5 limit=6.579882193311071e-5 accepted_observed=7.50093744664726e-5 EXCEPTION
+case=<name> comparisons=130 teacher_pending=65 trajectory_frozen=65 exceptions=<count> failures=<count> free_runs=<1 or 2>
 ```
 
 Return all five logs, the GPU causality result and visual findings.

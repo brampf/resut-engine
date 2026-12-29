@@ -26,18 +26,18 @@ pub fn repo() -> PathBuf {
         .unwrap()
 }
 
+// Attempt 1 is internally reproducible but has invalid language attention.
+pub const MANIFEST_SHA256: &str =
+    "f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614";
+
 pub fn manifest() -> (PathBuf, Value) {
     let dir = repo()
         .join("artifacts/q1-reference")
         .join(QWEN_IMAGE.pipeline);
     let bytes = fs::read(dir.join("manifest.json"))
         .expect("copy the complete Q1 summary and three passes first");
-    // Attempt 1 is internally reproducible but has invalid language attention.
     let hash = digest(&bytes);
-    assert_eq!(
-        hash,
-        "f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614"
-    );
+    assert_eq!(hash, MANIFEST_SHA256);
     println!("Q1 attempt 2 manifest SHA-256 {hash}");
     let files: Value = serde_json::from_slice(&bytes).unwrap();
     (dir, files)

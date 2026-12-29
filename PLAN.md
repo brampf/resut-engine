@@ -10,15 +10,21 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 ## Current state
 
 **Engine 0.4.0 — Q3 and Q4 review, 2026-12-29.** The [source candidate](docs/validation/0.4.0-release-notes.md)
-is `6d1c2ea` plus the completed visual record on `m/q2-qwen-image`. Formatting, six Clippy configurations, focused CPU
-tests, both workspace feature sets and both schema comparisons passed.
+is `6d1c2ea` plus the completed visual record on `m/q2-qwen-image`.
+Formatting, six Clippy configurations, focused CPU tests, both workspace
+feature sets and both schema comparisons passed. The enforcing
+replay passed its [crate checks and two GPU cases](docs/validation/Q3-qwen-image-inference.md#frozen-replay-checks--2026-12-29).
 
 Claude verified GPU causality and four deterministic cases on `05ce1db`.
 The [FP32 controls](docs/validation/Q3-qwen-image-inference.md#diagnostic-results)
 on `47cc74f` support BF16 rounding through text conditioning as the main
 contributor to the pitcher exceedance. The [native comparison](docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result)
-had zero exceedances in one free run. Overall, 1 of 325 trajectory
-comparisons exceeded its proposal. The Qwen numerical proposals are not frozen.
+had zero exceedances in one free run. On 2026-12-29 the user froze the
+[Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml) exactly
+as proposed. Overall, 1 of 325 comparisons exceeded its ceiling. The user
+accepted the pitcher step-zero cosine distance as a documented exception
+up to the recorded value. The ceiling is unchanged. Teacher-forced
+distances still have no verdict.
 
 Claude's [Q4 checks](docs/validation/Q4-qwen-image-qualification.md) on
 `b25f8f7` passed the 0.3.0 PNG regression, four-model switching, repeat
@@ -37,7 +43,7 @@ The clean 0.4.0 build from `62eb088` repeated the PNG regression, switching,
 cancellation and recovery checks. Studio 0.4.0 passed its live check
 against that build with all four models, and its UI journeys.
 
-**Next action** The user decides on the tolerance freeze, merge and publication.
+**Next action** The user decides on merge and publication.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
@@ -58,8 +64,8 @@ Seven shards supplied 822 active tensors totaling 30,379,334,224 bytes.
 
 **Q1 Qwen-Image-2.1 research — done.** The [CPU handoff](docs/validation/Q1-qwen-image-reference.md)
 at `6c9d62c` supplies the pinned contract, tensor roles, file inventory,
-rights findings and deterministic inputs. Trained reference measurements,
-image review and tolerance decisions remain open.
+rights findings and deterministic inputs. The corrected reference and
+image review are complete. The trajectory freeze is recorded above.
 
 **E5 Use the Hugging Face cache directly — done.** Candidate `bb9fe9f` on
 `m/e5-cache-models`, merged into `release/0.3.0` with the owner's approval

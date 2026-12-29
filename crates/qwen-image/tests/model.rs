@@ -1,4 +1,5 @@
-//! Q1 evidence replay. The proposal is diagnostic and has no acceptance authority.
+//! Q1 replay enforces [frozen trajectory limits](../../../docs/validation/tolerances-qwen.toml).
+//! Teacher-forced observations remain diagnostic.
 pub mod support;
 use half::bf16;
 use mlx_rs::{Array, Device, Dtype, memory, with_device};
@@ -22,7 +23,7 @@ struct Evidence {
     dir: PathBuf,
     manifest: Value,
     fixtures: Value,
-    proposal: Value,
+    frozen: toml::Value,
 }
 
 impl Evidence {
@@ -36,9 +37,15 @@ impl Evidence {
         };
         let fixtures = read("fixtures.json");
         let proposal = read("proposal.json");
+        let frozen = frozen_limits();
+        assert_eq!(
+            files["proposal.json"]["sha256"],
+            frozen["proposal_sha256"].as_str().unwrap()
+        );
         assert_eq!(proposal["teacher_forced"], "pending");
         assert_eq!(proposal["status"], "proposed");
         assert_eq!(proposal["model"], QWEN_IMAGE.pipeline);
+        check_proposal(&frozen, &proposal);
         assert_eq!(
             fixtures["environment"]["language_sdpa"],
             "bfloat16_explicit_causal_mask"
@@ -66,7 +73,6 @@ impl Evidence {
             );
             assert_eq!(case["reference_tensor_file_sha256"], files[&path]["sha256"]);
             for stage in stages() {
-                let _ = limits(&proposal, name, &stage);
                 assert!(case["stages"][&stage].is_object(), "{name} {stage}");
             }
         }
@@ -74,7 +80,7 @@ impl Evidence {
             dir,
             manifest: json!({"files":files}),
             fixtures,
-            proposal,
+            frozen,
         }
     }
 
@@ -121,14 +127,66 @@ fn dtype(stage: &str) -> Dtype {
     }
 }
 
-fn limits(proposal: &Value, name: &str, stage: &str) -> [f64; 5] {
-    METRICS.map(|m| {
-        let v = proposal["trajectory"][name][stage][m]
-            .as_f64()
-            .unwrap_or_else(|| panic!("missing trajectory proposal for {name}/{stage}/{m}"));
-        assert!(v.is_finite() && v >= 0.);
-        v
-    })
+fn frozen_limits() -> toml::Value {
+    let frozen: toml::Value = toml::from_str(include_str!(
+        "../../../docs/validation/tolerances-qwen.toml"
+    ))
+    .unwrap();
+    assert_eq!(frozen["status"].as_str(), Some("frozen"));
+    assert_eq!(frozen["schema_version"].as_integer(), Some(1));
+    assert_eq!(frozen["model"].as_str(), Some(QWEN_IMAGE.model));
+    assert_eq!(frozen["revision"].as_str(), Some(QWEN_IMAGE.revision));
+    assert_eq!(
+        frozen["reference_manifest_sha256"].as_str(),
+        Some(support::MANIFEST_SHA256)
+    );
+    assert_eq!(frozen["channel_norm_floor"].as_float(), Some(1e-12));
+    assert_eq!(frozen["teacher_forced"].as_str(), Some("pending"));
+
+    let limits = &frozen[QWEN_IMAGE.pipeline];
+    assert_eq!(limits.as_table().unwrap().len(), CASES.len());
+    let stages = stages();
+    for name in CASES {
+        assert_eq!(limits[name].as_table().unwrap().len(), stages.len());
+        for stage in &stages {
+            let row = &limits[name][stage];
+            assert_eq!(row.as_table().unwrap().len(), METRICS.len());
+            for metric in METRICS {
+                let v = row[metric].as_float().unwrap();
+                assert!(v.is_finite() && v >= 0., "{name}/{stage}/{metric}");
+            }
+        }
+    }
+
+    // Schema 1 authorizes exactly one exception, tied to an existing ceiling.
+    let exceptions = frozen["exceptions"].as_array().unwrap();
+    assert_eq!(exceptions.len(), 1);
+    let e = &exceptions[0];
+    let [name, stage, metric] = ["case", "stage", "metric"].map(|key| e[key].as_str().unwrap());
+    let limit = limits[name][stage][metric].as_float().unwrap();
+    let accepted = e["accepted_observed"].as_float().unwrap();
+    assert!(accepted.is_finite() && accepted > limit);
+    frozen
+}
+
+fn check_proposal(frozen: &toml::Value, proposal: &Value) {
+    for name in CASES {
+        for stage in stages() {
+            for metric in METRICS {
+                let limit = frozen[QWEN_IMAGE.pipeline][name][&stage][metric]
+                    .as_float()
+                    .unwrap();
+                let proposed = proposal["trajectory"][name][&stage][metric]
+                    .as_f64()
+                    .unwrap();
+                // Only the two decimal parsers may differ by one ULP.
+                assert!(
+                    proposed.is_finite() && limit.to_bits().abs_diff(proposed.to_bits()) <= 1,
+                    "{name}/{stage}/{metric} frozen={limit:e} proposed={proposed:e}"
+                );
+            }
+        }
+    }
 }
 
 enum Mode {
@@ -138,12 +196,66 @@ enum Mode {
 
 struct Report<'a> {
     name: &'a str,
-    proposal: &'a Value,
+    frozen: &'a toml::Value,
     teacher: usize,
     trajectory: usize,
-    above: usize,
+    exceptions: usize,
+    failures: usize,
 }
-impl Report<'_> {
+impl<'a> Report<'a> {
+    fn new(name: &'a str, frozen: &'a toml::Value) -> Self {
+        Self {
+            name,
+            frozen,
+            teacher: 0,
+            trajectory: 0,
+            exceptions: 0,
+            failures: 0,
+        }
+    }
+
+    fn trajectory_metric(&mut self, stage: &str, metric: &str, value: f64) {
+        let name = self.name;
+        let limit = self.frozen[QWEN_IMAGE.pipeline][name][stage][metric]
+            .as_float()
+            .unwrap();
+        let e = &self.frozen["exceptions"][0];
+        let accepted = e["accepted_observed"].as_float().unwrap();
+        self.trajectory += 1;
+        print!("trajectory {name} {stage} {metric} observed={value:e} limit={limit:e} ");
+        if value <= limit {
+            println!("PASS");
+        } else if e["case"].as_str() == Some(name)
+            && e["stage"].as_str() == Some(stage)
+            && e["metric"].as_str() == Some(metric)
+            && value <= accepted
+        {
+            self.exceptions += 1;
+            println!("accepted_observed={accepted:e} EXCEPTION");
+        } else {
+            self.failures += 1;
+            println!("FAIL");
+        }
+    }
+
+    fn finish(&self, runs: usize) {
+        println!(
+            "case={} comparisons={} teacher_pending={} trajectory_frozen={} exceptions={} failures={} free_runs={runs}",
+            self.name,
+            self.teacher + self.trajectory,
+            self.teacher,
+            self.trajectory,
+            self.exceptions,
+            self.failures
+        );
+        io::stdout().flush().unwrap();
+        assert_eq!(
+            self.failures, 0,
+            "{} failed trajectory comparisons",
+            self.name
+        );
+    }
+
     fn compare(&mut self, mode: Mode, stage: &str, x: &Array, target: &Array) {
         assert_eq!(x.dtype(), dtype(stage), "{stage}");
         let axis = if stage == "vae_decode" {
@@ -151,7 +263,8 @@ impl Report<'_> {
         } else {
             x.shape().len() - 1
         };
-        let distances = distances(x, target, axis, 1e-12, Some(1e-12));
+        let floor = self.frozen["channel_norm_floor"].as_float().unwrap();
+        let distances = distances(x, target, axis, floor, Some(floor));
         assert!(distances.iter().all(|x| x.is_finite()));
         let name = self.name;
         match mode {
@@ -162,14 +275,8 @@ impl Report<'_> {
                 }
             }
             Mode::Trajectory => {
-                let bars = limits(self.proposal, name, stage);
-                for ((metric, value), bar) in METRICS.into_iter().zip(distances).zip(bars) {
-                    self.trajectory += 1;
-                    self.above += usize::from(value > bar);
-                    println!(
-                        "trajectory {name} {stage} {metric} observed={value:e} proposal={bar:e} {}",
-                        if value <= bar { "PASS" } else { "FAIL" }
-                    );
+                for (metric, value) in METRICS.into_iter().zip(distances) {
+                    self.trajectory_metric(stage, metric, value);
                 }
             }
         }
@@ -414,13 +521,7 @@ fn q1_reference() {
             + resut_model_mlx::service::CACHE_BYTES;
         assert!(plan <= 48 << 30);
         memory::reset_peak_memory().unwrap();
-        let mut report = Report {
-            name,
-            proposal: &e.proposal,
-            teacher: 0,
-            trajectory: 0,
-            above: 0,
-        };
+        let mut report = Report::new(name, &e.frozen);
         isolated(&p, &input, g, &primary, teacher, &mut report);
         let selected = stages();
         let mut first = BTreeMap::new();
@@ -491,13 +592,7 @@ fn q1_reference() {
         }
         assert_eq!(report.teacher, 13 * METRICS.len());
         assert_eq!(report.trajectory, 13 * METRICS.len());
-        println!(
-            "case={name} comparisons={} teacher_pending={} trajectory_proposed={} exceedances={} free_runs={runs}",
-            report.teacher + report.trajectory,
-            report.teacher,
-            report.trajectory,
-            report.above
-        );
+        report.finish(runs);
     });
 }
 
@@ -517,35 +612,96 @@ fn exactly_one_case_and_only_native_can_skip_repeat() {
 }
 
 #[test]
-fn proposal_lookup_preserves_case_stage_and_zero_limits() {
-    let row = json!({"max_absolute":0.0,"rmse":1.0,"cosine_distance":2.0,"max_channel_relative_l2":3.0,"p99_channel_relative_l2":4.0});
-    let table = json!({"teacher_forced":"pending","trajectory":{"pear":{"scheduler_39":row,"scheduler_30":{}},"boat":{"scheduler_39":{}}}});
-    assert_eq!(limits(&table, "pear", "scheduler_39"), [0., 1., 2., 3., 4.]);
-    assert_eq!(stages().len(), 13);
+fn frozen_grid_and_recorded_exception() {
+    let frozen = frozen_limits();
+    assert_eq!((CASES.len(), stages().len(), METRICS.len()), (5, 13, 5));
+    assert_eq!(frozen["exceptions"].as_array().unwrap().len(), 1);
+    let e = &frozen["exceptions"][0];
+    assert_eq!(e["case"].as_str(), Some("pitcher"));
+    assert_eq!(e["stage"].as_str(), Some("denoiser_00"));
+    assert_eq!(e["metric"].as_str(), Some("cosine_distance"));
+    assert_eq!(e["accepted_observed"].as_float(), Some(7.50093744664726e-5));
+}
+
+#[test]
+fn proposal_cross_check_allows_only_one_parsing_ulp() {
+    let frozen = frozen_limits();
+    let mut proposal = json!({"trajectory": frozen[QWEN_IMAGE.pipeline]});
+    let limit = proposal["trajectory"]["pear"]["text_encoder"]["rmse"]
+        .as_f64()
+        .unwrap();
+    proposal["trajectory"]["pear"]["text_encoder"]["rmse"] = json!(limit.next_up());
+    check_proposal(&frozen, &proposal);
+    proposal["trajectory"]["pear"]["text_encoder"]["rmse"] = json!(limit.next_up().next_up());
+    assert!(std::panic::catch_unwind(|| check_proposal(&frozen, &proposal)).is_err());
+}
+
+#[test]
+#[should_panic(expected = "pear failed trajectory comparisons")]
+fn ordinary_exceedance_fails_after_reporting() {
+    let frozen = frozen_limits();
+    let limit = frozen[QWEN_IMAGE.pipeline]["pear"]["text_encoder"]["rmse"]
+        .as_float()
+        .unwrap();
+    let mut report = Report::new("pear", &frozen);
+    report.trajectory_metric("text_encoder", "rmse", limit.next_up());
+    report.trajectory_metric("text_encoder", "cosine_distance", 0.);
+    assert_eq!(
+        (report.trajectory, report.exceptions, report.failures),
+        (2, 0, 1)
+    );
+    report.finish(1);
+}
+
+#[test]
+fn exception_is_exact_and_scoped_to_one_comparison() {
+    let mut frozen = frozen_limits();
+    let stage = "denoiser_00";
+    let metric = "cosine_distance";
+    let limit = frozen[QWEN_IMAGE.pipeline]["pitcher"][stage][metric]
+        .as_float()
+        .unwrap();
+    let accepted = 7.50093744664726e-5_f64;
+    let mut report = Report::new("pitcher", &frozen);
+    report.trajectory_metric(stage, metric, limit);
+    assert_eq!((report.exceptions, report.failures), (0, 0));
+    report.trajectory_metric(stage, metric, accepted);
+    assert_eq!((report.exceptions, report.failures), (1, 0));
+    report.finish(1);
+    report.trajectory_metric(stage, metric, accepted.next_up());
+    assert_eq!((report.exceptions, report.failures), (1, 1));
+
+    // The real RMSE ceiling is higher than this observation. Use a zero
+    // ceiling in this test copy so a metric-only mismatch is an exceedance.
+    frozen[QWEN_IMAGE.pipeline]["pitcher"][stage]["rmse"] = toml::Value::Float(0.);
+    for (name, stage, metric) in [
+        ("boat", stage, metric),
+        ("pitcher", "scheduler_00", metric),
+        ("pitcher", stage, "rmse"),
+    ] {
+        let mut report = Report::new(name, &frozen);
+        report.trajectory_metric(stage, metric, accepted);
+        assert_eq!((report.exceptions, report.failures), (0, 1));
+    }
 }
 
 #[test]
 fn teacher_distances_do_not_count_as_trajectory_exceedances() {
     with_device(Device::cpu(), || {
-        let bars: Value = METRICS
-            .into_iter()
-            .map(|m| (m.to_owned(), json!(0.)))
-            .collect();
-        let proposal =
-            json!({"teacher_forced":"pending","trajectory":{"pear":{"final_image":bars}}});
-        let mut report = Report {
-            name: "pear",
-            proposal: &proposal,
-            teacher: 0,
-            trajectory: 0,
-            above: 0,
-        };
+        let frozen = frozen_limits();
+        let mut report = Report::new("pear", &frozen);
         let a = Array::from_slice(&[0f32, 1., 0.], &[1, 1, 1, 3]);
         let b = Array::from_slice(&[1f32, 0., 0.], &[1, 1, 1, 3]);
         report.compare(Mode::Teacher, "final_image", &a, &b);
-        assert_eq!((report.teacher, report.trajectory, report.above), (5, 0, 0));
+        assert_eq!(
+            (report.teacher, report.trajectory, report.failures),
+            (5, 0, 0)
+        );
         report.compare(Mode::Trajectory, "final_image", &a, &b);
-        assert_eq!((report.teacher, report.trajectory, report.above), (5, 5, 5));
+        assert_eq!(
+            (report.teacher, report.trajectory, report.failures),
+            (5, 5, 5)
+        );
     });
 }
 

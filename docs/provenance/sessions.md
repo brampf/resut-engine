@@ -2227,3 +2227,30 @@ d083577d75ae138f360aa378bb3013e03c8589f89e2dfe9399e50b7ae23458a4  2560x1440
 1019cb3f3d403f4ef50e547e255ef1d92fd4fc605504e43f3bd5d6a655604621  2048x2048
 d7f005133e340c96c94ecc4041d082b68f7420b0a11435b1c79c02b7fcec9a16  long
 ```
+
+### Qwen-Image-2.1 trajectory freeze · 2026-12-29
+
+- **Decision and review** The user approved all 325 trajectory ceilings
+  exactly as proposed, with one documented exception. Claude copied the
+  [frozen file](../validation/tolerances-qwen.toml) from the pinned Q1
+  proposal and checked all 325 values against it and the recorded runs.
+  The pitcher `denoiser_00` cosine distance was the sole exceedance.
+  Its ceiling remains 6.579882193311071e-5. The user accepted up to
+  7.50093744664726e-5 for this comparison alone. Teacher-forced limits
+  remain pending. See the [Q3 controls](../validation/Q3-qwen-image-inference.md#diagnostic-results).
+- **Session** Codex implementer and tester on `m/q2-qwen-image` over
+  `9b5492f`. Read the reviewer's frozen file, the project and release
+  records, Q1, Q3, Q4, the Engine's FLUX 3 and Qwen replay tests,
+  shared metrics, model identity and Cargo metadata. Implemented the
+  replay verdicts and ran the [CPU checks](../validation/Q3-qwen-image-inference.md#frozen-replay-checks--2026-12-29).
+  No GPU run, private evidence access, research corpus, oracle scripts,
+  third-party model implementation, weights or accidental exposure.
+
+The first hash identifies the reviewer handoff. The last two are the
+evidence pins recorded in Q1.
+
+```text
+913b1f0faa02fb4f1e5d947304868a96b759cd77e64537b6f5d8140c07219dd9  docs/validation/tolerances-qwen.toml
+1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c  proposal.json
+f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  manifest.json
+```

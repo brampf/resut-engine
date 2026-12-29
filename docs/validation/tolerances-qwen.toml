@@ -1,0 +1,487 @@
+# Frozen Qwen-Image-2.1 tolerances (frozen by the user 2026-12-29).
+# Method, scope, metric definitions and evidence: Q1-qwen-image-reference.md.
+# Every ceiling is 1.25 times the measured BF16-to-FP32 distance of the reference for that case
+# and stage, copied unchanged from the proposal. Changing any gating ceiling or adding an
+# exception requires an explicit user decision and a new schema_version. The other models stay
+# in tolerances.toml and tolerances-flux3.toml, unchanged.
+schema_version = 1
+status = "frozen"
+decision = "approved by the user 2026-12-29 with one recorded exception"
+witness_multiplier = 1.25
+channel_norm_floor = 1e-12
+model = "Qwen/Qwen-Image-2.1"
+revision = "d26bb61231c349cf6b7896fa83353113880e1ba3"
+oracle_commit = "d8e5252"
+proposal_sha256 = "1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c"
+reference_manifest_sha256 = "f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614"
+# Isolated replay limits follow from the Engine's own measurements and need a separate decision.
+teacher_forced = "pending"
+
+[reference_profile]
+text_encoder = "bfloat16"
+transformer = "bfloat16"
+vae = "float32"
+
+# The ceiling below stays in force. The recorded value is accepted for this one comparison only,
+# and any larger value fails. Cause and controls: Q3-qwen-image-inference.md.
+[[exceptions]]
+case = "pitcher"
+stage = "denoiser_00"
+metric = "cosine_distance"
+accepted_observed = 7.50093744664726e-05
+reason = "BF16 rounding through text conditioning"
+
+["qwen-image-2.1".pear.text_encoder]
+max_absolute = 310.5366516113281
+rmse = 1.340335378600328
+cosine_distance = 0.004623309712136897
+max_channel_relative_l2 = 0.3971654978740682
+p99_channel_relative_l2 = 0.2045083306125228
+
+["qwen-image-2.1".pear.denoiser_00]
+max_absolute = 0.18456757068634033
+rmse = 0.036046260468462876
+cosine_distance = 0.00017006504263464284
+max_channel_relative_l2 = 0.036794140583722816
+p99_channel_relative_l2 = 0.03468054063215503
+
+["qwen-image-2.1".pear.scheduler_00]
+max_absolute = 0.011163949966430664
+rmse = 0.00213882630476981
+cosine_distance = 1.922547608335101e-06
+max_channel_relative_l2 = 0.0026328506523155644
+p99_channel_relative_l2 = 0.0024918154351201973
+
+["qwen-image-2.1".pear.denoiser_10]
+max_absolute = 5.263735055923462
+rmse = 0.6459291231960327
+cosine_distance = 0.06971528031034263
+max_channel_relative_l2 = 0.6168339920331094
+p99_channel_relative_l2 = 0.6027498279708303
+
+["qwen-image-2.1".pear.scheduler_10]
+max_absolute = 0.5031058192253113
+rmse = 0.06203318161718831
+cosine_distance = 0.0021936399963196074
+max_channel_relative_l2 = 0.13292443836350257
+p99_channel_relative_l2 = 0.1198524080596812
+
+["qwen-image-2.1".pear.denoiser_20]
+max_absolute = 5.422804951667786
+rmse = 0.69729205523613
+cosine_distance = 0.081913504359509
+max_channel_relative_l2 = 0.6361371853306501
+p99_channel_relative_l2 = 0.6312678925309505
+
+["qwen-image-2.1".pear.scheduler_20]
+max_absolute = 1.6886839270591736
+rmse = 0.20795927971256906
+cosine_distance = 0.028542294736552953
+max_channel_relative_l2 = 0.38269416814455226
+p99_channel_relative_l2 = 0.3776332847335425
+
+["qwen-image-2.1".pear.denoiser_30]
+max_absolute = 5.008860230445862
+rmse = 0.6979886554631299
+cosine_distance = 0.08706007659853104
+max_channel_relative_l2 = 0.6843751770368188
+p99_channel_relative_l2 = 0.6432594968226193
+
+["qwen-image-2.1".pear.scheduler_30]
+max_absolute = 3.1070488691329956
+rmse = 0.39967464000167485
+cosine_distance = 0.07700435482858814
+max_channel_relative_l2 = 0.6795369775694413
+p99_channel_relative_l2 = 0.657701723749988
+
+["qwen-image-2.1".pear.denoiser_39]
+max_absolute = 4.833501577377319
+rmse = 0.6802731722994627
+cosine_distance = 0.11525847413318899
+max_channel_relative_l2 = 0.9040922555794451
+p99_channel_relative_l2 = 0.8418837245223686
+
+["qwen-image-2.1".pear.scheduler_39]
+max_absolute = 4.60959792137146
+rmse = 0.6049810203748557
+cosine_distance = 0.09592942131690069
+max_channel_relative_l2 = 0.8315082872411399
+p99_channel_relative_l2 = 0.7816194522109055
+
+["qwen-image-2.1".pear.vae_decode]
+max_absolute = 1.992584466934204
+rmse = 0.3127469285294254
+cosine_distance = 0.07777039266952945
+max_channel_relative_l2 = 0.6616332564201506
+p99_channel_relative_l2 = 0.6599469798344625
+
+["qwen-image-2.1".pear.final_image]
+max_absolute = 0.996292233467102
+rmse = 0.18056344511186231
+cosine_distance = 0.02624697300325371
+max_channel_relative_l2 = 0.32869480080789243
+p99_channel_relative_l2 = 0.32669662437472813
+
+["qwen-image-2.1".boat.text_encoder]
+max_absolute = 310.5366516113281
+rmse = 1.3186546684897402
+cosine_distance = 0.0045316605427422885
+max_channel_relative_l2 = 0.43218913882602483
+p99_channel_relative_l2 = 0.2026984298821929
+
+["qwen-image-2.1".boat.denoiser_00]
+max_absolute = 0.3549462556838989
+rmse = 0.02008782820207551
+cosine_distance = 5.493861275282508e-05
+max_channel_relative_l2 = 0.020654536013173967
+p99_channel_relative_l2 = 0.020480306974424378
+
+["qwen-image-2.1".boat.scheduler_00]
+max_absolute = 0.010661184787750244
+rmse = 0.0020839914803752967
+cosine_distance = 1.7915977180982257e-06
+max_channel_relative_l2 = 0.0022829862834505684
+p99_channel_relative_l2 = 0.002276541671600573
+
+["qwen-image-2.1".boat.denoiser_10]
+max_absolute = 0.20843058824539185
+rmse = 0.028931110810609527
+cosine_distance = 0.00016288147245038798
+max_channel_relative_l2 = 0.03569670820613798
+p99_channel_relative_l2 = 0.03486952389722352
+
+["qwen-image-2.1".boat.scheduler_10]
+max_absolute = 0.07662832736968994
+rmse = 0.008641755379950098
+cosine_distance = 4.247419543038089e-05
+max_channel_relative_l2 = 0.012129791007905281
+p99_channel_relative_l2 = 0.011796042962965235
+
+["qwen-image-2.1".boat.denoiser_20]
+max_absolute = 0.2596703916788101
+rmse = 0.03605623386330152
+cosine_distance = 0.0002483144837304996
+max_channel_relative_l2 = 0.04010520980653763
+p99_channel_relative_l2 = 0.03933317734000845
+
+["qwen-image-2.1".boat.scheduler_20]
+max_absolute = 0.11278927326202393
+rmse = 0.012628186152819708
+cosine_distance = 0.00011537940603864594
+max_channel_relative_l2 = 0.02613308227342544
+p99_channel_relative_l2 = 0.02399013285301801
+
+["qwen-image-2.1".boat.denoiser_30]
+max_absolute = 0.5274248123168945
+rmse = 0.044207407556697616
+cosine_distance = 0.0004070944849146607
+max_channel_relative_l2 = 0.04629306696334593
+p99_channel_relative_l2 = 0.04608105587524383
+
+["qwen-image-2.1".boat.scheduler_30]
+max_absolute = 0.1428578794002533
+rmse = 0.018384472082151847
+cosine_distance = 0.000205935339771951
+max_channel_relative_l2 = 0.045109406391390446
+p99_channel_relative_l2 = 0.04332380994087828
+
+["qwen-image-2.1".boat.denoiser_39]
+max_absolute = 1.076192855834961
+rmse = 0.11284388636911291
+cosine_distance = 0.004127003480632885
+max_channel_relative_l2 = 0.1875002211633237
+p99_channel_relative_l2 = 0.1815710104655922
+
+["qwen-image-2.1".boat.scheduler_39]
+max_absolute = 0.37338554859161377
+rmse = 0.030279447564652076
+cosine_distance = 0.0003170969642081467
+max_channel_relative_l2 = 0.05378741786262961
+p99_channel_relative_l2 = 0.053635788688996
+
+["qwen-image-2.1".boat.vae_decode]
+max_absolute = 0.9586106799542904
+rmse = 0.013512699658189823
+cosine_distance = 0.00020460765701807437
+max_channel_relative_l2 = 0.04292662749359448
+p99_channel_relative_l2 = 0.04291030981421157
+
+["qwen-image-2.1".boat.final_image]
+max_absolute = 0.47930531203746796
+rmse = 0.007801451983270494
+cosine_distance = 6.15590616216688e-05
+max_channel_relative_l2 = 0.014540053652342278
+p99_channel_relative_l2 = 0.014535046704031161
+
+["qwen-image-2.1".pitcher.text_encoder]
+max_absolute = 310.53722381591797
+rmse = 1.2293553555055612
+cosine_distance = 0.004099820063724752
+max_channel_relative_l2 = 0.410622824222884
+p99_channel_relative_l2 = 0.1799655762961912
+
+["qwen-image-2.1".pitcher.denoiser_00]
+max_absolute = 0.3173243999481201
+rmse = 0.021406924367566495
+cosine_distance = 6.579882193311071e-05
+max_channel_relative_l2 = 0.028420280098563504
+p99_channel_relative_l2 = 0.026665415401834845
+
+["qwen-image-2.1".pitcher.scheduler_00]
+max_absolute = 0.011490881443023682
+rmse = 0.002063823104875565
+cosine_distance = 1.7744654398632598e-06
+max_channel_relative_l2 = 0.0021979832616975583
+p99_channel_relative_l2 = 0.00218205474860731
+
+["qwen-image-2.1".pitcher.denoiser_10]
+max_absolute = 3.4080150723457336
+rmse = 0.2929336776915336
+cosine_distance = 0.015151968370084451
+max_channel_relative_l2 = 0.3069669796169833
+p99_channel_relative_l2 = 0.2991046020855941
+
+["qwen-image-2.1".pitcher.scheduler_10]
+max_absolute = 0.33054977655410767
+rmse = 0.02917546300568664
+cosine_distance = 0.00046614606479797316
+max_channel_relative_l2 = 0.051294604618134156
+p99_channel_relative_l2 = 0.049528987693827624
+
+["qwen-image-2.1".pitcher.denoiser_20]
+max_absolute = 3.641870617866516
+rmse = 0.2930909716464685
+cosine_distance = 0.015450057508691883
+max_channel_relative_l2 = 0.3116594637232186
+p99_channel_relative_l2 = 0.3026000900422878
+
+["qwen-image-2.1".pitcher.scheduler_20]
+max_absolute = 1.029820740222931
+rmse = 0.0852467650386239
+cosine_distance = 0.004881385747274591
+max_channel_relative_l2 = 0.167886781610274
+p99_channel_relative_l2 = 0.1625318299726439
+
+["qwen-image-2.1".pitcher.denoiser_30]
+max_absolute = 3.7362025678157806
+rmse = 0.3008961063250845
+cosine_distance = 0.017436349362702774
+max_channel_relative_l2 = 0.333027363418282
+p99_channel_relative_l2 = 0.3124025822640289
+
+["qwen-image-2.1".pitcher.scheduler_30]
+max_absolute = 2.082813009619713
+rmse = 0.1662752500852602
+cosine_distance = 0.01496689786426128
+max_channel_relative_l2 = 0.3211683202093967
+p99_channel_relative_l2 = 0.307633777444765
+
+["qwen-image-2.1".pitcher.denoiser_39]
+max_absolute = 3.4370841085910797
+rmse = 0.3239759308600816
+cosine_distance = 0.02839535904982954
+max_channel_relative_l2 = 0.428005156824655
+p99_channel_relative_l2 = 0.39617140393091665
+
+["qwen-image-2.1".pitcher.scheduler_39]
+max_absolute = 3.2237358391284943
+rmse = 0.2674237178446212
+cosine_distance = 0.019942335071067296
+max_channel_relative_l2 = 0.385983831071448
+p99_channel_relative_l2 = 0.36104572511626476
+
+["qwen-image-2.1".pitcher.vae_decode]
+max_absolute = 1.8300829827785492
+rmse = 0.12176497370261155
+cosine_distance = 0.012399623383453628
+max_channel_relative_l2 = 0.2701235731141006
+p99_channel_relative_l2 = 0.26942551997558384
+
+["qwen-image-2.1".pitcher.final_image]
+max_absolute = 0.9150414541363716
+rmse = 0.07030023857634304
+cosine_distance = 0.005226307873586605
+max_channel_relative_l2 = 0.12757828450598402
+p99_channel_relative_l2 = 0.1272723912149461
+
+["qwen-image-2.1".repairs.text_encoder]
+max_absolute = 310.53478240966797
+rmse = 0.5954493584368106
+cosine_distance = 0.0009920769441121302
+max_channel_relative_l2 = 0.17235099406097218
+p99_channel_relative_l2 = 0.08982780502794693
+
+["qwen-image-2.1".repairs.denoiser_00]
+max_absolute = 0.4171636700630188
+rmse = 0.025665385153787103
+cosine_distance = 7.352112384381715e-05
+max_channel_relative_l2 = 0.02537442337094708
+p99_channel_relative_l2 = 0.025046471331915218
+
+["qwen-image-2.1".repairs.scheduler_00]
+max_absolute = 0.013328194618225098
+rmse = 0.00206885486857788
+cosine_distance = 1.7762899838513757e-06
+max_channel_relative_l2 = 0.0022015030895648686
+p99_channel_relative_l2 = 0.0021941488750440367
+
+["qwen-image-2.1".repairs.denoiser_10]
+max_absolute = 0.47713030129671097
+rmse = 0.03477735291251278
+cosine_distance = 0.0002261441014032861
+max_channel_relative_l2 = 0.03483826310844884
+p99_channel_relative_l2 = 0.033910707328606376
+
+["qwen-image-2.1".repairs.scheduler_10]
+max_absolute = 0.0923272967338562
+rmse = 0.008724267235548975
+cosine_distance = 4.1646041529647126e-05
+max_channel_relative_l2 = 0.011199817586961746
+p99_channel_relative_l2 = 0.01114400350644738
+
+["qwen-image-2.1".repairs.denoiser_20]
+max_absolute = 0.9013111889362335
+rmse = 0.040217687591069376
+cosine_distance = 0.00030534182540370436
+max_channel_relative_l2 = 0.04124705757759368
+p99_channel_relative_l2 = 0.03838979091624279
+
+["qwen-image-2.1".repairs.scheduler_20]
+max_absolute = 0.154876708984375
+rmse = 0.012680623491464742
+cosine_distance = 0.00011118014044145252
+max_channel_relative_l2 = 0.019720467493533723
+p99_channel_relative_l2 = 0.019408507850555753
+
+["qwen-image-2.1".repairs.denoiser_30]
+max_absolute = 2.029717341065407
+rmse = 0.07000562865340554
+cosine_distance = 0.0010108490585626628
+max_channel_relative_l2 = 0.07239494587562875
+p99_channel_relative_l2 = 0.07062403422301562
+
+["qwen-image-2.1".repairs.scheduler_30]
+max_absolute = 0.5352173000574112
+rmse = 0.021994377254466464
+cosine_distance = 0.0002849382415293089
+max_channel_relative_l2 = 0.04104446496773777
+p99_channel_relative_l2 = 0.038619736214635804
+
+["qwen-image-2.1".repairs.denoiser_39]
+max_absolute = 1.8185236304998398
+rmse = 0.1357752930233799
+cosine_distance = 0.005562510396664305
+max_channel_relative_l2 = 0.21278827394624458
+p99_channel_relative_l2 = 0.19719858656601008
+
+["qwen-image-2.1".repairs.scheduler_39]
+max_absolute = 1.1272735893726349
+rmse = 0.04489066052943311
+cosine_distance = 0.000623062946040337
+max_channel_relative_l2 = 0.06053239179969898
+p99_channel_relative_l2 = 0.060169951037271685
+
+["qwen-image-2.1".repairs.vae_decode]
+max_absolute = 1.593204103410244
+rmse = 0.039294923078259415
+cosine_distance = 0.0012171645688598132
+max_channel_relative_l2 = 0.07825024325608908
+p99_channel_relative_l2 = 0.07823209770541122
+
+["qwen-image-2.1".repairs.final_image]
+max_absolute = 0.7966020703315735
+rmse = 0.022686167133889292
+cosine_distance = 0.0007980892736229872
+max_channel_relative_l2 = 0.04608848474555781
+p99_channel_relative_l2 = 0.0460566196741565
+
+["qwen-image-2.1".native.text_encoder]
+max_absolute = 310.53722381591797
+rmse = 1.2293553555055612
+cosine_distance = 0.004099820063724752
+max_channel_relative_l2 = 0.410622824222884
+p99_channel_relative_l2 = 0.1799655762961912
+
+["qwen-image-2.1".native.denoiser_00]
+max_absolute = 0.37612468004226685
+rmse = 0.0215647737093215
+cosine_distance = 5.812699210683281e-05
+max_channel_relative_l2 = 0.02975089826687052
+p99_channel_relative_l2 = 0.025228160826193037
+
+["qwen-image-2.1".native.scheduler_00]
+max_absolute = 0.010440647602081299
+rmse = 0.002051178220522378
+cosine_distance = 1.7321722035890108e-06
+max_channel_relative_l2 = 0.0021950926728370765
+p99_channel_relative_l2 = 0.002185150204942339
+
+["qwen-image-2.1".native.denoiser_10]
+max_absolute = 4.302993714809418
+rmse = 0.26268449656347526
+cosine_distance = 0.011687501277420215
+max_channel_relative_l2 = 0.27449824609972096
+p99_channel_relative_l2 = 0.25612179337120405
+
+["qwen-image-2.1".native.scheduler_10]
+max_absolute = 0.27160197496414185
+rmse = 0.01747624261691306
+cosine_distance = 0.00014979662105771285
+max_channel_relative_l2 = 0.028157358964682428
+p99_channel_relative_l2 = 0.028064529955491163
+
+["qwen-image-2.1".native.denoiser_20]
+max_absolute = 4.1816699504852295
+rmse = 0.26578124951649973
+cosine_distance = 0.012131980980194246
+max_channel_relative_l2 = 0.27504006669706005
+p99_channel_relative_l2 = 0.25228267617041655
+
+["qwen-image-2.1".native.scheduler_20]
+max_absolute = 0.8855182304978371
+rmse = 0.05371664407230001
+cosine_distance = 0.0017613802380250787
+max_channel_relative_l2 = 0.10093314622474289
+p99_channel_relative_l2 = 0.10010544658592786
+
+["qwen-image-2.1".native.denoiser_30]
+max_absolute = 4.10677045583725
+rmse = 0.2683255195920602
+cosine_distance = 0.012967514830998922
+max_channel_relative_l2 = 0.27983811861882973
+p99_channel_relative_l2 = 0.253900674974674
+
+["qwen-image-2.1".native.scheduler_30]
+max_absolute = 2.0108789205551147
+rmse = 0.1233254794199379
+cosine_distance = 0.009506632969705775
+max_channel_relative_l2 = 0.24614901813457155
+p99_channel_relative_l2 = 0.22606951419623306
+
+["qwen-image-2.1".native.denoiser_39]
+max_absolute = 3.982318639755249
+rmse = 0.28866879669311263
+cosine_distance = 0.02187145559879214
+max_channel_relative_l2 = 0.378547653247686
+p99_channel_relative_l2 = 0.37416381726255465
+
+["qwen-image-2.1".native.scheduler_39]
+max_absolute = 3.9986148476600647
+rmse = 0.25119921680572643
+cosine_distance = 0.01685357655736866
+max_channel_relative_l2 = 0.34070468142544574
+p99_channel_relative_l2 = 0.33909145105336536
+
+["qwen-image-2.1".native.vae_decode]
+max_absolute = 2.0176751166582108
+rmse = 0.12135647039587266
+cosine_distance = 0.012680391458682189
+max_channel_relative_l2 = 0.28993053063145846
+p99_channel_relative_l2 = 0.2890069072470137
+
+["qwen-image-2.1".native.final_image]
+max_absolute = 1.0088375210762024
+rmse = 0.07006445073715241
+cosine_distance = 0.005903819867909971
+max_channel_relative_l2 = 0.14067270443140756
+p99_channel_relative_l2 = 0.14026574604158118

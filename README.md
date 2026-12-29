@@ -420,10 +420,12 @@ cyclists left instead of right at 2560×1440. Direction and posture errors
 varied with seed and also occurred at smaller sizes. These few examples
 cannot establish failure rates or relative reliability by size.
 
-The Qwen numerical proposals are **not frozen**. Across five
+The user froze the [Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml)
+as proposed on 2026-12-29. Across five
 [reference cases](docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result),
-1 of 325 trajectory comparisons exceeded its proposal. The user decides
-whether to freeze tolerances, merge the candidate and publish the release.
+1 of 325 comparisons exceeded its ceiling. The user accepted the pitcher
+case's first denoiser cosine distance as a documented exception. The
+ceiling is unchanged and any value above the recorded observation fails.
 
 ### FLUX 3 Image Klein
 

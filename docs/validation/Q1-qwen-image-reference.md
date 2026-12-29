@@ -1,6 +1,13 @@
 # Q1 · Qwen-Image-2.1 reference
 
-**Research follow-up, 2026-12-21.** [Attempt 1 BF16 is invalid](#causal-attention-finding). The [corrected run](#attempt-2-corrected-reference) is complete and ready for independent review. No tolerances frozen. [Functional contract](../specs/qwen-image-2.1.md) · [cache inventory](../specs/qwen-image-2.1-assets.json) · [tensor roles](../specs/qwen-image-2.1-tensor-roles.tsv) · [inputs](../../tests/fixtures/reference/qwen-image-2.1-inputs.json) · [rights](../provenance/license-inventory.md#q1--qwen-image-21).
+**User decision, 2026-12-29.** The [frozen trajectory tolerances](tolerances-qwen.toml)
+use the [corrected run](#attempt-2-corrected-reference) exactly as proposed.
+In [Q3](Q3-qwen-image-inference.md#native-2048-and-overall-result), 1 of
+325 comparisons exceeded its ceiling. The user accepted the pitcher
+step-zero cosine distance as a documented exception up to its recorded
+value. The ceiling is unchanged. Teacher-forced limits remain pending.
+
+**Research follow-up, 2026-12-21.** [Attempt 1 BF16 is invalid](#causal-attention-finding). [Functional contract](../specs/qwen-image-2.1.md) · [cache inventory](../specs/qwen-image-2.1-assets.json) · [tensor roles](../specs/qwen-image-2.1-tensor-roles.tsv) · [inputs](../../tests/fixtures/reference/qwen-image-2.1-inputs.json) · [rights](../provenance/license-inventory.md#q1--qwen-image-21).
 
 ## Scope and pins
 
@@ -105,7 +112,7 @@ Resolve paths from `--out`. Under `qwen-image-2.1/` each pass records its enviro
 | Decode | FP32 [1,64,1,h,w] after inverse normalization | FP32 [1,4,H,W] after VAE clamp and before pixel normalization |
 | Whole request | Identical realized noise and request | Normalized FP32 RGB [1,H,W,3] |
 
-Use the [G3a method](G3-reference.md#verification-contract) on all **13** stages per case. For each metric propose **1.25 × that model, case and stage's BF16-to-FP32 distance**, without pooling or an added minimum. The FP32 witness follows its own trajectory from the promoted primary draw. Compare future trajectories to the FP32 target after enforcing primary boundary dtypes. Teacher-forced comparisons use the recorded primary inputs and primary output. Isolated limits await Engine measurements and a separate decision.
+Use the [G3a method](G3-reference.md#verification-contract) on all **13** stages per case. Each frozen ceiling is **1.25 × that model, case and stage's BF16-to-FP32 distance**, without pooling or an added minimum. The FP32 witness follows its own trajectory from the promoted primary draw. Compare future trajectories to the FP32 target after enforcing primary boundary dtypes. Teacher-forced comparisons use the recorded primary inputs and primary output. Isolated limits require a separate decision.
 
 Compute in host FP64 the maximum absolute difference, global RMSE, one minus clamped cosine similarity, maximum and linearly interpolated 99th percentile across channels of ‖observed−target‖₂ / max(‖target‖₂,10⁻¹²). Use the same norm-product floor for cosine and zero distance for identical tensors. Use final feature axis except axis 1 for raw RGBA. Require all five metrics, including at step 39. The shared FP32 decoder receives different trajectory inputs. No frozen file is changed.
 
@@ -253,7 +260,7 @@ Corrected distances at the conditioning and RGB boundaries. Relative L₂ column
 | native | text_encoder | 248.42978 | 0.98348428 | 0.0032798561 | 0.32849826 | 0.14397246 |
 | native | final_image | 0.80707002 | 0.056051561 | 0.0047230559 | 0.11253816 | 0.1122126 |
 
-All 325 repeat distances were zero. Verified all 325 proposed ceilings against 1.25 times the corresponding measurement. Full precision for all stages remains in the private evidence. No threshold is frozen.
+All 325 repeat distances were zero. Verified all 325 proposed ceilings against 1.25 times the corresponding measurement. The [frozen file](tolerances-qwen.toml) preserves all 325 values. Full precision for all stages remains in the private evidence.
 
 - `manifest.json` SHA-256 `f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614`
 - `measurements.json` SHA-256 `ce05d2ce02a3002e4cd91a65e3219198d53c90aa076f7a80da1c7c421e7c052c`

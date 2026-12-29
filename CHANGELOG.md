@@ -18,9 +18,10 @@
   Two qualification images missed prompt requirements for instrument
   count and cycling direction. Switching, cancellation and recovery passed.
   Regression PNGs for the three earlier models matched 0.3.0 byte for byte.
-- Qwen numerical proposals remain **unfrozen**. In the [five reference cases](docs/validation/0.4.0-release-notes.md#verification-time-and-memory),
-  1 of 325 trajectory comparisons exceeded its proposal. The user decides
-  on the tolerance freeze, merge and publication.
+- Enforce the [frozen Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml).
+  In the [five reference cases](docs/validation/0.4.0-release-notes.md#verification-time-and-memory),
+  1 of 325 comparisons exceeded its ceiling. The user accepted the pitcher
+  step-zero cosine distance as a documented exception. The ceiling is unchanged.
 
 ## 0.3.0 (unreleased)
 

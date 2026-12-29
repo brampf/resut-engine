@@ -10,9 +10,11 @@ included work outside a public CLI job.
 The measurements used the Standard build from `b25f8f7`, before the
 version bump. The download correction was committed as `16b4517`.
 The long-prompt retry used the corrected driver from `13ffc8c`.
-The Qwen numerical proposals remain unfrozen. One of 325 trajectory
-comparisons exceeded its proposal. The user decides whether to freeze
-tolerances, merge the candidate and publish the release.
+On 2026-12-29 the user froze the [Qwen trajectory tolerances](tolerances-qwen.toml)
+as proposed. In Q3, 1 of 325 comparisons exceeded its ceiling. The
+user accepted the pitcher step-zero cosine distance as a documented
+exception up to the recorded value. The ceiling is unchanged. Merge
+and publication remain the user's decisions.
 
 ## Reviewer setup
 
