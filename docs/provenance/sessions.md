@@ -2442,3 +2442,26 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   no downloads. No model payload, research corpus, third-party target
   implementation or client source was opened.
   [P7 comparison and handoff](../validation/P7-repeat-jobs.md).
+
+## Engine 0.5.0 release implementation session, 2026-12-29
+
+- **Role and scope** Codex implementer and CPU tester on
+  `release/0.5.0` from `5aacea0`. The user authorized the version and
+  assigned the final checks, merge and tag to Claude.
+- **Inputs** User assignment, AGENTS.md, README, CHANGELOG, PLAN,
+  release history since `v0.4.0`, 0.4.0 release notes, requirements,
+  support matrix, public schemas and fixtures, third-party notices and
+  license inventory, ADRs 0034–0037, T1 and P5–P7 validation records,
+  affected Engine and build source, and Hugging Face CLI documentation
+  for command syntax. Applied the project development, Rust and Cargo
+  skills.
+- **Handoff SHA-256**
+  - T1 `ba53e08d227936f624dd71a0f220ce67578f6e183c5f786ee0396669d41350e1`
+  - P5 `1567af4b36e7f4a1e0dfda9bab7006b12f4968d3b6d7b3be6e8dc97768bcf6d7`
+  - P6 `79d95740c6b523083f451ffac55478439255ff133256a9bde00580bdd7570116`
+  - P7 `d9d815792ae673d75bfc5d97ea9d2017ea2420f2c64a93fc4a001bae933e3f83`
+- **Disposition** Used locked offline dependencies, headless MLX,
+  synthetic fixtures and a newly empty Hub root for CPU checks.
+  No GPU execution, model access or downloads. No research corpus,
+  third-party target implementation or client source was opened.
+  [Release notes and verification handoff](../validation/0.5.0-release-notes.md).
