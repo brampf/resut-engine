@@ -480,11 +480,13 @@ impl Runtime {
             capability.store_bytes = Some(summary.store_bytes);
             capability.cache_bytes = summary.cache_bytes;
             capability.partial_bytes = summary.partial_bytes;
-            capability.installed_precisions = summary.installed_precisions.map(|mut rows| {
-                rows.retain(|row| row.precision == DType::Bf16);
-                rows
-            });
-            for variant in capability.installed_precisions.iter_mut().flatten() {
+            capability.installed_precisions = summary.installed_precisions;
+            let largest = if let Some(variant) = capability
+                .installed_precisions
+                .iter_mut()
+                .flatten()
+                .find(|row| row.precision == DType::Bf16)
+            {
                 let (min, max, multiple) = model.profile().dimensions;
                 let max = max.min(model.profile().max_image_area.isqrt());
                 let index = model as usize;
@@ -503,16 +505,11 @@ impl Runtime {
                     })
                     .unwrap_or_default();
                 variant.admissible_max_square = Some(count(largest));
-            }
-            capability.admissible_max_square = Some(
-                capability
-                    .installed_precisions
-                    .iter()
-                    .flatten()
-                    .find(|variant| variant.precision == capability.precision[0])
-                    .and_then(|variant| variant.admissible_max_square)
-                    .unwrap_or_else(|| count(0)),
-            );
+                largest
+            } else {
+                0
+            };
+            capability.admissible_max_square = Some(count(largest));
         }
         capabilities
     }

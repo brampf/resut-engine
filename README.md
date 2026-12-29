@@ -340,7 +340,7 @@ bounded reads can increase memory pressure and a file or metadata change
 during generation can interrupt a later read. See [ADR 0031](docs/adr/0031-hugging-face-cache.md).
 
 Retired 8-bit and 4-bit conversions remain visible with their disk size
-in `model list` and `model inspect`. Stop the daemon and use
+in `capabilities`, `model list` and `model inspect`. Stop the daemon and use
 `model remove MODEL --revision SHA --precision u8` or `--precision u4`
 to reclaim the corresponding private files. Macs with little memory
 lose the lower-memory option. Prior 512 × 512 daemon footprints were

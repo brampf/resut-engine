@@ -220,8 +220,9 @@ missing snapshots. In ambiguous cases show “BF16 unavailable.” A zero-byte
 plan alone does not establish that the cache is empty.
 
 A verified Engine BF16 conversion takes precedence over the shared BF16
-snapshot. Earlier U8 and U4 versions remain in `model list` and
-`model inspect`, including versions in the legacy `converted/` slot.
+snapshot. Capabilities, `model list` and `model inspect` report earlier U8
+and U4 versions in `installed_precisions`, including versions in the
+legacy `converted/` slot.
 The Engine leaves them in place until explicit removal. Their
 `store_bytes` count the logical bytes in the private conversion
 directory, including its manifest. A retired row looks like this:
@@ -236,9 +237,11 @@ if only retired versions remain, and follows BF16 when that row is ready.
 If inspection succeeds with a retired row, use the row to explain
 retirement rather than inferring a cache error from the model-level state.
 Inspection shows the BF16 manifest when BF16 is available and can otherwise
-return the old conversion manifest. Capability arrays and limits describe
-BF16 and `reference`. Retired rows appear only in model inventory, and
-generation settings still report enabled FLUX 3 acceleration.
+return the old conversion manifest. Capabilities report the same retired
+inventory rows as list and inspect. The `profiles` and `precision` arrays
+describe `reference` and BF16, and the model-level `admissible_max_square`
+comes from BF16. Retired rows omit `admissible_max_square`. Generation
+settings still report enabled FLUX 3 acceleration.
 
 IPC, CLI document and model manifest schemas remain at revision 1.
 The existing `error` state lets Studio 0.4.0 read the retired row. The

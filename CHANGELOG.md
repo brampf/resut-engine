@@ -4,8 +4,9 @@
 
 - Serve full pinned models. Remove `model convert --q8`, `--q4` and
   `--precision u8|u4` for download and conversion. Retired private versions
-  remain visible with their size in list and inspect and removable by exact
-  precision. Existing revision 1 documents remain readable.
+  remain visible with their size in capabilities, list and inspect.
+  Remove them by exact precision. Existing revision 1 documents remain
+  readable.
 
 - Use accelerated FP32 products for FLUX 3 Image Klein up to 2,088,960
   pixels (1920×1088) at any aspect ratio. Larger images use exact FP32

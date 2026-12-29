@@ -14,13 +14,16 @@ were the only generation users of the `optimized` profile. The profile,
 precision values and recipes remain in revision 1 documents so clients
 can read 0.4.0 results, manifests and evidence.
 
-List and inspect report each retired conversion as `state: "error"`.
+Capabilities, list and inspect report each retired conversion in
+`installed_precisions` as `state: "error"`.
 This existing state describes an installed version that cannot serve.
 Its precision and source distinguish retirement from a BF16 verification
 error. Disk usage is the logical size of the private conversion directory
 including its manifest. The model stays available when BF16 is available.
-Capabilities advertise BF16 and `reference`. Explicit precision removal
-can delete a retired private version, including one in `converted/`.
+Capability `precision`, `profiles` and the model-level
+`admissible_max_square` describe BF16 with `reference`. Retired rows
+omit `admissible_max_square`. Explicit precision removal can delete a
+retired private version, including one in `converted/`.
 Discovery and acquisition leave the retired files in place.
 
 Macs with little memory lose the lower-memory option. At 512 × 512,

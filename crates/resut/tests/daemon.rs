@@ -688,7 +688,11 @@ fn retired_precision_is_visible_in_inventory_but_refused_for_generation() {
     let model = pinned(&caps, MODEL, REVISION);
     assert_eq!(model["profiles"], json!(["reference"]));
     assert_eq!(model["precision"], json!(["bf16"]));
-    assert_eq!(model["installed_precisions"], json!([]));
+    assert_eq!(model["admissible_max_square"], 0);
+    assert_eq!(
+        model["installed_precisions"],
+        offline["reply"]["model"]["installed_precisions"]
+    );
     let req = f.request("retired.json", json!({"precision": "u8"}), 256, 256);
     let error = refused(&f, &req, ErrorCode::UnsupportedCapability);
     assert_eq!(error["context"]["field"], "/parameters/precision");
