@@ -9,6 +9,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**E6 model tests use the Hugging Face cache — done, 2026-12-29.**
+Candidate `ed16fb8` on `m/e6-cache-tests` over `4ad330f`. The BF16 model
+and daemon tests and the native measurement scripts read the pinned
+FLUX.2, Z-Image and FLUX 3 snapshots through the daemon's own loading
+path. Product code, fixtures, expected hashes and tolerances are
+unchanged. Packed U8 and U4 tests keep their stores.
+
+Claude reviewed the change. Formatting, Clippy and the workspace suite
+passed without Metal. On the reference Mac all 18 changed GPU tests
+passed, including both native 2048² jobs and the FLUX 3 replay, and
+`public_observability_variants` also passed in the minimal, profiling
+and diagnostics builds. `measure-daemon klein` completed from the cache.
+`measure-mcp.rb` had a syntax check only.
+
 **P5 fused denoiser arithmetic — done, 2026-12-29.** Candidate
 `0df1605` on `m/p5-fused-denoisers` over `v0.4.0`. Shared BF16 fusion
 reduced QHD job time for Klein, Z-Image and Qwen by 4.5%, 6.9% and
@@ -1432,11 +1446,15 @@ Still-open review follow-ups and limits (details in the linked records):
 
 ## Retained local inputs (ignored, not in Git)
 
-- `build/g6a-model-store` (FLUX + Z-Image, 77 GiB) and `build/g5a-model-store`
-  (FLUX, 28 GiB): read by the opt-in model and daemon tests
-  (`crates/flux/tests/model.rs`, `crates/resut/tests/daemon.rs`). The Benchmark plan
-  (decision U5) proposes reading `build/g6a-model-store` as well.
-- `artifacts/g3a`: the approved G3a handoff read by `g3a_reference_acceptance`.
+- The configured Hugging Face cache with complete pinned FLUX.2 Klein,
+  Z-Image and FLUX 3 snapshots supplies BF16 weights and original
+  tokenizer and diagnostic files.
+- `build/g8b-model-store` and `build/g8c-model-store` supply U8 and U4
+  weights for the packed tests.
+- `build/g6a-model-store` (FLUX.2 and Z-Image) is no longer read here.
+  The Benchmark suites still use it (Benchmark plan, decision U5).
+- `artifacts/g3a` supplies the approved G3a handoff for FLUX.2 and
+  Z-Image. `artifacts/n1-attempt2` supplies the FLUX 3 replay captures.
 - `build/native/` from `tools/native/setup`, and `build/target` as the active
   Cargo cache.
 - Small review witnesses under `build/` (G5a/G6a evidence, G5b and G6b logs,

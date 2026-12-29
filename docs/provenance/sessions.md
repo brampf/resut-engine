@@ -2285,3 +2285,30 @@ fa45647daa9c62edb744ee8c6411f3275a5f8183ecdfe6a46e456fd282e4b829  P6 14912 token
 7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba  G3a manifest
 f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  Q1 attempt 2 manifest
 ```
+
+## E6 · Model tests use the Hugging Face cache · 2026-12-29
+
+Session `e6-cache-tests-2026-12-29`, Codex implementer and tester on
+`m/e6-cache-tests` from `4ad330f`. The user approved the test and
+measurement migration. Claude owns independent review and GPU checks.
+
+Read the Engine rules, README, plan, verification strategy §11, ADR 0031,
+E5 validation, store/cache APIs and catalog, daemon loading and admission
+code, FLUX.2, Z-Image, FLUX 3 and Qwen model tests, test helpers, the
+development guide and native scripts, and the E5 comparator. Verified
+the three authorized pinned snapshots through the existing read lease.
+Used a read-only Hub, private test roots and headless MLX. No research
+corpus, third-party model implementation, replay captures, network
+requests, model downloads, GPU runs or accidental exposure.
+
+The candidate migrated test and tool inputs through the existing product
+APIs. Daemon accounting assertions use the pinned cache's active weight
+byte counts. The existing fixtures, hashes and tolerances were preserved.
+The [E6 plan entry](../../PLAN.md#current-state) records the checks. The
+sandbox blocked Git writes, so Claude committed the implementation as
+`ed16fb8` after review and ran the GPU tests outside the sandbox.
+
+```text
+861b2df5be9ecde3ec61ba940ae83f1d5a1344a179f57b625b8d071027480a59  docs/adr/0031-hugging-face-cache.md
+5383be116b36abb8a146e9fe390d399342e6aaf02d8ffbd5165345366f486f64  docs/validation/E5-cache.md
+```
