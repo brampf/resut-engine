@@ -9,7 +9,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**E7 full models only — review, 2026-12-29.**
+**E7 full models only — done, 2026-12-29.**
 Candidate `affd6b6` on `m/e7-full-models-only` from `62a2219`.
 Claude found that Studio's live inventory lost retired rows. The
 correction reports them in capabilities alongside list and inspect.
@@ -31,10 +31,15 @@ precision refusal. Both schema exports matched the checked-in schemas
 and `v0.4.0` byte for byte. The frozen tolerances and reference fixtures
 are unchanged.
 
-**Next action** Claude reviews the candidate and runs the
+Claude reviewed `affd6b6`, repeated formatting, Clippy and the default
+workspace suite (147 passed), and ran the
 [GPU checks in order](docs/validation/engine-development.md#e7-gpu-review).
-Metal execution, real-snapshot regression and BF16 PNG byte identity
-are pending independent review.
+All 30 passed on the reference Mac, including the native 2048² jobs of
+FLUX.2, Z-Image and Qwen. One 512² PNG per model matched `62a2219` byte
+for byte. On a disposable copy of a real 8-bit store, list reported both
+retired versions beside ready BF16 models, conversion to U8 was refused,
+and removing the FLUX.2 version left everything else in place. Not
+released yet.
 
 **P6 accelerated FLUX 3 products — done, 2026-12-29.**
 Claude reviewed `945a76f` and all GPU checks passed. The decision owner
