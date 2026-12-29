@@ -9,6 +9,20 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**P7 repeat jobs as fast as the first, phase 1 — review.**
+Experiment candidate `41b0d03` on `m/p7-repeat-jobs` from `32c8d8b`.
+One Standard binary selects mapped, retained, direct-read or preread
+staged weights for both Qwen models and FLUX 3. The sandboxed headless
+tier passed formatting, default and no-default all-target Clippy and
+locked empty-Hub tests (153 passed, 35 opt-ins ignored). Ruby syntax
+and the GPU shell procedure parsed successfully.
+
+Claude owns the [GPU comparison](docs/validation/P7-repeat-jobs.md#gpu-measurement).
+The next action is the 256² Turbo smoke and PNG comparison, followed by
+three 640² Turbo jobs per variant. Same-daemon timings, physical memory
+and cross-variant PNG equality remain to be measured. Phase 2 will use
+those results to choose the final design and remove the switch.
+
 **T1 Qwen-Image-2.1-Turbo — done, 2026-12-29.**
 Claude accepted candidate `0d7154a` on `m/t1-qwen-turbo` with no blocking
 findings. Implementation commit `52a6c12` is based on `28246e1`.
