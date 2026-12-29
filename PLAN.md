@@ -9,6 +9,78 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**Engine 0.3.0 — done.** Tagged `v0.3.0` on 2026-12-29.
+N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
+cover the three models, gated FLUX 3 installation and measured limits.
+The earlier 0.1.0 candidate was never published separately.
+
+Studio 0.3.0 integration passed against this build with all three models.
+
+**Release decision** On 2026-12-29 the user authorized the tag. It precedes
+publication because hosted checks run only while the repository is public.
+The tag rests on local checks. The user still decides on publication.
+
+## Completed milestones
+
+**E5 Use the Hugging Face cache directly — done.** Candidate `bb9fe9f` on
+`m/e5-cache-models`, merged into `release/0.3.0` with the owner's approval
+on 2026-12-20. Complete pinned snapshots serve BF16 without import or
+conversion. Claude's review, the CPU suite, 2,465 identical active tensors
+and byte-identical PNGs for all three models passed. The 0.4–0.9 GB higher
+footprint of FLUX.2 Klein and Z-Image is accepted and unexplained.
+[ADR 0031](docs/adr/0031-hugging-face-cache.md),
+[validation](docs/validation/E5-cache.md).
+
+**N5 FLUX 3 image sizes — done.** Candidate `1e5c078` on
+`m/n5-flux3-sizes`. All three models use the same 256–2560 side range
+in multiples of 16 with a 4,194,304-pixel cap. The
+[N5 sweep](docs/validation/N5-flux3-sizes.md) includes both QHD
+orientations and 2048² with 8,192 rendered tokens under the default
+48 GiB budget. [ADR 0030](docs/adr/0030-flux3-sizes.md) explains
+the area charge and decoder margin.
+
+Formatting, four Clippy variants, both workspace tiers, admission,
+schema comparisons, public switching and cancellation, four PNG
+identity controls and all 260 frozen comparisons passed. Claude's
+[review](docs/validation/N5-flux3-sizes.md#independent-review) passed. One seed per scene
+does not qualify every composition or aspect ratio. The maximum
+request took 23 min 41 s on the reference machine.
+
+**N4 FLUX 3 Image Klein inference and long prompts — done.** Claude
+accepted the FP32 profile at `6a46198` and the prompt limit at
+`5e83461`. [N4 evidence](docs/validation/N4-flux3-inference.md#long-prompts)
+includes all 260 frozen comparisons, 8,192 rendered tokens at 1024²,
+three-model switching, cancellation and PNG identity. Teacher-forced
+limits remain proposals.
+
+**N3 FLUX 3 Image Klein store and CPU inputs — done.** Candidate `2309c3a` on
+`m/n3-flux3-store`. [Review and real conversion](docs/validation/N3-flux3-store.md#independent-review)
+passed. N4 registered the model.
+
+**N2 model registry — done.** Candidate `a818632` on `m/n2-model-registry`.
+[Review and GPU regression](docs/validation/N2-model-registry.md#independent-review)
+passed, with byte-identical images for both original models.
+
+**N1 FLUX 3 Image Klein reference — done.** The user approved the frozen
+ceilings and the build on 2026-12-19. [Reference record](docs/validation/N1-flux3-reference.md).
+
+**P4 QHD — done.** The user approved the local merge into
+`release/0.1.0` on 2026-12-19. Candidate `a89106a` includes decoder `bdbcfc1`.
+Both BF16 models ran 2560×1440 and 1440×2560 at the reference Mac's
+default budget. Klein met the timing and footprint criteria. Z-Image
+missed the initial warm timing limit and met it on retry.
+CPU tests, schemas, four builds, both frozen BF16 suites and public
+two-model acceptance passed. Claude's review of the code, images and
+[measurements](docs/validation/P4-qhd.md) found no blocking code defect.
+The user chose QHD for both models with Z-Image's
+[edge deterioration](docs/validation/P4-qhd.md#independent-review)
+documented. R4 found the same defects in the
+[original implementation](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
+
+**P3 shared decoder peak — done, goal unmet.** The physical footprint goal was
+not reached. No schedule saved 1 GiB over `f35aa62` on both models. Its
+commits through `67c549d` merged with P4, which builds on them for QHD. [Experiment](docs/validation/P3-decoder-peak.md#physical-footprint-experiment).
+
 Feasibility gates G0–G3, research handoffs R1–R2 and development milestones G4–G6
 are done and merged to `main` (last closing commit `c5b8643`, 2026-12-07). The
 Engine serves the pinned FLUX.2 Klein 4B and Z-Image-Turbo BF16 pipelines through
@@ -22,7 +94,7 @@ merged; G7 and G8 are closed. The user closed G8 on 2026-12-14 ("Close G8 now")
 without Benchmark 4-bit workloads; 4-bit trade-offs rest on the G8c sequential
 cohorts.
 
-**Next action:** G9b is done, with deliberate physical pressure refusal recorded as
+G9b is done, with deliberate physical pressure refusal recorded as
 unqualified. [G9b completion results](docs/validation/G9b-completion.md). G9c is
 done: the [clean-account install](docs/validation/G9c-install-journey.md#clean-account-result)
 passed, including image generation. On 2026-12-18 the user decided that the Engine is
@@ -715,7 +787,7 @@ user's own account is untouched.
 - **Status:** done (merged 2026-12-18) · **Role:** Codex implementation session · **Branch:** `m/g9a-ci-reproducible` · sandboxed, no GPU
 - **Candidate:** `92481fb`. All five hosted jobs passed, including the pure tier,
   26 E2 fixture cases, all four Metal variant packages and the byte-identical
-  Standard archive comparison. [Engine CI run 50258235718](https://github.com/brampf/resut-engine/actions/runs/50258235718).
+  Standard archive comparison. Engine CI run 50258235718 in the private development repository.
 - **Local checks:** fresh native setup, fmt, both Clippy configurations, CPU-only
   workspace tests (65 passed, 21 ignored), E2 fixtures and two byte-identical Standard
   packages from fresh Cargo targets. Metal-enabled workspace tests reported five
@@ -1187,6 +1259,40 @@ user's own account is untouched.
   `/tmp/...` (a symlink on macOS) fails with `export_destination_symlink`.
 - **Stop:** a non-additive contract change goes to the user.
 
+### E4 — Model management (for Studio S9)
+
+- **Status:** done (approved 2026-12-19) · **Role:** Codex implementation session ·
+  **Branch:** `m/e4-model-management` · **Candidate:** `f46f1d2`
+- **Why:** on 2026-12-19 the user asked for a model manager in Studio before the first
+  public release: download by link, a choice of precision, disk use and removal. The CLI
+  has no `model download` yet (MOD-001), a store holds one conversion per model, and
+  long model operations report no progress.
+- **Do:**
+  - several precisions of one model side by side in one store, selected by the request's
+    existing profile and precision. Existing stores keep working without conversion;
+  - `resut model download` for the supported catalog, from a Hugging Face link or model
+    name, with a plan step that reports support, license and size before any transfer,
+    resumable transfers, verification against the pinned digests, and reuse of matching
+    files in the local Hugging Face cache. Only this command uses the network, and only
+    the CLI, never the daemon;
+  - machine-readable progress for download, import and conversion, and safe cancellation;
+  - removal of one precision, of the originals, or of the whole model;
+  - per-precision state, size and admissible square in the public model information.
+- **Contract:** additive optional fields, commands and events within the unpublished
+  revision 1, as for G7a. Studio refreshes its copy in S9.
+- **Acceptance:** pure tier with a local transfer stand-in; on the reference Mac a real
+  download of both models, all three precisions in one store, unchanged BF16, 8-bit and
+  4-bit reference images, interruption and resume, and removal.
+- **Checks:** formatting and both all-target Clippy configurations passed on
+  `f46f1d2`. The CPU-only workspace suite passed 67 tests with 21 opt-ins
+  ignored and four socket tests filtered. The Standard and Minimal Metal-enabled
+  release builds passed on `716c4bb`. Review of `f2802a9` confirmed real
+  acquisition and resume, serving digests, removal and read-only cache reuse.
+- **Review:** approved with the real run on the reference Mac. See the
+  [reviewer result](docs/validation/E4-model-management.md#reviewer-result).
+- **Stop:** no new models, no change to numerical results, no browsing of Hugging Face,
+  no writing to the shared Hugging Face cache.
+
 ### Not scheduled here
 
 Seed-to-noise parity (open item 7) stays a documented limit unless a client needs it.
@@ -1259,5 +1365,5 @@ Still-open review follow-ups and limits (details in the linked records):
 - `build/native/` from `tools/native/setup`, and `build/target` as the active
   Cargo cache.
 - Small review witnesses under `build/` (G5a/G6a evidence, G5b and G6b logs,
-  `build/g6b-bisect/`) and `../logs/G5c-measure/`, `../logs/G6c-measure/` back the
+  `build/g6b-bisect/`) and the workspace-only G5c and G6c measurement logs back the
   linked records.

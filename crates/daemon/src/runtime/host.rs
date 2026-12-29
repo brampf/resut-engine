@@ -20,10 +20,12 @@ pub(super) fn environment() -> io::Result<Environment> {
     })
 }
 
+#[cfg(any(not(test), feature = "telemetry"))]
 fn pressure() -> io::Result<u32> {
     sysctl(c"kern.memorystatus_vm_pressure_level").map(u32::from_ne_bytes)
 }
 
+#[cfg(not(test))]
 pub(super) fn check_pressure() -> Result<(), String> {
     match pressure() {
         Ok(1) => Ok(()),

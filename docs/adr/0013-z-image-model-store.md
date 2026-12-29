@@ -1,5 +1,7 @@
 # 0013 Pinned Z-Image-Turbo bundle and BF16 conversion
 
+[ADR 0031](0031-hugging-face-cache.md) supersedes mandatory import and BF16 conversion for verified Hub snapshots.
+
 G6a implements MOD-002/004/006/007 and AT-06 for
 `Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6`.
 The [asset receipt](../../crates/model-store/src/z-image-assets.json) pins

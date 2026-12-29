@@ -71,3 +71,183 @@ cargo run --locked -p resut-contracts --features schema --example export_schemas
 cargo run --locked -p resut-contracts --features schema --example export_schemas -- schemas/v2 2
 cargo test --locked -p resut-contracts
 ```
+
+## Model management
+
+```sh
+resut model download https://huggingface.co/black-forest-labs/FLUX.2-klein-4B --plan --json
+resut model download black-forest-labs/FLUX.2-klein-4B --offline --precision bf16 --events jsonl
+resut model download black-forest-labs/FLUX.2-klein-4B --precision bf16 --precision u8 --precision u4 --events jsonl
+resut model inspect black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --rehash --events jsonl
+resut model remove black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --precision u8 --json
+```
+
+A source can be an `owner/name`, an HTTPS Hugging Face repository URL, or
+a URL with `/tree/REVISION`, `/blob/REVISION/PATH` or `/resolve/REVISION/PATH`.
+Repository URLs and links with revision `main` use the pinned commit and set
+`revision_defaulted`. An explicit revision must match the pinned commit.
+Query strings and fragments are ignored on these URLs. File links select
+the full Engine bundle. Repeat `--precision` to select multiple modes. The
+default is `bf16`. `u8` and `u4` are the 8-bit and 4-bit modes.
+`model convert` accepts a single `--precision` plus the existing `--q8` and
+`--q4` spellings. Packed conversion uses Metal.
+
+`--plan --json` returns the [download plan](v1/model-download-plan.schema.json)
+offline. It lists the license, pinned files, sizes and digests, and the planned
+transfer, cache reuse and staged bytes for each file and in total. Partial
+prefixes count provisionally toward staged bytes and the completed file must
+still pass SHA-256. `conversion_bytes_needed` estimates missing conversions
+with header and manifest allowance. A verified Hub snapshot supplies
+BF16 directly at zero conversion cost. `original_bytes_needed` counts
+missing logical blob bytes, including any resumable prefix.
+`required_free_bytes` covers remaining transfer and conversion. Across
+volumes it uses the larger of that amount and the missing blob bytes,
+and `free_bytes` uses the smaller free-space reading. This conservative
+check may refuse an asymmetric pair of volumes. Existing conversions
+need no originals for reuse. The [JSON result](v1/model-download-result.schema.json)
+includes preflight and the final IPC-style reply for the last precision.
+
+Only an explicit download can publish new cache entries. It takes the
+Hub blob lock, publishes verified files without replacement and adds
+relative links at the pinned revision. It never creates or updates refs.
+A detached snapshot can disappear during `hf cache prune`. A conflict
+requires repair by the cache owner. `--offline` may publish from local
+staging or verified repository blobs. It never invokes curl. A missing
+input yields `download_required` before publication. FLUX 3 requires a
+complete authorized local snapshot or existing Engine assets and refuses
+online acquisition. `--offline` and `--plan` are mutually exclusive.
+Stop the daemon for private store changes, including packed conversions.
+
+The daemon inherits `HF_HUB_CACHE`, then `HF_HOME/hub`, then the default
+user Hub cache. Live commands keep using that root until restart. A
+download or offline inventory operation uses the invoking environment.
+`model list` and `model inspect` run offline when the daemon is stopped
+or when given `--store-root`, `--events jsonl` or `--rehash`. Use the
+event stream to report and cancel initial verification. A matching
+private receipt skips subsequent hashing unless `--rehash` is set.
+
+`--events jsonl` is an alternative to `--json` for model commands. The
+[model operation event](v1/model-operation-event.schema.json) uses the
+same revision and event envelope style as job events. For example:
+
+```json
+{"event_revision":1,"event":{"type":"progress","phase":"download","file":"tokenizer/tokenizer.json","completed_bytes":24,"total_bytes":32}}
+```
+
+Progress is sampled at most five times per second per process, so short
+files or phases can finish between samples. Counters are for the current
+file and phase. Import, conversion and rehash report source bytes read.
+After progress starts, the terminal `event.type` is `result`, with
+`result.status` set to `succeeded` or `failed` and an `output` or `error`
+respectively. A failure before the first event emits the standalone
+structured error. SIGINT or SIGTERM produces `cancelled` (exit 6) when
+observed at an operation boundary. Repeating the command resumes partial
+transfers and completes the remaining work. Each file has a connection and
+stall timeout. A failed transfer pauses for one second before retrying,
+and three consecutive attempts with no progress end the transfer.
+
+| Error code | Context | Client action |
+| --- | --- | --- |
+| `invalid_input` | `field: "/source"` for malformed links | Supply a catalog source. |
+| `unsupported_capability` | `supported_models` lists pinned IDs and revisions | Select a supported repository and revision. |
+| `unavailable` | `resource: "daemon_running"` or `"store_in_use"` | Stop the serving daemon or wait for store access, then repeat. Shared downloads may already have completed. |
+| `unavailable` | `resource: "download_failed"` | Repeat to resume after a transfer failure. |
+| `unavailable` | `resource: "download_required"` and the affected asset in `field`, when known | Make a verified local copy available or explicitly request an online download. |
+| `resource_refused` | `resource: "disk_space"` | Inspect the plan and make space on the selected volume. |
+| `integrity_failed` | `field` identifies the affected asset | Retry a failed transfer. Repair an existing conflicting shared file with the cache manager. |
+| `not_found` | `resource: "originals_required"` | Download or import the originals before making a new conversion. |
+
+### Model readiness and ownership
+
+Read the desired `installed_precisions` row for each pin. Its `state`
+shows readiness and its optional `source` is `engine_store` or
+`hugging_face_cache`. A row in `available` or `resident` state can serve
+that precision subject to admission. The top-level state summarizes all
+modes. An absent row means the mode is unavailable. An incomplete or
+corrupt cache alone yields `error` in inventory and a structured failure
+on inspection. Removing the entire snapshot yields `absent`.
+
+| Field | Meaning |
+| --- | --- |
+| Model `store_bytes` | Committed private assets, including originals or retained runtime files. Also optional in capabilities. |
+| Model `cache_bytes` | Optional logical size of the selected verified shared snapshot. Zero when no cache source is selected. |
+| Precision `store_bytes` | Bytes owned by this conversion. Zero for shared BF16. |
+| `original_bytes`, `partial_bytes` | Private originals and separately reported staging, respectively. |
+
+#### Distinguishing missing and incomplete cache inputs
+
+Use `reply.models[]` from `model list --json` or `models[]` from
+`capabilities --json` for the pinned `model` and `revision`. Suggested
+client messages when no usable precision is present follow.
+
+| Signal | Suggested message |
+| --- | --- |
+| `state: "absent"` | “No pinned snapshot found.” |
+| `state: "error"` | “The cached snapshot is incomplete or could not be verified.” |
+| Inspection fails with `code: "integrity_failed"` and `context.field` | “Check this file in the Hugging Face cache.” Show the field and the returned `message`. |
+| Inspection fails with `permission_denied`, `unsafe_path` or `execution_failed` | “The Engine could not read the cached model.” Show the returned `message`. |
+
+For details use `model inspect MODEL --revision SHA --json`. A missing
+required file in an existing snapshot produces, for example,
+`model_index.json: required file is missing`. A missing snapshot returns
+a successful inspection with `reply.model.state: "absent"`. Use structured
+fields for decisions and display diagnostics verbatim. Never infer absence
+from zero inventory `cache_bytes` or infer shared partials from
+`partial_bytes`. The latter counts only private staging.
+
+For a missing BF16 row, `model download MODEL --precision bf16 --plan --json`
+can quantify reusable files. Request this on demand with the daemon's
+cache configuration. It is offline but may hash large files. Positive
+plan `cache_bytes` with positive `original_bytes_needed` means “Some files
+are cached. More verified files are required.” Each `files[]` entry has
+`file`, `size_bytes`, `cache_bytes`, `staged_bytes` and `transfer_bytes`.
+A reusable file has `cache_bytes == size_bytes`. Report `transfer_bytes`
+as the proposed network amount only for supported online models.
+For FLUX 3, `supported: false` on a BF16 plan means “Supply the complete
+authorized snapshot locally.” Never offer an online FLUX 3 download.
+
+Plan counts can include loose repository blobs for FLUX.2 and Z-Image.
+They cannot establish readiness or distinguish all missing links from
+missing snapshots. A packed row can also keep the model available while
+BF16 is missing. In ambiguous cases show “BF16 unavailable.” A zero-byte
+plan alone does not establish that the cache is empty.
+
+An existing Engine conversion wins per precision. If it supplies BF16
+the Engine skips cache inspection. A packed primary can coexist with
+shared BF16. Capabilities report `admissible_max_square` for each row.
+Primary arrays and the inspect manifest retain the existing conversion
+when present. Generation defaults to BF16 with `reference`. Select
+`optimized` and explicit `u8` or `u4` for packed variants.
+
+A socket hello only recognizes previously verified identities within
+the handshake deadline. Send `model_list` or `model_inspect` to verify
+new assets and reconnect to read refreshed capabilities. The CLI
+`capabilities` command performs this sequence. Generation can also
+trigger first verification. Strict revision 1 readers should refresh
+`capabilities`, `server-hello`, `ipc-response`, `model-download-result`
+and `model-operation-event`. Older responses can omit the new fields.
+See [ADR 0031](../docs/adr/0031-hugging-face-cache.md).
+
+`model remove MODEL --revision SHA` removes only Engine files. Target
+one subset with `--precision PRECISION`, `--originals` or `--partial`.
+Originals-only removal retains the runtime assets used by conversions.
+A cache-backed model stays available. Logical bytes can exceed freed
+space when clones share blocks.
+
+See the [plan fixtures](fixtures/model-download-plan.json),
+[download result fixtures](fixtures/model-download-result.json),
+[event fixtures](fixtures/model-operation-event.json) and
+[structured error fixtures](fixtures/structured-error.json).
+
+## Image dimensions
+
+Validate width and height independently against their inclusive bounds
+and multiples. When a model advertises a non-null `max_image_area`, also
+require `width × height <= max_image_area`. This geometry limit applies across
+precisions. `admissible_max_square` estimates a square side under the
+current memory plan. The daemon checks the requested rectangle itself.
+
+P4 adds the optional pixel bound before first publication. Clients that
+ignore extra response fields continue to work. Strict readers must refresh
+both revision 1 capabilities and server-hello schemas and any generated
+types. [Compatibility](../docs/adr/0004-compatibility.md).

@@ -17,8 +17,9 @@ Byte bounds apply to encoded UTF-8, before parsing or allocation from a peer
 length. Optional telemetry must fit the response budget or be omitted, with
 essential result fields and warnings preserved. Output metadata must fit the
 applicable terminal event budget. Large traces and images use artifact IDs
-and authorized exports. Prompt length is at most 16,384 Unicode scalar
-values; typed field limits are in the schemas. The daemon checks the actual
+and authorized exports. The original 16,384-scalar prompt limit is
+superseded for FLUX 3 by [ADR 0029](0029-flux3-prompt-length.md).
+Typed field limits are in the schemas. The daemon checks the actual
 IPC envelope length as well as the request document length. Queue or connection
 saturation refuses new work. When a structured response is possible, report
 `queue_full` for a full waiting queue or `resource_refused` for a connection

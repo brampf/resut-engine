@@ -176,19 +176,30 @@ impl Endpoint {
         Ok(file)
     }
 
-    pub fn listen(&self) -> io::Result<Listener> {
+    pub fn daemon_guard(&self, exclusive: bool) -> io::Result<File> {
         let dir = directory(&self.0, true)?;
         let flags =
             OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
         let lock: File =
             at::openat(&dir, "daemon.lock", flags, Mode::from_bits_truncate(0o600))?.into();
         private_file(&lock)?;
-        lock.try_lock().map_err(|error| match error {
+        let result = if exclusive {
+            lock.try_lock()
+        } else {
+            lock.try_lock_shared()
+        };
+        result.map_err(|error| match error {
             TryLockError::WouldBlock => {
                 io::Error::new(io::ErrorKind::AddrInUse, "daemon lock is held")
             }
             TryLockError::Error(error) => error,
         })?;
+        Ok(lock)
+    }
+
+    pub fn listen(&self) -> io::Result<Listener> {
+        let lock = self.daemon_guard(true)?;
+        let dir = directory(&self.0, false)?;
         let path = self.0.join("s");
         match self.connect() {
             Ok(_) => {
@@ -310,5 +321,30 @@ pub(crate) fn startup_pending(endpoint: &Endpoint) -> io::Result<bool> {
     match check() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         result => result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_mutations_share_the_stopped_endpoint_guard() {
+        let temp = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint(temp.path().canonicalize().unwrap().join("r"));
+        let first = endpoint.daemon_guard(false).unwrap();
+        let second = endpoint.daemon_guard(false).unwrap();
+        assert_eq!(
+            endpoint.daemon_guard(true).unwrap_err().kind(),
+            io::ErrorKind::AddrInUse
+        );
+        drop((first, second));
+        let running = endpoint.daemon_guard(true).unwrap();
+        assert_eq!(
+            endpoint.daemon_guard(false).unwrap_err().kind(),
+            io::ErrorKind::AddrInUse
+        );
+        drop(running);
+        assert!(endpoint.daemon_guard(false).is_ok());
     }
 }

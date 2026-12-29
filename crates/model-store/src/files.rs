@@ -2,7 +2,7 @@ use std::{
     ffi::OsStr,
     fs::{File, Permissions, TryLockError},
     io,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Component, Path},
     time::{Duration, Instant},
 };
@@ -84,6 +84,119 @@ impl Directory {
             }
         }
         Ok(Some(current))
+    }
+
+    pub fn hub_child(&self, name: &str) -> Result<Self> {
+        Self::ensure(&self.0, name).map_err(|e| Failure::io("open Hugging Face cache directory", e))
+    }
+
+    pub fn hub_lock(&self, name: &str, deadline: Deadline) -> Result<File> {
+        let flags =
+            OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+        loop {
+            deadline.check()?;
+            let file: File = fs::openat(&self.0, name, flags, Mode::from_bits_truncate(0o600))
+                .map_err(|e| Failure::io("open Hub blob lock", e))?
+                .into();
+            check_file(&file, false).map_err(|e| Failure::io("check Hub lock", e))?;
+            match file.try_lock() {
+                Ok(()) => {
+                    // Some clients unlink their lock. Never proceed on a detached inode.
+                    let held = fs::fstat(&file).map_err(|e| Failure::io("check Hub lock", e))?;
+                    match fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+                        Ok(current)
+                            if held.st_dev == current.st_dev && held.st_ino == current.st_ino =>
+                        {
+                            return Ok(file);
+                        }
+                        Ok(_) | Err(Errno::NOENT) => continue,
+                        Err(e) => return Err(Failure::io("resolve Hub lock", e)),
+                    }
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+                Err(TryLockError::Error(e)) => return Err(Failure::io("acquire Hub blob lock", e)),
+            }
+        }
+    }
+
+    // The per-blob Hub lock serializes publishers across Engine stores.
+    // Use a single reserved token so retry never needs a wildcard cleanup.
+    fn copy_name(asset: &Asset) -> String {
+        format!("{}.resutenginev1.incomplete", asset.blob)
+    }
+
+    pub fn discard_abandoned_copy(&self, asset: &Asset) -> Result<()> {
+        let name = Self::copy_name(asset);
+        match self.regular(&name, true) {
+            Ok(_) => self.unlink(&name),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Failure::io("check abandoned Engine copy", e).at(&asset.path)),
+        }
+    }
+
+    pub fn publish_blob(
+        &self,
+        stage: &Self,
+        name: &str,
+        asset: &Asset,
+        catalog: &crate::catalog::Catalog,
+    ) -> Result<()> {
+        match fs::renameat_with(
+            &stage.0,
+            name,
+            &self.0,
+            asset.blob.as_str(),
+            fs::RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => {
+                self.sync()?;
+                stage.sync()
+            }
+            Err(Errno::XDEV) => self.copy_blob(stage, name, asset, catalog),
+            Err(e) => Err(Failure::io("publish Hub blob without replacement", e)),
+        }
+    }
+
+    pub fn copy_blob(
+        &self,
+        stage: &Self,
+        name: &str,
+        asset: &Asset,
+        catalog: &crate::catalog::Catalog,
+    ) -> Result<()> {
+        // Only our exclusively created file is eligible for cleanup.
+        let temporary = Self::copy_name(asset);
+        let out = self.create(&temporary)?;
+        let result = (|| {
+            let mut input = stage.read(name)?;
+            let deadline = Deadline::start();
+            crate::safetensors::import(&mut input, &out, asset, catalog, deadline)?;
+            out.sync_all()
+                .map_err(|e| Failure::io("sync Hub blob", e))?;
+            deadline.check()?;
+            self.rename(&temporary, &asset.blob)
+        })();
+        if result.is_err() {
+            let _ = self.unlink(&temporary);
+        }
+        result?;
+        stage.unlink(name)
+    }
+
+    pub fn link_snapshot(&self, path: &str, target: &str) -> Result<()> {
+        let mut parts = path.split('/').peekable();
+        let mut parent = self;
+        let mut child;
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                fs::symlinkat(target, &parent.0, part)
+                    .map_err(|e| Failure::io("publish Hub link without replacement", e).at(path))?;
+                return parent.sync();
+            }
+            child = parent.hub_child(part)?;
+            parent = &child;
+        }
+        unreachable!("nonempty catalog path")
     }
 
     pub fn require_private(&self) -> Result<()> {
@@ -184,6 +297,31 @@ impl Directory {
         self.regular(name, false)
     }
 
+    /// Only this private, unlinked inode may back a mapping of shared weights.
+    pub fn anonymous_clone(&self, input: &File) -> Result<Option<File>> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let name = format!(
+                ".load-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
+            match clone_file(input, &self.0, &name) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) if clone_unavailable(&e) => return Ok(None),
+                Err(e) => return Err(Failure::io("isolate cache shard", e)),
+            }
+            let file = self.regular(&name, false);
+            fs::unlinkat(&self.0, name.as_str(), AtFlags::empty())
+                .map_err(|e| Failure::io("unlink private clone", e))?;
+            return file
+                .map(Some)
+                .map_err(|e| Failure::io("open private clone", e));
+        }
+    }
+
     pub fn seal(&self, file: &File, path: &str) -> Result<()> {
         file.set_permissions(Permissions::from_mode(0o400))
             .and_then(|()| file.sync_all())
@@ -219,6 +357,66 @@ impl Directory {
             self.sync()?;
         }
         Ok(())
+    }
+
+    pub fn bytes(&self) -> Result<u64> {
+        let mut total = 0;
+        for entry in
+            Dir::read_from(&self.0).map_err(|error| Failure::io("read size directory", error))?
+        {
+            let entry = entry.map_err(|error| Failure::io("read size entry", error))?;
+            let name = entry.file_name();
+            if matches!(name.to_bytes(), b"." | b".." | b"store.lock") {
+                continue;
+            }
+            let stat = match fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => stat,
+                Err(Errno::NOENT) => continue,
+                Err(error) => return Err(Failure::io("read size metadata", error)),
+            };
+            match FileType::from_raw_mode(stat.st_mode) {
+                FileType::RegularFile => total += stat.st_size.max(0) as u64,
+                FileType::Directory => match Self::open(&self.0, name) {
+                    Ok(child) => {
+                        child.require_private()?;
+                        total += child.bytes()?;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(Failure::io("open size directory", error)),
+                },
+                _ => {}
+            }
+        }
+        Ok(total)
+    }
+
+    pub fn volume(&self) -> Result<crate::volume::Volume> {
+        crate::volume::Volume::read(&self.0)
+    }
+
+    pub fn append(&self, name: &str) -> Result<File> {
+        let flags = OFlags::WRONLY
+            | OFlags::APPEND
+            | OFlags::CREATE
+            | OFlags::NOFOLLOW
+            | OFlags::CLOEXEC
+            | OFlags::NONBLOCK;
+        let file: File = fs::openat(&self.0, name, flags, Mode::from_bits_truncate(0o600))
+            .map_err(|error| asset_error(name, error.into()))?
+            .into();
+        check_file(&file, true).map_err(|error| asset_error(name, error))?;
+        Ok(file)
+    }
+
+    pub fn unlink(&self, name: &str) -> Result<()> {
+        match fs::unlinkat(&self.0, name, AtFlags::empty()) {
+            Ok(()) | Err(Errno::NOENT) => self.sync(),
+            Err(error) => Err(asset_error(name, error.into())),
+        }
+    }
+
+    pub fn clear_assets(&self) -> Result<()> {
+        self.discard("files")
     }
 
     fn empty(&self) -> Result<()> {
@@ -312,7 +510,7 @@ impl Directory {
                         return Err(Failure::new(
                             ErrorCode::Unavailable,
                             "model store is leased for reading; stop the daemon or retry after inspection",
-                        ));
+                        ).resource("store_in_use"));
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
@@ -375,7 +573,7 @@ pub(crate) fn asset_error(path: &str, error: io::Error) -> Failure {
 }
 
 pub(crate) struct Source {
-    directory: Directory,
+    directory: Option<Directory>,
     blobs: Option<Directory>,
     xet_blobs: Option<Directory>,
 }
@@ -411,64 +609,96 @@ impl Source {
             None
         };
         Ok(Self {
-            directory,
+            directory: Some(directory),
             blobs,
             xet_blobs,
         })
     }
 
+    pub fn cache(hub: &Path, bundle: &Bundle) -> Result<Self> {
+        let open = |path: &Path| Directory::absolute(path, false).ok().flatten();
+        let repo = hub.join(bundle.cache_repository);
+        // A missing snapshot is distinct from an inaccessible one. The
+        // optional blob directories need not exist for a flat snapshot.
+        Ok(Self {
+            directory: Directory::absolute(&repo.join("snapshots").join(bundle.revision), false)?,
+            blobs: open(&repo.join("blobs")),
+            xet_blobs: open(&hub.join("blobs")),
+        })
+    }
+
     pub fn read(&self, asset: &Asset) -> Result<File> {
         self.directory
+            .as_ref()
+            .ok_or_else(|| Failure::new(ErrorCode::NotFound, "cache snapshot is missing"))?
             .resolve(&asset.path, false, |directory, name| {
                 let result = directory.regular(name, false);
-                let Some(blobs) = &self.blobs else {
-                    return result;
-                };
-                if !is_symlink_error(&result) {
+
+                if !is_symlink_error(&result) || (self.blobs.is_none() && self.xet_blobs.is_none())
+                {
                     return result;
                 }
 
                 // Match HF's symlink spelling, then open the pinned blob by name
                 // under our held descriptor. Never follow the link itself.
-                let prefix = if asset.path.contains('/') {
-                    "../../../blobs/"
-                } else {
-                    "../../blobs/"
-                };
-                let expected = format!("{prefix}{}", asset.blob);
+                let prefix = format!(
+                    "{}blobs/",
+                    "../".repeat(2 + asset.path.matches('/').count())
+                );
                 let target = fs::readlinkat(&directory.0, name, Vec::new())?;
-                if target.to_bytes() != OsStr::new(&expected).as_bytes() {
+                let expected = format!("{prefix}{}", asset.blob);
+                let shared = format!("../{prefix}{}", asset.blob);
+                if let Some(blobs) = &self.xet_blobs {
+                    if target.to_bytes() == shared.as_bytes() {
+                        return blobs.regular(&asset.blob, false);
+                    }
+                    if let Some(xet) = &asset.xet {
+                        let xet = xet.as_str();
+                        let path = format!("{}/{xet}", &xet[..2]);
+                        if target.to_bytes() == format!("../{prefix}{path}").as_bytes() {
+                            return blobs.resolve(&path, false, |directory, name| {
+                                directory.regular(name, false)
+                            });
+                        }
+                    }
+                }
+                if target.to_bytes() != expected.as_bytes() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "snapshot link points to a different blob",
                     ));
                 }
-                let blob = blobs.regular(&asset.blob, false);
-                if !is_symlink_error(&blob) {
-                    return blob;
-                }
-                let xet = asset
-                    .xet
-                    .as_ref()
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::InvalidData, "unexpected link for a Git blob")
-                    })?
-                    .as_str();
-                let xet_path = format!("{}/{xet}", &xet[..2]);
-                let expected = format!("../../blobs/{xet_path}");
-                let target = fs::readlinkat(&blobs.0, &asset.blob, Vec::new())?;
-                if target.to_bytes() != expected.as_bytes() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "blob link points to a different Xet object",
-                    ));
-                }
-                let xet_blobs = self.xet_blobs.as_ref().ok_or(io::ErrorKind::NotFound)?;
-                xet_blobs.resolve(&xet_path, false, |directory, name| {
-                    directory.regular(name, false)
-                })
+                self.repository_blob(asset)
             })
             .map_err(|error| asset_error(&asset.path, error))
+    }
+
+    pub(crate) fn repository_blob(&self, asset: &Asset) -> io::Result<File> {
+        let blobs = self.blobs.as_ref().ok_or(io::ErrorKind::NotFound)?;
+        let blob = blobs.regular(&asset.blob, false);
+        if !is_symlink_error(&blob) {
+            return blob;
+        }
+        let xet = asset
+            .xet
+            .as_ref()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "unexpected link for a Git blob")
+            })?
+            .as_str();
+        let xet_path = format!("{}/{xet}", &xet[..2]);
+        let expected = format!("../../blobs/{xet_path}");
+        let target = fs::readlinkat(&blobs.0, &asset.blob, Vec::new())?;
+        if target.to_bytes() != expected.as_bytes() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "blob link points to a different Xet object",
+            ));
+        }
+        let xet_blobs = self.xet_blobs.as_ref().ok_or(io::ErrorKind::NotFound)?;
+        xet_blobs.resolve(&xet_path, false, |directory, name| {
+            directory.regular(name, false)
+        })
     }
 }
 
@@ -485,6 +715,7 @@ impl Deadline {
     }
 
     pub fn check(self) -> Result<()> {
+        crate::progress::check()?;
         if Instant::now() >= self.0 {
             return Err(Failure::new(
                 ErrorCode::DeadlineExceeded,

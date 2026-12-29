@@ -46,8 +46,9 @@ generation path.
   255 and rounded to the nearest byte. The daemon uses the macOS SQLite
   and zlib libraries supplied by the operating system.
 
-The first profile is the pinned FLUX BF16 reference pipeline. It accepts
+The first profile was the pinned FLUX BF16 reference pipeline. It accepted
 width and height of 256–2048, divisible by 16, and 1–50 steps (default 4).
+[P4](0015-two-model-serving.md#p4-geometry-and-activation-allowance) updates the geometry.
 Guidance is fixed at 1.0 and the scheduler ID is `flux2_euler`. Admission
 may further restrict image size under its memory budget. Managed
 generation does not accept a caller-supplied output directory.

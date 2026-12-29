@@ -23,7 +23,7 @@ pub(super) struct Watch {
 
 pub(super) struct Jobs {
     store: Store,
-    queue: VecDeque<(Identifier, Instant, ModelId)>,
+    queue: VecDeque<(Identifier, Instant, usize)>,
     pub active: Option<Identifier>,
     subscribers: HashMap<Identifier, Vec<(u64, SyncSender<JobEvent>)>>,
     next_watch: u64,
@@ -44,8 +44,8 @@ impl Jobs {
         self.queue.len()
     }
 
-    pub fn needs_model(&self, model: &ModelId) -> bool {
-        self.queue.iter().any(|(_, _, queued)| queued == model)
+    pub fn needs_model(&self, index: usize) -> bool {
+        self.queue.iter().any(|(_, _, queued)| *queued == index)
     }
 
     pub fn submit(
@@ -53,9 +53,10 @@ impl Jobs {
         engine: &BuildIdentity,
         request: GenerationRequest,
         settings: EffectiveSettings,
-        plan: MemoryPlan,
+        dispatch: (usize, MemoryPlan),
         watch: bool,
     ) -> Api<(JobSubmission, Option<Watch>)> {
+        let (index, plan) = dispatch;
         let job_id = new_id();
         let accepted_at = now();
         let record = Record {
@@ -73,11 +74,8 @@ impl Jobs {
             plan,
         };
         self.store.insert(&record).map_err(storage)?;
-        self.queue.push_back((
-            job_id.clone(),
-            Instant::now(),
-            record.snapshot.request.model.clone(),
-        ));
+        self.queue
+            .push_back((job_id.clone(), Instant::now(), index));
         let receiver = watch.then(|| self.subscribe(&job_id));
         self.broadcast(&job_id, 0, Event::Queued {});
         Ok((

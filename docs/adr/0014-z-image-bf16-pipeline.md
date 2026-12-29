@@ -81,3 +81,14 @@ raises boat’s first denoiser maximum absolute bound from
 `0.012250244617462158` to `0.01554`. The two bounds round up from
 1.25 times their measured values. The user also froze the round-3
 teacher-forced limits. [Decision and verification](../validation/RESULTS.md#g6b-schema-5-decision-and-acceptance).
+
+## Shared decoder memory (P3 and P4)
+
+Evaluate each full-resolution residual SiLU before its convolution. In
+the first such block, evaluate the first gain cast before widening the
+input, the variance before normalization and the first convolution before
+the second normalization. This separates the largest temporary buffers
+without changing arithmetic, precision, cache limits or the output head.
+The six SiLU waits alone increased physical memory. The three additional
+waits restored the original physical peak in the
+[variant E replay](../validation/P3-decoder-peak.md#physical-footprint-experiment).

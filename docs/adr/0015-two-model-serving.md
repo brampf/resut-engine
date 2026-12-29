@@ -20,9 +20,9 @@ running the requested model. When the requested peak alone exceeds budget,
 the daemon returns `resource_refused` before allocating or queuing. The
 refusal includes the cost with and without the other model.
 
-The reference Mac envelope allows 10,000 bytes per requested image location
-plus a fixed 1 GiB for FLUX or 2 GiB for Z-Image. These allowances are in
-addition to the resident weights and allocator cache. They cover the measured
+The G6c reference Mac envelope allowed 10,000 bytes per requested image location
+plus a fixed 1 GiB for FLUX or 2 GiB for Z-Image. These allowances were in
+addition to the resident weights and allocator cache. They covered the measured
 workspace with a margin on the tested sizes. [Verification results](../validation/RESULTS.md#g6c-two-model-daemon-serving).
 
 The worker recomputes and persists its plan at FIFO dispatch because intervening
@@ -43,3 +43,19 @@ normal samples on the MLX CPU stream using the request's 64-bit hexadecimal
 seed. G3a comparisons use the frozen serialized noise and schema 5
 tolerances. The public repeatability promise is scoped to the pinned
 profile and tested Engine build. [FLUX seed decision](0012-flux-memory-and-seed.md).
+
+## P4 geometry and activation allowance
+
+Both adapters allow 256 through 2560 per side in multiples of 16, with
+a separate 4,194,304-pixel ceiling. Check the product after bounding
+both sides and before planning, queuing or loading. Report `invalid_input`
+with the pixel bound when the pair exceeds it. Cap square discovery by
+the integer square root of the area bound before checking the plan.
+
+With the [P4 decoder schedule](0014-z-image-bf16-pipeline.md#shared-decoder-memory-p3-and-p4),
+reserve 7,168 bytes per pixel for BF16. Keep 10,000 for U8 and U4.
+Add 1 GiB plus 5 MiB for Klein or 2 GiB for Z-Image. All plans charge
+the full converted files and the current 384 MiB allocator cache.
+[Residency and pressure policy](0023-pressure-aware-residency.md) still applies.
+
+[Calibration and measured headroom](../validation/P4-qhd.md#how-the-allowance-was-chosen).

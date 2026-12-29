@@ -12,6 +12,20 @@ pub struct Weights {
 }
 
 impl Weights {
+    /// Replace each dense coefficient as soon as its FP32 copy is ready.
+    /// Evaluating here lets MLX release the mapped input before the next cast.
+    pub fn widen_bf16(mut self, mut checkpoint: impl FnMut() -> Result<()>) -> Result<Self> {
+        if !self.packed.is_empty() || self.dense.values().any(|a| a.dtype() != Dtype::Bfloat16) {
+            return Err(invalid("expected dense BF16 weights"));
+        }
+        for tensor in self.dense.values_mut() {
+            checkpoint()?;
+            *tensor = tensor.as_dtype(Dtype::Float32)?;
+            tensor.eval()?;
+        }
+        Ok(self)
+    }
+
     pub fn from_named_arrays(tensors: HashMap<String, Array>) -> Self {
         Self {
             dense: tensors,
@@ -217,4 +231,24 @@ pub fn rotate_pairs(x: &Array, cos: &Array, sin: &Array) -> Result<Array> {
     Ok(concatenate(&[a, b], -1)?
         .reshape(shape)?
         .as_dtype(x.dtype())?)
+}
+
+/// Round the velocity term before adding it to the widened sample.
+pub fn euler(sample: &Array, velocity: &Array, delta: f32) -> Result<Array> {
+    if sample.dtype() != Dtype::Bfloat16
+        || velocity.dtype() != sample.dtype()
+        || sample.shape() != velocity.shape()
+    {
+        return Err(invalid(
+            "Euler sample and velocity must have matching BF16 shapes",
+        ));
+    }
+    let term = velocity
+        .as_dtype(Dtype::Float32)?
+        .multiply(Array::from_f32(delta))?
+        .as_dtype(velocity.dtype())?;
+    Ok(sample
+        .as_dtype(Dtype::Float32)?
+        .add(term.as_dtype(Dtype::Float32)?)?
+        .as_dtype(velocity.dtype())?)
 }

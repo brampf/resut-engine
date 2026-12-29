@@ -23,10 +23,19 @@ use resut_contracts::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-const MODEL: &str = resut_model_store::MODEL;
-const REVISION: &str = resut_model_store::REVISION;
+const MODEL: &str = resut_model_store::FLUX.model;
+const REVISION: &str = resut_model_store::FLUX.revision;
 const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+
+fn pinned<'a>(document: &'a Value, model: &str, revision: &str) -> &'a Value {
+    document["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["model"] == model && row["revision"] == revision)
+        .expect("pinned model and revision")
+}
 
 fn repo() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -70,6 +79,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
         command
             .args(args)
+            .env("HF_HUB_CACHE", self.path("hub"))
             .env("RESUT_RUNTIME_ROOT", self.path("r"))
             .env("RESUT_DATA_ROOT", self.path("data"))
             .env("RESUT_WAITING_JOBS", "2")
@@ -414,7 +424,7 @@ fn live_transport_and_endpoint_lifecycle() {
     assert_eq!(overloaded["code"], "resource_refused");
     drop(peers);
 
-    for (width, height) in [(2064, 256), (256, 2064), (257, 256), (256, 255)] {
+    for (width, height) in [(2576, 256), (256, 2576), (257, 256), (256, 255)] {
         let request = fixture.request("invalid.json", json!({}), width, height);
         let result = fixture.json(
             &[
@@ -598,6 +608,109 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
 }
 
 #[test]
+fn live_and_offline_model_pages_agree() {
+    let fixture = Fixture::new(false);
+    fixture.start();
+    let root = fixture.path("models");
+    let mut cursor = None;
+    for bundle in resut_model_store::BUNDLES {
+        let mut args = vec!["model", "list", "--limit", "1", "--json"];
+        if let Some(after) = cursor.as_deref() {
+            args.extend(["--cursor", after]);
+        }
+        let live = fixture.json(&args, 0, "ipc-response");
+        args.extend(["--store-root", root.to_str().unwrap()]);
+        assert_eq!(live, fixture.json(&args, 0, "ipc-response"));
+        let page = &live["reply"];
+        assert_eq!(page["models"].as_array().unwrap().len(), 1);
+        pinned(page, bundle.model, bundle.revision);
+        cursor = page["next_cursor"].as_str().map(str::to_owned);
+    }
+    assert!(cursor.is_none());
+    let invalid = fixture.json(
+        &["model", "list", "--cursor", "unknown", "--json"],
+        2,
+        "structured-error",
+    );
+    assert_eq!(invalid["code"], "invalid_input");
+    fixture.stop();
+}
+
+#[test]
+fn dimensions_and_area_are_checked_before_model_availability() {
+    let fixture = Fixture::new(false);
+    fixture.start();
+    let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
+    for model in [
+        pinned(&capabilities, MODEL, REVISION),
+        pinned(&capabilities, Z_MODEL, Z_REVISION),
+        pinned(
+            &capabilities,
+            resut_model_store::FLUX3.model,
+            resut_model_store::FLUX3.revision,
+        ),
+    ] {
+        assert_eq!(model["max_image_area"], 4_194_304);
+        assert_eq!(
+            model["width"],
+            json!({"min":256,"max":2560,"multiple_of":16})
+        );
+        assert_eq!(model["height"], model["width"]);
+        for (width, height, field) in [
+            (256, 256, None),
+            (2560, 1440, None),
+            (1440, 2560, None),
+            (2048, 2048, None),
+            (2560, 1632, None),
+            (256, 320, None),
+            (1280, 720, None),
+            (1920, 1088, None),
+            (240, 512, Some("/width")),
+            (1920, 1080, Some("/height")),
+            (2576, 256, Some("/width")),
+            (256, 2576, Some("/height")),
+            (2560, 1648, Some("/height")),
+            (2560, 2560, Some("/height")),
+        ] {
+            let path = fixture.request("size.json", json!({}), width, height);
+            let mut request: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            request["model"] = model["model"].clone();
+            request["revision"] = model["revision"].clone();
+            fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+            let code = if field.is_some() {
+                ErrorCode::InvalidInput
+            } else {
+                ErrorCode::Unavailable
+            };
+            let error = fixture.json(
+                &[
+                    "generate",
+                    "--request",
+                    path.to_str().unwrap(),
+                    "--detach",
+                    "--json",
+                ],
+                i32::from(code.exit_code()),
+                "structured-error",
+            );
+            assert_eq!(error["code"], json!(code));
+            if let Some(field) = field {
+                assert_eq!(error["context"]["field"], field);
+                let reason = if width * height > 4_194_304 {
+                    "4194304 pixels"
+                } else {
+                    "256 to 2560 and divisible by 16"
+                };
+                assert!(error["message"].as_str().unwrap().contains(reason));
+            }
+        }
+    }
+    let jobs = fixture.json(&["job", "list", "--json"], 0, "ipc-response");
+    assert_eq!(jobs["reply"]["jobs"], json!([]));
+    fixture.stop();
+}
+
+#[test]
 fn measurement_and_maintenance_leases_defer_competitors_and_release() {
     let fixture = Fixture::new(false);
     fixture.start();
@@ -648,7 +761,8 @@ fn measurement_and_maintenance_leases_defer_competitors_and_release() {
     owner.kill().unwrap();
     assert!(!owner.wait().unwrap().success());
     fixture.lease_released();
-    fixture.json(&remove, 0, "ipc-response");
+    let denied = fixture.json(&remove, 4, "structured-error");
+    assert_eq!(denied["context"]["resource"], "daemon_running");
 
     let (mut expiring, _) = fixture.hold_lease(&[
         "measurement",
@@ -684,6 +798,7 @@ fn measurement_and_maintenance_leases_defer_competitors_and_release() {
     activation.wait().unwrap();
     fixture.lease_released();
     fixture.stop();
+    fixture.json(&remove, 0, "ipc-response");
 }
 
 #[test]
@@ -714,11 +829,12 @@ fn measurement_preserves_the_only_job_connection() {
         "structured-error",
     );
     assert_eq!(response["code"], "unavailable");
+    assert_eq!(response["context"]["field"], "/parameters/precision");
     assert!(
         response["message"]
             .as_str()
             .unwrap()
-            .contains("import and convert")
+            .contains(&format!("resut model download {MODEL} --precision bf16"))
     );
     owner.kill().unwrap();
     owner.wait().unwrap();
@@ -730,7 +846,9 @@ fn measurement_preserves_the_only_job_connection() {
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_flux_daemon_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let fixture = Fixture::new(true);
+    let mut fixture = Fixture::new(true);
+    // Keep a memory refusal within the valid geometry now that 2048² fits at 48 GiB.
+    fixture.budget = Some(42 << 30);
     let epoch = fixture.start();
     let pear = repo().join("tests/fixtures/g5c/pear.json");
     let pear_document = fs::read(&pear).unwrap();
@@ -753,7 +871,7 @@ fn public_flux_daemon_acceptance() {
         "structured-error",
     );
     assert_eq!(refusal["code"], "resource_refused");
-    assert_eq!(refusal["context"]["limit"], 48u64 << 30);
+    assert_eq!(refusal["context"]["limit"], 42u64 << 30);
     assert!(
         refusal["message"]
             .as_str()
@@ -783,7 +901,10 @@ fn public_flux_daemon_acceptance() {
         json!([])
     );
     let state = fixture.json(&["model", "list", "--json"], 0, "ipc-response");
-    assert_eq!(state["reply"]["models"][0]["state"], "available");
+    assert_eq!(
+        pinned(&state["reply"], MODEL, REVISION)["state"],
+        "available"
+    );
 
     let mut first_client = fixture
         .cli(&[
@@ -1099,15 +1220,18 @@ fn public_two_model_daemon_acceptance() {
 
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
     assert_eq!(capabilities["interfaces"]["evidence_bundle"], json!([1, 2]));
-    assert_eq!(capabilities["models"][0]["admissible_max_square"], 1888);
-    assert_eq!(capabilities["models"][1]["admissible_max_square"], 1680);
-    let z_capability = &capabilities["models"][1];
+    assert_eq!(
+        pinned(&capabilities, MODEL, REVISION)["admissible_max_square"],
+        2048
+    );
+    let z_capability = pinned(&capabilities, Z_MODEL, Z_REVISION);
+    assert_eq!(z_capability["admissible_max_square"], 2000);
     assert_eq!(z_capability["model"], Z_MODEL);
     assert_eq!(z_capability["revision"], Z_REVISION);
     assert_eq!(z_capability["state"], "available");
     assert_eq!(
         z_capability["width"],
-        json!({"min":256,"max":2048,"multiple_of":16})
+        json!({"min":256,"max":2560,"multiple_of":16})
     );
     assert_eq!(z_capability["height"], z_capability["width"]);
     assert_eq!(z_capability["guidance"], json!({"min":0.0,"max":0.0}));
@@ -1243,7 +1367,7 @@ fn public_two_model_daemon_acceptance() {
         second["outcome"]["outputs"][0]["sha256"]
     );
 
-    let too_large = resized(&fixture, &z, "refuse.json", 1696);
+    let too_large = resized(&fixture, &z, "refuse.json", 2016);
     let error = fixture.json(
         &[
             "generate",
@@ -1545,13 +1669,6 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
     fixture.budget = Some(20 << 30);
     fixture.start();
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
-    let modes = capabilities["models"].as_array().unwrap();
-    assert_eq!(modes.len(), 2);
-    for mode in modes {
-        assert_eq!(mode["precision"], json!([dtype]));
-        assert_eq!(mode["profiles"], json!(["optimized"]));
-        assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
-    }
     for (index, request) in [
         "tests/fixtures/g5c/pear.json",
         "tests/fixtures/g6c/pear-z-image.json",
@@ -1569,6 +1686,14 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
 
         let packed_request = fixture.path(&format!("{dtype}-{index}.json"));
         let mut document: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let mode = pinned(
+            &capabilities,
+            document["model"].as_str().unwrap(),
+            document["revision"].as_str().unwrap(),
+        );
+        assert_eq!(mode["precision"], json!([dtype]));
+        assert_eq!(mode["profiles"], json!(["optimized"]));
+        assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
         document["profile"] = json!("optimized");
         document["parameters"]["precision"] = json!(other_dtype);
         fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
@@ -1605,8 +1730,11 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
             outcome["outputs"][0]["sha256"]
         );
 
-        let admitted = modes[index]["admissible_max_square"].as_u64().unwrap();
-        let max = modes[index]["width"]["max"].as_u64().unwrap();
+        let admitted = mode["admissible_max_square"].as_u64().unwrap();
+        let max = mode["width"]["max"]
+            .as_u64()
+            .unwrap()
+            .min(mode["max_image_area"].as_u64().unwrap().isqrt());
         assert!(admitted < max);
         document["width"] = json!(max);
         document["height"] = json!(max);
@@ -1625,4 +1753,253 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
         assert_eq!(refused["context"]["limit"], 20u64 << 30);
     }
     fixture.stop();
+}
+
+fn third_request(fixture: &Fixture, parameters: Value, prompt: &str) -> PathBuf {
+    let path = fixture.path("third.json");
+    let mut request: Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/n4-pear.json")).unwrap();
+    request["parameters"] = parameters;
+    request["prompt"] = prompt.into();
+    fs::write(&path, serde_json::to_vec(&request).unwrap()).unwrap();
+    path
+}
+
+fn refused(fixture: &Fixture, path: &Path, code: ErrorCode) -> Value {
+    let error = fixture.json(
+        &[
+            "generate",
+            "--request",
+            path.to_str().unwrap(),
+            "--detach",
+            "--json",
+        ],
+        i32::from(code.exit_code()),
+        "structured-error",
+    );
+    assert_eq!(error["code"], json!(code));
+    error
+}
+
+#[test]
+fn public_distilled_profile_checks_options_before_missing_installation() {
+    let f = Fixture::new(false);
+    f.start();
+    let bundle = &resut_model_store::FLUX3;
+    let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
+    let profile = pinned(&caps, bundle.model, bundle.revision);
+    assert_eq!(profile["state"], "absent");
+    assert_eq!(profile["admissible_max_square"], 0);
+    assert_eq!(profile["precision"], json!(["bf16"]));
+    assert!(profile.get("guidance").is_none());
+    assert_eq!(profile["max_prompt_tokens"], 8192);
+    assert_eq!(profile["steps"], json!({"min":16,"max":16}));
+    for (params, code, field) in [
+        (
+            json!({"guidance":0}),
+            ErrorCode::UnsupportedCapability,
+            "guidance",
+        ),
+        (json!({"steps":15}), ErrorCode::InvalidInput, "steps"),
+        (
+            json!({"precision":"u4"}),
+            ErrorCode::UnsupportedCapability,
+            "precision",
+        ),
+        (
+            json!({"scheduler":"flux2_euler"}),
+            ErrorCode::UnsupportedCapability,
+            "scheduler",
+        ),
+    ] {
+        let error = refused(&f, &third_request(&f, params, "test"), code);
+        assert_eq!(error["context"]["field"], format!("/parameters/{field}"));
+    }
+    let missing = refused(
+        &f,
+        &third_request(&f, json!({}), "test"),
+        ErrorCode::Unavailable,
+    );
+    assert!(missing["message"].as_str().unwrap().contains("--offline"));
+    assert_eq!(
+        f.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
+        json!([])
+    );
+    f.stop();
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1 and RESUT_THREE_MODEL_STORE containing all three BF16 conversions"]
+fn public_three_model_daemon_acceptance() {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let mut f = Fixture::new(false);
+    f.model_store = Some(std::env::var_os("RESUT_THREE_MODEL_STORE").unwrap().into());
+    f.start();
+    let bundle = &resut_model_store::FLUX3;
+    let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
+    assert_eq!(
+        pinned(&caps, bundle.model, bundle.revision)["admissible_max_square"],
+        2048
+    );
+    assert_eq!(
+        pinned(&caps, bundle.model, bundle.revision)["max_prompt_tokens"],
+        8192
+    );
+    let error = refused(
+        &f,
+        &third_request(&f, json!({}), &" apple".repeat(8185)),
+        ErrorCode::InvalidInput,
+    );
+    assert_eq!(error["context"]["field"], "/prompt");
+    assert_eq!(
+        error["message"],
+        "rendered prompt has 8193 tokens, maximum is 8192"
+    );
+    refused(
+        &f,
+        &third_request(&f, json!({"guidance":1}), "test"),
+        ErrorCode::UnsupportedCapability,
+    );
+    let list = f.json(&["model", "list", "--json"], 0, "ipc-response");
+    assert_eq!(
+        pinned(&list["reply"], bundle.model, bundle.revision)["state"],
+        "available"
+    );
+    assert_eq!(
+        f.json(&["job", "list", "--json"], 0, "ipc-response")["reply"]["jobs"],
+        json!([])
+    );
+    let scene = third_request(
+        &f,
+        json!({}),
+        include_str!("../../../tests/fixtures/n4-bakery.txt"),
+    );
+    let mut first = None;
+    for path in [
+        &scene,
+        &repo().join("tests/fixtures/g5c/pear.json"),
+        &repo().join("tests/fixtures/g6c/pear-z-image.json"),
+        &scene,
+    ] {
+        let result = f.generate(path);
+        let png = valid_png(&f, &result, 256);
+        let peak = metric(&result, "mlx_peak_bytes");
+        let plan = metric(&result, "estimated_peak_bytes");
+        println!(
+            "{} peak={peak} plan={plan} retained={} unloaded={}",
+            path.file_name().unwrap().to_string_lossy(),
+            metric(&result, "retained_other_model_bytes"),
+            metric(&result, "unloaded_other_model_bytes")
+        );
+        assert!(peak > 0. && peak <= plan && plan <= (48_u64 << 30) as f64);
+        if path == &scene {
+            let settings = &result["outcome"]["effective_settings"];
+            assert_eq!(settings["steps"], 16);
+            for (name, count) in [
+                ("arithmetic_dtype_f32", 5),
+                ("stored_weights_bf16", 2),
+                ("stored_weights_f32", 1),
+            ] {
+                let metrics = result["outcome"]["measurements"].as_array().unwrap();
+                assert_eq!(
+                    metrics
+                        .iter()
+                        .filter(|event| event["metric"] == name)
+                        .count(),
+                    count
+                );
+            }
+            let precision = settings["precision"].as_array().unwrap();
+            assert_eq!(precision.len(), 5);
+            for row in precision {
+                let weights = match row["component"].as_str().unwrap() {
+                    "text_encoder" | "denoiser" => "bf16",
+                    "scheduler" | "vae" | "pixels" => "f32",
+                    _ => panic!("unknown component"),
+                };
+                assert_eq!(row["weights"], weights);
+                assert_eq!(row["arithmetic"], "f32");
+                assert_eq!(row["accumulator"], "f32");
+            }
+            if let Some(original) = first.take() {
+                assert_eq!(png, original)
+            } else {
+                first = Some(png)
+            }
+        }
+    }
+    let job = f.detach(&resized(&f, &scene, "cancel.json", 1024));
+    f.active(&job);
+    thread::sleep(Duration::from_secs(2));
+    f.json(&["job", "cancel", &job, "--json"], 0, "ipc-response");
+    assert_eq!(f.wait(&job, 6)["outcome"]["state"], "cancelled");
+    f.stop();
+}
+
+#[test]
+fn live_inventory_uses_the_starters_cache_until_restart() {
+    let f = Fixture::new(false);
+    f.start();
+    let state = || {
+        let output = f
+            .cli(&["model", "list", "--json"])
+            .env("HF_HUB_CACHE", f.path("other"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        pinned(&reply["reply"], MODEL, REVISION)["state"].clone()
+    };
+    assert_eq!(state(), "absent");
+    let snapshot = f
+        .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
+        .join(REVISION);
+    fs::create_dir_all(&snapshot).unwrap();
+    assert_eq!(state(), "error");
+    let inspect = ["model", "inspect", MODEL, "--revision", REVISION, "--json"];
+    let missing = f.cli(&inspect).output().unwrap();
+    assert!(!missing.status.success());
+    let missing: Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing["code"], "integrity_failed");
+    assert_eq!(missing["context"]["field"], "model_index.json");
+    assert_eq!(
+        missing["message"],
+        "model_index.json: required file is missing"
+    );
+    fs::write(snapshot.join("model_index.json"), b"truncated").unwrap();
+    assert_eq!(state(), "error");
+    for extra in [None, Some("--rehash")] {
+        let mut args = vec!["model", "inspect", MODEL, "--revision", REVISION, "--json"];
+        args.extend(extra);
+        let output = f.cli(&args).output().unwrap();
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["code"], "integrity_failed");
+        assert_eq!(error["context"]["field"], "model_index.json");
+    }
+    fs::remove_dir_all(snapshot).unwrap();
+    assert_eq!(state(), "absent");
+    f.stop();
+}
+
+#[test]
+fn failing_cache_entry_does_not_break_list_or_capabilities() {
+    let f = Fixture::new(false);
+    let dir = f
+        .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
+        .join(REVISION);
+    fs::create_dir_all(&dir).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(f.path("bad")).unwrap();
+    fs::rename(f.path("bad"), dir.join("model_index.json")).unwrap();
+    let check = |document: &Value| {
+        assert_eq!(pinned(document, MODEL, REVISION)["state"], "error");
+        assert_eq!(pinned(document, Z_MODEL, Z_REVISION)["state"], "absent");
+        assert_eq!(document["models"].as_array().unwrap().len(), 3);
+    };
+    let list = || f.json(&["model", "list", "--json"], 0, "ipc-response");
+    check(&list()["reply"]);
+    f.start();
+    check(&list()["reply"]);
+    check(&f.json(&["capabilities", "--json"], 0, "capabilities"));
+    f.stop();
 }

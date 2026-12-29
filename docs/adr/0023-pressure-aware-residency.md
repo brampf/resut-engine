@@ -37,3 +37,8 @@ The dispatch measurements report the actual retain or unload decision.
 After a pressure-triggered unload they preserve the estimated high-water
 mark for the dispatch because both models may already have contributed.
 Wire contracts and stored record formats remain at their existing revisions.
+
+P4 changes the [geometry and BF16 workspace estimate](0015-two-model-serving.md#p4-geometry-and-activation-allowance).
+Apply both limits to square discovery for each installed precision.
+The solo budget, combined ceiling, switch accounting, queue protection
+and pressure checkpoints above remain in force.

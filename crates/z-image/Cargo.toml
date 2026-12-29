@@ -11,6 +11,7 @@ profiling = ["telemetry", "resut-model-mlx/profiling"]
 diagnostics = ["profiling", "resut-model-mlx/diagnostics"]
 
 [dependencies]
+resut-model-mapped = { path = "../model-mapped" }
 mlx-rs = { version = "=0.34.0", default-features = false, features = ["accelerate", "metal"] }
 resut-contracts = { path = "../contracts" }
 resut-model-mlx = { path = "../model-mlx" }

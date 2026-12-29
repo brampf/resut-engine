@@ -400,7 +400,7 @@ IDs, decisions, candidates and review wording are unchanged.
 ### G3a — Tolerance amendments before freeze
 
 - **Status:** done (frozen by the user 2026-12-06) · **Role:** Codex research session (same G3 context) ·
-  **Branch:** `spike/g3a` (worktree `../worktrees/resut-engine-g3`)
+  **Branch:** `spike/g3a` (separate worktree)
 - **Decision (user, 2026-12-06):** freeze with amendments 1–3 from the G3 review.
 - **Do:**
   1. Mark `z-image-turbo.denoiser_08` informational (non-gating) in the tolerance file,

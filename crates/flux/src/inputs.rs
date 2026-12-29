@@ -90,7 +90,11 @@ pub struct PromptTokenizer {
 
 impl PromptTokenizer {
     pub fn load(path: &Path) -> Result<Self> {
-        let mut tokenizer = Tokenizer::from_file(path)?;
+        Self::from_bytes(&std::fs::read(path)?)
+    }
+
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let mut tokenizer = Tokenizer::from_bytes(bytes)?;
         let pad_id = tokenizer
             .token_to_id("<|endoftext|>")
             .ok_or_else(|| invalid("bundled tokenizer is missing its pad token"))?;
@@ -164,22 +168,7 @@ impl Schedule {
             .sigmas
             .get(step..=step + 1)
             .ok_or_else(|| invalid("scheduler step is missing its sigma pair"))?;
-        if sample.dtype() != mlx_rs::Dtype::Bfloat16
-            || velocity.dtype() != sample.dtype()
-            || sample.shape() != velocity.shape()
-        {
-            return Err(invalid(
-                "Euler sample and velocity must have matching BF16 shapes",
-            ));
-        }
-        let term = velocity
-            .as_dtype(mlx_rs::Dtype::Float32)?
-            .multiply(Array::from_f32(sigmas[1] - sigmas[0]))?
-            .as_dtype(velocity.dtype())?;
-        Ok(sample
-            .as_dtype(mlx_rs::Dtype::Float32)?
-            .add(term.as_dtype(mlx_rs::Dtype::Float32)?)?
-            .as_dtype(velocity.dtype())?)
+        resut_model_mlx::ops::euler(sample, velocity, sigmas[1] - sigmas[0])
     }
 
     pub fn model_time(time: f32) -> Array {

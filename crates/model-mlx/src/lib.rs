@@ -4,7 +4,10 @@
 pub mod ops;
 #[allow(unsafe_code)]
 mod png;
-pub use png::encode as encode_rgb8;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod precision;
+pub use png::{encode as encode_rgb8, encode_with_rounding};
 pub mod affine;
 pub mod qwen3;
 pub mod service;

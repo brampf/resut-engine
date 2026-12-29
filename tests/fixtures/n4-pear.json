@@ -1,0 +1,16 @@
+{
+  "request_revision": 1,
+  "task": "text_to_image",
+  "model": "black-forest-labs/flux-3-image-klein",
+  "revision": "3b767ff9b5261d71645e2ec49d87d298d955238d",
+  "prompt": "A green pear on a white ceramic plate, side view, soft daylight.",
+  "width": 256,
+  "height": 256,
+  "seed": "000000000000002a",
+  "profile": "reference",
+  "parameters": {
+    "steps": 16,
+    "scheduler": "flux3_flow_map",
+    "precision": "bf16"
+  }
+}

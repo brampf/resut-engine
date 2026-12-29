@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/allocator.rs"]
+mod allocator;
 mod common;
 #[path = "../../../tests/support/r3.rs"]
 mod r3;
@@ -282,6 +284,7 @@ fn g3a_reference_acceptance() {
             .unwrap();
 
     with_device(Device::gpu(), || {
+        allocator::configure_default_budget();
         let pipeline = Pipeline::from_verified_store(&store).unwrap();
         let mut failures = Vec::new();
 
@@ -620,9 +623,9 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
                     .get(stage)
                     .cloned()
                     .unwrap_or_else(|| toml::Value::String("diagnostic".into()));
-                let axis = if MODEL == "z-image-turbo" && stage.starts_with("denoiser_") {
+                let axis = if stage.starts_with("denoiser_") {
                     0
-                } else if MODEL == "z-image-turbo" && stage.starts_with("scheduler_") {
+                } else if stage.starts_with("scheduler_") {
                     1
                 } else {
                     case["stages"]

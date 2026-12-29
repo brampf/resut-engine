@@ -90,10 +90,20 @@ impl ErrorCode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PinnedModel {
+    pub model: ModelId,
+    pub revision: GitHash,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ErrorContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_models: Option<Vec<PinnedModel>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<Message>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,7 +179,7 @@ pub enum ServerHello {
     },
     Incompatible {
         capabilities: Box<Capabilities>,
-        error: StructuredError<IncompatibleVersionCode>,
+        error: Box<StructuredError<IncompatibleVersionCode>>,
     },
 }
 
@@ -180,10 +190,43 @@ pub enum IncompatibleVersionCode {
     IncompatibleVersion,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ModelSource {
+    EngineStore,
+    HuggingFaceCache,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct InstalledPrecision {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ModelSource>,
+    pub precision: DType,
+    pub profile: Profile,
+    pub state: ModelState,
+    pub store_bytes: Count,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admissible_max_square: Option<Count>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModelCapability {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_precisions: Option<Vec<InstalledPrecision>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_bytes: Option<Count>,
+
     pub model: ModelId,
     pub revision: GitHash,
     pub state: ModelState,
@@ -194,6 +237,11 @@ pub struct ModelCapability {
     pub optimizations: Vec<Identifier>,
     pub width: DimensionLimit,
     pub height: DimensionLimit,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_image_area: Option<Positive>,
+    /// Maximum rendered prompt tokens, including the model's chat delimiters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_prompt_tokens: Option<Positive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admissible_max_square: Option<Count>,
     pub steps: PositiveRange,
@@ -433,6 +481,15 @@ pub struct JobSummary {
 #[cfg_attr(any(test, feature = "schema"), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ModelSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_precisions: Option<Vec<InstalledPrecision>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_bytes: Option<Count>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_bytes: Option<Count>,
+
     pub model: ModelId,
     pub revision: GitHash,
     pub state: ModelState,

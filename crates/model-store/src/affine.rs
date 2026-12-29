@@ -19,14 +19,10 @@ pub type Packer = fn(
 ) -> Result<[Vec<u8>; 3], Box<dyn std::error::Error + Send + Sync>>;
 
 pub fn selected(bundle: &Bundle, tensor: &Tensor) -> bool {
-    let prefixes: &[&str] = if bundle.pipeline == "flux2-klein-4b" {
-        &["transformer_blocks.", "single_transformer_blocks."]
-    } else {
-        &["noise_refiner.", "context_refiner.", "layers."]
-    };
     matches!(tensor.shape.as_slice(), [_, width] if width.get().is_multiple_of(64))
         && tensor.name.as_str().ends_with(".weight")
-        && prefixes
+        && bundle
+            .affine_prefixes
             .iter()
             .any(|prefix| tensor.name.as_str().starts_with(prefix))
 }
@@ -108,14 +104,13 @@ pub fn manifest(bits: QuantizedBits, catalog: &Catalog) -> Quantization {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::BUNDLES;
+    use crate::catalog::{FLUX, Z_IMAGE};
 
     #[test]
     fn pinned_profiles_match_r3_matrix_and_payload_totals() {
-        for (bundle, matrices, weights) in [
-            (BUNDLES[0], 100, 3_680_501_760),
-            (BUNDLES[1], 270, 6_142_033_920),
-        ] {
+        for (bundle, matrices, weights) in
+            [(&FLUX, 100, 3_680_501_760), (&Z_IMAGE, 270, 6_142_033_920)]
+        {
             let catalog = Catalog::pinned(bundle);
             let selected: Vec<_> = catalog
                 .assets

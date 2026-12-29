@@ -9,20 +9,30 @@ use serde::{Deserialize, Serialize};
 pub const FORMAT: &str = "mlx-safetensors";
 const TEXT_INDEX: &str = "text_encoder/model.safetensors.index.json";
 
-pub(crate) struct Bundle {
+pub struct Bundle {
+    pub tokenizer: &'static str,
+    extra_runtime: &'static [&'static str],
+    pub(crate) local_only: bool,
+    pub precisions: &'static [DType],
+    pub(crate) affine_prefixes: &'static [&'static str],
     pub model: &'static str,
     pub revision: &'static str,
     pub pipeline: &'static str,
-    pub cache_repository: &'static str,
-    pub conversion_revision: u64,
-    license: &'static str,
+    pub(crate) cache_repository: &'static str,
+    pub(crate) conversion_revision: u64,
+    pub(crate) license: &'static str,
     receipt: &'static [u8],
     roles: &'static str,
     indexes: &'static [&'static str],
     cast_component: Option<ComponentRole>,
 }
 
-pub(crate) static FLUX: Bundle = Bundle {
+pub static FLUX: Bundle = Bundle {
+    extra_runtime: &[],
+    local_only: false,
+    tokenizer: "tokenizer/tokenizer.json",
+    precisions: &[DType::Bf16, DType::U8, DType::U4],
+    affine_prefixes: &["transformer_blocks.", "single_transformer_blocks."],
     model: "black-forest-labs/FLUX.2-klein-4B",
     revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294",
     pipeline: "flux2-klein-4b",
@@ -35,7 +45,12 @@ pub(crate) static FLUX: Bundle = Bundle {
     cast_component: None,
 };
 
-static Z_IMAGE: Bundle = Bundle {
+pub static Z_IMAGE: Bundle = Bundle {
+    extra_runtime: &[],
+    local_only: false,
+    tokenizer: "tokenizer/tokenizer.json",
+    precisions: &[DType::Bf16, DType::U8, DType::U4],
+    affine_prefixes: &["noise_refiner.", "context_refiner.", "layers."],
     model: "Tongyi-MAI/Z-Image-Turbo",
     revision: "f332072aa78be7aecdf3ee76d5c247082da564a6",
     pipeline: "z-image-turbo",
@@ -51,7 +66,108 @@ static Z_IMAGE: Bundle = Bundle {
     cast_component: Some(ComponentRole::Transformer),
 };
 
-pub(crate) const BUNDLES: &[&Bundle] = &[&FLUX, &Z_IMAGE];
+pub static FLUX3: Bundle = Bundle {
+    tokenizer: "text_encoder/tokenizer.json",
+    extra_runtime: &[
+        "config.json",
+        "text_encoder/config.json",
+        "text_encoder/tokenizer_config.json",
+        "transformer/config.json",
+        "vae/config.json",
+        "LICENSE.md",
+        "NOTICE.md",
+        "README.md",
+        "text_encoder/LICENSE",
+        "text_encoder/README.md",
+    ],
+    local_only: true,
+    precisions: &[DType::Bf16],
+    affine_prefixes: &[],
+    model: "black-forest-labs/flux-3-image-klein",
+    revision: "3b767ff9b5261d71645e2ec49d87d298d955238d",
+    pipeline: "flux3-image-klein",
+    cache_repository: "models--black-forest-labs--flux-3-image-klein",
+    conversion_revision: 3,
+    license: concat!(
+        "FLUX Kommunity License v1.0 (Black Forest Labs, gated, local import only) ",
+        "https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md ",
+        "Limited non-commercial use. Commercial output generation only for qualifying users below ",
+        "USD 5 million gross annualized revenue including affiliates, subject to section 2(e) ",
+        "review/filtering and disclosure conditions. Text encoder and tokenizer under Apache-2.0. ",
+        "Notice https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/NOTICE.md ",
+        "Acceptable Use Policy https://bfl.ai/legal/usage-policy",
+    ),
+    receipt: include_bytes!("flux3-assets.json"),
+    roles: include_str!("../../../docs/specs/flux3-image-klein-tensor-roles.tsv"),
+    indexes: &[
+        TEXT_INDEX,
+        "transformer/diffusion_pytorch_model.safetensors.index.json",
+    ],
+    cast_component: None,
+};
+
+// One ordered list for the offline catalog and the daemon's typed adapters.
+// The store never links an inference crate. Only the daemon resolves the crate names.
+#[macro_export]
+macro_rules! pinned_models {
+    ($register:ident) => {
+        $register! {
+            Flux => FLUX, resut_flux;
+            ZImage => Z_IMAGE, resut_z_image;
+            Flux3 => FLUX3, resut_flux3;
+        }
+    };
+}
+
+macro_rules! catalog {
+    ($($model:ident => $bundle:ident, $adapter:ident;)*) => {
+        pub const BUNDLES: &[&Bundle] = &[$(&$bundle,)*];
+    };
+}
+pinned_models!(catalog);
+
+impl Bundle {
+    pub fn import_help(&self) -> String {
+        format!(
+            "Review and accept the terms yourself at https://huggingface.co/{0} and obtain revision {1}. A complete authorized Hugging Face cache snapshot works directly. Check it with resut model download {0} --offline --precision bf16 or use resut model import {0} --revision {1} --directory PATH for loose files. {2}",
+            self.model, self.revision, self.license
+        )
+    }
+
+    pub fn require_precision(&self, precision: DType) -> crate::Result<()> {
+        if self.precisions.contains(&precision) {
+            return Ok(());
+        }
+        Err(crate::Failure::new(
+            resut_contracts::ErrorCode::UnsupportedCapability,
+            format!("{} does not support precision {precision:?}", self.model),
+        )
+        .at("/precision"))
+    }
+
+    pub(crate) fn casts(&self, role: ComponentRole, dtype: DType) -> bool {
+        self.cast_component == Some(role) && dtype == DType::F32
+    }
+}
+
+#[cfg(test)]
+pub(crate) static TEST: Bundle = Bundle {
+    extra_runtime: &[],
+    local_only: false,
+    model: "test/fixture",
+    revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    pipeline: "fixture",
+    cache_repository: "models--test--fixture",
+    conversion_revision: 1,
+    license: "MIT",
+    receipt: br#"{"assets":[]}"#,
+    roles: "",
+    indexes: &[],
+    cast_component: None,
+    tokenizer: "text_encoder/tokenizer.json",
+    precisions: &[DType::Bf16],
+    affine_prefixes: &[],
+};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -89,6 +205,13 @@ pub(crate) struct Catalog {
 }
 
 impl Catalog {
+    pub fn runtime_assets(&self) -> impl Iterator<Item = &Asset> {
+        self.assets.iter().filter(|asset| {
+            asset.path == self.bundle.tokenizer
+                || self.bundle.extra_runtime.contains(&asset.path.as_str())
+        })
+    }
+
     pub fn pinned(bundle: &'static Bundle) -> Self {
         #[derive(Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
@@ -128,8 +251,7 @@ impl Catalog {
                 "unused" => false,
                 _ => panic!("unknown tensor usage"),
             };
-            let cast_to_bf16 =
-                active && bundle.cast_component == Some(asset.role) && dtype == DType::F32;
+            let cast_to_bf16 = active && bundle.casts(asset.role, dtype);
             assert!(
                 asset
                     .tensors
@@ -233,8 +355,8 @@ impl Asset {
         self.file("original", self.bytes, self.sha256.clone(), false)
     }
 
-    pub fn converted_file(&self, bytes: u64, hash: Sha256) -> ModelFile {
-        self.file("converted", bytes, hash, true)
+    pub fn converted_file(&self, prefix: &str, bytes: u64, hash: Sha256) -> ModelFile {
+        self.file(prefix, bytes, hash, true)
     }
 
     fn file(&self, prefix: &str, bytes: u64, sha256: Sha256, active_only: bool) -> ModelFile {
@@ -268,6 +390,31 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    #[test]
+    fn registry_keys_and_runtime_assets_are_unambiguous() {
+        let mut pipelines = BTreeSet::new();
+        let mut identities = BTreeSet::new();
+        for bundle in BUNDLES {
+            assert!(pipelines.insert(bundle.pipeline));
+            assert!(identities.insert((bundle.model, bundle.revision)));
+            assert!(bundle.precisions.contains(&DType::Bf16));
+            assert_eq!(
+                bundle
+                    .precisions
+                    .iter()
+                    .any(|dtype| matches!(dtype, DType::U4 | DType::U8)),
+                !bundle.affine_prefixes.is_empty()
+            );
+            let catalog = Catalog::pinned(bundle);
+            assert!(
+                catalog
+                    .assets
+                    .iter()
+                    .any(|asset| asset.path == bundle.tokenizer)
+            );
+        }
+    }
 
     #[test]
     fn catalogs_match_approved_checkpoint_receipts() {

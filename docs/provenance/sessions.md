@@ -1493,3 +1493,524 @@ on each line.
   `e5901f5c4e9abc53109fe39337803c2c67d65d6e40282ab550d04fbc8a0b4839`.
   The ordered non-GPU rehearsal passed through build and model removal.
   The independent GPU journey and hosted CI remain open.
+
+## E4 implementation session, 2026-12-19
+
+- **Session ID** `e4-model-management-implementation-2026-12-19`.
+- **Role and scope.** Codex implementer and tester for MOD-001–007 and
+  NFR-005. Baseline `74670b8`, candidate `716c4bb`.
+- **Inputs.** Project rules, plan, requirements, ADRs 0001, 0002, 0004,
+  0008, 0009, 0013, 0015, 0019, 0020 and 0023, public schemas, Engine
+  sources and tests, native build tooling and the development, Rust and
+  Cargo skills. Read the sanitized checkpoint receipt and tensor role tables.
+  Receipt SHA-256 `25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26`.
+  Klein role table SHA-256 `febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb`.
+  Z-Image role table SHA-256 `6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538`.
+- **Boundary and exposure.** Managed sandbox, synthetic stores and a local
+  curl stand-in. No target model source, research corpus or client repository
+  was read. No exposure incident, real model transfer, GPU run or publication.
+- **Handoff.** [E4 review procedure and verification](../validation/E4-model-management.md)
+  SHA-256 `8ea79dfeb65523d7b978e4ac6bff8bdab92b5cadf70381cecd7cdf816c20dd0e`.
+  The four socket tests and reference Mac acceptance remain open.
+
+### E4 independent review follow-up
+
+- **Role and inputs.** Same implementer and tester session. Read the
+  independent review of `716c4bb`, relevant Engine code, tests and public
+  contracts, and the initial E4 verification record.
+- **Boundary.** Synthetic stores and the local curl stand-in. No exposure
+  incident. The pins, reference tolerances and reference fixtures are unchanged.
+- **Handoff.** Candidate `f2802a9`. Updated
+  [verification record](../validation/E4-model-management.md) SHA-256
+  `de978eca091b3e1675f744c58772acf53e3c1d7972f26191ca8c564de4e2ffe4`.
+  The four socket tests and reference Mac checks remain for review.
+
+### E4 APFS review follow-up
+
+- **Role and inputs.** Same implementer and tester session. Read the
+  reference Mac review findings for `f2802a9`, relevant Engine code,
+  contracts and tests, and the installed SDK volume-capability API.
+  Verification used synthetic stores. No exposure incident.
+- **Handoff.** Candidate `f46f1d2`.
+  [Verification record](../validation/E4-model-management.md) SHA-256
+  `6a625390556db622bc5757913305d479cd0ad74d5230a51b593f804da3a8115c`.
+
+## E4 offline installation follow-up
+
+- **Role and inputs.** Codex implementer and tester. Used the approved
+  release merge `fe3db74`, the offline-install assignment, relevant
+  Engine source, tests, contracts and E4 verification records.
+- **Boundary.** Verification used synthetic stores, synthetic cache data
+  and the local curl stand-in. No exposure incident. Existing model receipts
+  and reference fixtures are unchanged.
+- **Handoff.** Candidate `6762b14`.
+  [Verification record](../validation/E4-model-management.md#offline-only-install)
+  SHA-256 `cd1c983e174fd112083844fcf911e0ae159b7885f6f3533714484020fc74d162`.
+
+## P3 shared decoder peak · 2026-12-19
+
+- **Role and inputs.** Codex implementer and tester. Used the P3 assignment,
+  Engine `f35aa62` source, tests, fixtures and guidance, the read-only P2
+  diagnostic `4e71ebb`, measurement scripts, report and R0 controls, verified
+  G5a/G6a stores, approved G3a handoff and retained G6b results and images.
+  No exposure incident.
+- **SHA-256.** G3a manifest
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
+  P2 report
+  `516a3bd107f6ba776c6aa0c2f0916d2f2601e48e5115039fbc01d71da5af47d9`.
+- **Follow-up.** Same session, using the review finding, prior host
+  samples, Engine allocator setup and the pinned MLX Metal allocator.
+  Test-only change `67c549d` follows decoder `3ddf077` and test path fix
+  `4a4cd03`. The reviewing session corrected the swap baseline rule for
+  CLI, frozen BF16 and daemon acceptance. No exposure incident.
+- **Footprint experiment.** Same role. Used the review question, `4d12bd8`,
+  the pinned MLX allocator and Metal evaluation sources, R0 settings and
+  verified stores. Diagnostic copies stayed outside the product. No
+  schedule qualified and no product code changed. No exposure incident.
+- **Handoff.** [Validation record](../validation/P3-decoder-peak.md)
+  SHA-256 `b02dbf0d430c2368c4ec16c20a33ee38ae63af557781f7fa3eb209fdc70a9da8`.
+
+## P4 QHD · 2026-12-19
+
+- **Role and inputs.** Codex implementer and tester. P4 assignment,
+  Engine `2b53fd4` source, contracts, tests, fixtures and guidance,
+  P1 performance analysis, P2 measurements and R0 PNGs, P3 E replay
+  and guard scripts, verified G5a/G6a stores, approved G3a handoff and
+  retained G6b metrics and images. Read-only inspection of Studio's
+  capability decoder, size presets, warning and tests for client impact.
+  No dependency or client edits. No exposure incident.
+- **SHA-256.** G3a manifest
+  `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba`,
+  P2 report
+  `516a3bd107f6ba776c6aa0c2f0916d2f2601e48e5115039fbc01d71da5af47d9`,
+  P3 variant generator
+  `a6e6c77844c39166b5e7bf77911d5a3fd7ea7b1690c71b22791e5414cb853ca7`.
+- **Handoff.** Candidate `a89106a`.
+  [Validation record](../validation/P4-qhd.md) SHA-256
+  `a6c0287502eb36a893ca1455923603bad1f45c0ebbedf103b252e7dca58a1d5c`,
+  including Claude's independent review and the user's QHD decision.
+
+## R4 Z-Image QHD reference · 2026-12-19
+
+- **Role and inputs.** Codex research session, black-box Diffusers runs.
+  Z-Image specification, reference runner, P4 record, requests and PNGs,
+  G3 reference material and the pinned original snapshot. The assignment
+  excluded Engine product source, and the session reported reading none.
+  Unsandboxed for Metal. No repository changes by the session.
+- **Handoff.** Local report SHA-256
+  `4f8c7d93c9a941b4b6fe5848ebc5d8772cd20510e27b5c50924a279285183bac`.
+  Claude reviewed it and wrote the summary in the
+  [validation record](../validation/P4-qhd.md#reference-comparison-at-qhd).
+
+## 2026-12-19 · N1 FLUX 3 Image Klein
+
+- **Session** `n1-flux3-reference-2026-12-19`, Codex researcher / specifier only. Assigned branch `r/n1-flux3-reference`, base `11ac2580165e9c6162f45bd210b9595b31c3d9b4`. Research payload candidate `05d98bca68c62286b7c623ceb6b3879a14e00b0f` before this register entry. No implementation, acceptance, publication or tolerance decision.
+- **Project inputs** User assignment and AGENTS.md, research guidance, clean-room process and register, README and PLAN excerpts, governance, model and numerical requirements, verification strategy, license inventory, ADR 0009, FLUX.2 and shared Qwen3/VAE specs, FLUX.2 role table and asset records, G3/G3a and R1 validation records, frozen tolerance header, original oracle scripts and lock, FLUX.2 reference case manifest at the base. Read selected I1 model report and N0 comparison excerpts for leads, and N0 prompt data for C6. SHA-256 of those three local inputs in order is `27ce685e51c05c1760c59f64fdd79504619c2fee5772b025617955e4e41d51c4`, `23c96e07da10e297b4487be8d2e3ce1ea20e8249d91ca0d005a6557b243b622d`, `5ce3929ac4e6f0596b9dec47c266b11fd307b3298defeb750636c83d3ee77a03`.
+- **External inputs** [Asset manifest](../specs/flux3-image-klein-assets.json) for `black-forest-labs/flux-3-image-klein@3b767ff9b5261d71645e2ec49d87d298d955238d`. Public Hub metadata, local licenses, notice, cards, configs, indexes, tokenizer assets, streamed asset digests, tensor headers and individual VAE tensor comparisons with `black-forest-labs/FLUX.2-klein-4B@e7b7dc27f91deacad38e78976d1f2b499d76a294`. Public card, file metadata and system-prompt license check for `black-forest-labs/flux-3-image-klein-pup@a57899549f8f6f64c6c4d88db30827d496ff76d0`. Public license and documentation lookups, PyPI package metadata, distribution licenses and [pinned packages](../../tools/oracle/requirements-n1.txt) on 2026-12-19.
+- **Source boundary** Confirmed Apache-2.0 before reading Diffusers 0.43.0 (FLUX 3 distilled block interfaces and operation, transformer, embedding and dtype behavior, scheduler, modular state, VAE and RGB handling) and Transformers 5.27.1 (Qwen3-VL language path, mask, rotary and precision). No BFL inference repository, client implementation, Engine product code or third-party tests consulted. Research-only files and source-bearing receipts stay outside the repository. Isolated installed packages and generated miniature evidence are ignored. The environment permitted broader reads than the assigned inputs. No physical isolation claim. No credentials accessed, model acquisition, full-model execution or GPU work. **Accidental exposure** none observed.
+- **Disposition** [CPU checks and remaining work](../validation/N1-flux3-reference.md). Await independent sanitization review, full MPS evidence and decision-owner approval before use as an accepted baseline. The oracle and package lock are research tooling only. The sanitized technical inputs are the spec, asset and role inventories, deterministic fixture data and validation contracts, subject to review. No target source, model values or raw activation traces are transferred.
+- **Handoff SHA-256** over file bytes, excluding this register.
+
+```text
+7a3f29633eb5599d3f4c18d38a3fbd8662ff82430ea4b15f48672d55babcf750  docs/provenance/license-inventory.md
+4124d300a91743b583af692548caaf3b15b6a2d8ed2d45d88516afab9d381930  docs/specs/flux3-image-klein-assets.json
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+b43c852c0e7152b92e9975224267bd5bf9a8a745a81ded1bcc76dacc969e2f6c  docs/validation/N1-flux3-reference.md
+5f4f1dd78e39aa411239ec8405e11bd365487b12a66751f4f5b7e7e876f1b177  tests/fixtures/reference/flux3-image-klein-boat-noise.bin
+78da191278ff446d6a5a6ba522245c1aaaea827b96fa4e6d471eea3b2ade6ba0  tests/fixtures/reference/flux3-image-klein-inputs.json
+5a0b13cbb768198229377a4ea0bb3901700aa3939073f28db3ba62d1191931e9  tests/fixtures/reference/flux3-image-klein-pear-noise.bin
+a933b03c7f3e4a59fa20abc948b4f29baea5f3ba571c2c512fe11e5806c3f08b  tools/oracle/flux3.py
+6293878105868becf1f6d783c24b0bcce5f8fb2f1afa7515a12be46fb6ab537e  tools/oracle/requirements-n1.txt
+```
+
+- **Independent review** Claude, 2026-12-19, candidate `a93bc85`. Specification and sanitization
+  accepted, with no source expression found in the handoff. The reviewer wrote a denoiser from the
+  specification text alone and compared it with the reference library on CPU, using small random
+  weights: relative error 2.2 × 10⁻⁷ at three time pairs including the last, and 9 × 10⁻² in a
+  control with a wrong destination time. Separate checks reproduced all 17 sigmas exactly, matched
+  all 1,323 tensors by name, shape and dtype and the active payload of 17,192,461,452 bytes, and
+  confirmed the FLUX.2 VAE equality after rounding. The text encoder was reviewed by reading only.
+  The full-model run and tolerance approval remain open.
+
+### N1 follow-up · FP32 case isolation · 2026-12-19
+
+- **Session** `n1-flux3-reference-2026-12-19` continued as researcher / specifier on `r/n1-flux3-reference` at `1d5b2368a91e4668f74a12beb20f656e62a7d45a`. The coordinator owns commit and GPU replay. The accepted specification and historical hashes above remain unchanged.
+- **Inputs** Follow-up assignment, prior N1 oracle, helper interfaces, package environment, validation and review record, existing CPU miniature boat evidence, pinned cache for offline verification, coordinator's attempt-1 environments, receipts, memory samples, console logs and checksums of the 11 completed tensor/PNG pairs. Console SHA-256 for BF16, repeat and FP32 respectively was `0686d415c0da01b7953e01b0f778c8a7bda8e2badef7b7456048734b444e1668`, `3a5e9941500ee2baa1c40bb562e06009d5dd480e4195bf8a1edf0fc4e962cc9a` and `f67c8d8d7d3da949561fa8ecd500f3c59b45d39406b03e50ef4bd4f63d7e5155`.
+- **Source boundary** Checked the PyTorch BSD-3-Clause license at `449b1768410104d3ed79d3bcfe4ba1d65c7f22c0` before reading that revision's MPS allocator accounting and retry behavior, graph cache lifetime and attention dispatch. Consulted PyTorch 2.10 public memory API documentation. The license and four research files total 111,442 bytes and remain outside Git. Only functional findings cross into the [validation record](../validation/N1-flux3-reference.md). No product changes, GPU execution, new weights or credential access. Accidental exposure none observed.
+- **Checks and disposition** Offline verification and two-case CPU miniature suite passed. Previous boat captures matched byte-for-byte in all passes. Mixed worker and summary environments were rejected. Full-model memory and parity remain pending on the reference Mac. The two hashes below supersede only the corresponding files in the prior handoff for this follow-up. Exclude the register itself.
+
+```text
+50cda8036de74504a5659eb1d5fcfc0b8d246a3d71487f9e871e496795f35b9c  docs/validation/N1-flux3-reference.md
+e02ac86942e94e0969dd4263d6bffcbee1b555071c5863ebaad53b15f6cbe2c0  tools/oracle/flux3.py
+```
+
+- **Rerun and review** Claude, 2026-12-19. Reviewed the follow-up at `f72f4cc` and ran all three
+  passes on the reference Mac after the user confirmed the GPU run. Results are in the
+  [validation record](../validation/N1-flux3-reference.md#full-mps-rerun--2026-12-19), which this
+  entry's commit changes after the hash above. The user then approved the limits ("Approve and build").
+
+## N2 · Built-in model registry · 2026-12-19
+
+- **Session** `n2-model-registry-2026-12-19`, Codex implementer and tester,
+  `m/n2-model-registry` from `d7fe61d350834698665195c46cbf2abfb3fb7e26`.
+- **Inputs** User assignment, AGENTS, PLAN, README, requirements §§5–7 and 11,
+  ADRs 0004, 0006, 0009, 0012, 0015 and 0023, N1 differences, active weights
+  and validation status. Read Engine manifests, native setup, schema guide,
+  contracts, catalog, adapters, runtime, CLI and tests. The locked build and
+  tests consumed existing Engine receipts, role tables and fixtures. Offline
+  verification read the existing BF16 store. No external implementation,
+  research corpus, oracle, GPU execution or model inference. No accidental
+  exposure observed.
+- **Handoff** Git could not lock the index. The uncommitted candidate and
+  outstanding reference Mac checks are in the [N2 record](../validation/N2-model-registry.md).
+  Claude owns independent review and GPU regression. SHA-256 values below
+  exclude this register.
+
+```text
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+25ade4f23161eb7f3299696bd73bb1037fc31e20c85e3455dece3b98a3592d26  docs/specs/checkpoint-assets.json
+febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb  docs/specs/flux2-klein-4b-tensor-roles.tsv
+6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538  docs/specs/z-image-turbo-tensor-roles.tsv
+97cfab47067ec8ec3398a7fdc9189f50d6670b36c4c9137306756d442500b6bd  build/n2/implementation.patch
+0a8ebdf4defe116529797ca7bd70c554de4950c6b3efbad58068e64d0943111a  docs/validation/N2-model-registry.md
+a0453b446080cdae330fae979b1ac6a3ef76fd1a4b677a621b69fa8e94dba8e3  PLAN.md
+```
+
+## N3 · FLUX 3 Image Klein store and CPU inputs · 2026-12-19
+
+- **Session** `n3-flux3-store-2026-12-19`, Codex implementer and tester on
+  `m/n3-flux3-store` from `84268e50bb9be84625d7e84ddc736b315b3ca389`.
+  Claude owns independent review and the full conversion.
+- **Inputs** User assignment, AGENTS, PLAN, README build instructions,
+  requirements MOD-001–007, GOV, RUN-007 and NFR-002, ADRs 0009, 0012,
+  0013, 0016, 0019, 0022 and 0025, N1 license inventory and input notes,
+  N2 validation, prior session records, G5a/G6a validation, development
+  and schema guides, N1 frozen profile and the handoffs below. Inspected
+  Engine manifests, native and CI setup, contracts, store, CLI, adapter
+  wiring, existing model inputs and tests. The build used locked dependencies
+  and prepared native inputs. The ordinary suite read repository fixtures.
+- **Boundary** Read snapshot and blob link metadata, file lengths, five
+  Safetensors headers and the 21 small files for
+  `black-forest-labs/flux-3-image-klein@3b767ff9b5261d71645e2ec49d87d298d955238d`.
+  Checked the tokenizer through its Rust interface. Derived and tested the
+  host draw using standard MT19937 and Box–Muller arithmetic against the
+  supplied samples and digests. No research corpus, oracle or third-party
+  inference source, credentials, weight payloads, GPU execution or model
+  runs. No accidental exposure observed.
+- **Handoff** [N3 review record](../validation/N3-flux3-store.md).
+  The uncommitted implementation patch combines `git diff --binary HEAD --
+  Cargo.lock Cargo.toml crates` with Git new-file diffs for untracked
+  crate files in path order. SHA-256 values exclude this register.
+
+```text
+4124d300a91743b583af692548caaf3b15b6a2d8ed2d45d88516afab9d381930  docs/specs/flux3-image-klein-assets.json
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+5f4f1dd78e39aa411239ec8405e11bd365487b12a66751f4f5b7e7e876f1b177  tests/fixtures/reference/flux3-image-klein-boat-noise.bin
+78da191278ff446d6a5a6ba522245c1aaaea827b96fa4e6d471eea3b2ade6ba0  tests/fixtures/reference/flux3-image-klein-inputs.json
+5a0b13cbb768198229377a4ea0bb3901700aa3939073f28db3ba62d1191931e9  tests/fixtures/reference/flux3-image-klein-pear-noise.bin
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+227bc04c05afe7c95fe893d8012d40e1ee821084d2c140b29b484fcaa5b0da74  docs/validation/N2-model-registry.md
+00804fb8199fd474167e5e8dfe5244a6b072533a7c48805b4a1d3c188ce9c172  crates/model-store/src/flux3-assets.json
+33028759c87836546e79d70bbaea4fa8bed9e6e74e5ffd0cc063589f1a5ec922  build/n3/implementation.patch
+9e11df7cbde2c1a90c757a0a4cb8f1f1223a5b2d1ae7452f86db82b46a45a25c  docs/adr/0026-flux3-local-store.md
+68f16356b3f65526d8c828a1b86bb0c1d5c32a7f72c2ec28a2cd8e809c525a5f  docs/validation/N3-flux3-store.md
+d4a0a6e884776475bd3b334ce497fdf6ed289ee6b403ff152ec82fcef88ca2e8  PLAN.md
+```
+
+## N4 · FLUX 3 Image Klein inference · 2026-12-20
+
+- **Session** `n4-flux3-inference-2026-12-20`, Codex implementer and tester,
+  branch `m/n4-flux3-inference` from `63303d179d2788006a13c1bcede5214a0f207c98`.
+  Candidate `a1f871689e5f831a54e76c53339a83ff83a583e1`. Claude reviews independently.
+- **Inputs** User assignment and GPU constraints, AGENTS, PLAN, README,
+  requirements, development and validation guidance, N1–N3, P3/P4,
+  G3a and isolated metric records, license inventory, ADRs and prior
+  session entries. Read the sanitized contracts and fixtures below,
+  Engine model, store, daemon, CLI, build and test code, generated schema
+  outputs and native test results. Used the authorized local conversions,
+  N1 attempt 2 metadata, captures and images, previous model acceptance
+  inputs, the N0 prompt list and a clean local build of `84268e5`.
+- **Boundary** Implementation and native tests only. No research workspace,
+  oracle implementation, other image runtime source, credentials, download
+  or external runtime image comparison. No accidental exposure observed.
+  The attempt 2 manifest binds the captures. The N0 digest identifies
+  the external prompt list without reproducing its location.
+- **Handoff** [N4 evidence and unresolved numerical failures](../validation/N4-flux3-inference.md).
+  The isolated thresholds are proposals. No frozen limit changed.
+
+```text
+4124d300a91743b583af692548caaf3b15b6a2d8ed2d45d88516afab9d381930  docs/specs/flux3-image-klein-assets.json
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d  docs/specs/flux2-klein-4b.md
+f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea  docs/specs/qwen3-and-vae.md
+5f4f1dd78e39aa411239ec8405e11bd365487b12a66751f4f5b7e7e876f1b177  tests/fixtures/reference/flux3-image-klein-boat-noise.bin
+78da191278ff446d6a5a6ba522245c1aaaea827b96fa4e6d471eea3b2ade6ba0  tests/fixtures/reference/flux3-image-klein-inputs.json
+5a0b13cbb768198229377a4ea0bb3901700aa3939073f28db3ba62d1191931e9  tests/fixtures/reference/flux3-image-klein-pear-noise.bin
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+227bc04c05afe7c95fe893d8012d40e1ee821084d2c140b29b484fcaa5b0da74  docs/validation/N2-model-registry.md
+f197b7859897d3b3acb280333089e6bb39e716060947c1627c5d9efd79db432a  docs/validation/N3-flux3-store.md
+eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821  docs/validation/tolerances-flux3.toml
+943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3  docs/validation/tolerances.toml
+00804fb8199fd474167e5e8dfe5244a6b072533a7c48805b4a1d3c188ce9c172  crates/model-store/src/flux3-assets.json
+af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6  artifacts/n1-attempt2/flux3-image-klein/fixtures.json
+fc907a78d6a5598c79c85a32e7924bea24280ab891ecbadab0b719097055bc9b  artifacts/n1-attempt2/flux3-image-klein/manifest.json
+5ce3929ac4e6f0596b9dec47c266b11fd307b3298defeb750636c83d3ee77a03  N0 prompts.json
+51952b11f58bcc26f43c51d4a87d720ff61e105e5198e6fd60d95641e3e45e66  docs/adr/0027-flux3-inference.md
+33d98e2b5964026bff16ef5b9c175cdf7830cd70a1c6185f11e701535eacb5a7  docs/validation/N4-flux3-inference.md
+63ac491ae93e9e8d0d02aeb07e0d8ab8ebde316821192b793dd805c8889aadfb  tests/fixtures/n4-pear.json
+```
+
+### N4 precision follow-up · 2026-12-20
+
+- **Session** Same N4 implementer and tester, continuing from `ad84dc2`.
+  Claude supplied the review lead and independent CPU decoder results.
+  The only source edit was whitespace in three shared MLX helpers,
+  commit `e7fe50c`. No diagnostic setting was shipped.
+- **Inputs** Original N4 handoffs and authorized stores above. Inspected
+  the pinned MLX Metal dispatch, convolution, attention, matrix kernels
+  and build configuration plus the installed Metal Performance Primitives
+  descriptor and cooperative tensor declarations. These are native
+  compute dependencies. No other image runtime source, oracle code,
+  research corpus, login material or downloads. No accidental exposure.
+- **Boundary** Controlled builds and widened-weight diagnostics used
+  ignored copies. The native pins, lockfiles, captures and tolerances
+  were preserved. The same lock, idle swap baseline, private roots and
+  pressure, thermal and plan checks continued across the two rounds.
+- **Handoff** [Precision controls and results](../validation/N4-flux3-inference.md#precision-investigation-after-independent-review).
+  The following digests identify the libraries, local diagnostic test
+  executables and final record. The original N4 digest above remains
+  the record as delivered at `ad84dc2`.
+
+```text
+d6e9c94f7f704812f7a8bc23ee0d22d51c9009b18b55084a005d583480a34d45  descriptor-false mlx.metallib
+eccdf99dd7bd42f947c0e130855cfb0b2efb347340daa9d91a951677e316fe3a  default mlx.metallib
+fd6c87c4cf2bb330e57196c83009809a1c4ba06aa681c4456cda48549cd98731  timed
+78946a43dde08d211867570dcf338a1ecaa8bc120425720fae762c5078efe95b  micro
+f2078ba13d09f2210efddf5a884041fe9f4040bb1fd6a5ca62324819aa23d24d  wide
+b7a4ebedcf02fc195e7978a46a8c6d1e855357abfc1a818d7bf8e0b15f9e2654  layout
+f043b6a9e9e1287dcb401d20df9988df5ba235d4ec4dbc7d3a46a35bc306dc1a  docs/validation/N4-flux3-inference.md
+```
+
+### N4 FP32 serving decision · 2026-12-20
+
+- **Session** Same N4 implementer and tester, continuing from `7d75534`.
+  Claude accepted the precision investigation. The decision owner
+  requested FP32 arithmetic from the stored coefficients, with quality
+  taking precedence over the former timing target. The code candidate
+  and [ADR 0028](../adr/0028-flux3-fp32.md) are in `9985691`.
+- **Inputs** Same sanitized specifications, tables, acceptance data,
+  N0 prompts, stored conversions, N1 captures and diagnostic build as
+  the two earlier records. Rechecked the handoff hashes. Used the G8b
+  and G8c stores for compatibility checks and the previous N4 Standard
+  build for control images. No other image runtime source, oracle code,
+  research corpus, stored logins or downloads. No accidental exposure.
+- **Evidence** [Served profile and measurements](../validation/N4-flux3-inference.md#served-fp32-profile).
+  The full-precision replay, public receipts, compatibility hashes and
+  new PNGs are kept separately from the original BF16 exports. No
+  frozen comparison, fixture, native dependency or lockfile changed.
+  The original review records identify the earlier diagnostic binaries.
+  The following hashes identify the served artifacts and evidence.
+
+```text
+c80bacd7ce7fe224d3aca2409a7eb4854383323fbb336d536576a8490a576729  resut
+18900b4ca3c6a10555a84f5a5e9a5f29943fa3e39039f520792c4436721c0566  resutd
+b7b1962a04b3f59b5b9a370bd639fa4e446eb64637db63457561eab129f9b7ba  model-3b1df8ae342af313
+80ae02d11827291b2918119eb849b12232af57a3044a55fb740ea566317d451e  daemon-4cb066035472fe5e
+2e61fc7576baeb3a9dda3e84390bc6f8dcb39f6cf58dbd2559cb508e4c5ea5e2  f-accept.log
+a47d76c588913af2a3b79d1654fd73f44d5292b000820648f769a4e91c547ad9  f-wide-0.log
+a24039031eeb49a767b690ddda08a24cb25c0b30089e480ac840b0602ef0928e  f-wide-1.log
+a3ee6094ab0c719518ab0ea3ff309aea775fc0a76830545d0bf52d3eb0ec7288  f-three-private.log
+248aa9c18982ff5d628e0dd50241bf12b18df9109259ff8585c519ee55374d22  f-gallery.log
+1a823039b13cae39ca0969214c546c430c2b64848c38f265f8a546cad834c7d5  lock.log
+1e9f5e904d3d6b86c11a622b9f72931fd2153517185be7d103719fb21ae58455  docs/validation/N4-flux3-inference.md
+48bdca747dede91e3a9df12985355742aa737e61236c8bf567ce1f29f9c9cbb6  docs/adr/0028-flux3-fp32.md
+```
+
+### N4 long prompts · 2026-12-20
+
+- **Session** Same implementer and tester, following Claude's review at
+  `6a46198`. Candidate `20369d8` retains the accepted FP32 implementation.
+- **Inputs** Reviewed the local Engine code, requirements and ADRs,
+  N4 record and previous controls, sanitized FLUX 3 specification,
+  the pinned MLX attention dispatch and the N3 store tokenizer.
+  Used the same N1 captures, frozen limits, converted stores and
+  accepted C6 and R3 requests and PNGs. Wrote original scene descriptions
+  for the sweep. The public switching test uses a small bakery fixture.
+  No research corpus, other image runtime source, oracle code,
+  credentials or downloads. No accidental exposure.
+- **Evidence** [Long prompts](../validation/N4-flux3-inference.md#long-prompts)
+  records forecasts, observed peaks and times, admission and visual
+  checks. The local ledger and exports are separate from both earlier
+  galleries. The first six text digests below refer to the unmodified
+  scene files used by the CLI. The tracked bakery fixture additionally
+  ends in a newline. No change to a frozen input, native pin or lockfile.
+
+```text
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821  docs/validation/tolerances-flux3.toml
+7a084221474d798522814abda21b2826478c5854eccbce0f58a3243cfa2aebf9  docs/validation/N1-flux3-reference.md
+af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6  artifacts/n1-attempt2/flux3-image-klein/fixtures.json
+56f28107210212d04836cc4e5f476bdbc8829c5bd4d1e3bc55dc60339db15121  resut
+af862d47eb2f76c2565b122489c7a21e1f4932d979a79c81ae3f5bda576c440e  resutd
+85b8397e875ebeb2067ed9a7a290341324aef9760fb26fbb5ca996e0ed965345  model-3b1df8ae342af313
+06543bf9da3ae66cabdbbbb3de361471f6265af537e4a1b4f69ec440978482ec  daemon-4cb066035472fe5e
+8d92272f0bfcd514fc9dcb7ac7451f2a6efc30d0972b088d5bb4761da92ec101  500.txt
+a334b74c7c77ffa9d81498146bfd56d44ae94012760e614a8951e9eea7b6d482  base.txt
+0c4bc0bbd8cb73d2c9a153fc3bf0da9a9acfda428b564e2320474a2715bee634  1000.txt
+855a7b4ddfb3700d418d8ddd486a910a7471e83a2f69108c08c2d376992d50dc  2000.txt
+f5874146de54f541be9b40a3264b4070ff4dfc363b80ae678606de6dae32ee99  4000.txt
+2c75c16f5c297866743c330fef5172e461d3a61dc2b4aa0c08eb8da7493a47f3  8192.txt
+e23983b10675d9d1fa1ce0a6643631d2b8a4f768ea4d504544b0a3372dafc0ef  base.png
+1c414cdde652a74132ba0aee3d2a1e16457e4790165e623509fbb8b8a6939d8c  1000.png
+679fdc8f3c65d4befad51297192584fbe7cfab7a680b21a59043623ad5454962  8192.png
+6de8351b4d47d8fbba80117acda69ec756b3767ed83aa521f6529501cf53242f  forecasts.tsv
+86aa3428332563ddc72289be9c17cd0df7acf0d75be70814d9aa64c028c69521  three.log
+317bc4ee97fcb9f5e9218f8c224d5ffdcb8e37da2503516c00f4512aaf4d6028  identity.log
+b3b904754b8f0c0605efc5d10321476f2af343958927df923f8c07ee53c0406f  workspace.log
+daf5b34d3f336b1282c4c6bb5f9b0599101bf45cbfd57bfafa25099e83cf5ef5  accept.log
+39a5ff9ad0e48d0e5be6628cf457d0387126b88950d74544e7cce5c1b0675f4d  lock.log
+0f59328de3e87355d956c0d9338649b6807ee903d2a6892b73c69ca8d694c948  C6.png
+0eb66e494ac891f53988f287121b3d7cb5ce5218c093b11be83d7f4bb1568a1f  R3.png
+620df54227675860d8284854d02f9323255e143957b340277684da8ed29bd93b  docs/validation/N4-flux3-inference.md
+7b9e4eb377bf933b48006a2ba7c408654c8ecab79b565380609d1d8587b0cd95  docs/adr/0029-flux3-prompt-length.md
+```
+
+### N5 image sizes · 2026-12-20
+
+- **Session** Codex implementation and test, branch `m/n5-flux3-sizes`
+  from the accepted N4 head `5e83461`. Partial candidate `ea3b1cc`.
+- **Inputs** Engine code and tests, project instructions, N4 acceptance
+  and review, ADRs, P3 and P4 records, the sanitized FLUX 3 specification,
+  pinned MLX attention and softmax dispatch, N3 conversion, N0 prompts,
+  accepted N4 executable and C6 control. No research corpus, other
+  image implementation, oracle source, client checkout, credentials or
+  downloads. No accidental exposure.
+- **Evidence** [N5 record](../validation/N5-flux3-sizes.md). The four
+  images and CLI receipts are retained separately with the forecasts
+  and GPU ledger. The first is an N4 baseline. The others used the
+  range measurement build before narrowing the bounds. A swap stop
+  prevented further hardware runs. No frozen limit, fixture, native
+  dependency, lockfile or schema changed. SHA-256 digests follow.
+
+```text
+1a2912757a5d7e9619da6ae1a56b7253590fe5d7e738bc3f056e93594a792dc3  docs/specs/flux3-image-klein.md
+af0248f1575aec0e24c2e8d7a9a71f1596c72fb1607968df6f62e16196fd374b  docs/validation/N4-flux3-inference.md
+7b860f03d90efb9082c47de44e8b33ea9f9d0e7368aa7a717fd5cb1f9f23360b  docs/validation/N5-flux3-sizes.md
+1d9627b7fcbd43dad5bf8443fe6de347a06e772072d2cecf7c583a76613a0ae6  docs/adr/0030-flux3-sizes.md
+5ce3929ac4e6f0596b9dec47c266b11fd307b3298defeb750636c83d3ee77a03  prompts.json
+0f59328de3e87355d956c0d9338649b6807ee903d2a6892b73c69ca8d694c948  1024x1024-C6.png
+068eb593b26f7db9de104a93117cdcd2e044350f260e23478ac5c6deedd40c3e  1280x720-R3.png
+249da9fe8e93ed05d02a88ea241fe40054077e967005ab086b6a07f6a0ec6578  1344x768-C6.png
+434eb3b8cfc024f76a1cdd90b44b717401da28af09e8bba4624d775f7f12c17a  1536x1024-R3.png
+55ba4bbaa96d650ff2185de44d04547de8b1493a44fba382ca8155f59d82530f  lock.log
+f698a64e9447500443883844f1e24dfdde537774a05723cb3d787e2626a6a4d0  forecast.tsv
+1d2ac4d478540c16931c754fe0fa629758a572a14bc73e4334da8cd45a7de810  bounded-cpu.log
+af862d47eb2f76c2565b122489c7a21e1f4932d979a79c81ae3f5bda576c440e  N4 baseline resutd
+dda2f0a6194ef5d157397a3069ec8bfded9135341951be93c02b410592515623  N5 measurement resutd
+1cfd314f8ed2924f4a2d2f8fa3172ec29897ec43ead4216121d0614174d97b38  N5 bounded resutd
+```
+
+### N5 image sizes, resumed · 2026-12-20
+
+- **Session** Codex implementation and test on `m/n5-flux3-sizes`.
+  Continued from `48cc822`. Code and test candidate `1e5c078`.
+  The coordinator identified the unrelated Qwen comparison and
+  authorized one new idle baseline. The thresholds stayed unchanged.
+- **Inputs** Earlier N5 inputs and receipts, Engine source, tests and
+  decisions, pinned MLX convolution dispatch, N4 FP32 controls, long
+  prompt and replay log, N4 legacy BF16 R2 controls, the verified
+  conversions and the N1 attempt 2 captures via the frozen test.
+  No research corpus, oracle source, client checkout, third-party
+  image implementation, credentials, downloads or accidental exposure.
+- **Evidence** [N5 record](../validation/N5-flux3-sizes.md). The four
+  remaining short scenes used the same measurement build. The full
+  prompt, switching, PNG controls and frozen comparisons used the
+  clean candidate. No arithmetic, dependency, lockfile, schema,
+  reference or tolerance change. The earlier guard record and forecasts
+  are unchanged. Additional SHA-256 digests follow.
+
+```text
+4f07a3ab0360d3f7e6eb49251b1aebadd9bf23795c467e51d40c1fc0bbaeb739  docs/adr/0030-flux3-sizes.md
+ae93f4d27ab2997625393f938b6b5f35c378d63a49d86964ca883eba45f1b05a  docs/validation/N5-flux3-sizes.md
+eda8af4ab578219dbe7926ef81448ff3d70f1c49384df978ad6eee88a001a821  docs/validation/tolerances-flux3.toml
+4071a967dc3b8f9fa639dd27003b13d906819f3d3e78e7f26a47480f59bbf87a  N5 candidate resutd
+2c75c16f5c297866743c330fef5172e461d3a61dc2b4aa0c08eb8da7493a47f3  8192.txt
+daf5b34d3f336b1282c4c6bb5f9b0599101bf45cbfd57bfafa25099e83cf5ef5  N4 accept.log
+d5d56f7a14ccdc8a01e1db67c384cdbc0b58582d406a56988d394e7a2fbbbd69  resume.idle
+75c245a498cbcd557f7e52d589881ecea950db1fc6c0307b910090ea3d8e25a0  resume.lock.log
+4f69e7cec560ae047f2bcd953d2ca6073b7277be647de2fbb6ca72d32957cb08  resume.forecast.tsv
+d3a078e0ab632793c4ad6ca38c7ebbd12c5cbce036df1c9cd6e8fb3cfc56ed9a  images/1920x1088-C6.png
+f01561cdc593fb246bc991243068f8447ba04745680dbd74e6937f591ef62247  images/1440x2560-R1.png
+65ea3fe06643de73f78f6f98da1c39b2a8742b270eb58bdb622f33784e80592c  images/2560x1440-R3.png
+69be325622b773a2af9d288c5450579d90c9160beb03428538bf178b3b9bf681  images/2048x2048-C3.png
+7ab8f075de759359d7020e9a8b65c88ce6ed5e9754470267bad653c9942a109b  images/2048x2048-LONG.png
+f2950405a0135c82ad78d39609fc5167d7ee9402fbf5ec0e3eff15188d1d07bb  images/K-R2.png
+5365cca2c668a1083de0305dc5848cc6b38b12067bec56c56e2fe5f741517833  images/Z-R2.png
+0f59328de3e87355d956c0d9338649b6807ee903d2a6892b73c69ca8d694c948  identity/images/1024x1024-C6.png
+0eb66e494ac891f53988f287121b3d7cb5ce5218c093b11be83d7f4bb1568a1f  identity/images/1024x1024-R3.png
+46afc6395ac507e71eecef9100278825fd9e540b02dbd18dff0728322fe31ad9  final-cpu.log
+4c4e5073dfbfd40c17dba81d51d8ac6365e2d77d52408c183e80f6d9aba6bdef  workspace.log
+e8cebe654a17021eca6a7d804fb0d6c68c7a9402af2e419196be40c97b11429c  three.log
+51c16d8ee4c32f64b987c7967b6e7bbab6ba119e5a968e62704659c3d7cbed95  accept.log
+32f5aa5712b2aacfc6fd45dd164f8a8993c2d77d5cb80e91bfdfd4974c5200e7  trajectory.metrics
+0a9a1be39395db4a9caa9709d5e5aeeafa8f6d6c5c8c375b258d1d3dc48548fa  isolated.metrics
+```
+
+### Engine 0.3.0 preparation · 2026-12-20
+
+- **Session** Codex implementation and test on `release/0.3.0`, from
+  N5 review `8d5232b`. Local source preparation only.
+- **Inputs** Workspace manifests and build identity, CLI and daemon
+  entry points, 0.1.0 changelog, G10 release notes, N2–N5 validation
+  and review records, ADRs 0004 and 0026, README and PLAN. No research
+  corpus, third-party model implementation, client checkout, oracle
+  source, credentials, downloads or accidental exposure.
+- **Checks** Formatting, four workspace Clippy variants, headless
+  workspace tests and 22 schema comparisons passed. No GPU work.
+  The [release notes](../validation/0.3.0-release-notes.md) report
+  existing hardware evidence. No new model measurements were made.
+
+### E5 direct Hugging Face cache · 2026-12-20
+
+- **Session** Codex implementation and test on `m/e5-cache-models` from
+  `e4d2d71`. Owner decision of 2026-12-20. CPU candidate `53ab280`.
+- **Inputs** AGENTS, PLAN, README, requirements, ADRs 0004, 0009, 0013,
+  0016, 0019, 0020, 0025, 0026 and 0028, Engine store, adapters, daemon,
+  CLI, contracts, fixtures, validation guidance and sanitized catalog
+  handoffs. The [Hub cache specification](https://huggingface.co/docs/hub/en/local-cache)
+  and [cache guide](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache)
+  supplied public layout and locking information. No research workspace,
+  third-party implementation source, client checkout, oracle source,
+  credentials or accidental exposure.
+- **Checks** [CPU tier and commands](../validation/E5-cache.md). The only
+  real model access was read-only CLI inventory and inspection. Synthetic
+  tests used temporary cache roots. No real-weight daemon or GPU checks.
+- **Input SHA-256** for catalog receipts and tensor mappings follow.
+
+```text
+2edaefdcda6cb3216487abb8f67d60b7cfb319c4da95585a53cbe51c4c6119bf  crates/model-store/src/flux-assets.json
+00804fb8199fd474167e5e8dfe5244a6b072533a7c48805b4a1d3c188ce9c172  crates/model-store/src/flux3-assets.json
+dadafa6ab7f578d8005b27c4bbe3265a50fe6503b8beb7a3a5697cfa7b4bc7eb  crates/model-store/src/z-image-assets.json
+febc5e45e49c6aa8e9412f00665712cf783fed0d73ffc5a31ea2ab5d464d52bb  docs/specs/flux2-klein-4b-tensor-roles.tsv
+6a2b6a82f4b753e2e36dc92307744029498c2513d8e5d1f0c043d478bc88e538  docs/specs/z-image-turbo-tensor-roles.tsv
+d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flux3-image-klein-tensor-roles.tsv
+```
+
+### E5 review follow-up · 2026-12-20
+
+- **Session** Codex implementation and test on the working tree following
+  independent review of `c67cf4d`. The coordinator owns the next commit.
+- **Inputs** Coordinator cache observations, Claude's findings and reported
+  CPU results, existing E5 implementation, tests, contracts and records,
+  [Hub cache layout](https://huggingface.co/docs/hub/en/local-cache)
+  and [cache cleanup guidance](https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache).
+  Catalog handoff hashes remain as recorded above. No new research handoff,
+  research corpus, third-party implementation source or accidental exposure.
+- **Checks** [CPU follow-up](../validation/E5-cache.md#independent-review-and-cpu-follow-up)
+  with synthetic fixtures and isolated caches. No real cache access,
+  real-weight daemon or GPU work in this follow-up.

@@ -98,17 +98,19 @@ store. The admission planner still charges the full weight bytes.
 Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
 plan, allowing for the release of idle weights. Zero means no square fits
-the plan. The `width` and `height` ranges describe the static model profile.
+the plan. The `width` and `height` ranges and optional `max_image_area`
+describe the static model geometry. Both sides must be 256–2560 in
+multiples of 16, with width times height at most 4,194,304.
 Submission also checks queue capacity and host memory pressure. At submission
 and worker checkpoints, elevated pressure triggers idle model reclamation
 and a re-check for up to two seconds. Running and queued jobs protect their
 models from eviction. Persistent pressure or a dispatch that cannot fit with
 protected weights returns `resource_refused`. The model states reported in
 capabilities and model queries follow the actual load and unload transitions.
-On the 64 GiB reference Mac, both 2048 × 2048 workloads exceed the default
-admission budget. The registered maximum was verified at explicit budgets
-of 56 GiB for FLUX and 61 GiB for Z-Image.
-[Measured peaks and budget decision](../../docs/validation/RESULTS.md#g6c-two-model-daemon-serving).
+The reference Mac's 48 GiB BF16 plans allow square sides up to 2048
+for Klein and 2000 for Z-Image. These are admission estimates. Earlier
+2048² runs used 56 and 61 GiB respectively.
+[QHD validation](P4-qhd.md) · [Earlier square results](RESULTS.md#g6c-two-model-daemon-serving).
 
 `RESUT_WAITING_JOBS` and `RESUT_CONNECTIONS` can lower the
 default limits of 16 waiting jobs and 32 connections.
@@ -244,8 +246,9 @@ the level of detail available for a locally reproduced workload.
 ## Offline model store
 
 Build the CLI with `cargo build --locked --release -p resut` after loading
-the native environment. Use the pinned snapshot already in your local
-Hugging Face cache.
+the native environment. A [verified cache snapshot](../adr/0031-hugging-face-cache.md)
+works directly. The following explicit import and BF16 conversion examples
+reproduce the legacy store for comparisons. Skip them for normal cached use.
 
 ```sh
 resut_cli="$PWD/build/target/release/resut"
@@ -282,15 +285,15 @@ store="$PWD/build/local-model-store"
 "$resut_cli" model list --store-root "$store"
 ```
 
-The model becomes `available` after conversion. Offline list and inspect
+A complete cache snapshot or installed conversion can supply BF16. Offline list and inspect
 verify committed assets with SHA-256 and reuse the receipt while file
 identities match. Receipts live under `model-verification/` in the Engine
 data root (`RESUT_DATA_ROOT` can override it). Use `--rehash` on either
 command to run full offline verification immediately. Use `--store-root`
 to select an offline catalog while the daemon is running. Full SHA-256
-verification runs before model load. Stop the daemon before mutating its
+verification runs before model load. Stop the daemon before mutating the
 leased store. `resut model remove MODEL --revision SHA` removes the
-originals and conversion for the specified revision from the Engine store. Add
+Engine-owned originals, conversions and staged data for the revision. The [model management contract](../../schemas/README.md#model-management) covers targeting and download. Add
 `--json` to any model operation for the public machine contract.
 [FLUX store and conversion](../../docs/adr/0009-offline-flux-model-store.md),
 [Z-Image-Turbo catalog and conversion](../../docs/adr/0013-z-image-model-store.md).
@@ -299,10 +302,10 @@ originals and conversion for the specified revision from the Engine store. Add
 
 The 8-bit profile packs eligible denoiser matrices into groupwise affine
 weights and keeps the text encoder, VAE and scheduler at their reference
-precision. Each model revision has one conversion in a given store.
-Use a separate root for 8-bit so the BF16 store remains available for
-reference runs. The import can use each pinned local snapshot or the
-verified `original/` directory from an existing Engine entry.
+precision. An 8-bit conversion can share a store with BF16 and 4-bit.
+The commands below prepare the dedicated store used by the historical
+G8b tests. The import can use a pinned local snapshot or the verified
+`original/` directory from an existing Engine entry.
 
 ```sh
 . ./tools/native/env.sh
@@ -331,8 +334,8 @@ size for that entry's actual resident weight bytes. Set both
 `"profile": "optimized"` and `"parameters": {"precision": "u8"}` in the
 generation request, retaining the workload's other parameters. Success
 reports `affine_q8` in effective optimizations. A request specifying
-the other mode returns `unsupported_capability`. To switch conversions
-of a model, stop the daemon and start a new epoch with the other store.
+an uninstalled mode returns `unsupported_capability`. With both modes
+installed in the same store, switch by changing the request.
 
 For reviewer comparisons, build the previous main and the candidate
 as separate release binary pairs using the same build command and
@@ -451,7 +454,7 @@ cargo fetch --locked --target aarch64-apple-darwin
 ```
 
 Setup verifies and unpacks CMake, MLX and the other archives in
-[`tools/native/inputs.lock`](tools/native/inputs.lock) under
+[`tools/native/inputs.lock`](../../tools/native/inputs.lock) under
 `build/native/`. The environment uses those inputs and makes Cargo and
 CMake FetchContent offline. If Xcode's launcher cannot discover an
 already installed Metal compiler, set `RESUT_METAL_COMPILER` to the

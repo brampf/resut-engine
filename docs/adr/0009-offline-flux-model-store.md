@@ -1,5 +1,7 @@
 # 0009 Offline FLUX model store
 
+[ADR 0031](0031-hugging-face-cache.md) supersedes mandatory import and BF16 conversion for verified Hub snapshots.
+
 Requirements MOD-001–007, API-003/006, DAT-003 and AT-06.
 
 The first catalog pins the 18-file Diffusers bundle for

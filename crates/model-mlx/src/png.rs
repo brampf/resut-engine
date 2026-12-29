@@ -18,6 +18,15 @@ unsafe extern "C" {
 }
 
 pub fn encode(width: u32, height: u32, pixels: &[f32]) -> io::Result<Vec<u8>> {
+    encode_with_rounding(width, height, pixels, f32::round)
+}
+
+pub fn encode_with_rounding(
+    width: u32,
+    height: u32,
+    pixels: &[f32],
+    round: fn(f32) -> f32,
+) -> io::Result<Vec<u8>> {
     let row = width as usize * 3;
     if pixels.len() != row * height as usize || pixels.iter().any(|pixel| !pixel.is_finite()) {
         return Err(io::Error::other("Model returned invalid RGB pixels"));
@@ -28,7 +37,7 @@ pub fn encode(width: u32, height: u32, pixels: &[f32]) -> io::Result<Vec<u8>> {
         scans.extend(
             pixels
                 .iter()
-                .map(|pixel| (pixel.clamp(0.0, 1.0) * 255.0).round() as u8),
+                .map(|pixel| round(pixel.clamp(0.0, 1.0) * 255.0) as u8),
         );
     }
     // zlib computes an upper bound for a buffer of this length.

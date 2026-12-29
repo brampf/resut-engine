@@ -1,12 +1,16 @@
 //! Offline store and converter for pinned model bundles.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod affine;
 mod catalog;
+mod download;
 mod files;
+mod hub;
+mod progress;
 mod safetensors;
 mod store;
 mod verification;
+mod volume;
 
 use std::path::{Path, PathBuf};
 
@@ -14,11 +18,13 @@ use resut_contracts::{
     Command, ErrorCode, ErrorContext, IpcResponse, Message, Revision1, StructuredError,
 };
 
-pub const MODEL: &str = catalog::FLUX.model;
-pub const REVISION: &str = catalog::FLUX.revision;
 pub use affine::Packer;
-pub use safetensors::{Bf16Shard, Bf16TensorRange};
-pub use store::{ReadLease, open_klein_text_weights};
+pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, Z_IMAGE};
+pub use download::Acquisition;
+pub use hub::{CacheInfo, CachedWeights};
+pub use progress::{Observer, Phase, observe};
+pub use safetensors::{WeightRange, WeightShard};
+pub use store::{ReadLease, Removal, model_page, open_bf16_weights, runtime_paths};
 
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -27,6 +33,8 @@ pub struct Failure {
     code: ErrorCode,
     message: String,
     field: Option<String>,
+    resource: Option<&'static str>,
+    supported: Option<Vec<resut_contracts::PinnedModel>>,
 }
 
 impl Failure {
@@ -35,11 +43,18 @@ impl Failure {
             code,
             message: message.into(),
             field: None,
+            resource: None,
+            supported: None,
         }
     }
 
     fn at(mut self, field: &str) -> Self {
         self.field = Some(field.into());
+        self
+    }
+
+    fn resource(mut self, resource: &'static str) -> Self {
+        self.resource = Some(resource);
         self
     }
 
@@ -81,12 +96,19 @@ impl Failure {
                     .collect(),
             )
             .expect("nonempty diagnostic"),
-            retryable: matches!(self.code, ErrorCode::DeadlineExceeded),
+            retryable: matches!(
+                self.code,
+                ErrorCode::DeadlineExceeded | ErrorCode::Unavailable
+            ),
             context: ErrorContext {
                 field: self
                     .field
                     .as_ref()
                     .and_then(|value| Message::new(value.clone()).ok()),
+                resource: self
+                    .resource
+                    .map(|resource| resut_contracts::Identifier::new(resource.into()).unwrap()),
+                supported_models: self.supported.clone(),
                 ..ErrorContext::default()
             },
         }
@@ -106,17 +128,17 @@ pub fn default_root(home: &Path) -> PathBuf {
     home.join("Library/Application Support/de.brampf.resut.engine")
 }
 
-/// Locate the original runtime profile's pinned entry. Verify it before loading assets.
-pub fn pinned_entry_path(root: &Path) -> PathBuf {
-    root.join("models")
-        .join(catalog::FLUX.pipeline)
-        .join(REVISION)
+impl Bundle {
+    /// Resolve the pinned entry without opening it. Verify before loading assets.
+    pub fn entry_path(&self, root: &Path) -> PathBuf {
+        root.join("models").join(self.pipeline).join(self.revision)
+    }
 }
 
 /// Run one offline model command under the store lock. Network and GPU access are
 /// outside this crate. The caller supplies the per-user data root.
 pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
-    store::execute(root, &catalogs(), command, None)
+    execute_cached(root, command, root, false)
 }
 
 /// Convert an imported bundle using the pinned R3 packer under the store lock.
@@ -127,12 +149,20 @@ pub fn convert_affine(
     bits: resut_contracts::QuantizedBits,
     packer: Packer,
 ) -> Result<IpcResponse> {
+    let hub = download::cache_root();
+    let cache = verification::Cache {
+        root,
+        store: root,
+        hub: hub.as_deref(),
+        rehash: false,
+    };
     store::execute_with_packer(
         root,
         &catalogs(),
         Command::ModelConvert { model, revision },
-        None,
+        Some(&cache),
         Some((bits, packer)),
+        Removal::All,
     )
 }
 
@@ -144,7 +174,9 @@ pub fn execute_cached(
     cache_root: &Path,
     rehash: bool,
 ) -> Result<IpcResponse> {
+    let hub = download::cache_root();
     let cache = verification::Cache {
+        hub: hub.as_deref(),
         root: cache_root,
         store: root,
         rehash,
@@ -159,15 +191,20 @@ fn catalogs() -> Vec<catalog::Catalog> {
         .collect()
 }
 
-/// Resolve a supported model and revision to its store entry without opening it.
-/// Callers must verify the entry before loading its converted tensors.
-pub fn model_entry_path(root: &Path, model: &str, revision: &str) -> Option<PathBuf> {
-    let bundle = catalog::BUNDLES
+pub fn lookup(model: &str, revision: &str) -> Option<&'static Bundle> {
+    BUNDLES
         .iter()
-        .find(|bundle| bundle.model == model && bundle.revision == revision)?;
-    Some(
-        root.join("models")
-            .join(bundle.pipeline)
-            .join(bundle.revision),
-    )
+        .copied()
+        .find(|bundle| bundle.model == model && bundle.revision == revision)
+}
+
+pub fn remove(root: &Path, command: Command, removal: Removal) -> Result<IpcResponse> {
+    let hub = download::cache_root();
+    let cache = verification::Cache {
+        root,
+        store: root,
+        hub: hub.as_deref(),
+        rehash: false,
+    };
+    store::execute_with_packer(root, &catalogs(), command, Some(&cache), None, removal)
 }

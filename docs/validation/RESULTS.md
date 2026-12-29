@@ -44,7 +44,7 @@ The 255 numeric free-running diagnostics also stayed within their R3
 ceilings. All 12 PNGs passed R3 step 1. The decoder verified RGB8,
 requested dimensions and exact samples against the finite, normalized,
 nonconstant RGB tensors. All six BF16 image digests matched the paired
-G8b controls. The randomized [blind index](../../build/g8c-blind-review/index.json)
+G8b controls. The randomized blind index (local `build/g8c-blind-review/index.json`)
 contains prompt, dimensions, image filename and SHA-256. The mode key
 is stored separately. The independent reviewer passed all six
 BF16/4-bit pairs against R3 steps 2–3. The boat and pear pairs were
@@ -556,7 +556,7 @@ bit patterns, including signed zeros.
 
 All 12 images passed the R3 step 1 RGB8 decode and dimension tests.
 Decoded samples matched the rounding of the finite, normalized,
-nonconstant tensors. The [local blind index](../../build/g8b-blind-review/index.json)
+nonconstant tensors. The local blind index (local `build/g8b-blind-review/index.json`)
 holds the randomized filenames, full SHA-256 digests, prompts and
 dimensions for all six pairs. The mode key is separate at
 `build/g8b-checks/image-key.json`. The eight added images await
@@ -2535,7 +2535,7 @@ IDs, decisions, candidates and review wording are unchanged.
   `0f4d770` returned for RUN-005 (no measured per-job peak; only post-job counters)
   and an opaque `Not a directory` error for symlinked roots; both fixed and checked.
   External measurement (outside the repo, CLI only, release build of `c1a301c`;
-  harness and raw outputs in `../logs/G5c-measure/`): pear
+  harness and raw outputs in the workspace-only G5c logs): pear
   256×256, 4 steps: start 0.05 s, cold generate 12.9 s (includes load verification
   and weight load), warm 1.43 s ×2, three bit-identical PNGs, one model load;
   daemon phys_footprint 14 GB, peak RSS 11.4 GiB. Reviewer black-box probes: 2048²

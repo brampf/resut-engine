@@ -6,16 +6,41 @@ use crate::{Result, png};
 
 pub const CACHE_BYTES: u64 = 384 << 20;
 
+pub enum PromptLimit {
+    /// Original request bound for profiles without token-based admission.
+    Scalars(usize),
+    /// Checked with the installed tokenizer before admission.
+    RenderedTokens(usize),
+}
+
 pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
+    pub precisions: &'static [DType],
+    /// Arithmetic of the language model and denoiser, and sampler state dtype.
+    pub compute_dtype: DType,
+    pub vae_dtype: DType,
     pub dimensions: (u64, u64, u64),
+    pub max_image_area: u64,
+    pub prompt_limit: PromptLimit,
+    pub fixed_activation_bytes: u64,
+    pub reference_bytes_per_pixel: u64,
     pub steps: (u64, u64, u64),
-    pub guidance: f64,
+    pub guidance: Option<f64>,
     pub scheduler: &'static str,
 }
 
 impl ReferenceProfile {
+    pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
+        // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
+        let per_pixel = if precision == DType::Bf16 {
+            self.reference_bytes_per_pixel
+        } else {
+            10_000
+        };
+        self.fixed_activation_bytes + per_pixel * width * height
+    }
+
     pub fn capability(&self, state: ModelState, packed: Option<QuantizedBits>) -> ModelCapability {
         let (min, max, multiple) = self.dimensions;
         let size = DimensionLimit {
@@ -24,6 +49,11 @@ impl ReferenceProfile {
             multiple_of: positive(multiple),
         };
         ModelCapability {
+            store_bytes: None,
+            cache_bytes: None,
+            installed_precisions: None,
+            original_bytes: None,
+            partial_bytes: None,
             model: ModelId::new(self.model.into()).unwrap(),
             revision: GitHash::new(self.revision.into()).unwrap(),
             state,
@@ -38,14 +68,19 @@ impl ReferenceProfile {
             optimizations: vec![],
             width: size,
             height: size,
+            max_image_area: Some(positive(self.max_image_area)),
+            max_prompt_tokens: match self.prompt_limit {
+                PromptLimit::RenderedTokens(n) => Some(positive(n as u64)),
+                PromptLimit::Scalars(_) => None,
+            },
             admissible_max_square: None,
             steps: PositiveRange {
                 min: positive(self.steps.0),
                 max: positive(self.steps.1),
             },
-            guidance: Some(NumberRange {
-                min: number(self.guidance),
-                max: number(self.guidance),
+            guidance: self.guidance.map(|value| NumberRange {
+                min: number(value),
+                max: number(value),
             }),
         }
     }
@@ -67,6 +102,22 @@ impl ReferenceProfile {
                 },
             })
         };
+        if let PromptLimit::Scalars(limit) = self.prompt_limit
+            && request.prompt.as_str().chars().count() > limit
+        {
+            return Err(invalid(
+                "/prompt",
+                ErrorCode::InvalidInput,
+                &format!("Prompt exceeds the maximum of {limit} Unicode scalar values"),
+            ));
+        }
+        if self.guidance.is_none() && request.parameters.guidance.is_some() {
+            return Err(invalid(
+                "/parameters/guidance",
+                ErrorCode::UnsupportedCapability,
+                "This model has no guidance input. Omit guidance.",
+            ));
+        }
         for (field, supported) in [
             (
                 "/model",
@@ -83,14 +134,9 @@ impl ReferenceProfile {
             ),
             (
                 "/parameters/precision",
-                if packed.is_some() {
-                    request.parameters.precision == Some(weight_precision(packed))
-                } else {
-                    request
-                        .parameters
-                        .precision
-                        .is_none_or(|value| value == DType::Bf16)
-                },
+                self.precisions.contains(&weight_precision(packed))
+                    && request.parameters.precision.unwrap_or(DType::Bf16)
+                        == weight_precision(packed),
             ),
             (
                 "/parameters/scheduler",
@@ -105,7 +151,7 @@ impl ReferenceProfile {
                 request
                     .parameters
                     .guidance
-                    .is_none_or(|value| value.get() == self.guidance),
+                    .is_none_or(|value| Some(value.get()) == self.guidance),
             ),
             (
                 "/parameters/optimizations",
@@ -131,6 +177,16 @@ impl ReferenceProfile {
                 ));
             }
         }
+        if request.width.get() * request.height.get() > self.max_image_area {
+            return Err(invalid(
+                "/height",
+                ErrorCode::InvalidInput,
+                &format!(
+                    "width times height must not exceed {} pixels",
+                    self.max_image_area
+                ),
+            ));
+        }
         let (min, max, default) = self.steps;
         let steps = request.parameters.steps.unwrap_or(positive(default));
         if !(min..=max).contains(&steps.get()) {
@@ -141,20 +197,16 @@ impl ReferenceProfile {
             ));
         }
         let precision = [
-            ("text_encoder", DType::Bf16),
-            ("denoiser", DType::Bf16),
-            ("scheduler", DType::F32),
-            ("vae", DType::Bf16),
-            ("pixels", DType::F32),
+            ("text_encoder", DType::Bf16, self.compute_dtype),
+            ("denoiser", weight_precision(packed), self.compute_dtype),
+            ("scheduler", self.compute_dtype, DType::F32),
+            ("vae", self.vae_dtype, self.vae_dtype),
+            ("pixels", self.vae_dtype, DType::F32),
         ]
         .into_iter()
-        .map(|(component, arithmetic)| ComponentPrecision {
+        .map(|(component, weights, arithmetic)| ComponentPrecision {
             component: id(component),
-            weights: if component == "denoiser" {
-                weight_precision(packed)
-            } else {
-                DType::Bf16
-            },
+            weights,
             arithmetic,
             accumulator: DType::F32,
         })
@@ -167,7 +219,7 @@ impl ReferenceProfile {
             seed: request.seed.clone(),
             profile: request.profile,
             steps,
-            guidance: number(self.guidance),
+            guidance: number(self.guidance.unwrap_or(0.0)),
             scheduler: id(self.scheduler),
             hardware_path: id("apple_metal_mlx"),
             precision,
@@ -195,6 +247,21 @@ pub fn encode_png(
     pixels: Array,
     #[cfg(feature = "telemetry")] trace: &mut crate::telemetry::PipelineTrace<'_>,
 ) -> Result<Vec<u8>> {
+    encode_png_with_rounding(
+        settings,
+        pixels,
+        f32::round,
+        #[cfg(feature = "telemetry")]
+        trace,
+    )
+}
+
+pub fn encode_png_with_rounding(
+    settings: &EffectiveSettings,
+    pixels: Array,
+    round: fn(f32) -> f32,
+    #[cfg(feature = "telemetry")] trace: &mut crate::telemetry::PipelineTrace<'_>,
+) -> Result<Vec<u8>> {
     let pixels = pixels.contiguous()?;
     pixels.eval()?;
     #[cfg(feature = "telemetry")]
@@ -208,10 +275,11 @@ pub fn encode_png(
         );
         trace.after_checkpoint(true);
     }
-    let png = png::encode(
+    let png = png::encode_with_rounding(
         settings.width.get() as u32,
         settings.height.get() as u32,
         pixels.try_as_slice::<f32>()?,
+        round,
     )?;
     #[cfg(feature = "telemetry")]
     trace.png();

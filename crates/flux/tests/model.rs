@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/allocator.rs"]
+mod allocator;
 mod common;
 #[path = "../../../tests/support/r3.rs"]
 mod r3;
@@ -44,7 +46,8 @@ fn check(name: &str, x: &Array, shape_dtype: &Value, dtype_key: &str) {
 }
 
 fn verify_tokens() {
-    let path = resut_model_store::pinned_entry_path(&root().join(STORE))
+    let path = resut_model_store::FLUX
+        .entry_path(&root().join(STORE))
         .join("original/tokenizer/tokenizer.json");
     let tokenizer = PromptTokenizer::load(&path).unwrap();
     for (name, case) in fixture()["cases"].as_object().unwrap() {
@@ -259,6 +262,7 @@ fn g3a_reference_acceptance() {
     let teacher_spec = &fixture["teacher_forced"];
     assert_eq!(teacher_bars.len(), teacher_spec.as_object().unwrap().len());
     with_device(Device::gpu(), || {
+        allocator::configure_default_budget();
         let pipeline = Pipeline::from_verified_store(&root().join(STORE)).unwrap();
         let mut failures = Vec::new();
         for name in ["pear", "boat", "pitcher"] {
@@ -536,16 +540,10 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
                     .get(stage)
                     .cloned()
                     .unwrap_or_else(|| toml::Value::String("diagnostic".into()));
-                let axis = if MODEL == "z-image-turbo" && stage.starts_with("denoiser_") {
-                    0
-                } else if MODEL == "z-image-turbo" && stage.starts_with("scheduler_") {
-                    1
-                } else {
-                    case["stages"]
-                        .get(stage.as_str())
-                        .and_then(|meta| meta["channel_axis"].as_u64())
-                        .unwrap_or(2) as usize
-                };
+                let axis = case["stages"]
+                    .get(stage.as_str())
+                    .and_then(|meta| meta["channel_axis"].as_u64())
+                    .unwrap_or(2) as usize;
                 r3::compare(
                     r3::Comparison {
                         bits,

@@ -70,7 +70,7 @@ text!(
 text!(GitHash, 40, 40, r"^[a-f0-9]{40}$");
 text!(Sha256, 64, 64, r"^[a-f0-9]{64}$");
 text!(Seed, 16, 16, r"^[a-f0-9]{16}$");
-text!(Prompt, 0, 16384, r"^[^\x00]*$");
+text!(Prompt, 0, 65536, r"^[^\x00]*$");
 text!(Message, 1, 4096, r"^[^\x00]*$");
 text!(AbsolutePath, 2, 1024, r"^/[^/\x00\r\n][^\x00\r\n]*$");
 text!(

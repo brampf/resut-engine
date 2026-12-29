@@ -16,8 +16,8 @@ use resut_model_mlx::{invalid, ops, ops::Weights};
 pub use denoiser::DenoiserInput;
 pub use inputs::{ConditioningInput, Geometry, PromptTokenizer, Schedule};
 
-pub const MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
-pub const REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+pub const MODEL: &str = resut_model_store::Z_IMAGE.model;
+pub const REVISION: &str = resut_model_store::Z_IMAGE.revision;
 const TRANSFORMER_SHARDS: &[&str] = &[
     "transformer/diffusion_pytorch_model-00001-of-00003.safetensors",
     "transformer/diffusion_pytorch_model-00002-of-00003.safetensors",
@@ -61,8 +61,7 @@ pub struct Pipeline {
 }
 
 pub fn entry_path(root: &Path) -> PathBuf {
-    resut_model_store::model_entry_path(root, MODEL, REVISION)
-        .expect("pinned Z-Image bundle is in the model catalog")
+    resut_model_store::Z_IMAGE.entry_path(root)
 }
 
 impl Pipeline {
@@ -77,11 +76,11 @@ impl Pipeline {
     }
 
     fn open(root: &Path, packed: Option<QuantizedBits>) -> Result<Self> {
-        let entry = entry_path(root);
-        let converted = entry.join("converted");
+        let (converted, tokenizer_path) =
+            resut_model_store::runtime_paths(root, &resut_model_store::Z_IMAGE, packed)?;
         let load = |assets: &[&str]| Weights::load(&converted, assets, ROLES, Dtype::Bfloat16);
         Ok(Self {
-            tokenizer: PromptTokenizer::load(&entry.join("original/tokenizer/tokenizer.json"))?,
+            tokenizer: PromptTokenizer::load(&tokenizer_path)?,
             text: load(&[
                 "text_encoder/model-00001-of-00003.safetensors",
                 "text_encoder/model-00002-of-00003.safetensors",

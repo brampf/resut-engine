@@ -7,14 +7,21 @@ use std::{
 use resut_contracts::{
     ErrorCode, IpcResponse, ModelManifest, StructuredError, json::decode_object,
 };
-use resut_model_store::{MODEL, REVISION};
+use resut_model_store::BUNDLES;
 use serde_json::Value;
 
+const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
+const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
 const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
 
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_resut"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
+    command.env(
+        "HF_HUB_CACHE",
+        std::env::temp_dir().join(format!("resut-empty-{}", std::process::id())),
+    );
+    command
 }
 
 fn validate(schema: &str, bytes: &[u8]) -> Value {
@@ -238,7 +245,7 @@ fn missing_shard_is_a_machine_integrity_error_with_logical_asset_path() {
 }
 
 #[test]
-fn offline_catalog_pages_both_pinned_bundles() {
+fn offline_catalog_pages_every_pinned_bundle() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap().join("store");
     let run = |args: &[&str]| {
@@ -252,23 +259,36 @@ fn offline_catalog_pages_both_pinned_bundles() {
     };
     let all = reply(run(&["model", "list"]));
     let models = all["models"].as_array().unwrap();
-    assert_eq!(models.len(), 2);
-    for (model, (id, revision)) in models
-        .iter()
-        .zip([(MODEL, REVISION), (Z_MODEL, Z_REVISION)])
-    {
-        assert_eq!(model["model"], id);
-        assert_eq!(model["revision"], revision);
+    assert_eq!(models.len(), BUNDLES.len());
+    // Existing cursor order is part of the CLI contract.
+    assert_eq!(models[0]["model"], MODEL);
+    assert_eq!(models[0]["revision"], REVISION);
+    assert_eq!(models[1]["model"], Z_MODEL);
+    assert_eq!(models[1]["revision"], Z_REVISION);
+    let mut cursor = None;
+    for (index, (model, bundle)) in models.iter().zip(BUNDLES).enumerate() {
+        assert_eq!(model["model"], bundle.model);
+        assert_eq!(model["revision"], bundle.revision);
         assert_eq!(model["state"], "absent");
         assert_eq!(model["store_bytes"], 0);
+        let mut args = vec!["model", "list", "--limit", "1"];
+        if let Some(after) = cursor {
+            args.extend(["--cursor", after]);
+        }
+        let page = reply(run(&args));
+        assert_eq!(page["models"], serde_json::json!([model]));
+        cursor = (index + 1 < models.len()).then_some(bundle.pipeline);
+        assert_eq!(page["next_cursor"], serde_json::json!(cursor));
     }
-
-    let first = reply(run(&["model", "list", "--limit", "1"]));
-    let cursor = first["next_cursor"].as_str().unwrap();
-    assert_eq!(first["models"], serde_json::json!([models[0]]));
-    let second = reply(run(&["model", "list", "--limit", "1", "--cursor", cursor]));
-    assert_eq!(second["models"], serde_json::json!([models[1]]));
-    assert!(second["next_cursor"].is_null());
+    error(
+        run(&[
+            "model",
+            "list",
+            "--cursor",
+            BUNDLES.last().unwrap().pipeline,
+        ]),
+        ErrorCode::InvalidInput,
+    );
 
     let inspected = reply(run(&[
         "model",
@@ -280,7 +300,10 @@ fn offline_catalog_pages_both_pinned_bundles() {
     validate_value("model-manifest", &inspected["manifest"]);
     assert_eq!(inspected["manifest"]["license"], "Apache-2.0");
     assert_eq!(inspected["manifest"]["files"].as_array().unwrap().len(), 19);
-    assert_eq!(inspected["model"], models[1]);
+    assert_eq!(
+        &inspected["model"],
+        models.iter().find(|row| row["model"] == Z_MODEL).unwrap()
+    );
     assert!(!root.exists());
 }
 
@@ -443,4 +466,127 @@ fn real_bundle_outputs() {
         converted["model"]["store_bytes"],
         15_980_131_745_u64 + total_bytes
     );
+}
+
+#[test]
+fn download_plan_and_catalog_errors_are_machine_readable_offline() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("store");
+    let run = |source: &str, format: &[&str]| {
+        cli()
+            .env("HF_HUB_CACHE", base.join("empty-cache"))
+            .env("RESUT_RUNTIME_ROOT", base.join("r"))
+            .env("RESUT_DATA_ROOT", base.join("data"))
+            .args([
+                "model",
+                "download",
+                source,
+                "--plan",
+                "--precision",
+                "u8",
+                "--precision",
+                "u4",
+                "--store-root",
+            ])
+            .arg(&root)
+            .args(format)
+            .output()
+            .unwrap()
+    };
+    let plan = run(&format!("https://huggingface.co/{MODEL}/"), &["--json"]);
+    assert!(plan.status.success(), "{plan:?}");
+    let plan = validate("model-download-plan", &plan.stdout);
+    assert_eq!(plan["revision"], REVISION);
+    assert_eq!(plan["revision_defaulted"], true);
+    assert_eq!(plan["license"], "Apache-2.0");
+    assert_eq!(plan["precisions"], serde_json::json!(["u8", "u4"]));
+    assert_eq!(plan["transfer_bytes"], 15_980_131_745u64);
+    assert_eq!(plan["cache_bytes"], 0);
+    assert_eq!(plan["files"].as_array().unwrap().len(), 18);
+    assert!(plan["conversion_bytes_needed"].as_u64().unwrap() > 0);
+
+    let conflicting = error(
+        run(MODEL, &["--offline", "--json"]),
+        ErrorCode::InvalidInput,
+    );
+    assert!(
+        conflicting["message"]
+            .as_str()
+            .unwrap()
+            .contains("--offline")
+    );
+    let offline = error(
+        cli()
+            .env("HF_HUB_CACHE", base.join("empty-cache"))
+            .env("RESUT_RUNTIME_ROOT", base.join("r"))
+            .env("RESUT_DATA_ROOT", base.join("data"))
+            .args([
+                "model",
+                "download",
+                MODEL,
+                "--offline",
+                "--json",
+                "--store-root",
+            ])
+            .arg(&root)
+            .output()
+            .unwrap(),
+        ErrorCode::Unavailable,
+    );
+    assert_eq!(offline["context"]["resource"], "download_required");
+    assert_eq!(offline["context"]["field"], plan["files"][0]["file"]);
+
+    for (suffix, defaulted) in [
+        ("/tree/main?files=1#readme", true),
+        ("/blob/main/README.md#overview", true),
+        ("/resolve/main/README.md", true),
+        ("/?download=true", true),
+        (
+            &format!("/resolve/{REVISION}/README.md?download=true"),
+            false,
+        ),
+    ] {
+        let output = run(
+            &format!("https://huggingface.co/{MODEL}{suffix}"),
+            &["--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let plan = validate("model-download-plan", &output.stdout);
+        assert_eq!(plan["revision"], REVISION);
+        assert_eq!(plan["revision_defaulted"], defaulted);
+    }
+
+    let stream = run(
+        &format!("https://huggingface.co/{MODEL}/blob/{REVISION}/README.md"),
+        &["--events", "jsonl"],
+    );
+    assert!(stream.status.success(), "{stream:?}");
+    let event = validate("model-operation-event", &stream.stdout);
+    assert_eq!(
+        event["event"]["result"]["output"]["revision_defaulted"],
+        false
+    );
+
+    let unsupported = error(
+        run(
+            &format!("https://huggingface.co/{MODEL}/tree/other"),
+            &["--json"],
+        ),
+        ErrorCode::UnsupportedCapability,
+    );
+    assert_eq!(
+        unsupported["context"]["supported_models"][0]["revision"],
+        REVISION
+    );
+    for source in [
+        "http://huggingface.co/a/b",
+        "https://huggingface.co.example/a/b",
+        "https://huggingface.co/a/b/blob/main",
+        "a/../b",
+        "a/b?query",
+    ] {
+        error(run(source, &["--json"]), ErrorCode::InvalidInput);
+    }
+    assert!(!root.exists());
 }

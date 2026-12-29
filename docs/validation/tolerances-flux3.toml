@@ -1,0 +1,386 @@
+# Frozen FLUX 3 Image Klein tolerances (frozen by the user 2026-12-19, "Approve and build").
+# Method, scope, metric definitions and evidence: N1-flux3-reference.md.
+# Every ceiling is 1.25 times the measured BF16-to-FP32 distance of the reference for that case
+# and stage. Changing any gating ceiling requires an explicit user decision and a new
+# schema_version. The other models stay in tolerances.toml, unchanged.
+schema_version = 1
+status = "frozen"
+decision = "approved by the user 2026-12-19"
+witness_multiplier = 1.25
+channel_norm_floor = 1e-12
+model = "black-forest-labs/flux-3-image-klein"
+revision = "3b767ff9b5261d71645e2ec49d87d298d955238d"
+oracle_commit = "f72f4cc"
+proposal_sha256 = "5bd454367f1ad707fd8412bf79767c5dee135738ff02ea1143fde791777975c9"
+reference_manifest_sha256 = "af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6"
+# Isolated replay limits follow from the Engine's own measurements and need a separate decision.
+teacher_forced = "pending"
+
+[reference_profile]
+text_encoder = "bfloat16"
+transformer = "bfloat16"
+vae = "float32"
+
+[flux3-image-klein.pear.text_encoder]
+max_absolute = 104.046630859375
+rmse = 0.24838594452819585
+cosine_distance = 1.2867848503683721e-05
+max_channel_relative_l2 = 0.5964609289122066
+p99_channel_relative_l2 = 0.19886649517502109
+
+[flux3-image-klein.pear.denoiser_00]
+max_absolute = 0.165117084980011
+rmse = 0.03994083145210739
+cosine_distance = 0.00019692473543331257
+max_channel_relative_l2 = 0.03653997232270932
+p99_channel_relative_l2 = 0.03562824980664497
+
+[flux3-image-klein.pear.denoiser_04]
+max_absolute = 0.4186604917049408
+rmse = 0.03915548098844749
+cosine_distance = 0.00038161123695423793
+max_channel_relative_l2 = 0.047471203820492566
+p99_channel_relative_l2 = 0.04486857321852353
+
+[flux3-image-klein.pear.denoiser_08]
+max_absolute = 0.3365747630596161
+rmse = 0.026231397127721143
+cosine_distance = 0.0001872341453484916
+max_channel_relative_l2 = 0.03164123328027287
+p99_channel_relative_l2 = 0.03064256565181135
+
+[flux3-image-klein.pear.denoiser_12]
+max_absolute = 0.5772457271814346
+rmse = 0.0405889269848906
+cosine_distance = 0.0004925470005304189
+max_channel_relative_l2 = 0.055122569180557766
+p99_channel_relative_l2 = 0.049593981614072816
+
+[flux3-image-klein.pear.denoiser_15]
+max_absolute = 0.9653732180595398
+rmse = 0.06995874225545197
+cosine_distance = 0.0014867101714567676
+max_channel_relative_l2 = 0.10348855738193753
+p99_channel_relative_l2 = 0.09123772715918166
+
+[flux3-image-klein.pear.scheduler_00]
+max_absolute = 0.015461444854736328
+rmse = 0.0021236522776278814
+cosine_distance = 1.8201947497853421e-06
+max_channel_relative_l2 = 0.002410252284869312
+p99_channel_relative_l2 = 0.0023677972899680865
+
+[flux3-image-klein.pear.scheduler_04]
+max_absolute = 0.037106871604919434
+rmse = 0.004588220553786743
+cosine_distance = 9.3275671253501e-06
+max_channel_relative_l2 = 0.005769615336032079
+p99_channel_relative_l2 = 0.005619248201066876
+
+[flux3-image-klein.pear.scheduler_08]
+max_absolute = 0.04019245505332947
+rmse = 0.005945028789789569
+cosine_distance = 1.863235901594651e-05
+max_channel_relative_l2 = 0.00806954642680246
+p99_channel_relative_l2 = 0.008042955040999878
+
+[flux3-image-klein.pear.scheduler_12]
+max_absolute = 0.09457752108573914
+rmse = 0.009838090103237138
+cosine_distance = 7.071027279176301e-05
+max_channel_relative_l2 = 0.019159657430285713
+p99_channel_relative_l2 = 0.01811603367012283
+
+[flux3-image-klein.pear.scheduler_15]
+max_absolute = 0.5366373062133789
+rmse = 0.036655789238092
+cosine_distance = 0.0006057134269737974
+max_channel_relative_l2 = 0.06688080613105182
+p99_channel_relative_l2 = 0.061097415964064185
+
+[flux3-image-klein.pear.vae_decode]
+max_absolute = 0.5092008970677853
+rmse = 0.01662748437268965
+cosine_distance = 0.0005701090719081869
+max_channel_relative_l2 = 0.04265028406290696
+p99_channel_relative_l2 = 0.042599767399493706
+
+[flux3-image-klein.pear.final_image]
+max_absolute = 0.2546004578471184
+rmse = 0.008312586193858523
+cosine_distance = 8.516568090713439e-05
+max_channel_relative_l2 = 0.017537831665977555
+p99_channel_relative_l2 = 0.017468139546107934
+
+[flux3-image-klein.boat.text_encoder]
+max_absolute = 104.046630859375
+rmse = 0.2321940569834074
+cosine_distance = 7.547525264633981e-06
+max_channel_relative_l2 = 0.19422365808673764
+p99_channel_relative_l2 = 0.09137683583439125
+
+[flux3-image-klein.boat.denoiser_00]
+max_absolute = 0.4183518886566162
+rmse = 0.04651675908814516
+cosine_distance = 0.0002456840110096059
+max_channel_relative_l2 = 0.0444007964360437
+p99_channel_relative_l2 = 0.043127118939803595
+
+[flux3-image-klein.boat.denoiser_04]
+max_absolute = 0.3237612918019295
+rmse = 0.027011385692400566
+cosine_distance = 0.00020821590691416647
+max_channel_relative_l2 = 0.03515056300546155
+p99_channel_relative_l2 = 0.033763302090014546
+
+[flux3-image-klein.boat.denoiser_08]
+max_absolute = 0.17658956348896027
+rmse = 0.01956036647952862
+cosine_distance = 0.0001078035778351305
+max_channel_relative_l2 = 0.02466084029563103
+p99_channel_relative_l2 = 0.02235842901353464
+
+[flux3-image-klein.boat.denoiser_12]
+max_absolute = 0.979904867708683
+rmse = 0.030314983845381418
+cosine_distance = 0.0002855365552639766
+max_channel_relative_l2 = 0.06207876033004872
+p99_channel_relative_l2 = 0.042823659238192015
+
+[flux3-image-klein.boat.denoiser_15]
+max_absolute = 0.6576709449291229
+rmse = 0.04641575014088428
+cosine_distance = 0.0006891075467971297
+max_channel_relative_l2 = 0.057616351909032096
+p99_channel_relative_l2 = 0.05676952187768484
+
+[flux3-image-klein.boat.scheduler_00]
+max_absolute = 0.010657906532287598
+rmse = 0.0021045980321020463
+cosine_distance = 1.7993081209699557e-06
+max_channel_relative_l2 = 0.0023826799725054073
+p99_channel_relative_l2 = 0.0023679271656985
+
+[flux3-image-klein.boat.scheduler_04]
+max_absolute = 0.03389298915863037
+rmse = 0.004483111583545352
+cosine_distance = 8.958980284301532e-06
+max_channel_relative_l2 = 0.005942418467894754
+p99_channel_relative_l2 = 0.0055664238457953305
+
+[flux3-image-klein.boat.scheduler_08]
+max_absolute = 0.04917502403259277
+rmse = 0.005604015202840252
+cosine_distance = 1.668753885603058e-05
+max_channel_relative_l2 = 0.007964087330222684
+p99_channel_relative_l2 = 0.007736090982730414
+
+[flux3-image-klein.boat.scheduler_12]
+max_absolute = 0.08082091808319092
+rmse = 0.007331097290683108
+cosine_distance = 3.9989386585309594e-05
+max_channel_relative_l2 = 0.013906003886199286
+p99_channel_relative_l2 = 0.01359301698669408
+
+[flux3-image-klein.boat.scheduler_15]
+max_absolute = 0.37559717893600464
+rmse = 0.021735496998645992
+cosine_distance = 0.0002359439055897583
+max_channel_relative_l2 = 0.038432532431863814
+p99_channel_relative_l2 = 0.037680633330307994
+
+[flux3-image-klein.boat.vae_decode]
+max_absolute = 0.5731387436389923
+rmse = 0.013373862895233405
+cosine_distance = 0.0002530395368821603
+max_channel_relative_l2 = 0.025864231087927902
+p99_channel_relative_l2 = 0.025850108584194103
+
+[flux3-image-klein.boat.final_image]
+max_absolute = 0.28656937181949615
+rmse = 0.006686930990957128
+cosine_distance = 4.138229756867062e-05
+max_channel_relative_l2 = 0.01164630024514254
+p99_channel_relative_l2 = 0.011639830174284356
+
+[flux3-image-klein.pitcher.text_encoder]
+max_absolute = 104.046630859375
+rmse = 0.23236626289253268
+cosine_distance = 7.706828220460649e-06
+max_channel_relative_l2 = 0.207243905902051
+p99_channel_relative_l2 = 0.09061669964786645
+
+[flux3-image-klein.pitcher.denoiser_00]
+max_absolute = 0.15163809061050415
+rmse = 0.036272011307406225
+cosine_distance = 0.00023796835769390734
+max_channel_relative_l2 = 0.041770569843757405
+p99_channel_relative_l2 = 0.04022124752095431
+
+[flux3-image-klein.pitcher.denoiser_04]
+max_absolute = 2.27327898144722
+rmse = 0.09202456185965326
+cosine_distance = 0.0024542104505627382
+max_channel_relative_l2 = 0.10689968575444328
+p99_channel_relative_l2 = 0.10368047162755381
+
+[flux3-image-klein.pitcher.denoiser_08]
+max_absolute = 4.247312247753143
+rmse = 0.12259790509664935
+cosine_distance = 0.004253449249810581
+max_channel_relative_l2 = 0.16798297286760056
+p99_channel_relative_l2 = 0.16149879933771694
+
+[flux3-image-klein.pitcher.denoiser_12]
+max_absolute = 5.0070420652627945
+rmse = 0.1486964921733753
+cosine_distance = 0.006536048097765951
+max_channel_relative_l2 = 0.1797135456456731
+p99_channel_relative_l2 = 0.17812057043405743
+
+[flux3-image-klein.pitcher.denoiser_15]
+max_absolute = 6.47778794169426
+rmse = 0.2357013914840481
+cosine_distance = 0.01608914705276604
+max_channel_relative_l2 = 0.25582982604368554
+p99_channel_relative_l2 = 0.25092465981477036
+
+[flux3-image-klein.pitcher.scheduler_00]
+max_absolute = 0.01846015453338623
+rmse = 0.0020897411793477936
+cosine_distance = 1.7774427017724914e-06
+max_channel_relative_l2 = 0.002196533550002478
+p99_channel_relative_l2 = 0.002194289952530829
+
+[flux3-image-klein.pitcher.scheduler_04]
+max_absolute = 0.06003469228744507
+rmse = 0.005105023592500481
+cosine_distance = 1.1686350768758125e-05
+max_channel_relative_l2 = 0.00605485762892014
+p99_channel_relative_l2 = 0.006037192343995444
+
+[flux3-image-klein.pitcher.scheduler_08]
+max_absolute = 0.35481885075569153
+rmse = 0.012844803913686415
+cosine_distance = 8.848244502090985e-05
+max_channel_relative_l2 = 0.021719461859528458
+p99_channel_relative_l2 = 0.02069256045504562
+
+[flux3-image-klein.pitcher.scheduler_12]
+max_absolute = 1.3736594840884209
+rmse = 0.042503533351344984
+cosine_distance = 0.0013633307133330275
+max_channel_relative_l2 = 0.085128383320558
+p99_channel_relative_l2 = 0.08404656341461204
+
+[flux3-image-klein.pitcher.scheduler_15]
+max_absolute = 4.757757186889648
+rmse = 0.1499719185969037
+cosine_distance = 0.010536717015131591
+max_channel_relative_l2 = 0.24163436489496082
+p99_channel_relative_l2 = 0.22968843286720983
+
+[flux3-image-klein.pitcher.vae_decode]
+max_absolute = 1.3958237506449223
+rmse = 0.04753190559595805
+cosine_distance = 0.0035276678726818556
+max_channel_relative_l2 = 0.0994832410309621
+p99_channel_relative_l2 = 0.09933777651795403
+
+[flux3-image-klein.pitcher.final_image]
+max_absolute = 0.6979118660092354
+rmse = 0.023765633130640434
+cosine_distance = 0.000635155338984672
+max_channel_relative_l2 = 0.04805836232199104
+p99_channel_relative_l2 = 0.04784782413738918
+
+[flux3-image-klein.repairs.text_encoder]
+max_absolute = 104.044189453125
+rmse = 0.13595328800930684
+cosine_distance = 9.140757381009834e-06
+max_channel_relative_l2 = 0.0841292296794981
+p99_channel_relative_l2 = 0.0467059571807504
+
+[flux3-image-klein.repairs.denoiser_00]
+max_absolute = 0.27444541454315186
+rmse = 0.04899959995355847
+cosine_distance = 0.00028909956444930773
+max_channel_relative_l2 = 0.06122351943736665
+p99_channel_relative_l2 = 0.06034785000885141
+
+[flux3-image-klein.repairs.denoiser_04]
+max_absolute = 0.9378962218761444
+rmse = 0.045825865201488555
+cosine_distance = 0.0005778618242478772
+max_channel_relative_l2 = 0.05715939247674695
+p99_channel_relative_l2 = 0.05498629707821735
+
+[flux3-image-klein.repairs.denoiser_08]
+max_absolute = 2.361380457878113
+rmse = 0.059370074501737015
+cosine_distance = 0.000981828654335326
+max_channel_relative_l2 = 0.07671060662805385
+p99_channel_relative_l2 = 0.07215815201254967
+
+[flux3-image-klein.repairs.denoiser_12]
+max_absolute = 4.1992533090524375
+rmse = 0.10166844798455318
+cosine_distance = 0.0031318988882883536
+max_channel_relative_l2 = 0.14797268900657967
+p99_channel_relative_l2 = 0.13800090214638347
+
+[flux3-image-klein.repairs.denoiser_15]
+max_absolute = 6.2434956431388855
+rmse = 0.18175194635723213
+cosine_distance = 0.009657261719766413
+max_channel_relative_l2 = 0.2163910602557299
+p99_channel_relative_l2 = 0.20139798834505937
+
+[flux3-image-klein.repairs.scheduler_00]
+max_absolute = 0.018749237060546875
+rmse = 0.0021065078323678236
+cosine_distance = 1.8082710336042584e-06
+max_channel_relative_l2 = 0.002328644913716929
+p99_channel_relative_l2 = 0.002256197753282538
+
+[flux3-image-klein.repairs.scheduler_04]
+max_absolute = 0.06260454654693604
+rmse = 0.004524097775552928
+cosine_distance = 9.165149943146655e-06
+max_channel_relative_l2 = 0.005078985380869061
+p99_channel_relative_l2 = 0.0050560705533167025
+
+[flux3-image-klein.repairs.scheduler_08]
+max_absolute = 0.16338646411895752
+rmse = 0.007238549722629679
+cosine_distance = 2.7792127633569086e-05
+max_channel_relative_l2 = 0.010380559359805482
+p99_channel_relative_l2 = 0.009998315694897104
+
+[flux3-image-klein.repairs.scheduler_12]
+max_absolute = 0.9685679525136948
+rmse = 0.02386807795862351
+cosine_distance = 0.0004026048849468944
+max_channel_relative_l2 = 0.050403850429013436
+p99_channel_relative_l2 = 0.04842477811485126
+
+[flux3-image-klein.repairs.scheduler_15]
+max_absolute = 3.6768947541713715
+rmse = 0.10236409540665904
+cosine_distance = 0.004094476199248964
+max_channel_relative_l2 = 0.1585204745416262
+p99_channel_relative_l2 = 0.15418098382122208
+
+[flux3-image-klein.repairs.vae_decode]
+max_absolute = 1.9307060539722443
+rmse = 0.03852414601607305
+cosine_distance = 0.0016600177863761167
+max_channel_relative_l2 = 0.07936873137869657
+p99_channel_relative_l2 = 0.07902481481995316
+
+[flux3-image-klein.repairs.final_image]
+max_absolute = 0.9653529897332191
+rmse = 0.019260292327741704
+cosine_distance = 0.0013858411534106718
+max_channel_relative_l2 = 0.06490974277335942
+p99_channel_relative_l2 = 0.06476432879614642

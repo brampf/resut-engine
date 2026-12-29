@@ -1,7 +1,7 @@
 //! Typed service adapter for the pinned Z-Image-Turbo reference profile.
 use mlx_rs::{Device, random, with_device};
 use resut_contracts::{EffectiveSettings, GenerationRequest, Progress};
-use resut_model_mlx::service::{self, ProgressUpdate, ReferenceProfile};
+use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
@@ -11,24 +11,35 @@ use crate::{Boundary, Geometry, MODEL, Pipeline, REVISION, Result};
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: MODEL,
     revision: REVISION,
-    dimensions: (256, 2048, 16),
+    precisions: resut_model_store::Z_IMAGE.precisions,
+    compute_dtype: resut_contracts::DType::Bf16,
+    vae_dtype: resut_contracts::DType::Bf16,
+    reference_bytes_per_pixel: 7 * 1024,
+    dimensions: (256, 2560, 16),
+    max_image_area: 2048 * 2048,
+    prompt_limit: PromptLimit::Scalars(16_384),
+    fixed_activation_bytes: 2 << 30,
     steps: (2, 50, 9),
-    guidance: 0.0,
+    guidance: Some(0.0),
     scheduler: "z_image_euler",
 };
 
-pub fn activation_bytes(width: u64, height: u64) -> u64 {
-    // The reference Mac envelope uses a per-area term and a fixed reserve
-    // for caption work, token alignment, and model load overhead.
-    (2 << 30) + 10_000 * width * height
-}
-
 pub fn load(
+    cached: Option<resut_model_store::CachedWeights>,
     root: &std::path::Path,
     packed: Option<resut_contracts::QuantizedBits>,
-    checkpoint: impl FnMut() -> Result<()>,
+    mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
-    let pipeline = if let Some(bits) = packed {
+    let pipeline = if let Some(weights) = cached {
+        use resut_contracts::ComponentRole::*;
+        let mut load = |role| resut_model_mapped::cached(&weights, role, &mut checkpoint);
+        Pipeline {
+            tokenizer: crate::PromptTokenizer::from_bytes(&weights.tokenizer)?,
+            text: load(TextEncoder)?,
+            transformer: load(Transformer)?,
+            vae: load(Vae)?,
+        }
+    } else if let Some(bits) = packed {
         Pipeline::from_verified_affine_store(root, bits)?
     } else {
         Pipeline::from_verified_store(root)?

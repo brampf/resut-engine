@@ -58,14 +58,15 @@ returned `UnsupportedOs` because the verifier used the runner's macOS 26
 version against the fixture's macOS 27 floor. The candidate sets the
 fixture OS explicitly to the same 27.0.0 value as the Rust fixture test.
 The release verifier still uses the real host OS and rejects the override
-outside fixture mode. [Initial run](https://github.com/brampf/resut-engine/actions/runs/50257342750).
+outside fixture mode. Initial run: 50257342750. Run numbers refer to the private development
+repository.
 
 The candidate passed all five jobs on hosted arm64 macOS. The CPU job
 passed formatting, both Clippy configurations, 65 workspace tests (21
 ignored) and the 26 E2 fixture checks with the pinned OpenSSL. The four
 Metal jobs produced unsigned fixture packages. The Standard job used two
 independent build targets and matched the full package directories byte
-for byte. [Passing candidate run](https://github.com/brampf/resut-engine/actions/runs/50258235718).
+for byte. Passing candidate run: 50258235718.
 
 Standard runner provenance recorded Xcode 26.6 (17F113), SDK 26.5 (25F70),
 Metal 32023.883, Apple Clang 21.0.0, CMake 4.2.3, Rust and Cargo 1.99.1,
