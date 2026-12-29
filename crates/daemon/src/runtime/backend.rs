@@ -1,7 +1,7 @@
 //! Assembly of the pinned model adapters. The worker owns these handles.
 use std::{io, path::Path};
 
-use resut_contracts::{EffectiveSettings, GenerationRequest, GitHash, IpcResponse, ModelId};
+use resut_contracts::{EffectiveSettings, GenerationRequest};
 use resut_model_mlx::service::{ProgressUpdate, ReferenceProfile};
 
 #[cfg(test)]
@@ -16,25 +16,9 @@ pub(super) use tests::{Pipeline, clear_cache, configure, verify};
 pub(super) fn verify(
     lease: &resut_model_store::ReadLease,
     model: Model,
-    packed: Option<resut_contracts::QuantizedBits>,
 ) -> std::result::Result<Option<resut_model_store::CachedWeights>, resut_model_store::Failure> {
     let profile = model.profile();
-    lease.verify_precision(profile.model, profile.revision, packed)
-}
-
-pub fn convert_affine(
-    root: &Path,
-    model: ModelId,
-    revision: GitHash,
-    bits: resut_contracts::QuantizedBits,
-) -> std::result::Result<IpcResponse, resut_model_store::Failure> {
-    resut_model_store::convert_affine(
-        root,
-        model,
-        revision,
-        bits,
-        resut_model_mlx::affine::pack_matrix,
-    )
+    lease.verify_weights(profile.model, profile.revision)
 }
 
 // The same row supplies the profile, typed handle, constructor and dispatch.
@@ -71,7 +55,6 @@ macro_rules! adapters {
                 let bundle = &resut_model_store::$bundle;
                 let profile = Model::$model.profile();
                 assert_eq!((profile.model, profile.revision), (bundle.model, bundle.revision));
-                assert_eq!(profile.precisions, bundle.precisions);
             )*
         }
 
@@ -86,11 +69,11 @@ macro_rules! adapters {
                 model: Model,
                 cached: Option<resut_model_store::CachedWeights>,
                 root: &Path,
-                packed: Option<resut_contracts::QuantizedBits>,
+
                 checkpoint: impl FnMut() -> Result<()>,
             ) -> Result<Self> {
                 match model {
-                    $(Model::$model => $adapter::service::load(cached, root, packed, checkpoint).map(Self::$model),)*
+                    $(Model::$model => $adapter::service::load(cached, root, checkpoint).map(Self::$model),)*
                 }
             }
 
@@ -136,10 +119,10 @@ impl Resident {
         model: Model,
         cached: Option<resut_model_store::CachedWeights>,
         root: &Path,
-        packed: Option<resut_contracts::QuantizedBits>,
+
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<()> {
-        self.pipeline = Some(Pipeline::load(model, cached, root, packed, checkpoint)?);
+        self.pipeline = Some(Pipeline::load(model, cached, root, checkpoint)?);
         Ok(())
     }
 

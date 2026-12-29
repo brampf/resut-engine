@@ -7,13 +7,13 @@ use std::{
     os::unix::fs::PermissionsExt,
 };
 
-use resut_contracts::{DType, QuantizedBits, Sha256, json::decode_object};
+use resut_contracts::{DType, Sha256, json::decode_object};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256 as Hasher};
 
 use crate::{
-    Failure, Result, affine,
-    catalog::{Asset, Bundle},
+    Failure, Result,
+    catalog::Asset,
     files::{Deadline, asset_error},
 };
 
@@ -28,8 +28,6 @@ enum StoredDType {
     F32,
     #[serde(rename = "I64")]
     I64,
-    #[serde(rename = "U32")]
-    U32,
 }
 
 impl StoredDType {
@@ -38,7 +36,6 @@ impl StoredDType {
             Self::Bf16 => 2,
             Self::F32 => 4,
             Self::I64 => 8,
-            Self::U32 => 4,
         }
     }
 
@@ -47,7 +44,6 @@ impl StoredDType {
             Self::Bf16 => DType::Bf16,
             Self::F32 => DType::F32,
             Self::I64 => DType::I64,
-            Self::U32 => DType::U32,
         }
     }
 }
@@ -192,10 +188,6 @@ impl Header {
     }
 
     fn converted_json(&self) -> Vec<u8> {
-        self.output_json(|_| None)
-    }
-
-    fn output_json(&self, packed: impl Fn(&str) -> Option<QuantizedBits>) -> Vec<u8> {
         #[derive(Serialize)]
         #[serde(untagged)]
         enum Entry<'a> {
@@ -207,30 +199,6 @@ impl Header {
         let mut entries = BTreeMap::new();
         let mut casts = BTreeMap::new();
         for tensor in self.tensors.iter().filter(|tensor| tensor.active) {
-            if let Some(bits) = packed(&tensor.name) {
-                let [rows, width] = tensor.header.shape.as_slice() else {
-                    unreachable!("only matrices are packed");
-                };
-                for part in affine::parts(bits, &tensor.name, *rows, *width) {
-                    let dtype = if part.dtype == DType::U32 {
-                        StoredDType::U32
-                    } else {
-                        StoredDType::Bf16
-                    };
-                    let shape: Vec<_> = part.shape.iter().map(|n| n.get()).collect();
-                    let end = offset + shape.iter().product::<u64>() * dtype.bytes();
-                    entries.insert(
-                        part.name.as_str().to_owned(),
-                        Entry::Tensor(TensorHeader {
-                            dtype,
-                            shape,
-                            data_offsets: [offset, end],
-                        }),
-                    );
-                    offset = end;
-                }
-                continue;
-            }
             let dtype = if tensor.cast_to_bf16 {
                 casts.insert(tensor.name.as_str(), "F32->BF16");
                 StoredDType::Bf16
@@ -433,20 +401,11 @@ pub(crate) fn convert(
     output: &File,
     asset: &Asset,
     deadline: Deadline,
-    quantize: Option<(&Bundle, QuantizedBits, affine::Packer)>,
 ) -> Result<(u64, Sha256)> {
     require_size(input, &asset.path, asset.bytes)?;
     let mut input = HashReader::new(input);
     let header = Header::read(&mut input, asset.bytes, asset, false)?;
-    let packed = |name: &str| {
-        quantize
-            .filter(|(bundle, _, _)| {
-                asset.role == resut_contracts::ComponentRole::Transformer
-                    && affine::selected(bundle, &asset.tensors[name].tensor)
-            })
-            .map(|(_, bits, _)| bits)
-    };
-    let json = header.output_json(packed);
+    let json = header.converted_json();
 
     let mut output = HashWriter {
         file: output,
@@ -457,44 +416,6 @@ pub(crate) fn convert(
     write(&mut output, &json, &asset.path)?;
     let mut buffer = vec![0; BUFFER_BYTES];
     for tensor in &header.tensors {
-        if tensor.active
-            && let Some(bits) = packed(&tensor.name)
-        {
-            let mut matrix = Vec::new();
-            transfer(
-                &mut input,
-                &mut matrix,
-                tensor.bytes(),
-                &asset.path,
-                deadline,
-                &mut buffer,
-                tensor.cast_to_bf16,
-            )?;
-            let [rows, width] = tensor.header.shape.as_slice() else {
-                unreachable!("only matrices are packed");
-            };
-            let (_, _, packer) = quantize.expect("packing callback");
-            let parts = packer(bits, &matrix, [*rows as i32, *width as i32]).map_err(|error| {
-                Failure::new(
-                    resut_contracts::ErrorCode::ExecutionFailed,
-                    format!("{}: tensor {}: {error}", asset.path, tensor.name),
-                )
-            })?;
-            for (bytes, expected) in parts.iter().zip([
-                rows * width * bits.bits() as u64 / 8,
-                rows * width / 32,
-                rows * width / 32,
-            ]) {
-                if bytes.len() as u64 != expected {
-                    return Err(Failure::integrity(
-                        &asset.path,
-                        format!("tensor {}: wrong packed payload size", tensor.name),
-                    ));
-                }
-                write(&mut output, bytes, &asset.path)?;
-            }
-            continue;
-        }
         let mut sink = io::sink();
         let writer: &mut dyn Write = if tensor.active {
             &mut output
@@ -760,7 +681,7 @@ pub(crate) fn compare_to_conversion(
             .unwrap();
         let mut original = source.read(asset).unwrap();
         let mut converted = tempfile::tempfile_in(root).unwrap();
-        let (size, _) = convert(&mut original, &converted, asset, Deadline::start(), None).unwrap();
+        let (size, _) = convert(&mut original, &converted, asset, Deadline::start()).unwrap();
         converted.rewind().unwrap();
         let header = Header::read(&mut converted, size, asset, true).unwrap();
         assert_eq!(header.tensors.len(), shard.tensors.len());

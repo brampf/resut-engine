@@ -19,7 +19,6 @@ pub enum PromptLimit {
 pub struct ReferenceProfile {
     pub model: &'static str,
     pub revision: &'static str,
-    pub precisions: &'static [DType],
     /// Array dtype of the language model, denoiser and sampler state.
     pub compute_dtype: DType,
     pub vae_dtype: DType,
@@ -46,17 +45,11 @@ impl ReferenceProfile {
         }
     }
 
-    pub fn activation_bytes(&self, width: u64, height: u64, precision: DType) -> u64 {
-        // P4 measured the shared decoder with BF16 weights. Keep the packed reserve.
-        let per_pixel = if precision == DType::Bf16 {
-            self.reference_bytes_per_pixel
-        } else {
-            10_000
-        };
-        self.fixed_activation_bytes + per_pixel * width * height
+    pub fn activation_bytes(&self, width: u64, height: u64) -> u64 {
+        self.fixed_activation_bytes + self.reference_bytes_per_pixel * width * height
     }
 
-    pub fn capability(&self, state: ModelState, packed: Option<QuantizedBits>) -> ModelCapability {
+    pub fn capability(&self, state: ModelState) -> ModelCapability {
         let (min, max, multiple) = self.dimensions;
         let size = DimensionLimit {
             min: positive(min),
@@ -74,12 +67,8 @@ impl ReferenceProfile {
             revision: GitHash::new(self.revision.into()).unwrap(),
             state,
             tasks: vec![Task::TextToImage],
-            profiles: vec![if packed.is_some() {
-                Profile::Optimized
-            } else {
-                Profile::Reference
-            }],
-            precision: vec![weight_precision(packed)],
+            profiles: vec![Profile::Reference],
+            precision: vec![DType::Bf16],
             schedulers: vec![id(self.scheduler)],
             optimizations: vec![],
             width: size,
@@ -104,7 +93,6 @@ impl ReferenceProfile {
     pub fn settings(
         &self,
         request: &GenerationRequest,
-        packed: Option<QuantizedBits>,
     ) -> std::result::Result<EffectiveSettings, Box<StructuredError>> {
         let invalid = |field, code, text: &str| {
             Box::new(StructuredError {
@@ -139,20 +127,10 @@ impl ReferenceProfile {
                 "/model",
                 request.model.as_str() == self.model && request.revision.as_str() == self.revision,
             ),
-            (
-                "/profile",
-                request.profile
-                    == if packed.is_some() {
-                        Profile::Optimized
-                    } else {
-                        Profile::Reference
-                    },
-            ),
+            ("/profile", request.profile == Profile::Reference),
             (
                 "/parameters/precision",
-                self.precisions.contains(&weight_precision(packed))
-                    && request.parameters.precision.unwrap_or(DType::Bf16)
-                        == weight_precision(packed),
+                request.parameters.precision.unwrap_or(DType::Bf16) == DType::Bf16,
             ),
             (
                 "/parameters/scheduler",
@@ -214,7 +192,7 @@ impl ReferenceProfile {
         }
         let precision = [
             ("text_encoder", DType::Bf16, self.compute_dtype),
-            ("denoiser", weight_precision(packed), self.compute_dtype),
+            ("denoiser", DType::Bf16, self.compute_dtype),
             ("scheduler", self.compute_dtype, DType::F32),
             ("vae", self.vae_dtype, self.vae_dtype),
             ("pixels", self.vae_dtype, DType::F32),
@@ -239,9 +217,7 @@ impl ReferenceProfile {
             scheduler: id(self.scheduler),
             hardware_path: id("apple_metal_mlx"),
             precision,
-            optimizations: if let Some(bits) = packed {
-                [(id(&format!("affine_{}", bits.tag())), true)].into()
-            } else if matches!(
+            optimizations: if matches!(
                 self.fp32_products(request.width.get(), request.height.get()),
                 Fp32Products::Accelerated
             ) {
@@ -250,14 +226,6 @@ impl ReferenceProfile {
                 Default::default()
             },
         })
-    }
-}
-
-fn weight_precision(packed: Option<QuantizedBits>) -> DType {
-    match packed {
-        None => DType::Bf16,
-        Some(QuantizedBits::Int8) => DType::U8,
-        Some(QuantizedBits::Int4) => DType::U4,
     }
 }
 

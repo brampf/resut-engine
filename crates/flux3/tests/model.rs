@@ -18,7 +18,6 @@ mod common {
 use common::digest;
 use mlx_rs::{Array, Device, Dtype, memory};
 use reference::{METRICS, Tensors, checked_load, measure, values};
-use resut_contracts::DType;
 use resut_flux3::service::{PROFILE, text_allowance};
 use resut_flux3::{Boundary, ConditioningInput, Geometry, Pipeline, STEPS, Schedule};
 use resut_model_mlx::precision::{Fp32Products, with_fp32_products};
@@ -161,7 +160,7 @@ fn replay(override_products: Option<Fp32Products>) {
     let weights = model_cache::weights(store, &FLUX3);
     let p = model_cache::require(
         &FLUX3,
-        resut_flux3::service::load(Some(weights), store, None, || Ok(())),
+        resut_flux3::service::load(Some(weights), store, || Ok(())),
     );
     let mut failures = Vec::new();
     for name in cases
@@ -191,11 +190,7 @@ fn replay(override_products: Option<Fp32Products>) {
             }
             let input = p.tokenize(request["prompt"].as_str().unwrap()).unwrap();
             let plan = 17_192_561_420_u64
-                + PROFILE.activation_bytes(
-                    g.columns() as u64 * 16,
-                    g.rows() as u64 * 16,
-                    DType::Bf16,
-                )
+                + PROFILE.activation_bytes(g.columns() as u64 * 16, g.rows() as u64 * 16)
                 + text_allowance(input.token_ids.len())
                 + resut_model_mlx::service::CACHE_BYTES;
             assert!(plan <= 48 << 30);

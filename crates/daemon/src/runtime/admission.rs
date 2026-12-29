@@ -166,7 +166,7 @@ mod tests {
         for &(model, weights, peak) in QHD_CASES {
             let profile = model.profile();
             for (width, height) in [(2560, 1440), (1440, 2560)] {
-                let activation = profile.activation_bytes(width, height, DType::Bf16);
+                let activation = profile.activation_bytes(width, height);
                 let plan = |budget| {
                     MemoryPlan::new(
                         weights,
@@ -184,12 +184,6 @@ mod tests {
                     plan(peak - 1).err().unwrap().code,
                     ErrorCode::ResourceRefused
                 );
-                for packed in [DType::U8, DType::U4] {
-                    assert_eq!(
-                        profile.activation_bytes(width, height, packed),
-                        profile.fixed_activation_bytes + 36_864_000_000
-                    );
-                }
             }
         }
     }

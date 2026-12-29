@@ -321,31 +321,32 @@ rm -rf -- "$HOME/resut-engine/build/target"
 
 ## Supported models and CLI examples
 
-Select the exact pinned revision and use the profile reported for the
-precision in `installed_precisions`. Each row identifies the source.
+Select the exact pinned revision and use `reference` with full weights.
+Each row in `installed_precisions` identifies its source and readiness.
 `store_bytes` and `cache_bytes` separate private and shared model data.
 
 | Model | Revision | Profiles |
 | --- | --- | --- |
-| FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16, `optimized` / U8 or U4 |
-| Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16, `optimized` / U8 or U4 |
+| FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16 |
+| Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16 |
 | FLUX 3 Image Klein, distilled | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16 storage, FP32 arithmetic and decoder |
 | [Qwen-Image-2.1](#qwen-image-21), research and evaluation only | `d26bb61231c349cf6b7896fa83353113880e1ba3` | `reference` / BF16 language and denoising, FP32 decoder |
 
-Existing Engine conversions take precedence for their precision. They
-are never migrated. Otherwise the Engine reads the supported pinned
+Existing BF16 Engine conversions take precedence. Otherwise the Engine reads the supported pinned
 snapshot directly. It rounds the Z-Image FP32 transformer to BF16 one
 tensor at a time. On the same APFS volume, private unlinked clones
 isolate all active shards from later cache changes. Without cloning,
 bounded reads can increase memory pressure and a file or metadata change
 during generation can interrupt a later read. See [ADR 0031](docs/adr/0031-hugging-face-cache.md).
 
-To add an optional 8-bit or 4-bit conversion from cached originals,
-stop the daemon and use `model convert "$model" --revision "$revision" --q8`
-or `--q4` with the selected CLI. The store keeps the derived files and
-required runtime assets. For loose files and older stores, the
-[offline store and conversion commands](docs/validation/engine-development.md#offline-model-store)
-cover FLUX.2 and Z-Image, including U8 and U4. For download plans, progress and targeted removal, see the [model management contract](schemas/README.md#model-management). The
+Retired 8-bit and 4-bit conversions remain visible with their disk size
+in `capabilities`, `model list` and `model inspect`. Stop the daemon and use
+`model remove MODEL --revision SHA --precision u8` or `--precision u4`
+to reclaim the corresponding private files. Macs with little memory
+lose the lower-memory option. Prior 512 × 512 daemon footprints were
+9.75 GiB versus 6.21 GiB in 8-bit for Klein and 22.16 GiB versus
+16.42 GiB in 8-bit for Z-Image. See [ADR 0035](docs/adr/0035-full-models-only.md)
+and the [model management contract](schemas/README.md#model-management). The
 [model license inventory](docs/provenance/license-inventory.md) records
 the publisher declarations for these revisions.
 
@@ -569,9 +570,7 @@ snapshots for FLUX.2 Klein, Z-Image or FLUX 3, depending on the test.
 The Engine checks `HF_HUB_CACHE`, then `HF_HOME/hub`, then
 `$HOME/.cache/huggingface/hub`. Test stores are private and start empty.
 A missing or incomplete pin fails the test. The tests use existing files
-without downloading. Packed tests still use `build/g8b-model-store` for
-U8 and `build/g8c-model-store` for U4, with cache-backed BF16 controls
-in the paired tests.
+without downloading. The Qwen opt-ins also require its complete authorized pin.
 
 To verify those three pins without Metal, load the native build
 environment and run the opt-in CPU check. It uses the real cache and
@@ -585,8 +584,8 @@ cargo test --locked --release -p resut-model-store --test model_cache \
 ```
 
 Run GPU tests only on the reference Mac with `RESUT_GPU_TESTS=1`
-and the shared GPU lock. The [development checks](docs/validation/engine-development.md#development-checks)
-describe the native setup, replay captures and packed stores.
+and the shared GPU lock. See the [native setup](docs/validation/engine-development.md#development-checks)
+and [GPU review commands](docs/validation/engine-development.md#e7-gpu-review).
 
 ## License
 

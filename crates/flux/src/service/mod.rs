@@ -11,7 +11,6 @@ use crate::{Boundary, Geometry, Pipeline, Result};
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: resut_model_store::FLUX.model,
     revision: resut_model_store::FLUX.revision,
-    precisions: resut_model_store::FLUX.precisions,
     compute_dtype: resut_contracts::DType::Bf16,
     vae_dtype: resut_contracts::DType::Bf16,
     accelerated_fp32_max_area: None,
@@ -29,7 +28,6 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
 pub fn load(
     cached: Option<resut_model_store::CachedWeights>,
     root: &std::path::Path,
-    packed: Option<resut_contracts::QuantizedBits>,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
     let pipeline = if let Some(weights) = cached {
@@ -41,8 +39,6 @@ pub fn load(
             transformer: load(Transformer)?,
             vae: load(Vae)?,
         }
-    } else if let Some(bits) = packed {
-        Pipeline::from_verified_affine_store(root, bits)?
     } else {
         Pipeline::from_verified_store(root)?
     };

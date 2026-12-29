@@ -9,7 +9,7 @@ use std::{
     os::{
         fd::AsRawFd,
         unix::{
-            fs::{MetadataExt, PermissionsExt},
+            fs::{DirBuilderExt, MetadataExt, PermissionsExt},
             net::UnixStream,
         },
     },
@@ -625,6 +625,94 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
     println!(
         "{size}×{size} cold={cold} mlx_peak_bytes={measured_bytes:.0} estimated_peak_bytes={estimated_bytes:.0} model_load_peak_bytes={load_bytes:?}"
     );
+}
+
+#[test]
+fn retired_precision_is_visible_in_inventory_but_refused_for_generation() {
+    let f = Fixture::new();
+    let entry = FLUX.entry_path(&f.path("models"));
+    let legacy = entry.join("converted");
+    // Use the pinned receipt from the public offline CLI. No model payload is needed.
+    let inspect = || {
+        f.json(
+            &["model", "inspect", MODEL, "--revision", REVISION, "--json"],
+            0,
+            "ipc-response",
+        )
+    };
+    let mut manifest = inspect()["reply"]["manifest"].clone();
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&legacy)
+        .unwrap();
+    fs::write(
+        entry.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    manifest["conversion"] = json!({
+        "format": "mlx-affine-q8",
+        "revision": 1,
+        "files": [],
+        "quantization": {
+            "mode": "grouped", "bits": "int8", "group_size": 64,
+            "algorithm": "mlx_affine", "algorithm_revision": 1,
+            "scale_dtype": "bf16", "zero_point": "additive_offset",
+            "packing": "u32_lsb_first", "exceptions": [], "source_sha256": "a".repeat(64)
+        }
+    });
+    let receipt = serde_json::to_vec(&manifest).unwrap();
+    fs::write(legacy.join("manifest.json"), &receipt).unwrap();
+    fs::write(legacy.join("shard"), b"retired").unwrap();
+    for path in [entry.join("manifest.json"), legacy.join("manifest.json")] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o400)).unwrap();
+    }
+    let row = json!({
+        "precision": "u8", "profile": "optimized", "state": "error",
+        "store_bytes": receipt.len() + 7, "source": "engine_store"
+    });
+    let offline = inspect();
+    assert_eq!(offline["reply"]["model"]["state"], "error");
+    assert_eq!(
+        offline["reply"]["model"]["installed_precisions"],
+        json!([row])
+    );
+    assert_eq!(offline["reply"]["manifest"], manifest);
+
+    f.start();
+    assert_eq!(inspect(), offline);
+    let list = f.json(&["model", "list", "--json"], 0, "ipc-response");
+    assert_eq!(list["reply"]["models"][0], offline["reply"]["model"]);
+    let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
+    let model = pinned(&caps, MODEL, REVISION);
+    assert_eq!(model["profiles"], json!(["reference"]));
+    assert_eq!(model["precision"], json!(["bf16"]));
+    assert_eq!(model["admissible_max_square"], 0);
+    assert_eq!(
+        model["installed_precisions"],
+        offline["reply"]["model"]["installed_precisions"]
+    );
+    let req = f.request("retired.json", json!({"precision": "u8"}), 256, 256);
+    let error = refused(&f, &req, ErrorCode::UnsupportedCapability);
+    assert_eq!(error["context"]["field"], "/parameters/precision");
+    f.stop();
+
+    f.json(
+        &[
+            "model",
+            "remove",
+            MODEL,
+            "--revision",
+            REVISION,
+            "--precision",
+            "u8",
+            "--json",
+        ],
+        0,
+        "ipc-response",
+    );
+    assert!(!legacy.exists());
 }
 
 #[test]
@@ -1665,113 +1753,6 @@ fn public_observability_variants() {
     for result in [sampled, skipped, toggled] {
         assert_eq!(&result["outcome"]["outputs"][0]["sha256"], hash);
     }
-}
-
-#[test]
-#[ignore = "set RESUT_GPU_TESTS=1 and prepare the G8b quantized store"]
-fn public_q8_daemon_acceptance() {
-    packed_daemon_acceptance("build/g8b-model-store", "u8", "u4", "affine_q8");
-}
-
-#[test]
-#[ignore = "set RESUT_GPU_TESTS=1 and prepare the G8c quantized store"]
-fn public_q4_daemon_acceptance() {
-    packed_daemon_acceptance("build/g8c-model-store", "u4", "u8", "affine_q4");
-}
-
-fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimization: &str) {
-    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let root = repo().join(store);
-    assert!(root.is_dir(), "missing converted packed store");
-    let mut fixture = Fixture::new();
-    fixture.model_store = Some(root);
-    fixture.budget = Some(20 << 30);
-    fixture.start();
-    let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
-    for (index, request) in [
-        "tests/fixtures/g5c/pear.json",
-        "tests/fixtures/g6c/pear-z-image.json",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let path = repo().join(request);
-        let rejected = fixture.json(
-            &["generate", "--request", path.to_str().unwrap(), "--json"],
-            3,
-            "structured-error",
-        );
-        assert_eq!(rejected["code"], "unsupported_capability");
-
-        let packed_request = fixture.path(&format!("{dtype}-{index}.json"));
-        let mut document: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-        let mode = pinned(
-            &capabilities,
-            document["model"].as_str().unwrap(),
-            document["revision"].as_str().unwrap(),
-        );
-        assert_eq!(mode["precision"], json!([dtype]));
-        assert_eq!(mode["profiles"], json!(["optimized"]));
-        assert!(mode["admissible_max_square"].as_u64().unwrap() >= 512);
-        document["profile"] = json!("optimized");
-        document["parameters"]["precision"] = json!(other_dtype);
-        fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
-        let rejected = fixture.json(
-            &[
-                "generate",
-                "--request",
-                packed_request.to_str().unwrap(),
-                "--json",
-            ],
-            3,
-            "structured-error",
-        );
-        assert_eq!(rejected["code"], "unsupported_capability");
-        document["parameters"]["precision"] = json!(dtype);
-        fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
-        let result = fixture.generate(&packed_request);
-        let outcome = &result["outcome"];
-        assert_eq!(outcome["state"], "succeeded");
-        let effective = &outcome["effective_settings"];
-        assert_eq!(effective["profile"], "optimized");
-        assert_eq!(effective["optimizations"][optimization], true);
-        let precision = effective["precision"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["component"] == "denoiser")
-            .unwrap();
-        assert_eq!(precision["weights"], dtype);
-        assert_eq!(precision["arithmetic"], "bf16");
-        assert_eq!(outcome["outputs"][0]["image"]["width"], document["width"]);
-        assert_eq!(
-            fixture.generate(&packed_request)["outcome"]["outputs"][0]["sha256"],
-            outcome["outputs"][0]["sha256"]
-        );
-
-        let admitted = mode["admissible_max_square"].as_u64().unwrap();
-        let max = mode["width"]["max"]
-            .as_u64()
-            .unwrap()
-            .min(mode["max_image_area"].as_u64().unwrap().isqrt());
-        assert!(admitted < max);
-        document["width"] = json!(max);
-        document["height"] = json!(max);
-        fs::write(&packed_request, serde_json::to_vec(&document).unwrap()).unwrap();
-        let refused = fixture.json(
-            &[
-                "generate",
-                "--request",
-                packed_request.to_str().unwrap(),
-                "--json",
-            ],
-            7,
-            "structured-error",
-        );
-        assert_eq!(refused["code"], "resource_refused");
-        assert_eq!(refused["context"]["limit"], 20u64 << 30);
-    }
-    fixture.stop();
 }
 
 fn third_request(fixture: &Fixture, parameters: Value, prompt: &str) -> PathBuf {

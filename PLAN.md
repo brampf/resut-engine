@@ -9,6 +9,38 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**E7 full models only — done, 2026-12-29.**
+Candidate `affd6b6` on `m/e7-full-models-only` from `62a2219`.
+Claude found that Studio's live inventory lost retired rows. The
+correction reports them in capabilities alongside list and inspect.
+Generation profiles, precision and admission describe BF16.
+The decision owner retired Engine-produced U8 and U4. Generation and
+acquisition use full pinned weights with the established runtime
+arithmetic. Retired private versions remain visible and individually
+removable. BF16 can come from the store or Hub beside either retired slot
+layout. [ADR 0035](docs/adr/0035-full-models-only.md) records the
+lower-memory tradeoff and the revision 1 compatibility decision.
+
+The headless tier passed formatting and all-target Clippy with warnings
+denied for default, no-default, explicit telemetry, profiling, diagnostics
+and all features. The locked empty-Hub workspace suite passed 147 tests
+with defaults and 145 without defaults, with 33 opt-ins compiled and
+ignored in each. Synthetic regressions cover live and offline inventory,
+legacy slots, BF16 discovery and reuse, targeted removal and retired
+precision refusal. Both schema exports matched the checked-in schemas
+and `v0.4.0` byte for byte. The frozen tolerances and reference fixtures
+are unchanged.
+
+Claude reviewed `affd6b6`, repeated formatting, Clippy and the default
+workspace suite (147 passed), and ran the
+[GPU checks in order](docs/validation/engine-development.md#e7-gpu-review).
+All 30 passed on the reference Mac, including the native 2048² jobs of
+FLUX.2, Z-Image and Qwen. One 512² PNG per model matched `62a2219` byte
+for byte. On a disposable copy of a real 8-bit store, list reported both
+retired versions beside ready BF16 models, conversion to U8 was refused,
+and removing the FLUX.2 version left everything else in place. Not
+released yet.
+
 **P6 accelerated FLUX 3 products — done, 2026-12-29.**
 Claude reviewed `945a76f` and all GPU checks passed. The decision owner
 then limited acceleration to images through 2,088,960 pixels (1920×1088)
@@ -1459,8 +1491,6 @@ Still-open review follow-ups and limits (details in the linked records):
 - The configured Hugging Face cache with complete pinned FLUX.2 Klein,
   Z-Image and FLUX 3 snapshots supplies BF16 weights and original
   tokenizer and diagnostic files.
-- `build/g8b-model-store` and `build/g8c-model-store` supply U8 and U4
-  weights for the packed tests.
 - `artifacts/g3a` supplies the approved G3a handoff for FLUX.2 and
   Z-Image. `artifacts/n1-attempt2` supplies the FLUX 3 replay captures.
 - `build/native/` from `tools/native/setup`, and `build/target` as the active

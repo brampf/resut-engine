@@ -12,8 +12,8 @@ use std::{
 
 use resut_contracts::{
     AbsolutePath, Command, DType, DownloadPlan, DownloadResult, ErrorCode, ErrorContext, GitHash,
-    Identifier, IpcResponse, Message, ModelId, ModelOutput, Page, Positive, QuantizedBits, Reply,
-    Revision1, StructuredError,
+    Identifier, IpcResponse, Message, ModelId, ModelOutput, Page, Positive, Reply, Revision1,
+    StructuredError,
 };
 use resut_model_store::{Acquisition, Failure, Removal};
 
@@ -21,9 +21,9 @@ const USAGE: &str = "\
 Usage:
   resut model list [--limit N] [--cursor CURSOR] [--rehash]
   resut model inspect MODEL --revision SHA [--rehash]
-  resut model download SOURCE [--plan | --offline] [--precision bf16|u8|u4]...
-  resut model convert MODEL --revision SHA [--q8 | --q4 | --precision PRECISION]
-  resut model remove MODEL --revision SHA [--precision PRECISION | --originals | --partial]
+  resut model download SOURCE [--plan | --offline] [--precision bf16]
+  resut model convert MODEL --revision SHA [--precision bf16]
+  resut model remove MODEL --revision SHA [--precision bf16|u8|u4 | --originals | --partial]
   resut model import MODEL --revision SHA --directory PATH
   Model commands accept [--store-root PATH] [--json | --events jsonl].
 ";
@@ -102,23 +102,6 @@ enum ModelAction {
     },
 }
 
-fn convert(
-    root: &Path,
-    model: ModelId,
-    revision: GitHash,
-    precision: DType,
-) -> Result<IpcResponse, Failure> {
-    let bits = match precision {
-        DType::U8 => QuantizedBits::Int8,
-        DType::U4 => QuantizedBits::Int4,
-        DType::Bf16 => {
-            return resut_model_store::execute(root, Command::ModelConvert { model, revision });
-        }
-        _ => unreachable!("CLI precision"),
-    };
-    resut_daemon::runtime::convert_affine(root, model, revision, bits)
-}
-
 fn run_model(operation: ModelOperation, events: bool) -> resut_daemon::client::Result<ModelOutput> {
     use resut_daemon::client;
     let ModelOperation {
@@ -148,47 +131,29 @@ fn run_model(operation: ModelOperation, events: bool) -> resut_daemon::client::R
                     .map_err(failure);
             }
             let download = acquisition.acquire(&root, offline).map_err(failure)?;
-            let _guard = if download.precisions.iter().any(|p| *p != DType::Bf16)
-                || download.conversion_bytes_needed > 0
+            let model = download.model.clone();
+            let revision = download.revision.clone();
+            let response = if download.conversion_bytes_needed == 0
+                || download.cache_bytes > 0
+                || download.original_bytes_needed > 0
             {
-                Some(client::model_mutation_guard()?)
-            } else {
-                None
-            };
-            let mut responses = download.precisions.iter().map(|&precision| {
-                if precision == DType::Bf16
-                    && (download.conversion_bytes_needed == 0
-                        || download.cache_bytes > 0
-                        || download.original_bytes_needed > 0)
+                let response =
+                    resut_model_store::execute(&root, Command::ModelInspect { model, revision })
+                        .map_err(failure)?;
+                if !matches!(&response.reply, Reply::Model { model, .. }
+                    if model.installed_precisions.iter().flatten().any(|row| row.precision == DType::Bf16))
                 {
-                    let response = resut_model_store::execute(
-                        &root,
-                        Command::ModelInspect {
-                            model: download.model.clone(),
-                            revision: download.revision.clone(),
-                        },
-                    )
-                    .map_err(failure)?;
-                    if let Reply::Model { model, .. } = &response.reply
-                        && model.installed_precisions.iter().flatten().any(|row| row.precision == precision)
-                    {
-                        return Ok(response);
-                    }
                     return Err(Box::new(error(
                         ErrorCode::Unavailable,
                         "The verified BF16 source disappeared. Check the pinned snapshot in the shared Hugging Face cache.",
                     )));
                 }
-                convert(
-                    &root,
-                    download.model.clone(),
-                    download.revision.clone(),
-                    precision,
-                )
-                .map_err(failure)
-            });
-            let first = responses.next().expect("at least one precision")?;
-            let response = responses.try_fold(first, |_, response| response)?;
+                response
+            } else {
+                let _guard = client::model_mutation_guard()?;
+                resut_model_store::execute(&root, Command::ModelConvert { model, revision })
+                    .map_err(failure)?
+            };
             return Ok(ModelOutput::Downloaded(DownloadResult {
                 download,
                 response,
@@ -212,19 +177,13 @@ fn run_model(operation: ModelOperation, events: bool) -> resut_daemon::client::R
             Err(_) => resut_model_store::execute(&root, command),
         }
     } else {
-        let selected = match (&command, removal) {
-            (Command::ModelConvert { model, revision }, _)
-            | (Command::ModelRemove { model, revision }, Removal::Precision(_)) => {
-                resut_model_store::lookup(model.as_str(), revision.as_str())
-            }
-            _ => None,
-        };
-        if let Some(bundle) = selected {
+        if let Command::ModelConvert { model, revision } = &command
+            && let Some(bundle) = resut_model_store::lookup(model.as_str(), revision.as_str())
+        {
             bundle.require_precision(precision).map_err(failure)?;
         }
         let _guard = client::model_mutation_guard()?;
         match command {
-            Command::ModelConvert { model, revision } => convert(&root, model, revision, precision),
             Command::ModelRemove { .. } => resut_model_store::remove(&root, command, removal),
             command => resut_model_store::execute(&root, command),
         }
@@ -303,19 +262,16 @@ fn parse(args: &[std::ffi::OsString]) -> Result<ModelOperation, &'static str> {
             };
             continue;
         }
-        if (flag == "--precision" && matches!(operation, "download" | "convert" | "remove"))
-            || (matches!(flag, "--q8" | "--q4") && operation == "convert")
-        {
-            let value = if flag == "--precision" {
-                args.next().transpose()?.ok_or("missing precision")?
-            } else {
-                &flag[2..]
-            };
+        if flag == "--precision" && matches!(operation, "download" | "convert" | "remove") {
+            let value = args.next().transpose()?.ok_or("missing precision")?;
             let precision = match value {
                 "bf16" => DType::Bf16,
-                "u8" | "q8" | "8-bit" => DType::U8,
-                "u4" | "q4" | "4-bit" => DType::U4,
-                _ => return Err("precision must be bf16, u8 or u4"),
+                "u8" => DType::U8,
+                "q8" | "8-bit" if operation == "remove" => DType::U8,
+                "u4" => DType::U4,
+                "q4" | "4-bit" if operation == "remove" => DType::U4,
+                _ if operation == "remove" => return Err("precision must be bf16, u8 or u4"),
+                _ => return Err("precision must be bf16"),
             };
             if precisions.contains(&precision)
                 || (operation != "download" && !precisions.is_empty())
@@ -478,9 +434,13 @@ fn write_human(response: &IpcResponse) -> io::Result<()> {
             }
             writeln!(
                 stdout,
-                "  {:?}  {:?}  {} bytes",
+                "  {:?}  {}  {} bytes",
                 variant.precision,
-                variant.state,
+                if variant.precision == DType::Bf16 {
+                    format!("{:?}", variant.state)
+                } else {
+                    "retired (cannot generate)".into()
+                },
                 variant.store_bytes.get()
             )?;
         }

@@ -16,7 +16,7 @@ fn request(w: u64, h: u64, parameters: serde_json::Value) -> GenerationRequest {
 
 #[test]
 fn discovery_and_effective_settings_describe_the_distilled_profile() {
-    let cap = PROFILE.capability(ModelState::Absent, None);
+    let cap = PROFILE.capability(ModelState::Absent);
     assert_eq!(cap.max_prompt_tokens.unwrap().get(), 8192);
     assert_eq!(cap.steps.min.get(), 16);
     assert_eq!(cap.steps.max.get(), 16);
@@ -46,7 +46,7 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
         (2048, 2048),
     ] {
         let r = request(w, h, json!({}));
-        let s = PROFILE.settings(&r, None).unwrap();
+        let s = PROFILE.settings(&r).unwrap();
         assert_eq!(s.steps.get(), 16);
         assert_eq!(s.guidance.get(), 0.);
         assert_eq!(s.scheduler.as_str(), "flux3_flow_map");
@@ -85,7 +85,7 @@ fn effective_products_follow_image_area() {
             "{width}x{height}"
         );
         let settings = PROFILE
-            .settings(&request(width, height, json!({})), None)
+            .settings(&request(width, height, json!({})))
             .unwrap();
         let expected = if accelerated {
             json!({"accelerated_fp32_products": true})
@@ -116,9 +116,7 @@ fn invalid_options_and_dimensions_are_rejected_without_assets() {
         ("precision", json!({"precision":"u8"})),
         ("precision", json!({"precision":"f16"})),
     ] {
-        let error = PROFILE
-            .settings(&request(256, 256, params), None)
-            .unwrap_err();
+        let error = PROFILE.settings(&request(256, 256, params)).unwrap_err();
         assert_eq!(
             error.context.field.unwrap().as_str(),
             format!("/parameters/{field}")
@@ -142,7 +140,7 @@ fn invalid_options_and_dimensions_are_rejected_without_assets() {
         (2560, 1648),
         (2064, 2048),
     ] {
-        assert!(PROFILE.settings(&request(w, h, json!({})), None).is_err());
+        assert!(PROFILE.settings(&request(w, h, json!({}))).is_err());
     }
 }
 
@@ -167,7 +165,7 @@ fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
         (1440, 2560),
         (2048, 2048),
     ] {
-        let image_plan = converted + PROFILE.activation_bytes(w, h, DType::Bf16);
+        let image_plan = converted + PROFILE.activation_bytes(w, h);
         let plan = image_plan + text_allowance(TEXT_LIMIT) + resut_model_mlx::service::CACHE_BYTES;
         assert!(image_plan >= 3 * transformer);
         assert!(plan < 48 << 30);
@@ -179,14 +177,14 @@ fn fp32_admission_covers_widening_and_keeps_default_budget_headroom() {
 
 #[test]
 fn every_aligned_pair_matches_the_advertised_area_limit() {
-    let cap = PROFILE.capability(ModelState::Absent, None);
+    let cap = PROFILE.capability(ModelState::Absent);
     let mut r = request(256, 256, json!({}));
     for w in (256..=2560).step_by(16) {
         for h in (256..=2560).step_by(16) {
             r.width = resut_contracts::Positive::new(w).unwrap();
             r.height = resut_contracts::Positive::new(h).unwrap();
             assert_eq!(
-                PROFILE.settings(&r, None).is_ok(),
+                PROFILE.settings(&r).is_ok(),
                 w * h <= cap.max_image_area.unwrap().get(),
                 "{w}x{h}"
             );

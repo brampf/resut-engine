@@ -10,7 +10,6 @@ const GIB: u64 = 1 << 30;
 pub(super) const PROFILE: ReferenceProfile = ReferenceProfile {
     model: "test/fixture",
     revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    precisions: &[DType::Bf16],
     compute_dtype: DType::Bf16,
     vae_dtype: DType::F32,
     accelerated_fp32_max_area: None,
@@ -46,7 +45,6 @@ pub(super) fn configure(_: u64) -> backend::Result<()> {
 pub(super) fn verify(
     _: &ReadLease,
     _: Model,
-    _: Option<QuantizedBits>,
 ) -> Result<Option<resut_model_store::CachedWeights>, resut_model_store::Failure> {
     Ok(None)
 }
@@ -58,10 +56,8 @@ impl Pipeline {
         model: Model,
         _: Option<resut_model_store::CachedWeights>,
         _: &Path,
-        packed: Option<QuantizedBits>,
         mut checkpoint: impl FnMut() -> backend::Result<()>,
     ) -> backend::Result<Self> {
-        assert_eq!(packed, None);
         if model == Fixture
             && let Some((started, resume)) = PAUSE.take()
         {
@@ -120,7 +116,6 @@ fn runtime(root: &Path, budget: u64, installed: bool) -> Runtime {
                     files: vec![],
                     conversion: None,
                 },
-                packed: None,
             }
         } else {
             ModelEntry::open(&lease, model).unwrap()
@@ -431,7 +426,7 @@ fn scalar_bound_still_applies_to_the_original_profiles() {
         assert!(
             model
                 .profile()
-                .capability(ModelState::Absent, None)
+                .capability(ModelState::Absent)
                 .max_prompt_tokens
                 .is_none()
         );
@@ -440,7 +435,7 @@ fn scalar_bound_still_applies_to_the_original_profiles() {
             else {
                 unreachable!()
             };
-            let settings = model.profile().settings(&request, None);
+            let settings = model.profile().settings(&request);
             if len == 16_384 {
                 settings.unwrap();
             } else {
@@ -456,7 +451,7 @@ fn scalar_bound_still_applies_to_the_original_profiles() {
 fn flux3_discovery_reserves_the_longest_prompt_but_shorter_jobs_can_fit() {
     let model = Model::Flux3;
     let weights = 17_192_561_420;
-    let image = model.profile().activation_bytes(2048, 2048, DType::Bf16);
+    let image = model.profile().activation_bytes(2048, 2048);
     let longest = model.max_prompt_bytes();
     assert_eq!(longest, 4 * GIB);
     let peak = weights + image + longest + backend::CACHE_BYTES;
@@ -571,7 +566,7 @@ fn live_cache_appearance_admission_disappearance_and_replacement() {
 fn qwen_native_admission_includes_the_embedding_copy_and_every_text_prefix() {
     let model = Model::QwenImage;
     let weights = 30_379_334_224;
-    let image = model.profile().activation_bytes(2048, 2048, DType::Bf16);
+    let image = model.profile().activation_bytes(2048, 2048);
     assert_eq!(
         image,
         resut_model_store::QWEN_LOAD_TEMPORARY_BYTES + (512 << 20) + 10 * GIB

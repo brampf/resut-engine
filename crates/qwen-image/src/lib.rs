@@ -64,7 +64,7 @@ impl Pipeline {
                 source: Source::Cache(weights),
             });
         }
-        let (converted, path) = runtime_paths(root, &QWEN_IMAGE, None)?;
+        let (converted, path) = runtime_paths(root, &QWEN_IMAGE)?;
         let runtime = path
             .parent()
             .and_then(Path::parent)
@@ -94,7 +94,7 @@ impl Pipeline {
             Source::Cache(weights) => mapped::cached(weights, role, checkpoint),
             Source::Store { root, converted } => {
                 if role != ComponentRole::Vae
-                    && let Some(shards) = open_bf16_weights(role, root, &QWEN_IMAGE, None)?
+                    && let Some(shards) = open_bf16_weights(role, root, &QWEN_IMAGE)?
                 {
                     return mapped::load(&shards);
                 }

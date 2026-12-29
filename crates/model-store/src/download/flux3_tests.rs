@@ -209,14 +209,13 @@ fn flux3_real_conversion() {
         assert_eq!(manifest, converted);
     };
     reopen(ORIGINALS, ORIGINALS);
-    store::execute_with_packer(
+    store::execute_with_removal(
         &root,
         catalogs,
         Command::ModelRemove {
             model: model.clone(),
             revision: revision.clone(),
         },
-        None,
         None,
         Removal::Originals,
     )
@@ -229,7 +228,7 @@ fn flux3_real_conversion() {
             .unwrap()
     );
     reopen(0, RUNTIME);
-    let (_, tokenizer) = runtime_paths(&root, &FLUX3, None).unwrap();
+    let (_, tokenizer) = runtime_paths(&root, &FLUX3).unwrap();
     assert!(tokenizer.ends_with("runtime/text_encoder/tokenizer.json"));
     assert!(tokenizer.with_file_name("config.json").is_file());
 }

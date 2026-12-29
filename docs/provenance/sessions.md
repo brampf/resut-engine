@@ -2339,3 +2339,32 @@ sandbox blocked Git writes, so Claude committed the implementation as
   Its native input lock digest is
   `abb1a6ae33ae95da8b2ded4bd40c1cad896c370087f5bc8c6deeceb8f7784be8`.
 - **Disposition** [P6 validation and GPU handoff](../validation/P6-flux3-accelerated.md).
+
+## E7 implementation session, 2026-12-29
+
+Codex implementer and tester for full models only on `m/e7-full-models-only`
+from `62a2219`. The user approved the scope amendment for Engine. Claude
+owns independent review and reference GPU verification.
+
+Read the Engine rules, README, PLAN, requirements, verification strategy,
+ADRs 0019, 0020, 0025, 0031 and 0034, E5 cache procedure, development
+guide, model management schemas and fixtures, product source and tests,
+and native build scripts. Used synthetic store and Hub inputs, locked
+Cargo dependencies and pinned native archives. Verified archived native
+inputs against the lock and applied the pinned MLX patch for headless
+builds. No model weights, user Hub files, model or native downloads,
+reference captures, research corpus or third-party model implementation
+were opened. No GPU execution or accidental exposure.
+
+Handoff SHA-256 digests:
+
+```text
+c5a6cd567acac65d780f4856b863471bf8230bb1a50171275d1ca8632cc63d95  ADR 0019
+ff616b9407c2760098aea1545cad2fa06f56f7b4b59b5a76584ce3ce854b65bc  ADR 0020
+8d3813bda26f317f31b124ead0c0019d0845a78a2697f915e58334bd0da58fd2  ADR 0025
+861b2df5be9ecde3ec61ba940ae83f1d5a1344a179f57b625b8d071027480a59  ADR 0031
+de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
+5383be116b36abb8a146e9fe390d399342e6aaf02d8ffbd5165345366f486f64  E5-cache.md
+943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3  tolerances.toml
+121669ca74a51c3c68fd0fe9b5cfca63ab46e6e16de0798f68e66058e2f1c271  verification-strategy.md
+```

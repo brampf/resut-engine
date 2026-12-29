@@ -1,7 +1,6 @@
 //! Offline store and converter for pinned model bundles.
 #![deny(unsafe_code)]
 
-mod affine;
 mod catalog;
 mod download;
 mod files;
@@ -18,7 +17,6 @@ use resut_contracts::{
     Command, ErrorCode, ErrorContext, IpcResponse, Message, Revision1, StructuredError,
 };
 
-pub use affine::Packer;
 pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, QWEN_IMAGE, QWEN_LOAD_TEMPORARY_BYTES, Z_IMAGE};
 pub use download::Acquisition;
 pub use hub::{CacheInfo, CachedWeights};
@@ -141,31 +139,6 @@ pub fn execute(root: &Path, command: Command) -> Result<IpcResponse> {
     execute_cached(root, command, root, false)
 }
 
-/// Convert an imported bundle using the pinned R3 packer under the store lock.
-pub fn convert_affine(
-    root: &Path,
-    model: resut_contracts::ModelId,
-    revision: resut_contracts::GitHash,
-    bits: resut_contracts::QuantizedBits,
-    packer: Packer,
-) -> Result<IpcResponse> {
-    let hub = download::cache_root();
-    let cache = verification::Cache {
-        root,
-        store: root,
-        hub: hub.as_deref(),
-        rehash: false,
-    };
-    store::execute_with_packer(
-        root,
-        &catalogs(),
-        Command::ModelConvert { model, revision },
-        Some(&cache),
-        Some((bits, packer)),
-        Removal::All,
-    )
-}
-
 /// Use a private, separate cache for offline list and inspect. Cache access
 /// failures fall back to complete verification.
 pub fn execute_cached(
@@ -206,5 +179,5 @@ pub fn remove(root: &Path, command: Command, removal: Removal) -> Result<IpcResp
         hub: hub.as_deref(),
         rehash: false,
     };
-    store::execute_with_packer(root, &catalogs(), command, Some(&cache), None, removal)
+    store::execute_with_removal(root, &catalogs(), command, Some(&cache), removal)
 }

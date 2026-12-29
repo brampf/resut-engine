@@ -77,7 +77,6 @@ cargo test --locked -p resut-contracts
 ```sh
 resut model download https://huggingface.co/black-forest-labs/FLUX.2-klein-4B --plan --json
 resut model download black-forest-labs/FLUX.2-klein-4B --offline --precision bf16 --events jsonl
-resut model download black-forest-labs/FLUX.2-klein-4B --precision bf16 --precision u8 --precision u4 --events jsonl
 resut model inspect black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --rehash --events jsonl
 resut model remove black-forest-labs/FLUX.2-klein-4B --revision e7b7dc27f91deacad38e78976d1f2b499d76a294 --precision u8 --json
 ```
@@ -87,10 +86,11 @@ a URL with `/tree/REVISION`, `/blob/REVISION/PATH` or `/resolve/REVISION/PATH`.
 Repository URLs and links with revision `main` use the pinned commit and set
 `revision_defaulted`. An explicit revision must match the pinned commit.
 Query strings and fragments are ignored on these URLs. File links select
-the full Engine bundle. Repeat `--precision` to select multiple modes. The
-default is `bf16`. `u8` and `u4` are the 8-bit and 4-bit modes.
-`model convert` accepts a single `--precision` plus the existing `--q8` and
-`--q4` spellings. Packed conversion uses Metal.
+the full Engine bundle. Download and conversion accept `--precision bf16`
+and default to it. A request for `u8` or `u4` returns
+`unsupported_capability` at `/precision`. The removed `--q8` and
+`--q4` options return a usage error. Generation rejects `u8` or `u4`
+at `/parameters/precision` without fallback.
 
 `--plan --json` returns the [download plan](v1/model-download-plan.schema.json)
 offline. It lists the license, pinned files, sizes and digests, and the planned
@@ -105,7 +105,7 @@ volumes it uses the larger of that amount and the missing blob bytes,
 and `free_bytes` uses the smaller free-space reading. This conservative
 check may refuse an asymmetric pair of volumes. Existing conversions
 need no originals for reuse. The [JSON result](v1/model-download-result.schema.json)
-includes preflight and the final IPC-style reply for the last precision.
+includes preflight and the final IPC-style reply for BF16.
 
 Only an explicit download can publish new cache entries. It takes the
 Hub blob lock, publishes verified files without replacement and adds
@@ -116,7 +116,7 @@ staging or verified repository blobs. It never invokes curl. A missing
 input yields `download_required` before publication. FLUX 3 requires a
 complete authorized local snapshot or existing Engine assets and refuses
 online acquisition. `--offline` and `--plan` are mutually exclusive.
-Stop the daemon for private store changes, including packed conversions.
+Stop the daemon for private store changes, including conversion and targeted removal.
 
 The daemon inherits `HF_HUB_CACHE`, then `HF_HOME/hub`, then the default
 user Hub cache. Live commands keep using that root until restart. A
@@ -171,7 +171,7 @@ shows readiness and its optional `source` is `engine_store` or
 `hugging_face_cache`. A row in `available` or `resident` state can serve
 that precision subject to admission. The top-level state summarizes all
 modes. An absent row means the mode is unavailable. An incomplete or
-corrupt cache alone yields `error` in inventory and a structured failure
+corrupt cache with no installed rows yields `error` in inventory and a structured failure
 on inspection. Removing the entire snapshot yields `absent`.
 
 | Field | Meaning |
@@ -216,16 +216,37 @@ downloads these pins.
 
 Plan counts can include loose repository blobs for FLUX.2 and Z-Image.
 They cannot establish readiness or distinguish all missing links from
-missing snapshots. A packed row can also keep the model available while
-BF16 is missing. In ambiguous cases show “BF16 unavailable.” A zero-byte
+missing snapshots. In ambiguous cases show “BF16 unavailable.” A zero-byte
 plan alone does not establish that the cache is empty.
 
-An existing Engine conversion wins per precision. If it supplies BF16
-the Engine skips cache inspection. A packed primary can coexist with
-shared BF16. Capabilities report `admissible_max_square` for each row.
-Primary arrays and the inspect manifest retain the existing conversion
-when present. Generation defaults to BF16 with `reference`. Select
-`optimized` and explicit `u8` or `u4` for packed variants.
+A verified Engine BF16 conversion takes precedence over the shared BF16
+snapshot. Capabilities, `model list` and `model inspect` report earlier U8
+and U4 versions in `installed_precisions`, including versions in the
+legacy `converted/` slot.
+The Engine leaves them in place until explicit removal. Their
+`store_bytes` count the logical bytes in the private conversion
+directory, including its manifest. A retired row looks like this:
+
+```json
+{"precision":"u8","profile":"optimized","state":"error","store_bytes":128,"source":"engine_store"}
+```
+
+Show “Retired precision. Cannot generate.” for an Engine-store
+`u8` or `u4` row in state `error`. The model-level state is `error`
+if only retired versions remain, and follows BF16 when that row is ready.
+If inspection succeeds with a retired row, use the row to explain
+retirement rather than inferring a cache error from the model-level state.
+Inspection shows the BF16 manifest when BF16 is available and can otherwise
+return the old conversion manifest. Capabilities report the same retired
+inventory rows as list and inspect. The `profiles` and `precision` arrays
+describe `reference` and BF16, and the model-level `admissible_max_square`
+comes from BF16. Retired rows omit `admissible_max_square`. Generation
+settings still report enabled FLUX 3 acceleration.
+
+IPC, CLI document and model manifest schemas remain at revision 1.
+The existing `error` state lets Studio 0.4.0 read the retired row. The
+`optimized` profile, U8/U4 values and grouped quantization metadata
+remain valid in older manifests, results and evidence. See [ADR 0035](../docs/adr/0035-full-models-only.md).
 
 A socket hello only recognizes previously verified identities within
 the handshake deadline. Send `model_list` or `model_inspect` to verify
@@ -238,7 +259,9 @@ See [ADR 0031](../docs/adr/0031-hugging-face-cache.md).
 
 `model remove MODEL --revision SHA` removes only Engine files. Target
 one subset with `--precision PRECISION`, `--originals` or `--partial`.
-Originals-only removal retains the runtime assets used by conversions.
+Use `--precision u8` or `--precision u4` to remove a retired private
+version while preserving the other installed versions. Originals-only
+removal retains the runtime assets used by conversions.
 A cache-backed model stays available. Logical bytes can exceed freed
 space when clones share blocks.
 

@@ -41,11 +41,7 @@ pub fn weights(store: &Path, bundle: &Bundle) -> CachedWeights {
         bundle,
         ReadLease::configured(store, &store.join("receipts")),
     );
-    require(
-        bundle,
-        lease.verify_precision(bundle.model, bundle.revision, None),
-    )
-    .unwrap_or_else(|| {
+    require(bundle, lease.verify_weights(bundle.model, bundle.revision)).unwrap_or_else(|| {
         panic!(
             "expected cache weights for {} at {}",
             bundle.model, bundle.revision

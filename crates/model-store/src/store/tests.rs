@@ -13,7 +13,6 @@ use sha2::{Digest, Sha256 as Hasher};
 use super::*;
 use crate::catalog::{Asset, FLUX, FLUX3, TEST, TensorSpec, Z_IMAGE};
 
-const TOKENIZER: &str = FLUX.tokenizer;
 const SHARD: &str = "transformer/test.safetensors";
 const HEADER: &str = r#"{"drop":{"dtype":"BF16","shape":[1],"data_offsets":[0,2]},"keep":{"dtype":"BF16","shape":[2],"data_offsets":[2,6]}}"#;
 const PAYLOAD: &[u8] = &[1, 2, 0x80, 0x3f, 0xa0, 0xbf];
@@ -632,239 +631,6 @@ fn offline_verification_rehashes_on_identity_change_and_on_demand() {
 }
 
 #[test]
-fn affine_conversion_checks_the_recipe_tensor_layout_and_payload() {
-    for bits in [QuantizedBits::Int4, QuantizedBits::Int8] {
-        check_affine_conversion(bits);
-    }
-}
-
-fn check_affine_conversion(bits: QuantizedBits) {
-    const NAME: &str = "transformer_blocks.0.attn.to_q.weight";
-    let header =
-        format!(r#"{{"{NAME}":{{"dtype":"BF16","shape":[1,64],"data_offsets":[0,128]}}}}"#);
-    let mut fixture = Fixture::with_shard(
-        &FLUX,
-        wire_payload(&header, &[0; 128]),
-        DType::Bf16,
-        &[(NAME, 64, true)],
-    );
-    fixture.catalog.assets[0]
-        .tensors
-        .get_mut(NAME)
-        .unwrap()
-        .tensor
-        .shape = [1, 64].map(|n| Count::new(n).unwrap()).into();
-    let tokenizer = b"synthetic tokenizer";
-    fs::create_dir(fixture.source.join("tokenizer")).unwrap();
-    fs::write(fixture.source.join(TOKENIZER), tokenizer).unwrap();
-    fixture.catalog.assets.push(Asset {
-        path: TOKENIZER.into(),
-        role: ComponentRole::Tokenizer,
-        bytes: tokenizer.len() as u64,
-        sha256: hash(tokenizer),
-        blob: hash(tokenizer).as_str().into(),
-        xet: None,
-        tensors: BTreeMap::new(),
-    });
-    fixture.import().unwrap();
-    let pack: affine::Packer = |bits, bytes, shape| {
-        assert_eq!(shape, [1, 64]);
-        assert_eq!(bytes, [0; 128]);
-        Ok([vec![0; 8 * bits.bits() as usize], vec![0; 2], vec![0; 2]])
-    };
-    let convert_mode = |requested| {
-        execute_with_packer(
-            &fixture.root,
-            std::slice::from_ref(&fixture.catalog),
-            Command::ModelConvert {
-                model: ModelId::new(FLUX.model.into()).unwrap(),
-                revision: GitHash::new(FLUX.revision.into()).unwrap(),
-            },
-            None,
-            Some((requested, pack)),
-            Removal::All,
-        )
-    };
-    let convert = || convert_mode(bits);
-    let alternative = match bits {
-        QuantizedBits::Int4 => QuantizedBits::Int8,
-        QuantizedBits::Int8 => QuantizedBits::Int4,
-    };
-    let conversion = convert().unwrap();
-    let IpcResponse {
-        reply: Reply::Model {
-            manifest: Some(manifest),
-            ..
-        },
-        ..
-    } = &conversion
-    else {
-        panic!("missing converted manifest");
-    };
-    let recipe = manifest.conversion.as_ref().unwrap();
-    assert_eq!(recipe.format.as_str(), affine::format(bits));
-    let codes = recipe.files[0]
-        .tensors
-        .iter()
-        .find(|tensor| tensor.name.as_str() == format!("{NAME}.{}_codes", bits.tag()))
-        .unwrap();
-    assert_eq!(codes.dtype, DType::U32);
-    assert_eq!(
-        codes.shape.iter().map(|n| n.get()).collect::<Vec<_>>(),
-        [1, (2 * bits.bits()) as u64]
-    );
-    assert_eq!(conversion, convert().unwrap());
-    convert_mode(alternative).unwrap();
-    fixture
-        .command(|model, revision| Command::ModelConvert { model, revision })
-        .unwrap();
-    let inspected = fixture
-        .command(|model, revision| Command::ModelInspect { model, revision })
-        .unwrap();
-    let Reply::Model { model, manifest } = inspected.reply else {
-        panic!("expected model")
-    };
-    assert_eq!(
-        manifest.unwrap().conversion.unwrap().format.as_str(),
-        affine::format(bits)
-    );
-    let variants = model.installed_precisions.unwrap();
-    assert_eq!(variants.len(), 3);
-    assert!(
-        variants
-            .iter()
-            .all(|variant| variant.state == ModelState::Available)
-    );
-    for requested in [None, Some(bits), Some(alternative)] {
-        let entry = Directory::absolute(&fixture.entry(), false)
-            .unwrap()
-            .unwrap();
-        assert!(conversion_dir(&entry, requested).unwrap().is_some());
-    }
-    let manifest = fixture.entry().join("converted/manifest.json");
-    let original = fs::read(&manifest).unwrap();
-    let mut edited: serde_json::Value = serde_json::from_slice(&original).unwrap();
-    edited["conversion"]["quantization"]["group_size"] = 32.into();
-    fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600)).unwrap();
-    fs::write(&manifest, serde_json::to_vec(&edited).unwrap()).unwrap();
-    assert_integrity(
-        convert().unwrap_err(),
-        "converted/manifest.json",
-        "quantization recipe",
-    );
-    fs::write(&manifest, original).unwrap();
-
-    let shard = fixture.entry().join("converted").join(SHARD);
-    let original = fs::read(&shard).unwrap();
-    let mut edited = original.clone();
-    *edited.last_mut().unwrap() ^= 1;
-    fs::set_permissions(&shard, fs::Permissions::from_mode(0o600)).unwrap();
-    fs::write(&shard, edited).unwrap();
-    assert_integrity(
-        convert().unwrap_err(),
-        "converted/transformer/test.safetensors",
-        "SHA-256 mismatch",
-    );
-    fs::write(&shard, &original).unwrap();
-    fs::remove_file(&shard).unwrap();
-    assert_integrity(
-        convert().unwrap_err(),
-        "converted/transformer/test.safetensors",
-        "required file is missing",
-    );
-    fs::write(&shard, original).unwrap();
-    fs::set_permissions(shard, fs::Permissions::from_mode(0o400)).unwrap();
-
-    let remove = |removal| {
-        execute_with_packer(
-            &fixture.root,
-            std::slice::from_ref(&fixture.catalog),
-            Command::ModelRemove {
-                model: ModelId::new(FLUX.model.into()).unwrap(),
-                revision: GitHash::new(FLUX.revision.into()).unwrap(),
-            },
-            None,
-            None,
-            removal,
-        )
-        .unwrap()
-    };
-    remove(Removal::Originals);
-    assert!(!fixture.entry().join("original").exists());
-    assert_eq!(
-        fs::read(fixture.entry().join("runtime").join(TOKENIZER)).unwrap(),
-        tokenizer
-    );
-    crate::download::tests::assert_existing_precisions_need_no_originals(
-        &fixture.root,
-        &fixture.catalog,
-    );
-    assert!(!fixture.entry().join("original").exists());
-    assert!(convert().is_ok());
-    remove(Removal::Precision(DType::Bf16));
-    let error = fixture
-        .command(|model, revision| Command::ModelConvert { model, revision })
-        .unwrap_err();
-    assert_eq!(
-        error.structured().context.resource.unwrap().as_str(),
-        "originals_required"
-    );
-    fixture.import().unwrap();
-    fixture
-        .command(|model, revision| Command::ModelConvert { model, revision })
-        .unwrap();
-    remove(Removal::Precision(precision(Some(bits))));
-    assert!(!fixture.entry().join("converted").exists());
-    assert!(convert_mode(alternative).is_ok());
-    remove(Removal::All);
-    assert!(!fixture.entry().exists());
-    // The identical packer consumes verified snapshot bytes without an import.
-    fs::create_dir_all(fixture.snapshot().parent().unwrap()).unwrap();
-    fs::rename(&fixture.source, fixture.snapshot()).unwrap();
-    let cache = Cache {
-        root: &fixture.root,
-        store: &fixture.root,
-        hub: Some(&fixture.hub()),
-        rehash: false,
-    };
-    for requested in [bits, alternative] {
-        let response = execute_with_packer(
-            &fixture.root,
-            std::slice::from_ref(&fixture.catalog),
-            Command::ModelConvert {
-                model: ModelId::new(FLUX.model.into()).unwrap(),
-                revision: GitHash::new(FLUX.revision.into()).unwrap(),
-            },
-            Some(&cache),
-            Some((requested, pack)),
-            Removal::All,
-        )
-        .unwrap();
-        let Reply::Model {
-            model,
-            manifest: Some(manifest),
-        } = response.reply
-        else {
-            panic!()
-        };
-        if requested == bits {
-            assert_eq!(manifest.conversion.as_ref(), Some(recipe));
-        }
-        assert_eq!(model.original_bytes.unwrap().get(), 0);
-        assert!(model.cache_bytes.unwrap().get() > 0);
-        assert!(!fixture.entry().join("original").exists());
-    }
-    fs::remove_dir_all(fixture.snapshot()).unwrap();
-    let remaining = fixture.discover(false).unwrap();
-    assert_eq!(remaining.installed_precisions.unwrap().len(), 2);
-    assert_eq!(remaining.cache_bytes.unwrap().get(), 0);
-    assert_eq!(
-        fs::read(fixture.entry().join("runtime").join(TOKENIZER)).unwrap(),
-        tokenizer
-    );
-}
-
-#[test]
 fn flux3_local_import_preserves_fp32_and_retains_runtime_assets() {
     let payload = 1.234567_f32.to_le_bytes();
     let header = r#"{"keep":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#;
@@ -913,23 +679,6 @@ fn flux3_local_import_preserves_fp32_and_retains_runtime_assets() {
 
     let model = ModelId::new(FLUX3.model.into()).unwrap();
     let revision = GitHash::new(FLUX3.revision.into()).unwrap();
-    for bits in [QuantizedBits::Int8, QuantizedBits::Int4] {
-        let error = execute_with_packer(
-            &fixture.root,
-            std::slice::from_ref(&fixture.catalog),
-            Command::ModelConvert {
-                model: model.clone(),
-                revision: revision.clone(),
-            },
-            None,
-            Some((bits, |_, _, _| panic!("unsupported conversion"))),
-            Removal::All,
-        )
-        .unwrap_err();
-        assert_eq!(error.code, ErrorCode::UnsupportedCapability);
-        assert!(error.message.contains(FLUX3.model));
-        assert!(!fixture.root.exists());
-    }
     fixture.import().unwrap();
     let converted = fixture
         .command(|model, revision| Command::ModelConvert { model, revision })
@@ -944,7 +693,7 @@ fn flux3_local_import_preserves_fp32_and_retains_runtime_assets() {
     let conversion = manifest.conversion.unwrap();
     assert_eq!(conversion.files.len(), 1);
     assert_eq!(conversion.files[0].tensors[0].dtype, DType::F32);
-    let (dir, original) = runtime_paths(&fixture.root, &FLUX3, None).unwrap();
+    let (dir, original) = runtime_paths(&fixture.root, &FLUX3).unwrap();
     assert!(!dir.join("vae/unused.safetensors").exists());
     assert_eq!(
         original,
@@ -953,16 +702,15 @@ fn flux3_local_import_preserves_fp32_and_retains_runtime_assets() {
     let bytes = fs::read(dir.join(decoder)).unwrap();
     assert_eq!(&bytes[bytes.len() - 4..], &payload);
     assert_eq!(hash(&bytes), conversion.files[0].sha256);
-    execute_with_packer(
+    execute_with_removal(
         &fixture.root,
         std::slice::from_ref(&fixture.catalog),
         Command::ModelRemove { model, revision },
         None,
-        None,
         Removal::Originals,
     )
     .unwrap();
-    let (_, retained) = runtime_paths(&fixture.root, &FLUX3, None).unwrap();
+    let (_, retained) = runtime_paths(&fixture.root, &FLUX3).unwrap();
     assert_eq!(
         retained,
         fixture.entry().join("runtime/text_encoder/tokenizer.json")
@@ -1155,7 +903,7 @@ fn snapshot_inventory_is_pinned_verified_cancellable_and_never_owned() {
         Removal::All,
         Removal::Partial,
     ] {
-        let reply = execute_with_packer(
+        let reply = execute_with_removal(
             &fixture.root,
             std::slice::from_ref(&fixture.catalog),
             Command::ModelRemove {
@@ -1163,7 +911,6 @@ fn snapshot_inventory_is_pinned_verified_cancellable_and_never_owned() {
                 revision: ready.revision.clone(),
             },
             Some(&cache),
-            None,
             removal,
         )
         .unwrap();
@@ -1173,6 +920,129 @@ fn snapshot_inventory_is_pinned_verified_cancellable_and_never_owned() {
         assert_eq!(fs::read(&shard).unwrap(), good);
         assert_eq!(fs::read(other.join(SHARD)).unwrap(), good);
     }
+}
+
+#[test]
+fn retired_slots_do_not_shadow_bf16_or_own_shared_files() {
+    use crate::download::tests::assert_offline_bf16_reuse;
+    use resut_contracts::ModelSource;
+
+    let fixture = Fixture::new();
+    fixture.import().unwrap();
+    let entry = fixture.entry();
+    let mut retired = fixture.catalog.manifest();
+    retired.conversion = Some(Conversion {
+        format: Identifier::new("mlx-affine-q8".into()).unwrap(),
+        revision: Positive::new(1).unwrap(),
+        files: vec![],
+        quantization: Quantization::None {},
+    });
+    let legacy = entry.join("converted");
+    let directory = Directory::absolute(&entry, false).unwrap().unwrap();
+    directory.ensure_private_child("converted").unwrap();
+    let receipt = serde_json::to_vec(&retired).unwrap();
+    fs::write(legacy.join(MANIFEST), &receipt).unwrap();
+    fs::set_permissions(legacy.join(MANIFEST), fs::Permissions::from_mode(0o400)).unwrap();
+    let numbered = entry.join("converted-q4");
+    directory.ensure_private_child("converted-q4").unwrap();
+    // Even an incomplete retired payload has a discoverable size and can be removed.
+    fs::write(numbered.join("shard"), b"retired").unwrap();
+
+    let model = ModelId::new(FLUX.model.into()).unwrap();
+    let revision = GitHash::new(FLUX.revision.into()).unwrap();
+    let hub = fixture.hub();
+    let cache = Cache {
+        root: &fixture.root,
+        store: &fixture.root,
+        hub: Some(&hub),
+        rehash: true,
+    };
+    let inspect_model = || {
+        let reply = execute(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelInspect {
+                model: model.clone(),
+                revision: revision.clone(),
+            },
+            Some(&cache),
+        )
+        .unwrap()
+        .reply;
+        let Reply::Model {
+            model,
+            manifest: Some(manifest),
+        } = reply
+        else {
+            panic!()
+        };
+        (model, manifest)
+    };
+    let (listed, manifest) = inspect_model();
+    assert_eq!(manifest, retired);
+    assert_eq!(listed, fixture.discover(true).unwrap());
+    assert_eq!(listed.state, ModelState::Error);
+    let rows = listed.installed_precisions.unwrap();
+    for (row, precision, bytes) in [
+        (&rows[0], DType::U8, receipt.len() as u64),
+        (&rows[1], DType::U4, 7),
+    ] {
+        assert_eq!(row.precision, precision);
+        assert_eq!(row.store_bytes.get(), bytes);
+        assert_eq!(row.state, ModelState::Error);
+        assert_eq!(row.source, Some(ModelSource::EngineStore));
+        assert_eq!(row.admissible_max_square, None);
+    }
+
+    let remove = |removal| {
+        execute_with_removal(
+            &fixture.root,
+            std::slice::from_ref(&fixture.catalog),
+            Command::ModelRemove {
+                model: model.clone(),
+                revision: revision.clone(),
+            },
+            Some(&cache),
+            removal,
+        )
+        .unwrap()
+    };
+    remove(Removal::Originals);
+    assert!(!entry.join("original").exists());
+    assert_eq!(inspect_model().0.state, ModelState::Error);
+
+    let shared = fixture.snapshot().join(SHARD);
+    fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    let original = wire(HEADER);
+    fs::write(&shared, &original).unwrap();
+    let (summary, manifest) = inspect_model();
+    assert_eq!(summary.state, ModelState::Available);
+    assert_eq!(manifest, fixture.catalog.manifest());
+    let rows = summary.installed_precisions.unwrap();
+    assert_eq!(rows[2].precision, DType::Bf16);
+    assert_eq!(rows[2].source, Some(ModelSource::HuggingFaceCache));
+    assert_offline_bf16_reuse(&fixture.root, &fixture.catalog, Some(hub.clone()));
+
+    fixture.import().unwrap();
+    fixture
+        .command(|model, revision| Command::ModelConvert { model, revision })
+        .unwrap();
+    let (converted, _) = runtime_paths(&fixture.root, &FLUX).unwrap();
+    assert_eq!(converted, entry.join("converted-bf16"));
+    let dense = fs::read(converted.join(SHARD)).unwrap();
+    let (summary, manifest) = inspect_model();
+    assert_eq!(summary.cache_bytes.unwrap().get(), 0);
+    assert_eq!(manifest.conversion.unwrap().format.as_str(), FORMAT);
+    remove(Removal::Originals);
+    assert_offline_bf16_reuse(&fixture.root, &fixture.catalog, None);
+    remove(Removal::Precision(DType::U8));
+    assert!(!legacy.exists());
+    assert_eq!(fs::read(numbered.join("shard")).unwrap(), b"retired");
+    remove(Removal::Precision(DType::U4));
+    assert!(!numbered.exists());
+    assert_eq!(fs::read(converted.join(SHARD)).unwrap(), dense);
+    assert_eq!(fs::read(shared).unwrap(), original);
+    assert_eq!(inspect_model().0.installed_precisions.unwrap().len(), 1);
 }
 
 #[test]
@@ -1534,7 +1404,7 @@ fn qwen_snapshot_and_explicit_import_keep_the_same_runtime_inputs() {
     f.import().unwrap();
     f.command(|model, revision| Command::ModelConvert { model, revision })
         .unwrap();
-    execute_with_packer(
+    execute_with_removal(
         &f.root,
         std::slice::from_ref(&f.catalog),
         Command::ModelRemove {
@@ -1542,11 +1412,10 @@ fn qwen_snapshot_and_explicit_import_keep_the_same_runtime_inputs() {
             revision: GitHash::new(QWEN_IMAGE.revision.into()).unwrap(),
         },
         None,
-        None,
         Removal::Originals,
     )
     .unwrap();
-    let (_, tokenizer) = runtime_paths(&f.root, &QWEN_IMAGE, None).unwrap();
+    let (_, tokenizer) = runtime_paths(&f.root, &QWEN_IMAGE).unwrap();
     assert_eq!(fs::read(tokenizer).unwrap(), b"tokens");
     assert_eq!(
         fs::read(f.entry().join("runtime").join(config)).unwrap(),
