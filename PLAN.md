@@ -9,19 +9,24 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P7 repeat jobs as fast as the first, phase 1 — review.**
-Experiment candidate `41b0d03` on `m/p7-repeat-jobs` from `32c8d8b`.
-One Standard binary selects mapped, retained, direct-read or preread
-staged weights for both Qwen models and FLUX 3. The sandboxed headless
-tier passed formatting, default and no-default all-target Clippy and
-locked empty-Hub tests (153 passed, 35 opt-ins ignored). Ruby syntax
-and the GPU shell procedure parsed successfully.
+**P7 repeat jobs as fast as the first — review.**
+Candidate `a9df5b5` on `m/p7-repeat-jobs` from `32c8d8b`. Claude's phase 1
+Turbo comparison at 640² took 14.4–14.8 s with direct reads versus
+18.4 s, 27.1 s and 26.1 s with mapping. PNGs matched across variants
+for each measured model and size. The user selected staged direct reads
+for Qwen Turbo, Qwen base and FLUX 3. The final loader keeps the original
+admission budgets and bounded allocator cache. [ADR 0037](docs/adr/0037-staged-direct-weight-reads.md)
 
-Claude owns the [GPU comparison](docs/validation/P7-repeat-jobs.md#gpu-measurement).
-The next action is the 256² Turbo smoke and PNG comparison, followed by
-three 640² Turbo jobs per variant. Same-daemon timings, physical memory
-and cross-variant PNG equality remain to be measured. Phase 2 will use
-those results to choose the final design and remove the switch.
+Sandboxed formatting, Clippy and locked empty-Hub CPU tests passed.
+Default, explicit telemetry and profiling passed 156 tests each, no
+defaults passed 154, and diagnostics and all features passed 160 each.
+Each run skipped 35 GPU and other opt-ins. The two schema exports
+matched all 22 documents in the checkout and at `v0.4.0`.
+
+Claude owns the [final GPU review](docs/validation/P7-repeat-jobs.md#final-gpu-review).
+Start with the three 256² smoke cases, then check switching, cancellation
+and repeat timing against the phase 1 images. Final GPU results and the
+cause of the smaller later-step drift remain open.
 
 **T1 Qwen-Image-2.1-Turbo — done, 2026-12-29.**
 Claude accepted candidate `0d7154a` on `m/t1-qwen-turbo` with no blocking
@@ -42,8 +47,8 @@ Claude repeated formatting and the default workspace suite (151 passed).
 The Turbo GPU smoke and five-model switch passed, including identical
 repeat PNGs, cancellation and recovery. Cold Turbo runs took 39.9 s and
 40.3 s at 1024² and 183.1 s at native 2048². Independent Turbo reference
-captures and numerical qualification remain open. The same-daemon timing
-slowdown is an open follow-up with an unknown cause.
+captures and numerical qualification remain open. P7 identified mapped
+page refaults as the main startup cost in the same-daemon slowdown.
 [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 **E7 full models only — done, 2026-12-29.**
