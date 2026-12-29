@@ -3,6 +3,7 @@ use resut_flux3::{
     Geometry, TEXT_LIMIT,
     service::{PROFILE, text_allowance},
 };
+use resut_model_mlx::precision::Fp32Products;
 use serde_json::json;
 
 fn request(w: u64, h: u64, parameters: serde_json::Value) -> GenerationRequest {
@@ -64,6 +65,42 @@ fn discovery_and_effective_settings_describe_the_distilled_profile() {
 }
 
 #[test]
+fn effective_products_follow_image_area() {
+    for (width, height, accelerated) in [
+        (256, 256, true),
+        (1920, 1088, true),
+        (1088, 1920, true),
+        (2560, 816, true),
+        (1920, 1104, false),
+        (2560, 1440, false),
+        (1440, 2560, false),
+        (2048, 2048, false),
+    ] {
+        assert_eq!(
+            matches!(
+                PROFILE.fp32_products(width, height),
+                Fp32Products::Accelerated
+            ),
+            accelerated,
+            "{width}x{height}"
+        );
+        let settings = PROFILE
+            .settings(&request(width, height, json!({})), None)
+            .unwrap();
+        let expected = if accelerated {
+            json!({"accelerated_fp32_products": true})
+        } else {
+            json!({})
+        };
+        assert_eq!(
+            serde_json::to_value(&settings.optimizations).unwrap(),
+            expected,
+            "{width}x{height}"
+        );
+    }
+}
+
+#[test]
 fn invalid_options_and_dimensions_are_rejected_without_assets() {
     for (field, params) in [
         ("guidance", json!({"guidance":0})),
@@ -71,6 +108,10 @@ fn invalid_options_and_dimensions_are_rejected_without_assets() {
         ("steps", json!({"steps":15})),
         ("steps", json!({"steps":17})),
         ("scheduler", json!({"scheduler":"flux2_euler"})),
+        (
+            "optimizations",
+            json!({"optimizations":{"accelerated_fp32_products":false}}),
+        ),
         ("precision", json!({"precision":"u4"})),
         ("precision", json!({"precision":"u8"})),
         ("precision", json!({"precision":"f16"})),

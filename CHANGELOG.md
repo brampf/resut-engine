@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use accelerated FP32 products for FLUX 3 Image Klein up to 2,088,960
+  pixels (1920×1088) at any aspect ratio. Larger images use exact FP32
+  products after one of three comparisons at 2560×1440 lost a fine detail
+  with acceleration. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
 - Fuse BF16 SwiGLU and pair rotation in FLUX.2 Klein, Z-Image-Turbo
   and Qwen-Image-2.1. On the reference Mac, [QHD jobs](docs/validation/P5-fused-denoisers.md)
   took 4.5%, 6.9% and 6.6% less time respectively. All compared

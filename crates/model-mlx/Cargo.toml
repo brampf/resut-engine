@@ -14,3 +14,4 @@ diagnostics = ["profiling"]
 half = "2"
 resut-contracts = { path = "../contracts" }
 mlx-rs = { version = "=0.34.0", default-features = false, features = ["accelerate", "metal"] }
+mlx-sys = "=0.7.0"

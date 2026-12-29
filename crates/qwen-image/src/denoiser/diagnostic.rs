@@ -1,4 +1,6 @@
 //! Test-only step-zero controls. The served entry points remain BF16.
+#[path = "../../../../tests/support/fp32_products.rs"]
+mod fp32_products;
 use super::*;
 use crate::{
     Pipeline, service,
@@ -254,7 +256,6 @@ fn step_zero_inputs() -> Result<()> {
 #[ignore = "RESUT_GPU_TESTS=1, one non-native RESUT_QWEN_CASE, Q1 evidence and authorized cache"]
 fn step_zero_gpu() -> Result<()> {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("MLX_ENABLE_TF32").as_deref(), Ok("0"));
     let name = std::env::var("RESUT_QWEN_CASE")?;
     let inputs = with_device(Device::cpu(), || Inputs::open(&name))?;
     let bytes = plan(inputs.g, inputs.input.retained());
@@ -269,6 +270,8 @@ fn step_zero_gpu() -> Result<()> {
     assert!(cache.is_some());
     let p = Pipeline::load(cache, &store)?;
     with_device(Device::gpu(), || {
+        let (input, output) = fp32_products::identity_product(Dtype::Float32);
+        assert_eq!(input, output);
         allocator::configure_default_budget();
         memory::reset_peak_memory()?;
         inputs.run(&p)?;

@@ -13,6 +13,7 @@ pub(super) const PROFILE: ReferenceProfile = ReferenceProfile {
     precisions: &[DType::Bf16],
     compute_dtype: DType::Bf16,
     vae_dtype: DType::F32,
+    accelerated_fp32_max_area: None,
     dimensions: (256, 512, 16),
     max_image_area: 512 * 512,
     prompt_limit: PromptLimit::Scalars(16_384),

@@ -1,5 +1,7 @@
 #[path = "../../../tests/support/allocator.rs"]
 mod allocator;
+#[path = "../../../tests/support/fp32_products.rs"]
+mod fp32_products;
 #[path = "../../../tests/support/model_cache.rs"]
 mod model_cache;
 #[path = "../../../tests/support/reference.rs"]
@@ -14,11 +16,12 @@ mod common {
     }
 }
 use common::digest;
-use mlx_rs::{Array, Device, Dtype, memory, with_device};
+use mlx_rs::{Array, Device, Dtype, memory};
 use reference::{METRICS, Tensors, checked_load, measure, values};
 use resut_contracts::DType;
 use resut_flux3::service::{PROFILE, text_allowance};
 use resut_flux3::{Boundary, ConditioningInput, Geometry, Pipeline, STEPS, Schedule};
+use resut_model_mlx::precision::{Fp32Products, with_fp32_products};
 use resut_model_store::FLUX3;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -109,8 +112,26 @@ fn isolated(p: &Pipeline, witness: &Tensors, stage: &str, entry: &Value) -> Arra
 #[test]
 #[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
 fn n1_reference_acceptance() {
+    replay(None);
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
+fn n1_reference_acceptance_accelerated() {
+    replay(Some(Fp32Products::Accelerated));
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
+fn n1_reference_acceptance_exact() {
+    replay(Some(Fp32Products::Exact));
+}
+
+fn replay(override_products: Option<Fp32Products>) {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("MLX_ENABLE_TF32").as_deref(), Ok("0"));
+    let cases = ["pear", "boat", "pitcher", "repairs"];
+    let only = std::env::var("RESUT_FLUX3_CASE").ok();
+    assert!(only.as_deref().is_none_or(|name| cases.contains(&name)));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let artifacts = root.join("artifacts/n1-attempt2").join(FLUX3.pipeline);
     let frozen: toml::Value = toml::from_str(include_str!(
@@ -143,30 +164,31 @@ fn n1_reference_acceptance() {
         resut_flux3::service::load(Some(weights), store, None, || Ok(())),
     );
     let mut failures = Vec::new();
-    with_device(Device::gpu(), || {
-        allocator::configure_default_budget();
-        // An inherited TF32 override must not silently round eligible FP32 products.
-        // Multiplication by identity has no reduction-order ambiguity.
-        {
-            let shape = [512, 512];
-            let mut eye = vec![0f32; 512 * 512];
-            for i in 0..512 {
-                eye[i * 513] = 1.;
+    for name in cases
+        .into_iter()
+        .filter(|name| only.as_deref().is_none_or(|only| only == *name))
+    {
+        let case = &fixture["cases"][name];
+        let request = &case["inputs"];
+        let width = request["width"].as_u64().unwrap();
+        let height = request["height"].as_u64().unwrap();
+        let g = Geometry::new(
+            i32::try_from(width).unwrap(),
+            i32::try_from(height).unwrap(),
+        )
+        .unwrap();
+        let products = override_products.unwrap_or_else(|| PROFILE.fp32_products(width, height));
+        let variant = match products {
+            Fp32Products::Accelerated => "accelerated",
+            Fp32Products::Exact => "exact",
+        };
+        println!("FP32 product path for {name}: {variant}");
+        with_fp32_products(Device::gpu(), products, || {
+            allocator::configure_default_budget();
+            if matches!(products, Fp32Products::Exact) {
+                let (input, output) = fp32_products::identity_product(Dtype::Float32);
+                assert_eq!(input, output);
             }
-            let x: Vec<_> = (0..512 * 512).map(|i| (i % 997) as f32 / 997.).collect();
-            let y = Array::from_slice(&x, &shape)
-                .matmul(Array::from_slice(&eye, &shape))
-                .unwrap();
-            assert!(y.as_slice::<f32>() == x);
-        }
-        for name in ["pear", "boat", "pitcher", "repairs"] {
-            let case = &fixture["cases"][name];
-            let request = &case["inputs"];
-            let g = Geometry::new(
-                request["width"].as_i64().unwrap() as i32,
-                request["height"].as_i64().unwrap() as i32,
-            )
-            .unwrap();
             let input = p.tokenize(request["prompt"].as_str().unwrap()).unwrap();
             let plan = 17_192_561_420_u64
                 + PROFILE.activation_bytes(
@@ -308,7 +330,7 @@ fn n1_reference_acceptance() {
             assert!(pixels.iter().all(|v| (0.0..=1.0).contains(v)));
             assert!(pixels.iter().any(|v| *v != pixels[0]));
             fs::write(
-                root.join(format!("build/n4-fp32-{name}.png")),
+                root.join(format!("build/p6-flux3-{variant}-{name}.png")),
                 resut_model_mlx::encode_with_rounding(
                     g.columns() as u32 * 16,
                     g.rows() as u32 * 16,
@@ -319,7 +341,7 @@ fn n1_reference_acceptance() {
             )
             .unwrap();
             println!("peak {name} {} plan {plan}", memory::peak_memory().unwrap());
-        }
-    });
+        });
+    }
     assert!(failures.is_empty(), "{failures:#?}");
 }

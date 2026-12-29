@@ -14,6 +14,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     precisions: QWEN_IMAGE.precisions,
     compute_dtype: DType::Bf16,
     vae_dtype: DType::F32,
+    accelerated_fp32_max_area: None,
     fixed_activation_bytes: QWEN_LOAD_TEMPORARY_BYTES + (512 << 20),
     reference_bytes_per_pixel: 2560,
     dimensions: (256, 2560, 32),

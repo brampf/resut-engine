@@ -81,6 +81,7 @@ use if it is missing. Native setup needs no Homebrew or global CMake.
 ```
 
 Build Standard and copy its Metal library alongside the two executables.
+Setup applies the hash-locked MLX patch for scoped product selection.
 The native environment makes Cargo and CMake FetchContent offline after setup.
 
 ```sh
@@ -428,16 +429,20 @@ ceiling is unchanged and any value above the recorded observation fails.
 
 The only profile is `reference`. The request precision `bf16` selects
 the reference weights. The Engine widens the text and transformer weights
-and computes the text features, 16 flow-map updates and decoding in FP32.
-The decoder weights are stored in FP32. Full-precision products are
-automatic. All 260 [frozen comparisons](docs/validation/N4-flux3-inference.md)
-passed. Numerical agreement does not guarantee prompt fidelity.
+to FP32 and uses the decoder's stored FP32 weights. Through 2,088,960
+pixels (1920×1088), eligible operations in the text encoder, denoiser and
+decoder use accelerated reduced-precision products on FP32 arrays. Area
+determines the mode for every aspect ratio. Larger images use exact FP32
+products because one of three accelerated comparisons at 2560×1440 lost
+a fine detail. Accumulation and the 16 flow-map updates use FP32. The
+result reports `accelerated_fp32_products: true` in its effective
+optimizations for accelerated jobs.
 
-On the M5 Pro with 64 GB, 1024×1024 took **135.6 seconds per image**
-(warm CLI median across 3 full scene descriptions). The first request
-took 145.7 seconds. With longer scenes, a cold request took 183 seconds
-at 1,003 rendered tokens and 544.5 seconds at 8,192. These are single
-[measurements](docs/validation/N4-flux3-inference.md#long-prompts).
+A diagnostic build took about 60 seconds per image at 1024×1024 and 16
+steps, compared with about 136 seconds with exact products. Both peaked at
+19.4 GiB in MLX. The accelerated path in N4 passed all 260 frozen
+comparisons. The measurements, the review results and image comparisons at larger sizes
+are in the [P6 validation record](docs/validation/P6-flux3-accelerated.md).
 
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).

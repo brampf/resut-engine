@@ -199,6 +199,9 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         store, lease, models, hardware, memory, limits,
     )?);
     thread::scope(|scope| {
+        // The sole generation worker owns the MLX model handles and evaluates
+        // jobs synchronously. Adapters can scope process-wide settings within
+        // dispatch. Connection threads handle admission and IPC only.
         let worker = scope.spawn(|| {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 worker(&shared, &model_root)

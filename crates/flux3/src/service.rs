@@ -1,12 +1,15 @@
 //! Public distilled text-to-image profile.
 use crate::{Boundary, Geometry, Pipeline, Result};
-use mlx_rs::{Device, with_device};
+use mlx_rs::Device;
 use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress, QuantizedBits};
+use resut_model_mlx::precision::{ACCELERATED_FP32_PRODUCTS, Fp32Products, with_fp32_products};
 use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
 use resut_model_store::FLUX3;
 use std::path::Path;
+
+const ACCELERATED_FP32_MAX_AREA: u64 = 2_088_960;
 
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: FLUX3.model,
@@ -14,6 +17,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     precisions: FLUX3.precisions,
     compute_dtype: DType::F32,
     vae_dtype: DType::F32,
+    accelerated_fp32_max_area: Some(ACCELERATED_FP32_MAX_AREA),
     // Together with the full conversion charge this covers even buffered
     // widening (one BF16 plus two times its bytes for FP32).
     fixed_activation_bytes: 13 << 30,
@@ -67,11 +71,21 @@ pub fn generate(
     let seed = u64::from_str_radix(settings.seed.as_str(), 16)?;
     let input = pipeline.tokenize(request.prompt.as_str())?;
     checkpoint(None)?;
-    with_device(Device::gpu(), || {
+    // Effective settings already carry the profile's area decision.
+    let products = if settings
+        .optimizations
+        .iter()
+        .any(|(name, enabled)| name.as_str() == ACCELERATED_FP32_PRODUCTS && *enabled)
+    {
+        Fp32Products::Accelerated
+    } else {
+        Fp32Products::Exact
+    };
+    with_fp32_products(Device::gpu(), products, || {
         #[cfg(feature = "telemetry")]
         let mut trace = {
             if let Some(log) = trace.as_deref_mut().filter(|log| log.collectors.telemetry) {
-                record_precision(log, settings);
+                record_precision(log, settings, products);
             }
             let mut trace = PipelineTrace::new(trace);
             trace.start();
@@ -131,7 +145,7 @@ pub fn generate(
 
 /// Profile metadata is separate from the optional observed tensor diagnostics.
 #[cfg(feature = "telemetry")]
-fn record_precision(trace: &mut Trace, settings: &EffectiveSettings) {
+fn record_precision(trace: &mut Trace, settings: &EffectiveSettings, products: Fp32Products) {
     for row in &settings.precision {
         let stage = row.component.as_str();
         let mut record = |metric| {
@@ -144,7 +158,13 @@ fn record_precision(trace: &mut Trace, settings: &EffectiveSettings) {
             );
         };
         if row.arithmetic == DType::F32 {
-            record("arithmetic_dtype_f32");
+            if matches!(products, Fp32Products::Accelerated)
+                && matches!(stage, "text_encoder" | "denoiser" | "vae")
+            {
+                record(ACCELERATED_FP32_PRODUCTS);
+            } else {
+                record("arithmetic_dtype_f32");
+            }
         }
         // Scheduler and pixels have no learned weights.
         match (stage, row.weights) {
