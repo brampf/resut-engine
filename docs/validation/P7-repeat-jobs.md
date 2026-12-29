@@ -1,13 +1,46 @@
 # P7 repeat jobs as fast as the first
 
-Claude measured the phase 1 candidate on the reference Mac with one job
-on the GPU at a time. The user selected direct buffered reads per stage
-for Qwen Turbo, Qwen base and FLUX 3. The phase 2 implementation follows
-[ADR 0037](../adr/0037-staged-direct-weight-reads.md). Its GPU review is pending.
+Claude accepted candidate `8a22322` on 2026-12-29 with no blocking
+findings. P7 uses direct buffered reads per stage for Qwen Turbo, Qwen
+base and FLUX 3. [ADR 0037](../adr/0037-staged-direct-weight-reads.md)
+
+## Final GPU review
+
+Claude reran formatting and the default workspace suite (156 passed).
+The Turbo invariants smoke and the five-model switch passed. All
+reviewed PNGs matched the mapped loader byte for byte, including the
+2048×2048 Turbo image.
+
+Four consecutive Turbo jobs at 1024×1024 took **35.7–37.1 s** on the
+reference Mac. The earlier mapped loader took about **40 s** on the first
+run, with a **52.6 s** median across later jobs with different prompts.
+The slight upward drift in the mean duration after step 1 seen in phase 1
+did not recur across these four jobs. Turbo took **174.1 s** at 2048×2048.
+[Earlier T1 measurements](T1-qwen-turbo.md#later-jobs-in-the-same-daemon)
+
+Times are in seconds. Later is the mean after step 1. MLX peaks are GiB.
+Footprint is the post-job process reading and peak is the process-lifetime
+reading from `vmmap`.
+
+| Model and size | Job | Total | Text | Step 1 | Later | VAE | MLX peak | Footprint | Peak | PNG prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Turbo 640×640 | 01 | 14.3 | 1.51 | 2.51 | 1.164 | 1.97 | 14.1 | 501.2M | 14.3G | 770690c0 |
+| Turbo 640×640 | 02 | 13.9 | 1.19 | 2.27 | 1.200 | 1.98 | 14.1 | 500.5M | 14.6G | 770690c0 |
+| Turbo 640×640 | 03 | 14.0 | 1.18 | 2.28 | 1.221 | 1.99 | 14.1 | 542.0M | 14.6G | 770690c0 |
+| FLUX 3 640×640 | 01 | 20.7 | 1.12 | 2.35 | 1.072 | 0.94 | 18.7 | 1.2G | 19.3G | 4fdb1e6a |
+| FLUX 3 640×640 | 02 | 20.9 | 1.01 | 2.14 | 1.116 | 0.90 | 18.7 | 1.2G | 19.3G | 4fdb1e6a |
+| Base 640×640 | 01 | 54.1 | 1.48 | 2.48 | 1.231 | 1.91 | 14.1 | 500.3M | 14.3G | d8f66ea3 |
+| Base 640×640 | 02 | 54.4 | 1.16 | 2.27 | 1.256 | 1.91 | 14.1 | 489.2M | 14.6G | d8f66ea3 |
+| Turbo 1024×1024 | 01 | 37.1 | 1.48 | 4.70 | 3.652 | 5.12 | 14.1 | 575.3M | 14.7G | bf4f12b3 |
+| Turbo 1024×1024 | 02 | 37.1 | 1.18 | 4.74 | 3.710 | 5.13 | 14.1 | 561.3M | 14.7G | bf4f12b3 |
+| Turbo 1024×1024 | 03 | 36.0 | 1.19 | 4.60 | 3.566 | 5.10 | 14.1 | 577.6M | 14.7G | bf4f12b3 |
+| Turbo 1024×1024 | 04 | 35.7 | 1.18 | 4.58 | 3.536 | 5.09 | 14.1 | 577.7M | 14.7G | bf4f12b3 |
+| Turbo 2048×2048 | 01 | 174.1 | 1.44 | 19.57 | 19.053 | 19.11 | 15.7 | 571.6M | 16.0G | d7f8b46e |
 
 ## Phase 1 reference measurements
 
-One fresh daemon per series. Jobs within a series used the same request.
+Claude measured each loading variant on the reference Mac with one job on
+the GPU at a time. One fresh daemon per series. Jobs within a series used the same request.
 Rows without a suffix are Turbo at 640×640. Turbo at 1024×1024, base at
 640×640 and FLUX 3 at 640×640 are labeled below. Time is in seconds.
 Later is the mean after step 1. MLX peaks are GiB. Footprint is the
@@ -79,7 +112,7 @@ and 160 with diagnostics or all features. Each skipped 35 opt-ins.
 Both exports matched all 22 checked-in schema documents and the
 `v0.4.0` copies byte for byte.
 
-## Final GPU review
+## Reproducing the GPU comparisons
 
 Use the authorized pinned snapshots already present in the Hub cache.
 The repeat driver takes the model, geometry and job count and reports text,
@@ -121,5 +154,6 @@ lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=4fdb1e6a5c37d92b7ecab1
 lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=d8f66ea33177088aea505021b9983a31d29aaf87c35f3d989a0bd8cc225161a0 \
   ruby tools/staged-repeat base 640x640 2
 lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=bf4f12b3ed49158db08a899e7d7a6aedff52c4ca17aeffceaf07015e7d3d273d \
-  ruby tools/staged-repeat turbo 1024x1024 3
+  ruby tools/staged-repeat turbo 1024x1024 4
+lockf -n -k "$RESUT_GPU_LOCK" ruby tools/q4-size 2048x2048 turbo
 ```

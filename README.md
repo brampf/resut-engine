@@ -421,13 +421,12 @@ The advertised 8,205 rendered tokens include 14 system tokens. The
 remaining 8,191 include user and assistant delimiters. Longer prompts
 are refused without truncation. An empty prompt becomes a single space.
 
-In the P7 experiment on the reference M5 Pro with 64 GB, Turbo direct
-reads took **14.4–14.8 s at 640×640** and **36.3–39.0 s at 1024×1024**
-over three jobs per size in one daemon. Earlier T1 mapped runs took
-**183.1 s at 2048×2048**. GPU timings for the final direct-read implementation,
-independent Turbo reference captures and numerical qualification are pending.
-[P7 measurements](docs/validation/P7-repeat-jobs.md#phase-1-reference-measurements)
-and [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results).
+On the reference M5 Pro with 64 GB, Turbo with direct reads took
+**13.9–14.3 s at 640×640** and **35.7–37.1 s at 1024×1024** over three
+and four consecutive jobs respectively. One native 2048×2048 job took
+**174.1 s**. All reviewed PNGs matched the mapped loader byte for byte.
+Independent Turbo reference captures and numerical qualification remain
+open. [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review).
 
 On the reference M5 Pro with 64 GB, base cold runs took about 172 seconds at
 1024×1024 and 853 seconds at 2048×2048. A 2048×2048 capacity check with

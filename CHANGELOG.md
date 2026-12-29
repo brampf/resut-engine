@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- Load Qwen and FLUX 3 stages directly into MLX memory. In the P7
-  experiment, three Turbo jobs at 640×640 took 14.4–14.8 s with direct
-  reads. The mapped series took 18.4 s, 27.1 s and 26.1 s.
-  [P7 validation](docs/validation/P7-repeat-jobs.md)
+- Load Qwen and FLUX 3 stages directly into MLX memory. On the reference
+  Mac, four consecutive Turbo jobs at 1024×1024 took 35.7–37.1 s. The
+  mapped loader took about 40 s on the first run, with a 52.6 s median
+  on later jobs. Turbo took 174.1 s at 2048×2048. All reviewed PNGs
+  matched the mapped loader byte for byte.
+  [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
 
 - Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
   fixed steps and runs directly from the pinned Hugging Face snapshot.

@@ -9,24 +9,25 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P7 repeat jobs as fast as the first — review.**
-Candidate `a9df5b5` on `m/p7-repeat-jobs` from `32c8d8b`. Claude's phase 1
-Turbo comparison at 640² took 14.4–14.8 s with direct reads versus
-18.4 s, 27.1 s and 26.1 s with mapping. PNGs matched across variants
-for each measured model and size. The user selected staged direct reads
-for Qwen Turbo, Qwen base and FLUX 3. The final loader keeps the original
-admission budgets and bounded allocator cache. [ADR 0037](docs/adr/0037-staged-direct-weight-reads.md)
+**P7 repeat jobs as fast as the first — done, 2026-12-29.**
+Claude accepted candidate `8a22322` on `m/p7-repeat-jobs` with no
+blocking findings. Implementation commit `a9df5b5` is based on
+`32c8d8b`. Qwen Turbo, Qwen base and FLUX 3 read each stage directly
+into MLX memory under the existing admission budgets and allocator
+cache limit. [ADR 0037](docs/adr/0037-staged-direct-weight-reads.md)
 
-Sandboxed formatting, Clippy and locked empty-Hub CPU tests passed.
-Default, explicit telemetry and profiling passed 156 tests each, no
-defaults passed 154, and diagnostics and all features passed 160 each.
-Each run skipped 35 GPU and other opt-ins. The two schema exports
-matched all 22 documents in the checkout and at `v0.4.0`.
+Sandboxed formatting, Clippy and locked empty-Hub CPU tests passed
+across six configurations (154–160 passed, 35 opt-ins skipped in each).
+Both schema exports matched all 22 documents in the checkout and at
+`v0.4.0`. Claude repeated formatting and the default workspace suite
+(156 passed). The Turbo invariants smoke and five-model switch passed.
 
-Claude owns the [final GPU review](docs/validation/P7-repeat-jobs.md#final-gpu-review).
-Start with the three 256² smoke cases, then check switching, cancellation
-and repeat timing against the phase 1 images. Final GPU results and the
-cause of the smaller later-step drift remain open.
+Four consecutive 1024² Turbo jobs took 35.7–37.1 s. The mapped loader
+took about 40 s on its first T1 run and a median of 52.6 s on later
+jobs. The slight upward drift in later denoising steps seen in phase 1
+did not recur across the four final jobs. All reviewed PNGs matched
+the mapped loader byte for byte, including the 174.1 s Turbo run at
+2048². [Final P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
 
 **T1 Qwen-Image-2.1-Turbo — done, 2026-12-29.**
 Claude accepted candidate `0d7154a` on `m/t1-qwen-turbo` with no blocking
