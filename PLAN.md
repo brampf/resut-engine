@@ -10,8 +10,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 ## Current state
 
 **Engine 0.4.0 — Q3 and Q4 review, 2026-12-29.** The [source candidate](docs/validation/0.4.0-release-notes.md)
-is the uncommitted version and documentation update over `13ffc8c` on
-`m/q2-qwen-image`. Formatting, six Clippy configurations, focused CPU
+is `6d1c2ea` plus the completed visual record on `m/q2-qwen-image`. Formatting, six Clippy configurations, focused CPU
 tests, both workspace feature sets and both schema comparisons passed.
 
 Claude verified GPU causality and four deterministic cases on `05ce1db`.
@@ -34,8 +33,8 @@ and a cyclist riding the wrong way). Direction and posture varied with
 seed at smaller sizes as well. The sample cannot establish relative
 reliability by size.
 
-**Next action** Claude reviews the candidate and completes the three
-[violinist controls and longer realistic scene](docs/validation/Q4-qwen-image-qualification.md#visual-review-and-controls).
+**Next action** Claude builds the committed 0.4.0 candidate and runs Studio
+0.4.0 against it with all four models. The visual controls are complete.
 The user decides on the tolerance freeze, merge and publication.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.

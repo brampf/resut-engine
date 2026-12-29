@@ -3,7 +3,7 @@
 **0.4.0 candidate, 2026-12-29.** Claude completed all eight public sizes
 and the maximum-prompt run on the reference M5 Pro with 64 GB. Switching
 and regression passed. Both QHD images failed a prompt requirement at
-the qualification seed. Additional visual controls are pending below.
+the qualification seed. Controls at other seeds and sizes are below.
 The [Q3 native comparison](Q3-qwen-image-inference.md#native-2048-and-overall-result)
 included work outside a public CLI job.
 
@@ -178,10 +178,9 @@ The violinist should hold one violin under her chin.
 | Violinist | 832×1472 | `2a`, `63` | One violin under the chin |
 | Violinist | 832×1472 | `7`, `1f` | One violin held in front of the body |
 | Violinist | 1088×1920 | `2a` | One violin held in front of the body |
+| Violinist | 1088×1920 | `7` | One violin under the chin |
 | Violinist | 1440×2560 | `2a` | Two violins |
-
-**Pending violinist controls** — 1088×1920 at `7` and 1440×2560 at
-`7` and `1f`.
+| Violinist | 1440×2560 | `7`, `1f` | One violin under the chin |
 
 Direction and posture varied with seed, and errors also appeared at
 smaller sizes. The sample is too small to estimate failure rates, assign
@@ -194,8 +193,11 @@ Claude found nearly every requested object, count and position correct.
 The sign text was correct. The scale hung almost level even though the
 side holding the apple should have hung lower.
 
-**Pending longer realistic prompt** — record the retained count, size,
-run time and visual findings here.
+A longer version with 4,167 retained tokens took 191 seconds. It repeated
+the same scene with many small, largely repetitive surface descriptions.
+The loaves, jars, baskets, scale, apple and sign text were present. The
+requested cat was missing, an extra shelf appeared and the scale again
+hung almost level. One pair of images cannot show that length caused this.
 
 ## Download correction
 
