@@ -9,8 +9,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**T1 Qwen-Image-2.1-Turbo — review, 2026-12-29.**
-Candidate `52a6c12` on `m/t1-qwen-turbo`, based on `28246e1`.
+**T1 Qwen-Image-2.1-Turbo — done, 2026-12-29.**
+Claude accepted candidate `0d7154a` on `m/t1-qwen-turbo` with no blocking
+findings. Implementation commit `52a6c12` is based on `28246e1`.
 The decision owner selected the eight-step Turbo pin as the recommended
 Qwen model after using the 40-step base. Both serve from separately
 verified snapshots. Turbo uses the published fixed sigma grid and widens
@@ -23,11 +24,13 @@ with warnings denied, and locked workspace tests with an empty Hub
 Both schema exports matched 0.4.0. The independent metadata-only tokenizer
 test passed with both pinned processor files.
 
-Next, Claude reviews the candidate and runs the
-[T1 GPU cases](docs/validation/T1-qwen-turbo.md#reviewer-gpu-commands),
-starting with the 256² visual smoke and ending at native 2048².
-The full GPU table, Turbo reference captures and Turbo numerical
-qualification are open.
+Claude repeated formatting and the default workspace suite (151 passed).
+The Turbo GPU smoke and five-model switch passed, including identical
+repeat PNGs, cancellation and recovery. Cold Turbo runs took 39.9 s and
+40.3 s at 1024² and 183.1 s at native 2048². Independent Turbo reference
+captures and numerical qualification remain open. The same-daemon timing
+slowdown is an open follow-up with an unknown cause.
+[T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 **E7 full models only — done, 2026-12-29.**
 Candidate `affd6b6` on `m/e7-full-models-only` from `62a2219`.

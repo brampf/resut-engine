@@ -5,7 +5,10 @@
 - Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
   fixed steps and runs directly from the pinned Hugging Face snapshot.
   Its BF16 decoder weights widen to FP32. The 40-step base model remains
-  available. Both pins are for research and evaluation use only.
+  available. Both pins are for research and evaluation use only. Cold
+  Turbo runs took 39.9 s and 40.3 s at 1024×1024 and 183.1 s at 2048×2048
+  on the reference Mac. Later jobs in the same daemon were slower.
+  [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 - Serve full pinned models. Remove `model convert --q8`, `--q4` and
   `--precision u8|u4` for download and conversion. Retired private versions

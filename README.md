@@ -410,16 +410,19 @@ JSON
 
 Omit `steps` or send the exact count (8 for Turbo, 40 for base). Omit
 `guidance`. Both models use BF16 language and denoising with FP32 decoding
-and RGB output. Turbo's stored BF16 decoder weights widen exactly to FP32. Use sides from 256 through 2560 in **multiples of 32**,
+and RGB output. Turbo's stored BF16 decoder weights widen exactly to FP32.
+Use sides from 256 through 2560 in **multiples of 32**,
 with at most 4,194,304 pixels. For example, 1280×736 is accepted and
 1280×720 is refused. The other three models use multiples of 16.
 The advertised 8,205 rendered tokens include 14 system tokens. The
 remaining 8,191 include user and assistant delimiters. Longer prompts
 are refused without truncation. An empty prompt becomes a single space.
 
-From Q4 step times, the estimated Turbo cold runtime is **about 40 s at
-1024×1024** and **about 3 min at 2048×2048**. Turbo GPU results and independent
-reference captures are pending. [T1 validation](docs/validation/T1-qwen-turbo.md)
+On the reference M5 Pro with 64 GB, cold Turbo runs took **39.9 s and
+40.3 s at 1024×1024** and **183.1 s at 2048×2048**. Later 1024×1024 jobs
+in the same daemon took a median of **52.6 s**. Independent Turbo reference
+captures and numerical qualification remain open.
+[T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 On the reference M5 Pro with 64 GB, base cold runs took about 172 seconds at
 1024×1024 and 853 seconds at 2048×2048. A 2048×2048 capacity check with

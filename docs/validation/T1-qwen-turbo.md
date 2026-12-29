@@ -1,10 +1,13 @@
 # T1 · Qwen-Image-2.1-Turbo review
 
-[ADR 0036](../adr/0036-qwen-image-turbo.md) records the decision and
-[the spec delta](../specs/qwen-image-2.1-turbo.md) records the profile.
-The implementation used headless MLX. All Metal checks below are open.
-Independent Turbo reference captures and quality tolerances are pending.
-The base tolerances apply only to the base checkpoint.
+Claude accepted candidate `0d7154a` on 2026-12-29 with no blocking
+findings. The GPU review covered the Turbo smoke test, five-model
+switching and the public sizes through native 2048². Independent Turbo
+reference captures and numerical qualification remain open. The frozen
+base tolerances apply only to the base checkpoint.
+
+[ADR 0036](../adr/0036-qwen-image-turbo.md) records the decision and the
+[spec delta](../specs/qwen-image-2.1-turbo.md) records the profile.
 
 ## Publisher verification
 
@@ -33,7 +36,10 @@ Every added token gave the same ID when inserted into the rendering.
 The test exercised both downloaded JSONs directly. The publisher's
 model index and scheduler config confirm the fixed eight-point grid,
 shift 1, dynamic shifting off, null terminal shift and 1,000 training
-timesteps. No weight payload was acquired.
+timesteps. The implementation session used metadata only. During the
+review, Claude checked the 18-file snapshot on the reference Mac. The
+five large files (four weight shards and the tokenizer) matched the
+publisher's SHA-256 prefixes.
 
 ## CPU tier
 
@@ -69,13 +75,69 @@ A native CPU test checks the exact bit pattern of widened coefficients.
 The admission tests account for the original load scratch, full prompt
 allowance, widened decoder and its BF16 source copy.
 
-## Estimate from Q4
+Claude repeated `cargo fmt --check` and the default locked workspace
+suite on the candidate. Formatting was clean and all 151 tests passed.
 
-Subtract 32 mean step times from each Q4 cold base run, carrying forward
-the observed non-step overhead. At 1024², 171.984 s minus 32 × 4.0653 s
-is about 42 s. At native 2048², 853.033 s minus 32 × 20.7761 s is about
-188 s. Rounded forecasts are **about 40 s** and **about 3 min**.
-Turbo cold load and widening overhead are unmeasured.
+## Measured GPU results
+
+Claude ran the Standard build on the reference M5 Pro with 64 GB under
+the default budget. The Turbo trajectory smoke passed, including the
+eight Euler transitions, the exact BF16-to-FP32 coefficient check and
+the finite FP32 decode. The five-model switch check passed. Every repeat
+PNG matched, and Turbo cancelled and recovered in the same daemon.
+
+Cold times are daemon run intervals from the Q4 metrics. Peak is the
+MLX allocator high-water mark. The two 1024² first jobs came from
+comparison cases C6 and R3. Visual observations use seed `2a`.
+
+| Size | Cold run (s) | Plan (GiB) | MLX peak (GiB) | Visual result |
+| --- | ---: | ---: | ---: | --- |
+| 256×256 | 10.0 | 30.98 | 14.11 | Pear follows the prompt |
+| 1280×736 | 37.0 | 33.11 | 14.12 | Cyclists follow the prompt |
+| 1024×1024, C6 | 39.9 | 33.42 | 14.18 | Scored in the prompt comparison |
+| 1024×1024, R3 | 40.3 | 33.39 | 14.16 | Scored in the prompt comparison |
+| 1536×1024 | 60.4 | 34.61 | 14.19 | Cyclists follow the prompt |
+| 1920×1088 | 79.8 | 35.84 | 14.49 | Fails because the blue rider heads left |
+| 1440×2560 | 159.9 | 39.64 | 15.39 | Fails despite having one violin. The violin is held in front of the body and the bow is lowered. |
+| 2560×1440 | 154.0 | 39.65 | 15.40 | Cyclists follow the prompt |
+| 2048×2048 | 183.1 | 40.85 | 15.68 | Follows the prompt, with the bowl cropped at the left edge |
+
+### Prompt comparison
+
+Claude alone assessed the ten prompts (C1–C6 and R1–R4), each at
+1024² with seeds 42 and 8675309. The review was unblinded and counted
+any missed detail as a failure. Turbo passed **9 of 20**. In an earlier
+MFLUX comparison, the same prompts and seeds gave **9 of 20** for base
+and **13 of 20** for FLUX 3. Initial noise differs across programs.
+
+Turbo did well on lettering, portraits and hands. Direction and object
+arrangement were weaker. At magnification, one gray wall showed a faint
+woven texture. Three MFLUX 0.24 Turbo images with different initial noise
+looked comparable and shared the cyclist direction error. This was a
+qualitative cross-check. Independent Turbo reference captures and
+numerical qualification remain open.
+
+### Later jobs in the same daemon
+
+Of the 20 comparison jobs, 18 reused the resident Turbo pipeline. Their
+median was **52.6 s** (51.8–52.9 s), versus cold runs of **39.9 s and
+40.3 s**. In the C6 pair, text encoding rose from **3.53 s to 9.72 s**
+and the mean for steps 2–8 rose from **3.40 s to 4.02 s**. Across the 18
+reused jobs, the medians were **9.43 s** for text encoding and **4.05 s**
+per step over steps 2–8.
+
+At 640² each model used the same request for its two jobs. Both pairs
+produced identical PNGs. The table averages denoising steps after the first.
+
+| Model | First run (s) | Second run (s) | Text encoder, first → second (s) | Later step mean, first → second (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Turbo | 18.47 | 29.07 | 3.38 → 8.71 | 1.21 → 1.69 |
+| Base | 61.18 | 77.55 | 3.41 → 2.52 | 1.30 → 1.69 |
+
+The base also shows the denoising slowdown. Its fourth step, for example,
+rose from 1.21 s to 1.67 s. The step slowdown predates Turbo. Only Turbo
+showed a text encoder slowdown in these 640² pairs. The cause remains an
+open follow-up. Claude accepted T1 with this issue recorded.
 
 ## Reviewer GPU commands
 
@@ -122,21 +184,7 @@ lockf -n -k "${RESUT_GPU_LOCK:?}" ruby tools/q4-size 2560x1440 turbo
 lockf -n -k "${RESUT_GPU_LOCK:?}" ruby tools/q4-size 2048x2048 turbo
 ```
 
-| Case | GPU status | Cold time, peak, visual review |
-| --- | --- | --- |
-| 256² public smoke | Open | Pending |
-| 256² solver and VAE invariants | Open | Pending |
-| Five-model switching and cancellation | Open | Pending |
-| 1280×736 | Open | Pending |
-| 1024×1024 | Open | Pending |
-| 1536×1024 | Open | Pending |
-| 1920×1088 | Open | Pending |
-| 1440×2560 | Open | Pending |
-| 2560×1440 | Open | Pending |
-| 2048×2048 native | Open | Pending |
-
-The optional max-prompt case uses the same native size. If needed, run
-`lockf -n -k "$RESUT_GPU_LOCK" ruby tools/q4-size long turbo` in the
-native phase and assess capacity. The predicted all-in plan for that
-case is 50,249,790,328 bytes, including both VAE representations during
-widening. Model memory and image quality still require GPU evidence.
+The optional max-prompt case has no T1 measurement. To check capacity,
+run `lockf -n -k "$RESUT_GPU_LOCK" ruby tools/q4-size long turbo` in the
+native phase. Its predicted all-in plan is 50,249,790,328 bytes, including
+both VAE representations during widening.
