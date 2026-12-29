@@ -2254,3 +2254,34 @@ evidence pins recorded in Q1.
 1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c  proposal.json
 f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  manifest.json
 ```
+
+## P7 · P5 fused denoiser arithmetic · 2026-12-29
+
+Codex implementation and test session on `m/p5-fused-denoisers` from
+`v0.4.0` (`1d6b8f7`). Product candidate `0df1605`. Claude reviews
+independently. The user authorized unsandboxed account access for
+Metal and a 120-minute GPU lock budget. [Results and limits](../validation/P5-fused-denoisers.md).
+
+Inputs included the Engine rules, plan, build and test procedures,
+verification strategy §11, ADRs 0010, 0012, 0014, 0023, 0028 and
+0033, P4 and Q3/Q4 validation, all four Engine denoisers, shared
+operations, precision startup, model loading, telemetry, serving and
+test code. Consulted the pinned MLX and Rust binding code for compile
+cache lifetime, streams and evaluation. Read the P6 profile, scratch
+benchmark and block logs, capture scripts and template, the P4 host
+probe and guard, and the Engine's approved fixture and tolerance
+records. Used local cached model snapshots and private copy-on-write
+store clones. Read only the approved G3a and Q1 evidence for replay.
+No research corpus, third-party image generation implementation or
+accidental exposure. No model downloads, publication or system changes.
+
+SHA-256 handoff identifiers follow.
+
+```text
+ddaa472b9e45e50a469fbd072d2e15f51bb89f08cc2b73c424c62dbc4564f647  P6 results
+ceade2f46c2ac1329c35545b70f6e66771b42927781577cf801771a2823ff72a  P6 benchmark
+fa45647daa9c62edb744ee8c6411f3275a5f8183ecdfe6a46e456fd282e4b829  P6 14912 tokens
+3c18e268106d6d37714de41e98937e36c4c1fe86e1c46c4389b27411b675da8c  P6 4608 tokens
+7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba  G3a manifest
+f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  Q1 attempt 2 manifest
+```
