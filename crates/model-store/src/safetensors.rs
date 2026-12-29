@@ -4,6 +4,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, Read, Write},
+    mem::MaybeUninit,
     os::unix::fs::PermissionsExt,
 };
 
@@ -266,6 +267,10 @@ impl WeightShard {
         Self::parse(file, asset, false, mode)
     }
 
+    pub(crate) fn converted_buffered(file: File, asset: &Asset) -> Result<Self> {
+        Self::parse(file, asset, true, ReadMode::Buffered)
+    }
+
     fn parse(mut file: File, asset: &Asset, converted: bool, mode: ReadMode) -> Result<Self> {
         let size = file
             .metadata()
@@ -337,6 +342,40 @@ impl WeightShard {
             });
             at += n as u64;
         }
+        self.check_identity()
+    }
+
+    /// Fill a private, potentially uninitialized allocation with the exact source bits.
+    /// The caller must discard the whole destination on error.
+    pub fn read_tensor_into(&self, index: usize, mut dst: &mut [MaybeUninit<u8>]) -> Result<()> {
+        let tensor = &self.tensors[index];
+        if tensor.cast || dst.len() as u64 != tensor.len {
+            return Err(Failure::integrity(
+                &self.path,
+                "invalid direct weight destination",
+            ));
+        }
+        let mut offset = tensor.start;
+        while !dst.is_empty() {
+            let count = dst.len().min(8 << 20);
+            let read = match rustix::io::pread(&self.file, &mut dst[..count], offset) {
+                Ok((bytes, _)) if !bytes.is_empty() => bytes.len(),
+                Ok(_) => {
+                    return Err(asset_error(
+                        &self.path,
+                        io::Error::from(io::ErrorKind::UnexpectedEof),
+                    ));
+                }
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(asset_error(&self.path, io::Error::from(error))),
+            };
+            dst = &mut dst[read..];
+            offset += read as u64;
+        }
+        self.check_identity()
+    }
+
+    fn check_identity(&self) -> Result<()> {
         if let ReadMode::Shared(identity) = &self.mode {
             crate::hub::check_identity(&self.file, &self.path, identity)?;
         }

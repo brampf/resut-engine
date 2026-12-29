@@ -1238,6 +1238,7 @@ dependencies = [
 name = "resut-model-mapped"
 version = "0.4.0"
 dependencies = [
+ "cc",
  "half",
  "libc",
  "mlx-rs",

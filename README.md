@@ -568,6 +568,9 @@ the evidence, tested envelopes and outstanding limits.
 
 ## External measurements and development
 
+The branch-only [P7 repeat-job experiment](docs/validation/P7-repeat-jobs.md)
+compares staged weight loading with the same request in a single daemon.
+
 Use the [external measurement procedure](docs/validation/engine-development.md#external-measurements-and-evidence)
 for controlled sessions and evidence schemas. The
 [pear workload sequence](docs/validation/engine-development.md#generate-the-pear-workload-through-the-cli)

@@ -1166,6 +1166,8 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
     let weights = verified.weights_with(&f.catalog, |_| Ok(None)).unwrap();
     let held = weights.shards(ComponentRole::Transformer).next().unwrap();
     assert!(held.mapped_file().is_none());
+    let mut dst = vec![std::mem::MaybeUninit::uninit(); held.tensors()[0].len as usize];
+    held.read_tensor_into(0, &mut dst).unwrap();
     let path = f.snapshot().join(SHARD);
     let mut changed = fs::read(&path).unwrap();
     *changed.last_mut().unwrap() ^= 1;
@@ -1173,7 +1175,9 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
         held.read_tensor(0, |_| fs::write(&path, &changed).unwrap())
             .is_err()
     );
+    assert!(held.read_tensor_into(0, &mut dst).is_err());
     fs::write(path, b"").unwrap();
+    assert!(held.read_tensor_into(0, &mut dst).is_err());
     assert!(held.read_tensor(0, |_| panic!("truncated tensor")).is_err());
 }
 

@@ -1,4 +1,8 @@
 //! Map sealed BF16 tensors as MLX views of read-only file pages.
+
+pub mod p7;
+
+use p7::Variant;
 use std::{
     collections::HashMap,
     ffi::c_void,
@@ -18,7 +22,7 @@ use resut_model_store::{WeightRange, WeightShard};
 use resut_model_mlx::{Result, invalid, ops::Weights};
 
 pub fn load(shards: &[WeightShard]) -> Result<Weights> {
-    load_shards(shards.iter(), || Ok(()))
+    load_shards(shards.iter(), Variant::Mapped, || Ok(()))
 }
 
 pub fn cached(
@@ -26,11 +30,12 @@ pub fn cached(
     role: resut_contracts::ComponentRole,
     checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Weights> {
-    load_shards(weights.shards(role), checkpoint)
+    load_shards(weights.shards(role), Variant::Mapped, checkpoint)
 }
 
-fn load_shards<'a>(
+pub fn load_shards<'a>(
     shards: impl Iterator<Item = &'a WeightShard>,
+    variant: Variant,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Weights> {
     let mut weights = HashMap::new();
@@ -38,11 +43,7 @@ fn load_shards<'a>(
     for shard in shards {
         for (i, range) in shard.tensors().iter().enumerate() {
             checkpoint()?;
-            let tensor = if let Some(file) = shard.mapped_file() {
-                tensor(file, range)?
-            } else {
-                buffered(shard, i)?
-            };
+            let tensor = variant.tensor(shard, i)?;
 
             if weights.insert(range.name.clone(), tensor).is_some() {
                 return Err(invalid(format!("duplicate coefficient {}", range.name)));

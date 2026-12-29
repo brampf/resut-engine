@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- On the P7 experiment branch, compare staged mapping, retention,
+  direct reads and preread for repeat jobs in Qwen and FLUX 3.
+  [P7 measurements procedure](docs/validation/P7-repeat-jobs.md)
+
 - Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
   fixed steps and runs directly from the pinned Hugging Face snapshot.
   Its BF16 decoder weights widen to FP32. The 40-step base model remains

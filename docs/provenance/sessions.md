@@ -2402,3 +2402,23 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   an empty Hub. The published Turbo VAE config contains publisher training
   provenance in a metadata field. The recorded comparison uses only the
   field name and confirmed equality of the arithmetic values.
+
+## P7 phase 1 implementation session, 2026-12-29
+
+- **Role and scope** Codex implementer and CPU tester on
+  `m/p7-repeat-jobs` from `32c8d8b`. Claude owns independent GPU measurement.
+- **Inputs** User assignment with the reference timing table, AGENTS.md,
+  README, PLAN, runtime requirements, verification strategy, T1,
+  ADRs 0016, 0023, 0027, 0028, 0031 and 0033, catalog role tables,
+  staged model and store source, daemon runtime and validation tools.
+  Applied the Rust development and Cargo skills. Consulted the installed
+  MLX allocator and array headers, mlx-c interface headers, and the
+  dependency build metadata contract for the direct allocator adapter.
+- **Handoff SHA-256**
+  `de395e7236b5abf824b49fbef6f72e197fdcbdf3006ec3a06ffa7a2d9050d209`
+  for [T1](../validation/T1-qwen-turbo.md).
+- **Exposure and disposition** Used headless dependencies and synthetic
+  fixtures. No model payload, user Hub snapshot, research corpus,
+  third-party target implementation or client source was read.
+  No downloads, GPU execution or accidental exposure.
+  [P7 experiment and GPU handoff](../validation/P7-repeat-jobs.md).

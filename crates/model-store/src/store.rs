@@ -1011,6 +1011,16 @@ pub fn open_bf16_weights(
     root: &Path,
     bundle: &'static Bundle,
 ) -> Result<Option<Vec<safetensors::WeightShard>>> {
+    open_staged_weights(component, root, bundle, false)
+}
+
+/// Experimental direct reads accept writable private conversions under the same lease.
+pub fn open_staged_weights(
+    component: ComponentRole,
+    root: &Path,
+    bundle: &'static Bundle,
+    buffered: bool,
+) -> Result<Option<Vec<safetensors::WeightShard>>> {
     let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
     let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
     root.require_private()?;
@@ -1025,8 +1035,12 @@ pub fn open_bf16_weights(
         .iter()
         .filter(|asset| asset.role == component && asset.has_active_tensors())
     {
-        let Some(shard) = safetensors::WeightShard::open(converted.read(&asset.path)?, asset)?
-        else {
+        let file = converted.read(&asset.path)?;
+        let shard = if buffered {
+            safetensors::WeightShard::converted_buffered(file, asset)?
+        } else if let Some(shard) = safetensors::WeightShard::open(file, asset)? {
+            shard
+        } else {
             return Ok(None);
         };
         shards.push(shard);
