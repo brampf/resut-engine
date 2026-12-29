@@ -17,26 +17,23 @@ use mlx_rs::{
     ops::{clip, concatenate},
 };
 use resut_contracts::ComponentRole;
-use resut_model_mapped::{self as mapped, p7::StagedWeights};
+use resut_model_mapped::load_direct;
 pub use resut_model_mlx::Result;
 use resut_model_mlx::{
     ops::{self, Weights},
     qwen3, vae,
 };
-use resut_model_store::{FLUX3, open_staged_weights, runtime_paths};
+use resut_model_store::{FLUX3, open_direct_weights, runtime_paths};
 use std::path::{Path, PathBuf};
-
-const ROLES: &str = include_str!("../../../docs/specs/flux3-image-klein-tensor-roles.tsv");
 
 /// The caller holds the store read lease until this handle and its weights are dropped.
 pub struct Pipeline {
     source: Source,
     tokenizer: PromptTokenizer,
-    staged: StagedWeights,
 }
 
 enum Source {
-    Store { root: PathBuf, converted: PathBuf },
+    Store(PathBuf),
     Cache(resut_model_store::CachedWeights),
 }
 
@@ -50,14 +47,10 @@ pub enum Boundary<'a> {
 
 impl Pipeline {
     pub fn from_verified_store(root: &Path) -> Result<Self> {
-        let (converted, path) = runtime_paths(root, &FLUX3)?;
+        let (_, path) = runtime_paths(root, &FLUX3)?;
         Ok(Self {
-            source: Source::Store {
-                root: root.into(),
-                converted,
-            },
+            source: Source::Store(root.into()),
             tokenizer: PromptTokenizer::load(&path)?,
-            staged: StagedWeights::new()?,
         })
     }
 
@@ -65,38 +58,18 @@ impl Pipeline {
         self.tokenizer.encode(caption)
     }
 
-    pub fn release_kept_weights(&self) -> bool {
-        self.staged.release()
-    }
-
     fn component(
         &self,
         role: ComponentRole,
-        names: &[&str],
-        dtype: Dtype,
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Weights> {
-        // Retaining both BF16 stages alongside the widened transformer
-        // would exceed the existing widening allowance.
-        self.staged.component(
-            role,
-            role == ComponentRole::Transformer,
-            |mode| match &self.source {
-                Source::Store { root, converted } => {
-                    if (mode.buffered() || dtype == Dtype::Bfloat16)
-                        && let Some(shards) =
-                            open_staged_weights(role, root, &FLUX3, mode.buffered())?
-                    {
-                        mapped::load_shards(shards.iter(), mode, checkpoint)
-                    } else {
-                        Weights::load(converted, names, ROLES, dtype)
-                    }
-                }
-                Source::Cache(weights) => {
-                    mapped::load_shards(weights.shards(role), mode, checkpoint)
-                }
-            },
-        )
+        match &self.source {
+            Source::Cache(weights) => load_direct(weights.shards(role), checkpoint),
+            Source::Store(root) => {
+                let shards = open_direct_weights(role, root, &FLUX3)?;
+                load_direct(shards.iter(), checkpoint)
+            }
+        }
     }
 
     pub fn encode(
@@ -105,15 +78,7 @@ impl Pipeline {
         mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Array> {
         let w = self
-            .component(
-                ComponentRole::TextEncoder,
-                &[
-                    "text_encoder/model-00001-of-00002.safetensors",
-                    "text_encoder/model-00002-of-00002.safetensors",
-                ],
-                Dtype::Bfloat16,
-                &mut checkpoint,
-            )?
+            .component(ComponentRole::TextEncoder, &mut checkpoint)?
             .widen_bf16(&mut checkpoint)?;
         let positions: Vec<_> = input.position_ids.iter().map(|&p| [p as i32]).collect();
         let mask: Vec<_> = input.attention_mask.iter().map(|&v| v == 1).collect();
@@ -142,26 +107,17 @@ impl Pipeline {
         mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Denoiser> {
         let w = self
-            .component(
-                ComponentRole::Transformer,
-                &[
-                    "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
-                    "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
-                ],
-                Dtype::Bfloat16,
-                &mut checkpoint,
-            )?
+            .component(ComponentRole::Transformer, &mut checkpoint)?
             .widen_bf16(checkpoint)?;
         Denoiser::new(w, caption, text, image)
     }
 
     pub fn decoder(&self) -> Result<Decoder> {
-        Ok(Decoder(self.component(
-            ComponentRole::Vae,
-            &["vae/diffusion_pytorch_model.safetensors"],
-            Dtype::Float32,
-            || Ok(()),
-        )?))
+        self.load_decoder(|| Ok(()))
+    }
+
+    fn load_decoder(&self, checkpoint: impl FnMut() -> Result<()>) -> Result<Decoder> {
+        Ok(Decoder(self.component(ComponentRole::Vae, checkpoint)?))
     }
 
     pub fn run(
@@ -177,7 +133,6 @@ impl Pipeline {
             Dtype::Float32,
             "initial sample",
         )?;
-        self.staged.begin_job();
         let schedule = Schedule::new(STEPS as u16)?;
         let mut sample = noise.clone();
         {
@@ -199,7 +154,7 @@ impl Pipeline {
                 observe(Boundary::Scheduler(step, &sample))?;
             }
         }
-        let decoder = self.decoder()?;
+        let decoder = self.load_decoder(|| observe(Boundary::Checkpoint))?;
         let latent = decoder.unpack(&sample, geometry)?;
         let raw = decoder.decode(&latent, || observe(Boundary::Checkpoint))?;
         observe(Boundary::VaeDecode(&raw))?;

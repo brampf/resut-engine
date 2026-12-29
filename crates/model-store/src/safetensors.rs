@@ -230,6 +230,7 @@ impl Header {
 pub(crate) enum ReadMode {
     Mapped,
     Buffered,
+    Converted([u8; 64]),
     Shared([u8; 64]),
 }
 
@@ -268,7 +269,13 @@ impl WeightShard {
     }
 
     pub(crate) fn converted_buffered(file: File, asset: &Asset) -> Result<Self> {
-        Self::parse(file, asset, true, ReadMode::Buffered)
+        let metadata = file
+            .metadata()
+            .map_err(|error| asset_error(&asset.path, error))?;
+        let identity = crate::verification::identity(&metadata);
+        let shard = Self::parse(file, asset, true, ReadMode::Converted(identity))?;
+        shard.check_identity()?;
+        Ok(shard)
     }
 
     fn parse(mut file: File, asset: &Asset, converted: bool, mode: ReadMode) -> Result<Self> {
@@ -376,10 +383,25 @@ impl WeightShard {
     }
 
     fn check_identity(&self) -> Result<()> {
-        if let ReadMode::Shared(identity) = &self.mode {
-            crate::hub::check_identity(&self.file, &self.path, identity)?;
+        match &self.mode {
+            ReadMode::Shared(identity) => {
+                crate::hub::check_identity(&self.file, &self.path, identity)
+            }
+            ReadMode::Converted(identity) => {
+                let metadata = self
+                    .file
+                    .metadata()
+                    .map_err(|error| asset_error(&self.path, error))?;
+                if crate::verification::identity(&metadata) != *identity {
+                    return Err(Failure::integrity(
+                        &self.path,
+                        "conversion changed while loading",
+                    ));
+                }
+                Ok(())
+            }
+            ReadMode::Mapped | ReadMode::Buffered => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -635,6 +657,33 @@ pub(crate) fn finish_hash(digest: Hasher) -> Sha256 {
         write!(hex, "{byte:02x}").expect("write to string");
     }
     Sha256::new(hex).expect("SHA-256 encoding")
+}
+
+#[test]
+fn direct_read_reports_positional_io_failure() {
+    let path = tempfile::NamedTempFile::new().unwrap();
+    let file = File::options().write(true).open(path.path()).unwrap();
+    let shard = WeightShard {
+        file,
+        mode: ReadMode::Buffered,
+        path: "transformer/test.safetensors".into(),
+        tensors: vec![WeightRange {
+            name: "weights".into(),
+            shape: vec![1],
+            start: 0,
+            len: 2,
+            dtype: DType::Bf16,
+            cast: false,
+        }],
+    };
+    let error = shard
+        .read_tensor_into(0, &mut [MaybeUninit::uninit(); 2])
+        .unwrap_err();
+    assert_eq!(
+        error.structured().code,
+        resut_contracts::ErrorCode::ExecutionFailed
+    );
+    assert!(error.to_string().contains("transformer/test.safetensors"));
 }
 
 #[test]

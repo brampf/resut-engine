@@ -1296,17 +1296,6 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
             {
                 allocator.start(trace);
             }
-            // A switch drops experimental weight caches even if admission
-            // can retain the other model's verified handle.
-            let mut released = false;
-            for (other, resident) in residents.iter().enumerate() {
-                if other != index && !evictions[other] {
-                    released |= resident.release_kept_weights();
-                }
-            }
-            if released {
-                backend::clear_cache()?;
-            }
             let (before, from_requested) = residents.split_at_mut(index);
             let (resident, after) = from_requested.split_first_mut().expect("requested slot");
             if plan.residency == Residency::UnloadOther {
@@ -1340,11 +1329,8 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 telemetry::duration(&mut trace, "model_unload", unload_start);
                 thread::sleep(admission::PRESSURE_POLL);
             }
-            let mut checkpoint = |active: Option<&backend::Resident>| {
+            let mut checkpoint = || {
                 settle_pressure(check_job, || {
-                    if let Some(active) = active {
-                        active.release_kept_weights();
-                    }
                     for (other, other_resident) in before.iter_mut().enumerate().chain(
                         after
                             .iter_mut()
@@ -1358,20 +1344,20 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                     Ok(())
                 })
             };
-            checkpoint(Some(resident))?;
+            checkpoint()?;
             if cold {
                 #[cfg(feature = "telemetry")]
                 let load_start = telemetry::start(&trace);
                 model_stage(runtime, &job_id, index, ModelState::Loading, "model_load")?;
                 let cached = backend::verify(&runtime.config.store, model)
                     .inspect_err(|_| error_code = JobFailureCode::IntegrityFailed)?;
-                checkpoint(Some(resident))?;
+                checkpoint()?;
                 backend::configure(runtime.config.memory.budget)?;
                 #[cfg(feature = "telemetry")]
                 if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
                     allocator.before_load(trace);
                 }
-                resident.load(model, cached, model_root, || checkpoint(None))?;
+                resident.load(model, cached, model_root, &mut checkpoint)?;
                 #[cfg(feature = "telemetry")]
                 if runtime.config.telemetry.telemetry() {
                     resident.loads += 1;
@@ -1397,7 +1383,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 &record.snapshot.request,
                 settings,
                 |progress| {
-                    checkpoint(Some(resident))?;
+                    checkpoint()?;
                     if let Some((stage, progress)) = progress {
                         runtime
                             .state
@@ -1411,7 +1397,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 #[cfg(feature = "telemetry")]
                 trace.as_mut(),
             )?;
-            checkpoint(Some(resident))?;
+            checkpoint()?;
 
             let measurements = Vec::new();
             #[cfg(feature = "telemetry")]
@@ -1435,9 +1421,6 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
             state.jobs.record_plan(&mut record, plan)?;
         }
         let cancelling = state.jobs.cancelling(&job_id)?;
-        if cancelling && result.is_ok() && residents[index].release_kept_weights() {
-            backend::clear_cache().map_err(io::Error::other)?;
-        }
         if state.models[index] == ModelState::Loading {
             state.models[index] = if cancelling
                 || result
@@ -1480,7 +1463,6 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                         _ => error_code,
                     };
                 }
-                residents[index].release_kept_weights();
                 drop(state);
                 backend::clear_cache().map_err(io::Error::other)?;
                 state = runtime.state.lock().unwrap();
@@ -1532,7 +1514,6 @@ fn reclaim_idle(
     index: usize,
     resident: &mut backend::Resident,
 ) -> backend::Result<bool> {
-    resident.release_kept_weights();
     let mut state = runtime.state.lock().unwrap();
     if !admission::idle_resident(state.models[index], runtime.model_needed(&state, index)) {
         return Ok(false);

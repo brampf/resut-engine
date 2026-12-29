@@ -2422,3 +2422,22 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   third-party target implementation or client source was read.
   No downloads, GPU execution or accidental exposure.
   [P7 experiment and GPU handoff](../validation/P7-repeat-jobs.md).
+
+## P7 phase 2 implementation session, 2026-12-29
+
+- **Role and scope** Codex implementer and CPU tester on
+  `m/p7-repeat-jobs`. The user selected staged direct reads from Claude's
+  phase 1 GPU comparison. Claude owns independent final GPU review.
+- **Inputs** User decision and measurement table, the phase 1 branch
+  and validation handoff with SHA-256
+  `176fc6e2748c5b57a93f15f391eb4c5c3248585e02dc6fa7f902f1c9e5675267`,
+  T1 and affected ADRs, product and test source, catalog role tables,
+  native build setup, checked-in schemas and the `v0.4.0` schema directories.
+  Read generated phase 1 request and metrics JSON to verify geometry
+  and recover the full PNG digests. Continued using the Rust development
+  and Cargo skills.
+- **Disposition** Sandboxed headless checks used an empty Hub and
+  synthetic fixtures. The implementation session ran no GPU jobs and made
+  no downloads. No model payload, research corpus, third-party target
+  implementation or client source was opened.
+  [P7 comparison and handoff](../validation/P7-repeat-jobs.md).

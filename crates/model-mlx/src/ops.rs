@@ -9,7 +9,6 @@ use mlx_rs::{
 
 use crate::{Result, invalid};
 
-#[derive(Clone)]
 pub struct Weights {
     dense: HashMap<String, Array>,
 }

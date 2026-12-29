@@ -20,18 +20,18 @@ pub use resut_model_mlx::Result;
 
 use mlx_rs::{Array, Dtype};
 use resut_contracts::ComponentRole;
-use resut_model_mapped::{self as mapped, p7::StagedWeights};
+use resut_model_mapped::load_direct;
 use resut_model_mlx::{
     ops::{self, Weights},
     qwen3,
 };
 use resut_model_store::{
-    Bundle, CachedWeights, QWEN_IMAGE, QWEN_IMAGE_TURBO, open_staged_weights, runtime_paths,
+    Bundle, CachedWeights, QWEN_IMAGE, QWEN_IMAGE_TURBO, open_direct_weights, runtime_paths,
 };
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
 const ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv");
-const TURBO_ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv");
 const VAE_CONFIG: &str = "vae/config.json";
 
 #[derive(Clone, Copy)]
@@ -54,13 +54,6 @@ impl Variant {
             Self::Turbo => Schedule::turbo(),
         }
     }
-
-    fn vae_dtype(self) -> Dtype {
-        match self {
-            Self::Base => Dtype::Float32,
-            Self::Turbo => Dtype::Bfloat16,
-        }
-    }
 }
 
 pub struct Pipeline {
@@ -68,11 +61,10 @@ pub struct Pipeline {
     source: Source,
     tokenizer: PromptTokenizer,
     stats: Box<decoder::Stats>,
-    staged: StagedWeights,
 }
 
 enum Source {
-    Store { root: PathBuf, converted: PathBuf },
+    Store(PathBuf),
     Cache(CachedWeights),
 }
 
@@ -93,7 +85,6 @@ impl Pipeline {
             }
             return Ok(Self {
                 variant,
-                staged: StagedWeights::new()?,
                 tokenizer: PromptTokenizer::from_bytes(&weights.tokenizer)?,
                 stats: Box::new(decoder::Stats::parse(
                     weights
@@ -104,22 +95,18 @@ impl Pipeline {
                 source: Source::Cache(weights),
             });
         }
-        let (converted, path) = runtime_paths(root, variant.bundle())?;
+        let (_, path) = runtime_paths(root, variant.bundle())?;
         let runtime = path
             .parent()
             .and_then(Path::parent)
             .ok_or("invalid processor directory")?;
         Ok(Self {
             variant,
-            staged: StagedWeights::new()?,
             tokenizer: PromptTokenizer::from_bytes(&std::fs::read(&path)?)?,
             stats: Box::new(decoder::Stats::parse(&std::fs::read(
                 runtime.join(VAE_CONFIG),
             )?)?),
-            source: Source::Store {
-                root: root.into(),
-                converted,
-            },
+            source: Source::Store(root.into()),
         })
     }
 
@@ -127,56 +114,18 @@ impl Pipeline {
         self.tokenizer.encode(prompt)
     }
 
-    pub fn release_kept_weights(&self) -> bool {
-        self.staged.release()
-    }
-
     fn component(
         &self,
         role: ComponentRole,
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Weights> {
-        self.staged
-            .component(role, true, |mode| match &self.source {
-                Source::Cache(weights) => {
-                    mapped::load_shards(weights.shards(role), mode, checkpoint)
-                }
-                Source::Store { root, converted } => {
-                    let dtype = if role == ComponentRole::Vae {
-                        self.variant.vae_dtype()
-                    } else {
-                        Dtype::Bfloat16
-                    };
-                    if (mode.buffered() || dtype == Dtype::Bfloat16)
-                        && let Some(shards) =
-                            open_staged_weights(role, root, self.variant.bundle(), mode.buffered())?
-                    {
-                        return mapped::load_shards(shards.iter(), mode, checkpoint);
-                    }
-                    let names: &[&str] = match role {
-                        ComponentRole::TextEncoder if matches!(self.variant, Variant::Turbo) => {
-                            &["text_encoder/model.safetensors"]
-                        }
-                        ComponentRole::TextEncoder => &[
-                            "text_encoder/model-00001-of-00004.safetensors",
-                            "text_encoder/model-00002-of-00004.safetensors",
-                            "text_encoder/model-00003-of-00004.safetensors",
-                            "text_encoder/model-00004-of-00004.safetensors",
-                        ],
-                        ComponentRole::Transformer => &[
-                            "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
-                            "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
-                        ],
-                        ComponentRole::Vae => &["vae/diffusion_pytorch_model.safetensors"],
-                        _ => return Err("unexpected weight component".into()),
-                    };
-                    let roles = match self.variant {
-                        Variant::Base => ROLES,
-                        Variant::Turbo => TURBO_ROLES,
-                    };
-                    Weights::load(converted, names, roles, dtype)
-                }
-            })
+        match &self.source {
+            Source::Cache(weights) => load_direct(weights.shards(role), checkpoint),
+            Source::Store(root) => {
+                let shards = open_direct_weights(role, root, self.variant.bundle())?;
+                load_direct(shards.iter(), checkpoint)
+            }
+        }
     }
 
     pub fn encode(
@@ -221,7 +170,6 @@ impl Pipeline {
             Dtype::Bfloat16,
             "initial sample",
         )?;
-        self.staged.begin_job();
         let mut sample = noise.clone();
         let schedule = self.variant.schedule(g);
         {

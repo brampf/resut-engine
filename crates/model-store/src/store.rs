@@ -1011,23 +1011,7 @@ pub fn open_bf16_weights(
     root: &Path,
     bundle: &'static Bundle,
 ) -> Result<Option<Vec<safetensors::WeightShard>>> {
-    open_staged_weights(component, root, bundle, false)
-}
-
-/// Experimental direct reads accept writable private conversions under the same lease.
-pub fn open_staged_weights(
-    component: ComponentRole,
-    root: &Path,
-    bundle: &'static Bundle,
-    buffered: bool,
-) -> Result<Option<Vec<safetensors::WeightShard>>> {
-    let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
-    let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
-    root.require_private()?;
-    let models = root.private_child("models")?;
-    let entry = open_entry(models.as_ref(), bundle)?.ok_or_else(missing)?;
-    let name = conversion_dir(&entry, DType::Bf16)?.ok_or_else(missing)?;
-    let converted = entry.private_child(name)?.ok_or_else(missing)?;
+    let converted = weight_conversion(root, bundle)?;
     let catalog = Catalog::pinned(bundle);
     let mut shards = Vec::new();
     for asset in catalog
@@ -1035,17 +1019,40 @@ pub fn open_staged_weights(
         .iter()
         .filter(|asset| asset.role == component && asset.has_active_tensors())
     {
-        let file = converted.read(&asset.path)?;
-        let shard = if buffered {
-            safetensors::WeightShard::converted_buffered(file, asset)?
-        } else if let Some(shard) = safetensors::WeightShard::open(file, asset)? {
-            shard
-        } else {
+        let Some(shard) = safetensors::WeightShard::open(converted.read(&asset.path)?, asset)?
+        else {
             return Ok(None);
         };
         shards.push(shard);
     }
     Ok(Some(shards))
+}
+
+/// Open checked tensor ranges for direct reads under the store lease.
+pub fn open_direct_weights(
+    component: ComponentRole,
+    root: &Path,
+    bundle: &'static Bundle,
+) -> Result<Vec<safetensors::WeightShard>> {
+    let converted = weight_conversion(root, bundle)?;
+    Catalog::pinned(bundle)
+        .assets
+        .iter()
+        .filter(|asset| asset.role == component && asset.has_active_tensors())
+        .map(|asset| {
+            safetensors::WeightShard::converted_buffered(converted.read(&asset.path)?, asset)
+        })
+        .collect()
+}
+
+fn weight_conversion(root: &Path, bundle: &Bundle) -> Result<Directory> {
+    let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
+    let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
+    root.require_private()?;
+    let models = root.private_child("models")?;
+    let entry = open_entry(models.as_ref(), bundle)?.ok_or_else(missing)?;
+    let name = conversion_dir(&entry, DType::Bf16)?.ok_or_else(missing)?;
+    entry.private_child(name)?.ok_or_else(missing)
 }
 
 /// Resolve the assets of a caller-verified conversion under a store lease.

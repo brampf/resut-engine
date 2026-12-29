@@ -10,8 +10,9 @@ struct Storage {
 };
 }  // namespace
 
-extern "C" mlx_array resut_p7_buffer(const int* shape, size_t rank, size_t bytes,
-                                     bool bf16, void** destination) noexcept {
+extern "C" mlx_array resut_mlx_weight_buffer(
+    const int* shape, size_t rank, size_t bytes, bool bf16,
+    void** destination) noexcept {
   using namespace mlx::core;
   try {
     auto storage = std::make_shared<Storage>(bytes);
@@ -23,7 +24,7 @@ extern "C" mlx_array resut_p7_buffer(const int* shape, size_t rank, size_t bytes
       return {nullptr};
     }
     auto handle = mlx_array_new_(
-        array(storage->buffer, Shape(shape, shape + rank),
+        array(storage->buffer, rank ? Shape(shape, shape + rank) : Shape{},
               bf16 ? bfloat16 : float32,
               [storage](allocator::Buffer) { (void)storage; }));
     *destination = data;

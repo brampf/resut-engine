@@ -2,16 +2,17 @@
 
 ## Unreleased
 
-- On the P7 experiment branch, compare staged mapping, retention,
-  direct reads and preread for repeat jobs in Qwen and FLUX 3.
-  [P7 measurements procedure](docs/validation/P7-repeat-jobs.md)
+- Load Qwen and FLUX 3 stages directly into MLX memory. In the P7
+  experiment, three Turbo jobs at 640×640 took 14.4–14.8 s with direct
+  reads. The mapped series took 18.4 s, 27.1 s and 26.1 s.
+  [P7 validation](docs/validation/P7-repeat-jobs.md)
 
 - Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
   fixed steps and runs directly from the pinned Hugging Face snapshot.
   Its BF16 decoder weights widen to FP32. The 40-step base model remains
   available. Both pins are for research and evaluation use only. Cold
   Turbo runs took 39.9 s and 40.3 s at 1024×1024 and 183.1 s at 2048×2048
-  on the reference Mac. Later jobs in the same daemon were slower.
+  with the mapped loader on the reference Mac.
   [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 - Serve full pinned models. Remove `model convert --q8`, `--q4` and

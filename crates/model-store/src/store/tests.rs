@@ -1175,10 +1175,37 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
         held.read_tensor(0, |_| fs::write(&path, &changed).unwrap())
             .is_err()
     );
-    assert!(held.read_tensor_into(0, &mut dst).is_err());
-    fs::write(path, b"").unwrap();
-    assert!(held.read_tensor_into(0, &mut dst).is_err());
+    let changed = held.read_tensor_into(0, &mut dst).unwrap_err();
+    assert_eq!(changed.structured().code, ErrorCode::IntegrityFailed);
+    assert!(changed.to_string().contains("shared file changed"));
+
+    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    // Leave one byte of this tensor readable so the first positional read is short.
+    file.set_len(held.tensors()[0].start + 1).unwrap();
+    let short = held.read_tensor_into(0, &mut dst).unwrap_err();
+    assert_eq!(short.structured().code, ErrorCode::IntegrityFailed);
+    assert!(short.to_string().contains("unexpected end of file"));
+    file.set_len(0).unwrap();
     assert!(held.read_tensor(0, |_| panic!("truncated tensor")).is_err());
+}
+
+#[test]
+fn direct_conversion_read_rejects_in_place_identity_change() {
+    let f = Fixture::new();
+    let converted = tempfile::NamedTempFile::new().unwrap();
+    let asset = &f.catalog.assets[0];
+    let mut original = File::open(f.source.join(SHARD)).unwrap();
+    safetensors::convert(&mut original, converted.as_file(), asset, Deadline::start()).unwrap();
+
+    let read = File::open(converted.path()).unwrap();
+    let held = safetensors::WeightShard::converted_buffered(read, asset).unwrap();
+    let mut dst = vec![std::mem::MaybeUninit::uninit(); held.tensors()[0].len as usize];
+    held.read_tensor_into(0, &mut dst).unwrap();
+
+    fs::set_permissions(converted.path(), fs::Permissions::from_mode(0o400)).unwrap();
+    let error = held.read_tensor_into(0, &mut dst).unwrap_err();
+    assert_eq!(error.structured().code, ErrorCode::IntegrityFailed);
+    assert!(error.to_string().contains("conversion changed"));
 }
 
 #[test]

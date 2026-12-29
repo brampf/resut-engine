@@ -98,19 +98,6 @@ macro_rules! adapters {
 use resut_qwen_image::turbo as qwen_image_turbo;
 resut_model_store::pinned_models!(adapters);
 
-#[cfg(not(test))]
-impl Pipeline {
-    fn release_kept_weights(&self) -> bool {
-        match self {
-            Self::QwenImage(pipeline) | Self::QwenImageTurbo(pipeline) => {
-                pipeline.release_kept_weights()
-            }
-            Self::Flux3(pipeline) => pipeline.release_kept_weights(),
-            _ => false,
-        }
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Resident {
     pipeline: Option<Pipeline>,
@@ -121,18 +108,6 @@ pub(super) struct Resident {
 }
 
 impl Resident {
-    #[cfg(not(test))]
-    pub fn release_kept_weights(&self) -> bool {
-        self.pipeline
-            .as_ref()
-            .is_some_and(Pipeline::release_kept_weights)
-    }
-
-    #[cfg(test)]
-    pub fn release_kept_weights(&self) -> bool {
-        false
-    }
-
     pub fn unload(&mut self) -> Result<()> {
         // Model adapters evaluate dispatches before returning to the worker.
         // Dropping the handle releases weights before the cache is purged.

@@ -35,6 +35,9 @@ Work already using isolated verified data can finish.
 
 ## Weight lifetime and budget
 
+[ADR 0037](0037-staged-direct-weight-reads.md) updates the loading mode
+for Qwen and FLUX 3. Snapshot verification and isolation still apply.
+
 Isolate every active shard at load when cloning is supported. Clone from
 the verified descriptor into the private store with `fclonefileat`, open
 read-only, unlink and recheck the original identity against the receipt.

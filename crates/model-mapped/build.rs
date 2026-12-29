@@ -1,5 +1,5 @@
 fn main() {
-    println!("cargo:rerun-if-changed=src/p7_buffer.cc");
+    println!("cargo:rerun-if-changed=src/weight_buffer.cc");
     println!("cargo:rerun-if-env-changed=RESUT_MLX_INCLUDE");
     let includes = std::env::var_os("DEP_MLX_INCLUDE").expect("mlx-sys include directories");
     let mut build = cc::Build::new();
@@ -12,6 +12,6 @@ fn main() {
         .define("MLX_STATIC", None)
         .warnings(false)
         .includes(std::env::split_paths(&includes))
-        .file("src/p7_buffer.cc")
-        .compile("resut_p7_buffer");
+        .file("src/weight_buffer.cc")
+        .compile("resut_mlx_weight_buffer");
 }

@@ -48,7 +48,6 @@ pub fn load(
         Pipeline {
             tokenizer: crate::PromptTokenizer::from_bytes(&weights.tokenizer)?,
             source: crate::Source::Cache(weights),
-            staged: resut_model_mapped::p7::StagedWeights::new()?,
         }
     } else {
         Pipeline::from_verified_store(root)?

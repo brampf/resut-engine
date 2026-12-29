@@ -1,103 +1,99 @@
 # P7 repeat jobs as fast as the first
 
-Phase 1 is an experiment on `m/p7-repeat-jobs` for RUN-004/005/007.
-[T1](T1-qwen-turbo.md#later-jobs-in-the-same-daemon) found a later-job
-slowdown in both Qwen profiles. In the follow-up supplied to P7, Turbo
-at 640² took 18.6 s after a full SHA-256 verification read and 26.6 s
-on immediate repeat. Text rose from 3.55 s to 9.09 s, step 1 from 4.32 s
-to 6.09 s, and mean steps 2–8 from 1.209 s to 1.320 s. Idle did not
-restore those timings. A sequential shard read partly restored text and
-step 1, while later steps remained slower. Refaulting is a candidate for
-stage startup. The physical page layout hypothesis for later steps remains
-unproven.
+Claude measured the phase 1 candidate on the reference Mac with one job
+on the GPU at a time. The user selected direct buffered reads per stage
+for Qwen Turbo, Qwen base and FLUX 3. The phase 2 implementation follows
+[ADR 0037](../adr/0037-staged-direct-weight-reads.md). Its GPU review is pending.
 
-## Variants and memory
+## Phase 1 reference measurements
 
-The first staged pipeline load reads `RESUT_P7_VARIANT` once per process.
-The selected mode applies to Turbo, Qwen base and FLUX 3. The other
-adapters use their existing loaders. All variants use the original
-coefficient bits, dtypes, widening, and inference operations.
+One fresh daemon per series. Jobs within a series used the same request.
+Rows without a suffix are Turbo at 640×640. Turbo at 1024×1024, base at
+640×640 and FLUX 3 at 640×640 are labeled below. Time is in seconds.
+Later is the mean after step 1. MLX peaks are GiB. Footprint is the
+post-job process reading and peak is the process-lifetime reading from
+`vmmap`.
 
-| Variant | Weight lifetime and physical memory | What to look for |
-| --- | --- | --- |
-| `mapped` (default) | Read-only mappings cover the active BF16 text and transformer ranges. Stage exit releases the views. Clean file pages can be reclaimed. The decoder and non-mappable sources use their existing paths. | Reproduce the slowdown for the chosen request and quantify run-to-run variation. |
-| `keep` | Keep the loaded BF16 text and transformer arrays for both Qwen models. FLUX 3 keeps only its BF16 transformer backing and widens again each job. Eligible mappings still use reclaimable clean pages. If the source requires the existing buffered fallback, any retained arrays from that path use dirty allocator memory. | Faster text or step 1 supports a cost from recreating views or faulting pages. Stable later steps would also implicate something about lifetime or residency. A slowdown with live mappings weakens the remapping hypothesis, although clean pages may still be reclaimed. |
-| `buffered` | Read each active range in file order directly into an MLX allocator buffer, in positional reads up to 8 MiB. Stage exit releases the arrays. Metal builds use shared storage. The weights occupy dirty allocator pages and the source may also occupy reclaimable file cache. There is no second full userspace tensor copy. | A stable later-step mean while stage startup still costs time supports a difference in the memory backing used for inference. A comparable later-step penalty weakens the specific file-backed layout hypothesis. This comparison alone cannot isolate physical page layout from allocator reuse or other memory effects. |
-| `keep-buffered` | Use direct reads with the same retention limits as `keep`. Dirty allocator pages remain live across jobs. This has the highest sustained footprint and can increase compression or swap pressure. | Compare with `buffered` for the effect of reuse with the same backing, and with `keep` for the effect of backing with retention. If only this variant is stable, backing and lifetime may both matter. If it also slows down, both proposed changes are insufficient for this workload. |
-| `preread` | Read active mappable ranges in offset order through the existing bounded scratch buffer immediately before mapping. Release at each stage as in `mapped`. The additional reads warm clean file pages on the actual serving descriptor, including a private clone. They do not pin pages. | If text and step 1 improve but later steps stay slow, it supports a startup fault/read cost with a separate later-step cause. If later steps improve too, initial page population may matter. Compare total time to include the preread itself. |
+| Series | Job | Total | Text | Step 1 | Later | VAE | MLX peak | Footprint | Peak | PNG prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| mapped | 01 | 18.4 | 3.49 | 4.30 | 1.190 | 2.13 | 14.1 | 553.0M | 2.5G | 770690c0 |
+| mapped | 02 | 27.1 | 9.05 | 6.27 | 1.382 | 2.08 | 14.1 | 566.8M | 2.5G | 770690c0 |
+| mapped | 03 | 26.1 | 9.02 | 5.77 | 1.307 | 2.13 | 14.1 | 629.2M | 2.6G | 770690c0 |
+| keep | 01 | 19.3 | 3.41 | 5.03 | 1.210 | 2.17 | 29.5 | 591.3M | 2.7G | 770690c0 |
+| keep | 02 | 15.1 | 0.31 | 1.69 | 1.566 | 2.11 | 29.5 | 586.4M | 2.7G | 770690c0 |
+| keep | 03 | 13.5 | 0.24 | 1.53 | 1.372 | 2.08 | 29.5 | 548.1M | 2.7G | 770690c0 |
+| buffered | 01 | 14.4 | 1.46 | 2.49 | 1.177 | 1.97 | 14.1 | 492.8M | 14.3G | 770690c0 |
+| buffered | 02 | 14.5 | 1.18 | 2.30 | 1.282 | 1.99 | 14.1 | 492.5M | 14.6G | 770690c0 |
+| buffered | 03 | 14.8 | 1.19 | 2.32 | 1.324 | 1.99 | 14.1 | 508.0M | 14.6G | 770690c0 |
+| keep-buffered | 01 | 14.9 | 1.42 | 2.61 | 1.228 | 2.08 | 29.5 | 27.9G | 29.8G | 770690c0 |
+| keep-buffered | 02 | 13.3 | 0.38 | 1.54 | 1.338 | 1.97 | 29.5 | 27.9G | 29.8G | 770690c0 |
+| keep-buffered | 03 | 15.2 | 0.31 | 1.83 | 1.576 | 1.93 | 29.5 | 27.9G | 29.8G | 770690c0 |
+| preread | 01 | 20.0 | 4.42 | 4.47 | 1.274 | 1.98 | 14.1 | 543.7M | 2.5G | 770690c0 |
+| preread | 02 | 22.2 | 5.87 | 4.77 | 1.359 | 1.96 | 14.1 | 605.9M | 2.6G | 770690c0 |
+| preread | 03 | 22.4 | 5.86 | 4.85 | 1.376 | 1.99 | 14.1 | 586.0M | 2.9G | 770690c0 |
+| buffered-1024 | 01 | 36.3 | 1.44 | 4.64 | 3.549 | 5.15 | 14.1 | 559.3M | 14.5G | bf4f12b3 |
+| buffered-1024 | 02 | 37.1 | 1.17 | 4.70 | 3.715 | 5.09 | 14.1 | 561.2M | 14.5G | bf4f12b3 |
+| buffered-1024 | 03 | 39.0 | 1.17 | 4.94 | 3.946 | 5.17 | 14.1 | 561.5M | 14.5G | bf4f12b3 |
+| f3-mapped | 01 | 23.2 | 2.22 | 3.95 | 1.057 | 0.99 | 18.7 | 1.2G | 19.3G | 4fdb1e6a |
+| f3-mapped | 02 | 24.5 | 1.83 | 4.70 | 1.122 | 1.04 | 18.9 | 1.2G | 19.4G | 4fdb1e6a |
+| f3-buffered | 01 | 21.1 | 1.11 | 2.34 | 1.102 | 0.94 | 18.7 | 1.2G | 19.2G | 4fdb1e6a |
+| f3-buffered | 02 | 21.4 | 1.01 | 2.15 | 1.149 | 0.91 | 18.7 | 1.2G | 19.3G | 4fdb1e6a |
+| base-buffered | 01 | 55.6 | 1.47 | 2.48 | 1.270 | 1.96 | 14.1 | 521.9M | 14.3G | d8f66ea3 |
+| base-buffered | 02 | 56.0 | 1.16 | 2.30 | 1.296 | 1.93 | 14.1 | 530.8M | 14.6G | d8f66ea3 |
+| buffered-clearcache | 01 | 14.8 | 1.69 | 2.87 | 1.161 | 1.97 | 14.1 | 156.2M | 14.3G | 770690c0 |
+| buffered-clearcache | 02 | 14.0 | 1.19 | 2.26 | 1.212 | 1.99 | 14.1 | 475.2M | 14.3G | 770690c0 |
+| buffered-clearcache | 03 | 14.1 | 1.19 | 2.26 | 1.226 | 2.02 | 14.1 | 444.3M | 14.3G | 770690c0 |
 
-The admission planner charges exactly the same bytes in all variants.
-Qwen charges 30,379,334,224 bytes of weights, including its FP32 decoder
-charge, plus the existing load, widening, activation and cache allowances.
-Both retention modes can hold 29,367,052,288 bytes of Qwen BF16 across
-jobs. The decoder is staged in every variant. FLUX 3 charges the full
-conversion plus its 13 GiB fixed widening allowance and shape, text and
-cache allowances. Its retained transformer backing is 9,756,494,848
-bytes. Keeping both BF16 components alongside the FP32 transformer
-would exceed the existing fixed allowance. Keeping only the BF16
-transformer allows its raw and widened tensors to fit during denoising
-and permits the text encoder to widen one tensor at a time as before.
+Claude reported byte-identical PNGs across jobs and variants for each
+model and size. The earlier mapped base series took 61.2 and 77.6 s
+at 640². T1's mapped Turbo 1024² runs took 39.9 and 40.3 s cold, and
+18 later jobs had a 52.6 s median in a shared daemon with different
+prompts. Those historical values give context for the 1024² results.
+[Earlier T1 measurements](T1-qwen-turbo.md#later-jobs-in-the-same-daemon)
 
-The same admission refusal applies on smaller Macs. A fitting estimate
-can still see host pressure, particularly when clean pages are replaced
-with dirty allocations. Mapped modes let macOS reclaim the clean file
-pages. The direct-read mode raises pressure during a stage, and
-`keep-buffered` can sustain that pressure while the daemon is idle.
-Allocator cache limits and the usual pressure checks still apply.
+The large mapped repeat penalty was concentrated in text and step 1.
+Retention and preread reduced those costs, and direct reads improved the
+first job as well as repeats. The pattern supports page refaulting as the
+main startup cost. Later steps still drifted with retained mappings and
+direct reads, so remapping and refaulted file-page layout do not explain
+that drift. The gradual 1024² drift is consistent with heat. There was no
+controlled test of that cause. The last three rows came from a local
+reviewer patch that cleared the allocator cache after the final successful
+checkpoint. That single series offers weak evidence of a benefit. The
+final design keeps the existing bounded cache and purge policy.
 
-Full unload, staleness and daemon exit drop the cache with its handle.
-Dispatch to a different model drops the kept arrays even when the
-planner can retain the verified handle. Running-job cancellation or
-execution failure releases the cache before the terminal outcome.
-Pressure recovery drops cached references even from queue-protected
-handles. During inference it also drops the active pipeline's cached
-references and suppresses further retention for that inference. Live
-stage references remain valid until the stage finishes or unwinds.
-Shared Hub inodes still use checked reads with a post-read identity
-fence. The native allocator bridge uses the pinned MLX headers.
+## Final CPU checks
 
-Design preference before GPU results is `keep`, conditional on better
-same-daemon timings and acceptable footprint. It avoids per-job
-reconstruction for the mapped components and leaves the backing clean
-and reclaimable. `preread` is a useful diagnostic because it changes page
-population without retaining an array. The Phase 2 design depends on
-measurements and will remove this switch.
+Sandboxed CPU verification uses headless MLX, an empty Hub and offline
+locked inputs. Direct-read tests check exact BF16 and FP32 bits and
+failures on changed files, short reads and positional I/O errors. They
+also check that a partially filled allocation cannot escape and that
+cancellation or pressure stops loading before the next tensor.
 
-## CPU verification
+Formatting, Ruby syntax and all-target Clippy with warnings denied passed.
+Clippy and locked workspace tests ran with default features, no defaults,
+no defaults plus each of `resut/telemetry`, `resut/profiling` and
+`resut/diagnostics`, and all features. The suites passed 156 tests with
+defaults, 154 with no defaults, 156 with explicit telemetry or profiling,
+and 160 with diagnostics or all features. Each skipped 35 opt-ins.
+Both exports matched all 22 checked-in schema documents and the
+`v0.4.0` copies byte for byte.
 
-The sandboxed headless build passed with an empty Hub and offline
-dependencies. The workspace suite ran 153 tests and compiled and skipped
-35 opt-ins. The tests exercise exact BF16 and FP32 bits in the new MLX
-allocation, direct-read identity and truncation checks, and cache
-release during a component load.
+## Final GPU review
 
-- `cargo fmt --check` and `git diff --check`
-- `cargo clippy --locked --workspace --all-targets -- -D warnings`
-- `cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings`
-- `cargo test --locked --workspace`
-- `ruby -c tools/p7-repeat` and `ruby -c tools/q4-support.rb`
-
-## GPU measurement
-
-Use the complete pinned snapshots already present in the authorized Hub
-cache. Build one Standard release from the candidate commit. The
-measurement driver starts a fresh daemon and isolated private store for each
-invocation, and uses the same prompt and seed for each job in that daemon.
-It records the daemon's run time, CLI wall time, text, step 1, average of
-steps after the first, MLX peak, current and lifetime peak physical
-footprint from `vmmap`, and the exported PNG hash. Text includes its
-weight preparation. Step 1 includes denoiser preparation. Store/Hub
-inspection happens before the timed generation, and the first inspection
-may warm file pages through verification. Compare first-to-repeat changes
-within each daemon as well as the absolute repeat times across variants.
-Check post-job `mlx_active_bytes` alongside footprint to see whether the
-retention modes still hold their arrays. The measurements do not identify
-physical page addresses.
+Use the authorized pinned snapshots already present in the Hub cache.
+The repeat driver takes the model, geometry and job count and reports text,
+step 1, later-step mean, total, MLX peak, physical footprint and the
+exported PNG hash. It checks repeat PNGs and optionally compares the first
+job to the full phase 1 hash. Inspect the 256² images before the 640²
+comparisons. The jobs use the existing served precision for each model.
+For any subsequent long reference pass, apply the
+[separate primary and witness smoke sequence](verification-strategy.md#11-order-of-long-reference-and-model-runs).
 
 ```sh
-unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES RESUT_P7_VARIANT
-export CARGO_TARGET_DIR=build/p7-metal CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-export CARGO_BUILD_JOBS=6 CMAKE_BUILD_PARALLEL_LEVEL=6
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES RESUT_EXPECT_PNG_SHA256
+export CARGO_TARGET_DIR=build/p7-metal-final CARGO_BUILD_JOBS=6 CMAKE_BUILD_PARALLEL_LEVEL=6
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 . ./tools/native/env.sh
 cargo build --locked --release --target aarch64-apple-darwin -p resut --bins
 cp "$MLX_RS_METAL_PATH/mlx.metallib" "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/"
@@ -105,47 +101,25 @@ export RESUT_CANDIDATE_CLI="$PWD/$CARGO_TARGET_DIR/aarch64-apple-darwin/release/
 export RESUT_GPU_TESTS=1
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 
-# Run from the repository root in zsh or bash.
-p7_compare() {
-  local model="$1" size="$2" jobs="$3" variant log expected=""
-  for variant in mapped keep buffered keep-buffered preread; do
-    log="build/p7-${model}-${size}-${jobs}-${variant}.log"
-    lockf -n -k "$RESUT_GPU_LOCK" env RESUT_P7_EXPECT_SHA256="$expected" \
-      ruby tools/p7-repeat "$variant" "$model" "$size" "$jobs" > "$log"
-    local status_code=$?
-    cat "$log"
-    if [ "$status_code" -ne 0 ]; then return "$status_code"; fi
-    if [ -z "$expected" ]; then
-      expected=$(ruby -rjson -ne 'if $_.start_with?("job-01 "); puts JSON.parse($_.split(" ", 2).last).fetch("png_sha256"); end' "$log") || return
-      [ -n "$expected" ] || return 1
-    fi
-  done
-}
+lockf -n -k "$RESUT_GPU_LOCK" ruby tools/staged-repeat turbo 256x256 2
+lockf -n -k "$RESUT_GPU_LOCK" ruby tools/staged-repeat flux3 256x256 2
+lockf -n -k "$RESUT_GPU_LOCK" ruby tools/staged-repeat base 256x256 2
 ```
 
-Run the 256² Turbo smoke first, then inspect its first exported PNG. A
-hash mismatch or a job failure stops a comparison. The driver checks
-each later PNG against the first and accepts the baseline hash from
-`RESUT_P7_EXPECT_SHA256` for cross-daemon equality. Each model here has
-one served weight precision. GPU arithmetic still follows the selected
-model's existing profile. The 256² cases precede the 640² comparisons.
+After inspecting the smoke images, check the five-model switch,
+cancellation and recovery, then repeat the measured workloads. The
+switch check uses both of the unchanged resident models and all three
+staged models.
 
 ```sh
-p7_compare turbo 256x256 1
-p7_compare turbo 640x640 3
-p7_compare base 256x256 2
-p7_compare flux3 256x256 2
-# If the smaller cases pass, check whether the timing pattern generalizes.
-p7_compare base 640x640 3
-p7_compare flux3 640x640 3
+lockf -n -k "$RESUT_GPU_LOCK" ruby tools/q4-switch turbo
+
+lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=770690c0545e385a3a7478183c1483cc1debc7c5468ec571390ce78ab3661234 \
+  ruby tools/staged-repeat turbo 640x640 3
+lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=4fdb1e6a5c37d92b7ecab198077c5496766d22a3c534bd1044aacc52730eaa56 \
+  ruby tools/staged-repeat flux3 640x640 2
+lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=d8f66ea33177088aea505021b9983a31d29aaf87c35f3d989a0bd8cc225161a0 \
+  ruby tools/staged-repeat base 640x640 2
+lockf -n -k "$RESUT_GPU_LOCK" env RESUT_EXPECT_PNG_SHA256=bf4f12b3ed49158db08a899e7d7a6aedff52c4ca17aeffceaf07015e7d3d273d \
+  ruby tools/staged-repeat turbo 1024x1024 3
 ```
-
-The quick standalone Turbo case takes a fresh lock and daemon for one
-variant.
-
-```sh
-lockf -n -k "$RESUT_GPU_LOCK" ruby tools/p7-repeat keep turbo 640x640 3
-```
-
-GPU timing, footprint and byte equality across variants await Claude's
-reference run.
