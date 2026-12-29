@@ -1,6 +1,11 @@
-use std::{collections::HashMap, path::Path};
+use std::{cell::RefCell, collections::HashMap, path::Path};
 
-use mlx_rs::{Array, Device, Dtype, fast, nn, ops::concatenate, with_device};
+use mlx_rs::{
+    Array, Device, Dtype, fast, nn,
+    ops::{concatenate, sigmoid},
+    transforms::compile::compile,
+    with_device,
+};
 
 use resut_contracts::QuantizedBits;
 
@@ -160,8 +165,29 @@ pub fn silu(x: &Array) -> Result<Array> {
     Ok(nn::silu(x.as_dtype(Dtype::Float32)?)?.as_dtype(x.dtype())?)
 }
 
+// mlx-rs gives every compiled closure its own cache entry and erases it on
+// drop. Reuse shapeless graphs on the calling thread, with no captured arrays.
+type Activation = dyn for<'a> FnMut((&'a Array, &'a Array)) -> mlx_rs::error::Result<Array>;
+type Rotation = dyn FnMut(&[Array]) -> mlx_rs::error::Result<Vec<Array>>;
+
+thread_local! {
+    static ACTIVATE: RefCell<Box<Activation>> = RefCell::new(Box::new(compile(activate, true)));
+    static ROTATE: RefCell<Box<Rotation>> = RefCell::new(Box::new(compile(rotate, true)));
+}
+
+fn activate((gate, value): (&Array, &Array)) -> mlx_rs::error::Result<Array> {
+    let x = gate.as_dtype(Dtype::Float32)?;
+    // Round SiLU before the BF16 product.
+    x.multiply(sigmoid(&x)?)?
+        .as_dtype(gate.dtype())?
+        .multiply(value)
+}
+
 pub fn swiglu(gate: &Array, value: &Array) -> Result<Array> {
-    Ok(silu(gate)?.multiply(value)?)
+    if gate.dtype() != Dtype::Bfloat16 {
+        return Ok(silu(gate)?.multiply(value)?);
+    }
+    Ok(ACTIVATE.with_borrow_mut(|f| f((gate, value)))?)
 }
 
 pub fn heads(input: &Array, count: i32) -> Result<Array> {
@@ -216,21 +242,30 @@ pub fn rotate_halves(x: &Array, cos: &Array, sin: &Array) -> Result<Array> {
     Ok(concatenate(&[a, b], -1)?)
 }
 
+fn rotate(args: &[Array]) -> mlx_rs::error::Result<Vec<Array>> {
+    let dtype = args[0].dtype();
+    let x = args[0].as_dtype(Dtype::Float32)?;
+    let y = args[1].as_dtype(Dtype::Float32)?;
+    let (cos, sin) = (&args[2], &args[3]);
+    let a = x.multiply(cos)?.subtract(y.multiply(sin)?)?;
+    let b = y.multiply(cos)?.add(x.multiply(sin)?)?;
+    Ok(vec![a.as_dtype(dtype)?, b.as_dtype(dtype)?])
+}
+
 pub fn rotate_pairs(x: &Array, cos: &Array, sin: &Array) -> Result<Array> {
     let shape = x.shape();
-    let pairs =
-        x.as_dtype(Dtype::Float32)?
-            .reshape(&[shape[0], shape[1], shape[2], shape[3] / 2, 2])?;
-    let halves = pairs.split_equal(2, -1)?;
-    let cos = cos.expand_dims(-1)?;
-    let sin = sin.expand_dims(-1)?;
-    let a = halves[0]
-        .multiply(&cos)?
-        .subtract(halves[1].multiply(&sin)?)?;
-    let b = halves[1].multiply(&cos)?.add(halves[0].multiply(&sin)?)?;
-    Ok(concatenate(&[a, b], -1)?
-        .reshape(shape)?
-        .as_dtype(x.dtype())?)
+    // Split before widening and round before interleaving. Both layout
+    // operations preserve each component's bits.
+    let pairs = x.reshape(&[shape[0], shape[1], shape[2], shape[3] / 2, 2])?;
+    let mut args = pairs.split_equal(2, -1)?;
+    args.push(cos.expand_dims(-1)?);
+    args.push(sin.expand_dims(-1)?);
+    let components = if x.dtype() == Dtype::Bfloat16 {
+        ROTATE.with_borrow_mut(|f| f(&args))?
+    } else {
+        rotate(&args)?
+    };
+    Ok(concatenate(&components, -1)?.reshape(shape)?)
 }
 
 /// Round the velocity term before adding it to the widened sample.
@@ -279,3 +314,7 @@ pub fn attention_chunks(
     }
     Ok(concatenate(&parts, 2)?)
 }
+
+#[cfg(test)]
+#[path = "ops_tests.rs"]
+mod tests;

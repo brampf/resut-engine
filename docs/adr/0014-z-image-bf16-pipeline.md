@@ -92,3 +92,24 @@ without changing arithmetic, precision, cache limits or the output head.
 The six SiLU waits alone increased physical memory. The three additional
 waits restored the original physical peak in the
 [variant E replay](../validation/P3-decoder-peak.md#physical-footprint-experiment).
+
+## P5 · Shared BF16 pointwise operations
+
+Klein, Z-Image and Qwen-Image use the same compiled SwiGLU and pair
+rotation. Widen the gate to FP32 for SiLU, round to BF16, then multiply
+by the value. Split adjacent pairs as views, widen each component, do
+the products and sum or difference in FP32, and round each component
+before interleaving. Moving a cast across these layout operations does
+not move a rounding point across arithmetic.
+
+Keep one shapeless closure per operation per calling thread. The pinned
+Rust binding allocates a fresh compile ID on construction and erases its
+cache entry on drop. Pass every tensor as an argument so the closure
+captures no weights or request state. The BF16 language MLP and packed
+models share these operations on BF16 activations. FP32 SwiGLU and
+standalone SiLU retain their original paths, including FLUX 3 and the
+decoder.
+
+Keep the synchronous block and attention waits. In the [P5 comparison](../validation/P5-fused-denoisers.md)
+one successor in flight did not give a reliable 2% job improvement.
+The admission and worker checkpoint contracts are unchanged.

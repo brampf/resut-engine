@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fuse BF16 SwiGLU and pair rotation in FLUX.2 Klein, Z-Image-Turbo
+  and Qwen-Image-2.1. On the reference Mac, [QHD jobs](docs/validation/P5-fused-denoisers.md)
+  took 4.5%, 6.9% and 6.6% less time respectively. All compared
+  PNGs matched 0.4.0 byte for byte.
+
 ## 0.4.0 (2026-12-29)
 
 [Release notes](docs/validation/0.4.0-release-notes.md) · Source only.

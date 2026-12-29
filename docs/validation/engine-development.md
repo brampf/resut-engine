@@ -493,6 +493,7 @@ export RESUT_GPU_TESTS=1
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib affine_matches_r3_probe -- --include-ignored --nocapture
+lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib ops::tests::fused_gpu -- --exact --ignored --nocapture
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1 --skip r3_q8_paired_acceptance --skip r3_q4_paired_acceptance
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut-flux -p resut-z-image --test model r3_q8_paired_acceptance -- --include-ignored --nocapture --test-threads=1
 lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release --no-fail-fast -p resut-flux -p resut-z-image --test model r3_q4_paired_acceptance -- --include-ignored --nocapture --test-threads=1
