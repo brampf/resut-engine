@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-29)
+
+[Release notes](docs/validation/0.4.0-release-notes.md) · Source only.
 
 - Add [Qwen-Image-2.1](README.md#qwen-image-21) under
   the Qwen Research License Agreement for **research and evaluation use only**.
@@ -23,7 +25,10 @@
   1 of 325 comparisons exceeded its ceiling. The user accepted the pitcher
   step-zero cosine distance as a documented exception. The ceiling is unchanged.
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-29)
+
+[Release notes](docs/validation/0.3.0-release-notes.md) · Source only.
+This is the first tagged version.
 
 ### Models from the Hugging Face cache
 

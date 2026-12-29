@@ -4,8 +4,7 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 Use `resut` to manage models and jobs, and `resutd` to run them. Observable
 and Research builds also include the optional read-only `resut-mcp` server.
 
-The [Engine 0.4.0 release candidate](docs/validation/0.4.0-release-notes.md)
-adds [Qwen-Image-2.1](#qwen-image-21)
+[Engine 0.4.0](docs/validation/0.4.0-release-notes.md) adds [Qwen-Image-2.1](#qwen-image-21)
 for **research and evaluation use only** alongside FLUX.2 Klein 4B,
 Z-Image-Turbo and [FLUX 3 Image Klein](#flux-3-image-klein). The first
 example uses FLUX.2. Obtain Qwen and FLUX 3 separately.
@@ -60,9 +59,7 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-For the unreleased candidate, build the current checkout and skip the
-following block. Once 0.4.0 is published, use the release tag to clone
-and select that version.
+If you already have the `v0.4.0` source checkout, skip this block.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&

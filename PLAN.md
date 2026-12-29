@@ -9,11 +9,11 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.4.0 — done, 2026-12-29.** Merged into local `release/0.4.0`
-(`ca00b0d`), with the same tree as the reviewed branch. Formatting, both
-Clippy feature sets and the full workspace tests passed there (148
+**Engine 0.4.0 — done, 2026-12-29.** Merged through `release/0.4.0`
+(`ca00b0d`) into `main` and tagged `v0.4.0`. The first merge had the
+same tree as the reviewed branch. Formatting, both Clippy feature sets and the full workspace tests passed there (148
 default, 146 minimal). The product code is unchanged since the tested
-build `62eb088`. Not pushed, tagged or published. The [source candidate](docs/validation/0.4.0-release-notes.md)
+build `62eb088`. The [source candidate](docs/validation/0.4.0-release-notes.md)
 is `6d1c2ea` plus the completed visual record on `m/q2-qwen-image`.
 Formatting, six Clippy configurations, focused CPU tests, both workspace
 feature sets and both schema comparisons passed. The enforcing
@@ -47,16 +47,22 @@ The clean 0.4.0 build from `62eb088` repeated the PNG regression, switching,
 cancellation and recovery checks. Studio 0.4.0 passed its live check
 against that build with all four models, and its UI journeys.
 
+On 2026-12-29 the user authorized the `v0.3.0` and `v0.4.0` tags. They
+precede publication because hosted checks run only while the repository
+is public. The tags rest on local checks.
+
 **Next action** The user decides on publication.
 
-**Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
+**Engine 0.3.0 — done.** Tagged `v0.3.0` on 2026-12-29.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
 cover the three models, gated FLUX 3 installation and measured limits.
 The earlier 0.1.0 candidate was never published separately.
 
 Studio 0.3.0 integration passed against this build with all three models.
 
-**Release decision** remains with the user. No tag or publication is authorized.
+**Release decision** On 2026-12-29 the user authorized the tag. It precedes
+publication because hosted checks run only while the repository is public.
+The tag rests on local checks. The user still decides on publication.
 
 ## Completed milestones
 
