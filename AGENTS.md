@@ -78,5 +78,10 @@ clean-room).
   limits. Claude reviews; blocking findings go back to the same Codex implementation
   context; merge to `main` only after the review passes and the full suite ran on the
   candidate.
+- Long GPU runs (reference passes, model-tier tests) follow
+  [verification strategy §11](docs/validation/verification-strategy.md#11-order-of-long-reference-and-model-runs):
+  a minutes-long smoke gate in both precisions with a visual check first, smallest
+  cases first and native size last, the GPU lock taken per case, and an early Engine
+  image as a cross-check.
 - Spike results are findings, not features: write them to `docs/validation/<gate>-*.md`
   with commands, versions, observed results and the go/no-go recommendation.

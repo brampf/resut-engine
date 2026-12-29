@@ -431,3 +431,27 @@ Identify the upstream model, revision, publisher, gated acquisition, applicable 
 [n1-text]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/text_encoder/README.md
 [n1-text-license]: https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/text_encoder/LICENSE
 [n1-pup]: https://huggingface.co/black-forest-labs/flux-3-image-klein-pup/blob/a57899549f8f6f64c6c4d88db30827d496ff76d0/README.md
+
+## Q1 · Qwen-Image-2.1
+
+Research check on 2026-12-20 for GOV-003/006. These findings are for rights review. They do not provide legal advice or publication clearance.
+
+| Material | Evidence and scope |
+| --- | --- |
+| [Qwen/Qwen-Image-2.1][q1-card] · [license][q1-license] | The agreement dated 2026-09-20 names Hangzhou Tongyi Laboratory Technology Co., Ltd. The pinned release covers the transformer, bundled Qwen3-VL text and vision weights, tokenizer and processor, VAE, configs and documentation. No separate text, tokenizer or VAE grant appears in the [release listing][q1-meta]. Do not import a different Qwen checkpoint's terms by architecture or name. [File inventory](../specs/qwen-image-2.1-assets.json). |
+| [Optional PE-T2I][q1-pe] · [license][q1-pe-license] | Public documentation and metadata only at `f3ed7985c788ad75b3ab7223e0c4c51e2a43545b`. Both releases carry identical agreement bytes, SHA-256 `8dc973f024ff95966bea25866efa443fd16776dcb1001e681e3d467ea572b28d`. No enhancer weights or system prompt acquired. |
+| [Diffusers 0.43.0](https://pypi.org/project/diffusers/0.43.0/) and [Transformers 5.27.1](https://pypi.org/project/transformers/5.27.1/) | Apache-2.0 verified from the distribution licenses before reading source. Scope includes base pipeline, transformer, rotary, timestep, normalization, attention, scheduler, single-frame VAE, image processor and Qwen3-VL language behavior. The publisher's inference repository was unnecessary and was never opened. Research packages remain external. [Wheel lock](../../tools/oracle/requirements-q1.txt). PyTorch 2.10.0 (BSD-3-Clause plus third-party notices), Tokenizers 0.23.3, Accelerate 1.16.0 and Safetensors 0.8.0 (Apache-2.0) were used through interfaces. |
+
+### User disclosure and distribution review
+
+- Identify the model, publisher, exact revision and [agreement][q1-license] before use. The original source-only Engine is MIT. Its license conveys no rights in separately obtained weights, model materials or conversions. No bundling, automatic acceptance, endorsement or assumption of commercial permission. Recommend explicit local acquisition by an authorized user and a visible research/evaluation restriction in model discovery and documentation.
+- Sections 1–2 and 9 limit the grant to **research or evaluation**. Free access or personal use alone does not establish that purpose. Using the materials constitutes acceptance. Commercial use needs a separate commercial license from the publisher. Other uses outside the express grant also need separate authorization. Section 4 requires legal and export compliance. Review the intended use and output rights separately. No blanket output ownership or commercial-use assurance follows.
+- Section 3 conditions distribution of materials or derivatives on the limited grant, supplying the agreement, prominent change notices on modified files and the prescribed attribution in a `Notice` text file. Use the exact wording in §3(c) if applicable. Retain the MIT notice for original Engine source. Review any distributed conversion, bundled tokenizer, template, fixtures, model-derived evidence or example output for rights before release. Keep raw captures private. A weights-free integration alone does not resolve every derivative-work question.
+- Under §4, using materials, outputs or results to create or improve an AI model that is distributed or made available triggers a prominent “Built with Qwen” or “Improved using Qwen” documentation credit. Avoid Qwen as a primary product or derivative identifier. Reasonable descriptive references are allowed. Sections 5–8 address marks, infringement litigation, warranty exclusions, indemnity, termination, deletion and cessation of use, Chinese law and Hangzhou jurisdiction. Escalate unresolved rights before publication.
+- No upstream implementation is redistributed. If later distributing Apache-2.0 material, retain applicable notices and attribution, provide the license and identify modified files. Check patent and trademark provisions separately. The research session made no new model download, acceptance click or access request.
+
+[q1-card]: https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/README.md
+[q1-license]: https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE
+[q1-meta]: https://huggingface.co/api/models/Qwen/Qwen-Image-2.1/revision/d26bb61231c349cf6b7896fa83353113880e1ba3?blobs=true
+[q1-pe]: https://huggingface.co/Qwen/Qwen-Image-2.1-PE-T2I/blob/f3ed7985c788ad75b3ab7223e0c4c51e2a43545b/README.md
+[q1-pe-license]: https://huggingface.co/Qwen/Qwen-Image-2.1-PE-T2I/blob/f3ed7985c788ad75b3ab7223e0c4c51e2a43545b/LICENSE

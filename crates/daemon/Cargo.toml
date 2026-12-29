@@ -6,12 +6,13 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-telemetry = ["resut-flux/telemetry", "resut-flux3/telemetry", "resut-z-image/telemetry", "resut-model-mlx/telemetry"]
-profiling = ["telemetry", "resut-flux/profiling", "resut-flux3/profiling", "resut-z-image/profiling", "resut-model-mlx/profiling"]
-diagnostics = ["profiling", "resut-flux/diagnostics", "resut-flux3/diagnostics", "resut-z-image/diagnostics", "resut-model-mlx/diagnostics"]
+telemetry = ["resut-flux/telemetry", "resut-flux3/telemetry", "resut-z-image/telemetry", "resut-model-mlx/telemetry", "resut-qwen-image/telemetry"]
+profiling = ["telemetry", "resut-flux/profiling", "resut-flux3/profiling", "resut-z-image/profiling", "resut-model-mlx/profiling", "resut-qwen-image/profiling"]
+diagnostics = ["profiling", "resut-flux/diagnostics", "resut-flux3/diagnostics", "resut-z-image/diagnostics", "resut-model-mlx/diagnostics", "resut-qwen-image/diagnostics"]
 
 [dependencies]
 resut-flux3 = { path = "../flux3" }
+resut-qwen-image = { path = "../qwen-image" }
 libc = "0.2"
 resut-contracts = { path = "../contracts" }
 resut-flux = { path = "../flux" }

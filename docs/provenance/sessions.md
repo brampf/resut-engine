@@ -2014,3 +2014,243 @@ d43f77162bb4f97138085a7419f914b13927a7deb34d5a529c06b043ebb14bef  docs/specs/flu
 - **Checks** [CPU follow-up](../validation/E5-cache.md#independent-review-and-cpu-follow-up)
   with synthetic fixtures and isolated caches. No real cache access,
   real-weight daemon or GPU work in this follow-up.
+
+### Q1 · Qwen-Image-2.1 research · 2026-12-20
+
+- **Role and scope.** Fresh Codex researcher/specifier only, branch `r/q1-qwen-reference`, base `687134b5f843690a9a2ffa22ad32298ed6e93e73`. Base text-to-image contract, CPU inputs, single-frame tensor and asset inventories, research-only measurement tooling and proposed method. Candidate commit pending. No product edits, GPU run, trained inference, tolerance change, push or approval.
+- **Project inputs at base.** User assignment and AGENTS, README, PLAN, relevant requirements and verification strategy sections, ADR 0031, clean-room process, license inventory and sessions. FLUX 3 specification, asset/role table format, deterministic input fixture, N1 validation, tolerance format, oracle and lock. Shared Qwen3/VAE and FLUX.2 and Z-Image model contracts, G3/G3a validation and existing reference and summary utilities. Existing N1 interpreter, package cache and wheel metadata used for offline provisioning. The inherited metric and receipt utilities are project code.
+- **Research inputs.** Selected I1 model report material and its exposure record, N0q result context and the literal N0 C6 request. Earlier estimates, comparisons and source summaries were not used as the specification. Verified the pinned Hub listing and cached `Qwen/Qwen-Image-2.1@d26bb61231c349cf6b7896fa83353113880e1ba3` license, card, index, configs, processor data, indexes, headers and full-file hashes. The asset manifest binds the 27 inputs. Public PE-T2I metadata, card and license at `f3ed7985c788ad75b3ab7223e0c4c51e2a43545b` only. No publisher implementation checkout, enhancer weights, login or client requirements.
+- **Permitted source.** Checked installed Apache-2.0 licenses before reading Diffusers 0.43.0 base pipeline, transformer, scheduler, attention, rotary, timestep, normalization, VAE and pixel processing behavior and Transformers 5.27.1 Qwen3-VL language behavior. Other package use through interfaces and metadata. Exact wheels in the Q1 lock. Research-only notes, probes, source-bearing logs and package cache remain outside Git. Model inputs were streamed from the authorized cache.
+- **Exposure and disposition.** No accidental exposure observed in this session. Earlier I1 records an illustrative pseudocode and workflow fragment exposure in that separate research context. Neither fragment was used or transmitted. Workspace readability does not certify isolation or prior training history. No third-party implementation, copied comments, source screenshots, weight values or trained traces in the handoff. The Python oracle and dependency lock remain research-side only. Submit the sanitized specification, inventories, deterministic inputs, validation and rights record for independent review. GPU evidence, publication rights and owner freeze are outstanding.
+- **Handoff SHA-256.** File bytes below. This register is outside its own digest list. A future candidate commit binds the register.
+
+```text
+7b0a6e747382d6fdabe4b9a869a22284fb2d53e35a28e12b5e3658eb2439a50c  docs/specs/qwen-image-2.1-assets.json
+0c8368000208143cad51ebea8db322018d8cbee6fd5257894995d59c170a6acb  docs/specs/qwen-image-2.1-tensor-roles.tsv
+24d8c4ab0af3490fcaee8d333a140be3199ac1ec88266c8fbeb0a3c7a5280250  docs/specs/qwen-image-2.1.md
+015e0ab5fef226592bff3dda0a560b48831a34f2584181b3a9c1d33c7581f093  docs/validation/Q1-qwen-image-reference.md
+60b03119168e21b2ae43a77f27188952d8b1049206c773a37b468da09ecb32ae  tests/fixtures/reference/qwen-image-2.1-boat.bf16
+ca7d5bfd585e1d19bd20d230f4c38f6f19a445dc0389f4476bffd3ab25c7bdda  tests/fixtures/reference/qwen-image-2.1-inputs.json
+3439111ede5717f7bc7bb93edfc935ed8c3101a8e7d2dc366945208a96490541  tests/fixtures/reference/qwen-image-2.1-pear.bf16
+dd82f594d91075de5678950a2d4e37725d71ce4c66ebe614049bd2c3cc67be70  tools/oracle/qwen_image_21.py
+696d852851755339d753a04443e38a6185547bde399163a143310d4720c3c7c0  tools/oracle/requirements-q1.txt
+a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenance/license-inventory.md
+```
+
+### Q2 · Qwen-Image-2.1 store and CPU inputs · 2026-12-20
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image`, base `6c9d62c`.
+  Claude owns independent review and the full snapshot run.
+- **Project inputs** Owner assignment and decisions, AGENTS, PLAN, README,
+  MOD-001–007 and GOV, verification tiers, ADRs 0025, 0026 and 0029–0031,
+  N2, N3 and E5 validation, workspace and native build settings, contracts,
+  store, mapped loader, shared service, FLUX 3 inputs and registration,
+  daemon and CLI tests. Adapted the Engine's MT19937 recurrence and replay
+  checks to the Q1 direct BF16 fixtures.
+- **Handoff** Verified the eight SHA-256 values in the Q1 register immediately
+  above for the three specification files, Q1 validation, license inventory
+  and three input fixtures. Reviewed the Q1 license section. The two
+  research-tool entries were excluded. No research workspace, oracle code,
+  third-party image-generation source, client requirements or accidental
+  exposure. This record does not certify the research session.
+- **Local checks** Read the pinned snapshot's link names, license heading,
+  indexes, seven weight headers and 20 non-weight files for integrity and
+  tokenizer tests. The [store receipt](../../crates/model-store/src/qwen-image-assets.json)
+  adds the eight shared Xet names to the Q1 content pins. No weight
+  payloads, login, inference or GPU access. [Checks and limits](../validation/Q2-qwen-image-store.md).
+
+### Q3 · Qwen-Image-2.1 inference · 2026-12-21
+
+- **Role** Codex implementer and tester, continuing Q2 on
+  `m/q2-qwen-image` at accepted base `67abaeb`. Claude reported the
+  successful Q2 snapshot check and owns GPU measurements and review.
+- **Inputs** User instructions, AGENTS, PLAN, Q2 code and validation,
+  ADRs 0004 and 0027–0032, G3a and N1 evidence conventions, N4 and E5
+  validation, Engine profiles, tests, contracts, loader, daemon, CLI,
+  native build setup, shared reference metrics and E5 regression driver.
+  Rechecked the eight SHA-256 values recorded under Q1 for the three specs,
+  three input fixtures, validation and license inventory. The research
+  tooling entries were excluded. No research workspace, oracle scripts,
+  third-party image-generation source, client sources or accidental exposure.
+- **Work** Implemented the [Q3 candidate](../validation/Q3-qwen-image-inference.md)
+  from the sanitized contract. Tested synthetic arrays, small generated
+  weights and empty stores headlessly with an isolated Hub root. No trained
+  model run, cache weights, login or GPU access in Q3. The Q1 trained
+  captures and proposal were unavailable. Record their hashes with the
+  separate reviewer run.
+
+### Q1 follow-up · BF16 language attention · 2026-12-21
+
+- **Role.** Codex researcher/specifier only, branch `r/q1-qwen-reference`, starting commit `6c9d62cff0148749874f0bce565f9f53f28569c4`. User-authorized locked model runs, offline with the existing Q1 environment. No product edits, commits, publication, approval or tolerance freeze.
+- **Inputs.** User follow-up and Claude's visual and proposal findings, project isolation instructions, Q1 contract, inputs, inventory, validation and provenance at the starting commit, the Q1 oracle and its project reference and summary utilities. Original Q1g driver and run records, attempt 1 receipts, image and tensor evidence, measurements, proposal and manifest. Same pinned `Qwen/Qwen-Image-2.1@d26bb61231c349cf6b7896fa83353113880e1ba3` cache and Q1 wheel lock as above, including PyTorch 2.10.0 build 2, Transformers 5.27.1 and Diffusers 0.43.0. Used installed interfaces, staged weights, independent CPU arithmetic and controlled MPS probes. No new third-party source inspection, downloads, credentials or client inputs.
+- **Finding and disposition.** [Diagnosis, commands, memory stops, recovery and results](../validation/Q1-qwen-image-reference.md#causal-attention-finding). The first material discrepancy was implicit causal BF16 MPS attention in language block zero. The corrected oracle uses explicit per-query visibility. Repeated BF16 with its repeat and summary, reusing only the unchanged hash-verified FP32 pass. Both native decodes succeeded on separate retries from verified trajectories. All five corrected repeat pairs matched exactly. Discard the first BF16 reference and its proposal for acceptance. Review the corrected evidence and the specification's causal check and measured Euler rounding boundary independently. Engine parity remains untested here.
+- **Exposure.** No accidental exposure observed. Private probe scripts and console logs remain in the research workspace. Captures and proposed limits remain ignored evidence. This entry adds no third-party implementation text, trained tensor dumps or source references to the handoff.
+- **Evidence SHA-256.** Attempt 1 manifest `a84c23e1311e1be4be8f843370d0be7506b2010b4751c65619eebf6d5d2980c2` and attempt 2 manifest `f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614`. The latter binds all 82 entries, including the original witness, its source manifest and the new summary.
+- **Handoff SHA-256.** Changed files apart from this register.
+
+```text
+43cf91889d99718bbc158c861506752dca504c35ef199b8f73c753e89d3cc759  docs/specs/qwen-image-2.1.md
+fcf77ffdba476be17e27787d09fc0476d73de8a4bb6379efcc976a2694b11b55  docs/validation/Q1-qwen-image-reference.md
+3b4ed5a381030726481affb507d86cb62a0b9c54f0e92306b57ed9671d558092  tools/oracle/qwen_image_21.py
+```
+
+### Q3 follow-up · corrected reference replay · 2026-12-28
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over the
+  corrected Q1 merge `2ad2bb9`. Uncommitted candidate for Claude's review.
+- **Inputs** User findings, AGENTS, PLAN, verification strategy §11,
+  ADR 0033, Q3 validation, Engine Qwen and MLX code and tests, input
+  fixtures and native build settings. Rechecked the corrected spec and
+  Q1 validation SHA-256 values in the preceding handoff. Read only the
+  sanitized handoff and evidence, with no research corpus, oracle scripts,
+  third-party image-generation source, client inputs or accidental exposure.
+- **Evidence** The corrected manifest bound the fixture and proposal
+  summaries and all 15 BF16, repeat and FP32 tensor files used for CPU
+  replay. No trained weights, credentials or GPU access. All 75 recorded
+  updates and 65 reference repeat pairs matched exactly. The
+  [follow-up record](../validation/Q3-qwen-image-inference.md#corrected-reference-and-cpu-findings)
+  distinguishes CPU BF16 weight rounding from future-token leakage.
+  Claude owns Metal verification, model runs, visual inspection and review.
+  No limits were added or frozen.
+
+```text
+f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  manifest.json
+7baff73409d10b75aa8f024e18fca4d8e7017e3ddb9b2444e7e99bc6e1ef82ea  fixtures.json
+1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c  proposal.json
+```
+
+### Q3 follow-up 2 · step-zero controls · 2026-12-28
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over `05ce1db`.
+  Uncommitted diagnostic for Claude to run and review. Native remains blocked.
+- **Inputs** User report, project instructions, PLAN, Q3 validation, corrected
+  Q1 spec, tensor roles and validation, Engine code, native test helpers and
+  the daemon guard test. Rechecked the spec and attempt 2 manifest hashes
+  recorded above. The roles TSV SHA-256 was
+  `0c8368000208143cad51ebea8db322018d8cbee6fd5257894995d59c170a6acb`.
+  Read the authorized Q1 captures through the verified manifest and Claude's
+  five local GPU logs. No research corpus, oracle code, third-party model
+  source, credentials, trained weights, GPU access or accidental exposure.
+- **Work** Added and tested the [diagnostic](../validation/Q3-qwen-image-inference.md#step-zero-diagnostic)
+  with synthetic arrays and a read-only CPU evidence preflight. The four
+  model measurements and visual reports are Claude's. No proposal, fixture
+  or evidence changes. GPU diagnostic measurements remain pending.
+
+GPU handoff log SHA-256 values follow.
+
+```text
+e49c30289145ce5b8c948b586c7ae729641438e7c3478c9ce593c4056a219c5f  causal.log
+dc0bb4ddde7e8c25847cd0f3b2986fb86572992091429d7955102b92ecd301ac  pear.log
+b011b7dd943159316b5ed3e24eaeba1acf6724ee07c36dbef2326e16628668f7  boat.log
+df92b6ab621f92e594335ceabf40ac49300f14e99828ba21db587b2774ac2f8b  pitcher.log
+48899095f10ac16a3471c37173458a339f301bc42008f5e6e9d62acfc85066e0  repairs.log
+```
+
+### Q3 diagnostic record and Q4 preparation · 2026-12-28
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over `47cc74f`.
+  Uncommitted work for Claude's review. No version bump or approval.
+- **Inputs** User report and four reviewer step-zero logs, AGENTS, PLAN,
+  Q3 validation, ADRs 0032–0033, license inventory, schema documentation,
+  README, CHANGELOG, 0.3.0 release notes, N5, E5, Engine development
+  guidance, existing CLI requests, Rust code, tests, native setup and
+  `tools/e5-compare`. Used earlier local E5 response and footprint samples
+  to check driver parsing. No native run log, artifacts, research corpus,
+  oracle scripts, third-party model implementation, credentials, trained
+  weights or GPU accessed. No accidental exposure observed.
+- **Work** Recorded [Claude's step-zero results](../validation/Q3-qwen-image-inference.md#diagnostic-results)
+  with the original pitcher exceedance. Updated fixed-count validation and
+  missing-member help, prepared [Q4 CLI checks](../validation/Q4-qwen-image-qualification.md)
+  and release texts. Used local test doubles for subprocess control flow
+  only. Native, Q4 measurements and review remain with Claude.
+
+Reviewer handoff log SHA-256 values follow.
+
+```text
+770b7dce16c49cdee797ac57d3619ae4dade828a7bf430d70f8798f9d77ea051  step-zero-pear.log
+70609e751d5329a7471603f78850e0b208d77283020f9bc9d6df3c97884944fe  step-zero-boat.log
+35f2b8a11c138b407fb608bdea384b2479cf5b631bc0fc948ef88cce73062847  step-zero-pitcher.log
+1f90798a499fd4337f09328944d068ef46811ff4230d3b1fef24ea1ad6be0893  step-zero-repairs.log
+```
+
+### Q4 download correction and interim measurements · 2026-12-28
+
+- **Role** Codex implementer and tester over `b25f8f7` on `m/q2-qwen-image`.
+  Uncommitted follow-up for Claude's review.
+- **Inputs** Claude's CLI 2.8.0 dry-run finding, GPU logs, five completed
+  size summaries and visual review. Consulted the project instructions,
+  PLAN, README, change and release notes, Q3 and Q4 validation, ADR 0032,
+  existing acquisition guidance, model store and CLI tests. No research
+  corpus, oracle scripts, third-party model implementation, weights,
+  credentials, GPU use or accidental exposure.
+- **Work** Corrected the pinned revision command and checked readiness
+  with a synthetic extra file. Entered the [native comparison](../validation/Q3-qwen-image-inference.md#native-2048-and-overall-result)
+  and [interim qualification results](../validation/Q4-qwen-image-qualification.md).
+  The full download observation and hardware measurements are Claude's.
+  No release build, limit change or version bump.
+
+Reviewer handoff SHA-256 values follow. Size labels identify the
+corresponding `metrics.json`.
+
+```text
+83e36e2f748ef54d8f2454d3d247c899ecff9d1e735ff8153817917ec4e34ce9  native.log
+820e05c8e81b87915da5c1f6d3d4143ad90227e8449e7c4a665625952971b559  legacy.log
+931e6a4728f2658ecca0296bc4337409e8dd601132585a4e57ce2606c332941f  switch.log
+4e5651fe56556f0870fee0030988bea05309026ac1f2f888d4f269a886b7e13e  256x256
+47c5f4dd521edb7f5e5981ba868a0eeda6a96d90250b1481c9cb680614b2efd0  1280x736
+9bf05c1a89708a661ff0bf0ee6bc614d2df66a983bbcce011c4852636e628ae3  1024x1024
+ae25ed9eaa9c0cd395cc1d388a338f8881f2e7b5041cac58dbc4e083e6504f44  1536x1024
+34b0c57e366563f1863a9a114e2627ba3691d08c001ab017c63404c865ccee62  1920x1088
+```
+
+### Engine 0.4.0 candidate · 2026-12-29
+
+- **Role** Codex implementer and tester on `m/q2-qwen-image` over
+  `13ffc8c`. Uncommitted candidate for Claude's review.
+- **Inputs** Project instructions and plan, workspace manifests and
+  lockfile, version reporting and tests, README, change and release
+  notes, Q3, Q4, E5, the size driver and its support code. Claude
+  supplied the visual findings and four completed measurement summaries.
+  Used the first line of each corresponding size log to locate its
+  `metrics.json`. No research corpus, oracle scripts, third-party model
+  implementation, trained weights, credentials or accidental exposure.
+- **Work** Updated the workspace version, recorded the [qualification
+  results and CPU checks](../validation/Q4-qwen-image-qualification.md)
+  and prepared the [candidate notes](../validation/0.4.0-release-notes.md).
+  No GPU access, release build, tolerance change, tag or publication.
+
+Reviewer handoff SHA-256 values for the four `metrics.json` files follow.
+
+```text
+6a6d8938230e5d7d35b759c73db006e44a7041fab24b6ed66b50289e1585349f  1440x2560
+d083577d75ae138f360aa378bb3013e03c8589f89e2dfe9399e50b7ae23458a4  2560x1440
+1019cb3f3d403f4ef50e547e255ef1d92fd4fc605504e43f3bd5d6a655604621  2048x2048
+d7f005133e340c96c94ecc4041d082b68f7420b0a11435b1c79c02b7fcec9a16  long
+```
+
+### Qwen-Image-2.1 trajectory freeze · 2026-12-29
+
+- **Decision and review** The user approved all 325 trajectory ceilings
+  exactly as proposed, with one documented exception. Claude copied the
+  [frozen file](../validation/tolerances-qwen.toml) from the pinned Q1
+  proposal and checked all 325 values against it and the recorded runs.
+  The pitcher `denoiser_00` cosine distance was the sole exceedance.
+  Its ceiling remains 6.579882193311071e-5. The user accepted up to
+  7.50093744664726e-5 for this comparison alone. Teacher-forced limits
+  remain pending. See the [Q3 controls](../validation/Q3-qwen-image-inference.md#diagnostic-results).
+- **Session** Codex implementer and tester on `m/q2-qwen-image` over
+  `9b5492f`. Read the reviewer's frozen file, the project and release
+  records, Q1, Q3, Q4, the Engine's FLUX 3 and Qwen replay tests,
+  shared metrics, model identity and Cargo metadata. Implemented the
+  replay verdicts and ran the [CPU checks](../validation/Q3-qwen-image-inference.md#frozen-replay-checks--2026-12-29).
+  No GPU run, private evidence access, research corpus, oracle scripts,
+  third-party model implementation, weights or accidental exposure.
+
+The first hash identifies the reviewer handoff. The last two are the
+evidence pins recorded in Q1.
+
+```text
+913b1f0faa02fb4f1e5d947304868a96b759cd77e64537b6f5d8140c07219dd9  docs/validation/tolerances-qwen.toml
+1218c4965d1b0e70e7c94a9cdb9449b9420143e908a1d117d6a2f651e996365c  proposal.json
+f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614  manifest.json
+```

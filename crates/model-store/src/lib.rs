@@ -19,7 +19,7 @@ use resut_contracts::{
 };
 
 pub use affine::Packer;
-pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, Z_IMAGE};
+pub use catalog::{BUNDLES, Bundle, FLUX, FLUX3, QWEN_IMAGE, QWEN_LOAD_TEMPORARY_BYTES, Z_IMAGE};
 pub use download::Acquisition;
 pub use hub::{CacheInfo, CachedWeights};
 pub use progress::{Observer, Phase, observe};

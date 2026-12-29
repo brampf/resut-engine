@@ -33,7 +33,13 @@ impl Snapshot {
         let mut hash = Sha256::new();
         hash.update(catalog.bundle.revision);
         for asset in &catalog.assets {
-            let file = source.read(asset)?;
+            let file = source.read(asset).map_err(|mut error| {
+                if catalog.bundle.pipeline == crate::QWEN_IMAGE.pipeline {
+                    error.message.push_str(". ");
+                    error.message.push_str(&catalog.bundle.import_help());
+                }
+                error
+            })?;
             safetensors::require_size(&file, &asset.path, asset.bytes)?;
             hash.update(&asset.path);
             hash.update(asset.sha256.as_str());
@@ -121,9 +127,10 @@ impl Snapshot {
     }
 }
 
-/// Owned descriptors and token bytes only. No path is reopened by an adapter.
+/// Owned descriptors and verified runtime bytes. No path is reopened by an adapter.
 pub struct CachedWeights {
     pub tokenizer: Vec<u8>,
+    pub configs: std::collections::BTreeMap<String, Vec<u8>>,
     shards: Vec<(resut_contracts::ComponentRole, safetensors::WeightShard)>,
 }
 
@@ -157,6 +164,8 @@ impl Snapshot {
         use safetensors::ReadMode;
         use std::io::Read;
         let mut tokenizer = Vec::new();
+        let mut configs = std::collections::BTreeMap::new();
+        let qwen = catalog.bundle.pipeline == crate::QWEN_IMAGE.pipeline;
         let mut shards = Vec::new();
         for ((file, identity), asset) in self
             .files
@@ -164,16 +173,30 @@ impl Snapshot {
             .zip(self.identities)
             .zip(&catalog.assets)
         {
-            if asset.path == catalog.bundle.tokenizer {
+            let is_tokenizer = asset.path == catalog.bundle.tokenizer;
+            if is_tokenizer
+                || (qwen
+                    && (asset.path.ends_with("config.json") || asset.path == "model_index.json"))
+            {
+                let mut bytes = Vec::with_capacity(asset.bytes as usize);
                 (&file)
                     .take(asset.bytes)
-                    .read_to_end(&mut tokenizer)
+                    .read_to_end(&mut bytes)
                     .map_err(|e| asset_error(&asset.path, e))?;
-                if safetensors::finish_hash(Sha256::new_with_prefix(&tokenizer)) != asset.sha256 {
+                if safetensors::finish_hash(Sha256::new_with_prefix(&bytes)) != asset.sha256 {
                     return Err(Failure::integrity(
                         &asset.path,
-                        "tokenizer changed during load",
+                        if is_tokenizer {
+                            "tokenizer changed during load"
+                        } else {
+                            "configuration changed during load"
+                        },
                     ));
+                }
+                if is_tokenizer {
+                    tokenizer = bytes;
+                } else {
+                    configs.insert(asset.path.clone(), bytes);
                 }
             }
             if !asset.has_active_tensors() {
@@ -181,7 +204,9 @@ impl Snapshot {
             }
             let map = match asset.role {
                 ComponentRole::TextEncoder => catalog.bundle.pipeline != crate::Z_IMAGE.pipeline,
-                ComponentRole::Transformer => catalog.bundle.pipeline == crate::FLUX3.pipeline,
+                ComponentRole::Transformer => {
+                    qwen || catalog.bundle.pipeline == crate::FLUX3.pipeline
+                }
                 _ => false,
             };
             // Even buffered shards can be consumed much later, notably the
@@ -198,7 +223,11 @@ impl Snapshot {
             let shard = safetensors::WeightShard::original(file, asset, mode)?;
             shards.push((asset.role, shard));
         }
-        Ok(CachedWeights { tokenizer, shards })
+        Ok(CachedWeights {
+            tokenizer,
+            configs,
+            shards,
+        })
     }
 }
 
@@ -301,6 +330,7 @@ fn charge_active_runtime_payload_independently_of_shared_disk_size() {
         (&crate::FLUX, 14_078_506_566),
         (&crate::Z_IMAGE, 20_251_977_862),
         (&crate::FLUX3, 17_192_461_452),
+        (&crate::QWEN_IMAGE, 30_379_334_224),
     ] {
         assert_eq!(CacheInfo::active_bytes(&Catalog::pinned(bundle)), bytes);
     }

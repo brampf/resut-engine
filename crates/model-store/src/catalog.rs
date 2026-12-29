@@ -106,6 +106,52 @@ pub static FLUX3: Bundle = Bundle {
     cast_component: None,
 };
 
+/// Minimum scratch space in addition to the active weights for a buffered
+/// Qwen load. The embedding is accumulated once before MLX copies it.
+pub const QWEN_LOAD_TEMPORARY_BYTES: u64 = 1_244_659_712 + crate::safetensors::BUFFER_BYTES as u64;
+
+pub static QWEN_IMAGE: Bundle = Bundle {
+    tokenizer: "processor/tokenizer.json",
+    extra_runtime: &[
+        "LICENSE",
+        "README.md",
+        "model_index.json",
+        "processor/added_tokens.json",
+        "processor/chat_template.jinja",
+        "processor/merges.txt",
+        "processor/preprocessor_config.json",
+        "processor/special_tokens_map.json",
+        "processor/tokenizer_config.json",
+        "processor/video_preprocessor_config.json",
+        "processor/vocab.json",
+        "scheduler/scheduler_config.json",
+        "text_encoder/config.json",
+        "text_encoder/generation_config.json",
+        "transformer/config.json",
+        "vae/config.json",
+    ],
+    local_only: true,
+    precisions: &[DType::Bf16],
+    affine_prefixes: &[],
+    model: "Qwen/Qwen-Image-2.1",
+    revision: "d26bb61231c349cf6b7896fa83353113880e1ba3",
+    pipeline: "qwen-image-2.1",
+    cache_repository: "models--Qwen--Qwen-Image-2.1",
+    conversion_revision: 3,
+    license: concat!(
+        "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). ",
+        "Research and evaluation use only. ",
+        "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE"
+    ),
+    receipt: include_bytes!("qwen-image-assets.json"),
+    roles: include_str!("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv"),
+    indexes: &[
+        TEXT_INDEX,
+        "transformer/diffusion_pytorch_model.safetensors.index.json",
+    ],
+    cast_component: None,
+};
+
 // One ordered list for the offline catalog and the daemon's typed adapters.
 // The store never links an inference crate. Only the daemon resolves the crate names.
 #[macro_export]
@@ -115,6 +161,7 @@ macro_rules! pinned_models {
             Flux => FLUX, resut_flux;
             ZImage => Z_IMAGE, resut_z_image;
             Flux3 => FLUX3, resut_flux3;
+            QwenImage => QWEN_IMAGE, resut_qwen_image;
         }
     };
 }
@@ -128,6 +175,19 @@ pinned_models!(catalog);
 
 impl Bundle {
     pub fn import_help(&self) -> String {
+        if self.pipeline == QWEN_IMAGE.pipeline {
+            return format!(
+                concat!(
+                    "The Engine requires 27 pinned files from {0} (33,131,616,761 bytes). ",
+                    "The full download also includes assets/qr.png, which the Engine ignores. ",
+                    "{2} Review the terms before use. If authorized, use the Hugging Face client.\n",
+                    "hf download {0} --revision {1}\n",
+                    "The Engine reads the cache directly. For local files use ",
+                    "resut model import {0} --revision {1} --directory PATH."
+                ),
+                self.model, self.revision, self.license
+            );
+        }
         format!(
             "Review and accept the terms yourself at https://huggingface.co/{0} and obtain revision {1}. A complete authorized Hugging Face cache snapshot works directly. Check it with resut model download {0} --offline --precision bf16 or use resut model import {0} --revision {1} --directory PATH for loose files. {2}",
             self.model, self.revision, self.license
@@ -351,6 +411,15 @@ impl Catalog {
 }
 
 impl Asset {
+    /// PortablePath forbids dot-prefixed components in private manifests.
+    /// Always resolve the literal upstream path in the source snapshot.
+    pub fn original_path(&self) -> &str {
+        match self.path.as_str() {
+            ".gitattributes" => "gitattributes",
+            path => path,
+        }
+    }
+
     pub fn original_file(&self) -> ModelFile {
         self.file("original", self.bytes, self.sha256.clone(), false)
     }
@@ -361,7 +430,7 @@ impl Asset {
 
     fn file(&self, prefix: &str, bytes: u64, sha256: Sha256, active_only: bool) -> ModelFile {
         ModelFile {
-            path: PortablePath::new(format!("{prefix}/{}", self.path)).unwrap(),
+            path: PortablePath::new(format!("{prefix}/{}", self.original_path())).unwrap(),
             role: self.role,
             size_bytes: Count::new(bytes).unwrap(),
             sha256,
