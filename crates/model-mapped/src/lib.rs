@@ -1,4 +1,7 @@
-//! Map sealed BF16 tensors as MLX views of read-only file pages.
+//! Load checked tensor ranges as file-backed views or directly into MLX buffers.
+
+mod direct;
+
 use std::{
     collections::HashMap,
     ffi::c_void,
@@ -18,7 +21,7 @@ use resut_model_store::{WeightRange, WeightShard};
 use resut_model_mlx::{Result, invalid, ops::Weights};
 
 pub fn load(shards: &[WeightShard]) -> Result<Weights> {
-    load_shards(shards.iter(), || Ok(()))
+    load_shards(shards.iter(), mapped_or_buffered, || Ok(()))
 }
 
 pub fn cached(
@@ -26,30 +29,55 @@ pub fn cached(
     role: resut_contracts::ComponentRole,
     checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Weights> {
-    load_shards(weights.shards(role), checkpoint)
+    load_shards(weights.shards(role), mapped_or_buffered, checkpoint)
+}
+
+/// Read tensors in file order into their final, MLX-owned allocations.
+pub fn load_direct<'a>(
+    shards: impl Iterator<Item = &'a WeightShard>,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Weights> {
+    load_shards(shards, direct::tensor, checkpoint)
 }
 
 fn load_shards<'a>(
     shards: impl Iterator<Item = &'a WeightShard>,
+    read: impl Fn(&WeightShard, usize) -> Result<Array>,
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<Weights> {
+    let tensors = shards.flat_map(|shard| {
+        shard
+            .tensors()
+            .iter()
+            .enumerate()
+            .map(move |(i, range)| (range.name.as_str(), (shard, i)))
+    });
+    load_tensors(tensors, |(shard, i)| read(shard, i), checkpoint)
+}
+
+fn load_tensors<'a, T>(
+    tensors: impl Iterator<Item = (&'a str, T)>,
+    mut read: impl FnMut(T) -> Result<Array>,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Weights> {
     let mut weights = HashMap::new();
 
-    for shard in shards {
-        for (i, range) in shard.tensors().iter().enumerate() {
-            checkpoint()?;
-            let tensor = if let Some(file) = shard.mapped_file() {
-                tensor(file, range)?
-            } else {
-                buffered(shard, i)?
-            };
-
-            if weights.insert(range.name.clone(), tensor).is_some() {
-                return Err(invalid(format!("duplicate coefficient {}", range.name)));
-            }
+    for (name, tensor) in tensors {
+        checkpoint()?;
+        let array = read(tensor)?;
+        if weights.insert(name.to_owned(), array).is_some() {
+            return Err(invalid(format!("duplicate coefficient {name}")));
         }
     }
     Ok(Weights::from_named_arrays(weights))
+}
+
+fn mapped_or_buffered(shard: &WeightShard, index: usize) -> Result<Array> {
+    if let Some(file) = shard.mapped_file() {
+        tensor(file, &shard.tensors()[index])
+    } else {
+        buffered(shard, index)
+    }
 }
 
 fn buffered(shard: &WeightShard, index: usize) -> Result<Array> {
@@ -180,6 +208,29 @@ mod tests {
     use std::io::{Seek, SeekFrom, Write};
 
     use super::*;
+
+    #[test]
+    fn cancellation_and_pressure_stop_loading_between_tensors() {
+        for kind in [io::ErrorKind::Interrupted, io::ErrorKind::OutOfMemory] {
+            let reads = std::cell::Cell::new(0);
+            let result = load_tensors(
+                [("first", 1), ("second", 2)].into_iter(),
+                |value| {
+                    reads.set(reads.get() + 1);
+                    Ok(Array::from_int(value))
+                },
+                || {
+                    if reads.get() != 0 {
+                        return Err(io::Error::from(kind).into());
+                    }
+                    Ok(())
+                },
+            );
+            let error = result.err().expect("checkpoint should abort loading");
+            assert_eq!(error.downcast_ref::<io::Error>().unwrap().kind(), kind);
+            assert_eq!(reads.get(), 1);
+        }
+    }
 
     #[test]
     fn bf16_view_preserves_bits_and_lives_past_the_shard_handle() {

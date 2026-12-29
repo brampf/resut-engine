@@ -207,13 +207,8 @@ impl Snapshot {
             if !asset.has_active_tensors() {
                 continue;
             }
-            let map = match asset.role {
-                ComponentRole::TextEncoder => catalog.bundle.pipeline != crate::Z_IMAGE.pipeline,
-                ComponentRole::Transformer => {
-                    qwen || catalog.bundle.pipeline == crate::FLUX3.pipeline
-                }
-                _ => false,
-            };
+            let map = asset.role == ComponentRole::TextEncoder
+                && catalog.bundle.pipeline == crate::FLUX.pipeline;
             // Even buffered shards can be consumed much later, notably the
             // FLUX 3 decoder after denoising. Isolate all active payloads.
             let isolated = isolate(&file)?;

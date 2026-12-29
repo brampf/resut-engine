@@ -2,12 +2,19 @@
 
 ## Unreleased
 
+- Load Qwen and FLUX 3 stages directly into MLX memory. On the reference
+  Mac, four consecutive Turbo jobs at 1024×1024 took 35.7–37.1 s. The
+  mapped loader took about 40 s on the first run, with a 52.6 s median
+  on later jobs. Turbo took 174.1 s at 2048×2048. All reviewed PNGs
+  matched the mapped loader byte for byte.
+  [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
+
 - Add Qwen-Image-2.1-Turbo as the recommended Qwen model. It uses eight
   fixed steps and runs directly from the pinned Hugging Face snapshot.
   Its BF16 decoder weights widen to FP32. The 40-step base model remains
   available. Both pins are for research and evaluation use only. Cold
   Turbo runs took 39.9 s and 40.3 s at 1024×1024 and 183.1 s at 2048×2048
-  on the reference Mac. Later jobs in the same daemon were slower.
+  with the mapped loader on the reference Mac.
   [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 - Serve full pinned models. Remove `model convert --q8`, `--q4` and

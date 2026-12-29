@@ -136,8 +136,11 @@ produced identical PNGs. The table averages denoising steps after the first.
 
 The base also shows the denoising slowdown. Its fourth step, for example,
 rose from 1.21 s to 1.67 s. The step slowdown predates Turbo. Only Turbo
-showed a text encoder slowdown in these 640² pairs. The cause remains an
-open follow-up. Claude accepted T1 with this issue recorded.
+showed a text encoder slowdown in these 640² pairs. Claude accepted T1
+with this issue recorded. P7 identified mapped-page refaulting as the
+main startup cost and selected staged direct reads. The cause of the
+smaller later-step drift remains open.
+[P7 comparison](P7-repeat-jobs.md#phase-1-reference-measurements)
 
 ## Reviewer GPU commands
 

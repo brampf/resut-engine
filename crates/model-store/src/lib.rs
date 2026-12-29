@@ -25,7 +25,9 @@ pub use download::Acquisition;
 pub use hub::{CacheInfo, CachedWeights};
 pub use progress::{Observer, Phase, observe};
 pub use safetensors::{WeightRange, WeightShard};
-pub use store::{ReadLease, Removal, model_page, open_bf16_weights, runtime_paths};
+pub use store::{
+    ReadLease, Removal, model_page, open_bf16_weights, open_direct_weights, runtime_paths,
+};
 
 type Result<T> = std::result::Result<T, Failure>;
 

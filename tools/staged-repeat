@@ -1,0 +1,29 @@
+#!/usr/bin/env ruby
+require_relative "q4-support"
+
+model, size, count_arg = ARGV
+models = %w[turbo base flux3]
+count = Integer(count_arg, exception: false) if count_arg
+unless ARGV.size == 3 && models.include?(model) &&
+       size.match?(/\A[1-9]\d*x[1-9]\d*\z/) && count && count.positive?
+  abort "Usage: ruby tools/staged-repeat #{models.join('|')} WIDTHxHEIGHT JOBS"
+end
+
+request = if model == "flux3"
+  w, h = size.split("x").map(&:to_i)
+  JSON.parse(File.read("tests/fixtures/n4-pear.json")).merge("width" => w, "height" => h)
+else
+  Q4.request(size, turbo: model == "turbo", prompt: Q4::SIZES.fetch(size, Q4::SQUARE))
+end
+expected_hash = ENV["RESUT_EXPECT_PNG_SHA256"]
+expected_hash = nil if expected_hash == ""
+puts "#{model} #{size} #{count} jobs"
+Q4::Run.new.serve do |run|
+  count.times do |i|
+    data = run.generate(format("job-%02d", i + 1), request)
+    raise "unexpected model handle reload" unless data.fetch("model_cache_hit") == (i.zero? ? 0 : 1)
+    hash = data.fetch("png_sha256")
+    expected_hash ||= hash
+    raise "expected PNG SHA-256 #{expected_hash}, got #{hash}" unless hash == expected_hash
+  end
+end

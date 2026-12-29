@@ -23,8 +23,7 @@ module Q4
     "long" => " a" * 8183
   }.freeze
 
-  def self.request(name, turbo: false)
-    prompt = SIZES.fetch(name)
+  def self.request(name, turbo: false, prompt: SIZES.fetch(name))
     w, h = (name == "long" ? "2048x2048" : name).split("x").map(&:to_i)
     raise "invalid Qwen geometry" unless [w, h].all? { |s| (256..2560).cover?(s) && s % 32 == 0 } && w*h <= 4_194_304
     { "request_revision" => 1, "task" => "text_to_image", "profile" => "reference",
@@ -63,6 +62,9 @@ module Q4
     steps = (1..n).map { |i| stages.fetch(format("denoising_step_%02d", i)) }
     metrics["stage_seconds"] = stages
     metrics["mean_step_seconds"] = steps.sum / n
+    metrics["step_1_seconds"] = steps.first
+    metrics["mean_later_step_seconds"] = steps.drop(1).sum / (n - 1) if n > 1
+    metrics["text_seconds"] = stages.fetch("text_encoder")
     metrics["total_seconds"] = stages.fetch("run")
     if [MODEL, TURBO_MODEL].include?(request["model"])
       turbo = request["model"] == TURBO_MODEL

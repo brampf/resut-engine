@@ -26,6 +26,9 @@ in a response that includes Qwen. [Migration](../../schemas/README.md#model-read
 
 ## Arithmetic and lifetimes
 
+[ADR 0037](0037-staged-direct-weight-reads.md) updates staged weight
+loading. The inference arithmetic below still applies.
+
 Use the [Q1 mixed-precision profile](../specs/qwen-image-2.1.md).
 The handle retains a verified source, tokenizer and decoder statistics.
 Evaluate the retained language tap before releasing language weights.

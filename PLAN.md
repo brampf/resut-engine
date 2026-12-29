@@ -9,6 +9,26 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**P7 repeat jobs as fast as the first — done, 2026-12-29.**
+Claude accepted candidate `8a22322` on `m/p7-repeat-jobs` with no
+blocking findings. Implementation commit `a9df5b5` is based on
+`32c8d8b`. Qwen Turbo, Qwen base and FLUX 3 read each stage directly
+into MLX memory under the existing admission budgets and allocator
+cache limit. [ADR 0037](docs/adr/0037-staged-direct-weight-reads.md)
+
+Sandboxed formatting, Clippy and locked empty-Hub CPU tests passed
+across six configurations (154–160 passed, 35 opt-ins skipped in each).
+Both schema exports matched all 22 documents in the checkout and at
+`v0.4.0`. Claude repeated formatting and the default workspace suite
+(156 passed). The Turbo invariants smoke and five-model switch passed.
+
+Four consecutive 1024² Turbo jobs took 35.7–37.1 s. The mapped loader
+took about 40 s on its first T1 run and a median of 52.6 s on later
+jobs. The slight upward drift in later denoising steps seen in phase 1
+did not recur across the four final jobs. All reviewed PNGs matched
+the mapped loader byte for byte, including the 174.1 s Turbo run at
+2048². [Final P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
+
 **T1 Qwen-Image-2.1-Turbo — done, 2026-12-29.**
 Claude accepted candidate `0d7154a` on `m/t1-qwen-turbo` with no blocking
 findings. Implementation commit `52a6c12` is based on `28246e1`.
@@ -28,8 +48,8 @@ Claude repeated formatting and the default workspace suite (151 passed).
 The Turbo GPU smoke and five-model switch passed, including identical
 repeat PNGs, cancellation and recovery. Cold Turbo runs took 39.9 s and
 40.3 s at 1024² and 183.1 s at native 2048². Independent Turbo reference
-captures and numerical qualification remain open. The same-daemon timing
-slowdown is an open follow-up with an unknown cause.
+captures and numerical qualification remain open. P7 identified mapped
+page refaults as the main startup cost in the same-daemon slowdown.
 [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 **E7 full models only — done, 2026-12-29.**

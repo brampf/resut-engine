@@ -336,9 +336,12 @@ Each row in `installed_precisions` identifies its source and readiness.
 Existing BF16 Engine conversions take precedence. Otherwise the Engine reads the supported pinned
 snapshot directly. It rounds the Z-Image FP32 transformer to BF16 one
 tensor at a time. On the same APFS volume, private unlinked clones
-isolate all active shards from later cache changes. Without cloning,
-bounded reads can increase memory pressure and a file or metadata change
-during generation can interrupt a later read. See [ADR 0031](docs/adr/0031-hugging-face-cache.md).
+isolate all active shards from later cache changes. Without cloning, a
+file or metadata change during generation can interrupt a later read.
+Qwen and FLUX 3 read each stage directly into MLX memory. This uses
+dirty memory during the stage, which can increase host pressure on Macs
+with less memory. [Hub verification](docs/adr/0031-hugging-face-cache.md)
+and [staged weight loading](docs/adr/0037-staged-direct-weight-reads.md).
 
 Retired 8-bit and 4-bit conversions remain visible with their disk size
 in `capabilities`, `model list` and `model inspect`. Stop the daemon and use
@@ -418,11 +421,12 @@ The advertised 8,205 rendered tokens include 14 system tokens. The
 remaining 8,191 include user and assistant delimiters. Longer prompts
 are refused without truncation. An empty prompt becomes a single space.
 
-On the reference M5 Pro with 64 GB, cold Turbo runs took **39.9 s and
-40.3 s at 1024×1024** and **183.1 s at 2048×2048**. Later 1024×1024 jobs
-in the same daemon took a median of **52.6 s**. Independent Turbo reference
-captures and numerical qualification remain open.
-[T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
+On the reference M5 Pro with 64 GB, Turbo with direct reads took
+**13.9–14.3 s at 640×640** and **35.7–37.1 s at 1024×1024** over three
+and four consecutive jobs respectively. One native 2048×2048 job took
+**174.1 s**. All reviewed PNGs matched the mapped loader byte for byte.
+Independent Turbo reference captures and numerical qualification remain
+open. [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review).
 
 On the reference M5 Pro with 64 GB, base cold runs took about 172 seconds at
 1024×1024 and 853 seconds at 2048×2048. A 2048×2048 capacity check with

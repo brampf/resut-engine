@@ -10,6 +10,7 @@ fi
 
 export CMAKE="$resut_cmake" CMAKE_TOOLCHAIN_FILE="$PWD/tools/native/offline.cmake"
 export PATH="$PWD/tools/metal:$PATH"
+export RESUT_MLX_INCLUDE="$resut_native_dir/mlx"
 # mlx-sys tracks this environment input, so switching the native digest
 # invalidates its build even in an existing Cargo target directory.
 export MLX_RS_METAL_PATH="$PWD/build/native-metal/${resut_native_checksum%% *}" TMPDIR="$PWD/build/tmp"

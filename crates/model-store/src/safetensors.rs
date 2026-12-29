@@ -4,6 +4,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, Read, Write},
+    mem::MaybeUninit,
     os::unix::fs::PermissionsExt,
 };
 
@@ -229,6 +230,7 @@ impl Header {
 pub(crate) enum ReadMode {
     Mapped,
     Buffered,
+    Converted([u8; 64]),
     Shared([u8; 64]),
 }
 
@@ -264,6 +266,16 @@ impl WeightShard {
     pub(crate) fn original(file: File, asset: &Asset, mode: ReadMode) -> Result<Self> {
         require_size(&file, &asset.path, asset.bytes)?;
         Self::parse(file, asset, false, mode)
+    }
+
+    pub(crate) fn converted_buffered(file: File, asset: &Asset) -> Result<Self> {
+        let metadata = file
+            .metadata()
+            .map_err(|error| asset_error(&asset.path, error))?;
+        let identity = crate::verification::identity(&metadata);
+        let shard = Self::parse(file, asset, true, ReadMode::Converted(identity))?;
+        shard.check_identity()?;
+        Ok(shard)
     }
 
     fn parse(mut file: File, asset: &Asset, converted: bool, mode: ReadMode) -> Result<Self> {
@@ -337,10 +349,59 @@ impl WeightShard {
             });
             at += n as u64;
         }
-        if let ReadMode::Shared(identity) = &self.mode {
-            crate::hub::check_identity(&self.file, &self.path, identity)?;
+        self.check_identity()
+    }
+
+    /// Fill a private, potentially uninitialized allocation with the exact source bits.
+    /// The caller must discard the whole destination on error.
+    pub fn read_tensor_into(&self, index: usize, mut dst: &mut [MaybeUninit<u8>]) -> Result<()> {
+        let tensor = &self.tensors[index];
+        if tensor.cast || dst.len() as u64 != tensor.len {
+            return Err(Failure::integrity(
+                &self.path,
+                "invalid direct weight destination",
+            ));
         }
-        Ok(())
+        let mut offset = tensor.start;
+        while !dst.is_empty() {
+            let count = dst.len().min(8 << 20);
+            let read = match rustix::io::pread(&self.file, &mut dst[..count], offset) {
+                Ok((bytes, _)) if !bytes.is_empty() => bytes.len(),
+                Ok(_) => {
+                    return Err(asset_error(
+                        &self.path,
+                        io::Error::from(io::ErrorKind::UnexpectedEof),
+                    ));
+                }
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(asset_error(&self.path, io::Error::from(error))),
+            };
+            dst = &mut dst[read..];
+            offset += read as u64;
+        }
+        self.check_identity()
+    }
+
+    fn check_identity(&self) -> Result<()> {
+        match &self.mode {
+            ReadMode::Shared(identity) => {
+                crate::hub::check_identity(&self.file, &self.path, identity)
+            }
+            ReadMode::Converted(identity) => {
+                let metadata = self
+                    .file
+                    .metadata()
+                    .map_err(|error| asset_error(&self.path, error))?;
+                if crate::verification::identity(&metadata) != *identity {
+                    return Err(Failure::integrity(
+                        &self.path,
+                        "conversion changed while loading",
+                    ));
+                }
+                Ok(())
+            }
+            ReadMode::Mapped | ReadMode::Buffered => Ok(()),
+        }
     }
 }
 
@@ -596,6 +657,33 @@ pub(crate) fn finish_hash(digest: Hasher) -> Sha256 {
         write!(hex, "{byte:02x}").expect("write to string");
     }
     Sha256::new(hex).expect("SHA-256 encoding")
+}
+
+#[test]
+fn direct_read_reports_positional_io_failure() {
+    let path = tempfile::NamedTempFile::new().unwrap();
+    let file = File::options().write(true).open(path.path()).unwrap();
+    let shard = WeightShard {
+        file,
+        mode: ReadMode::Buffered,
+        path: "transformer/test.safetensors".into(),
+        tensors: vec![WeightRange {
+            name: "weights".into(),
+            shape: vec![1],
+            start: 0,
+            len: 2,
+            dtype: DType::Bf16,
+            cast: false,
+        }],
+    };
+    let error = shard
+        .read_tensor_into(0, &mut [MaybeUninit::uninit(); 2])
+        .unwrap_err();
+    assert_eq!(
+        error.structured().code,
+        resut_contracts::ErrorCode::ExecutionFailed
+    );
+    assert!(error.to_string().contains("transformer/test.safetensors"));
 }
 
 #[test]

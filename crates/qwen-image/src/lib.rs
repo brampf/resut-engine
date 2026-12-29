@@ -20,18 +20,18 @@ pub use resut_model_mlx::Result;
 
 use mlx_rs::{Array, Dtype};
 use resut_contracts::ComponentRole;
-use resut_model_mapped as mapped;
+use resut_model_mapped::load_direct;
 use resut_model_mlx::{
     ops::{self, Weights},
     qwen3,
 };
 use resut_model_store::{
-    Bundle, CachedWeights, QWEN_IMAGE, QWEN_IMAGE_TURBO, open_bf16_weights, runtime_paths,
+    Bundle, CachedWeights, QWEN_IMAGE, QWEN_IMAGE_TURBO, open_direct_weights, runtime_paths,
 };
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
 const ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv");
-const TURBO_ROLES: &str = include_str!("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv");
 const VAE_CONFIG: &str = "vae/config.json";
 
 #[derive(Clone, Copy)]
@@ -54,13 +54,6 @@ impl Variant {
             Self::Turbo => Schedule::turbo(),
         }
     }
-
-    fn vae_dtype(self) -> Dtype {
-        match self {
-            Self::Base => Dtype::Float32,
-            Self::Turbo => Dtype::Bfloat16,
-        }
-    }
 }
 
 pub struct Pipeline {
@@ -71,7 +64,7 @@ pub struct Pipeline {
 }
 
 enum Source {
-    Store { root: PathBuf, converted: PathBuf },
+    Store(PathBuf),
     Cache(CachedWeights),
 }
 
@@ -102,7 +95,7 @@ impl Pipeline {
                 source: Source::Cache(weights),
             });
         }
-        let (converted, path) = runtime_paths(root, variant.bundle())?;
+        let (_, path) = runtime_paths(root, variant.bundle())?;
         let runtime = path
             .parent()
             .and_then(Path::parent)
@@ -113,10 +106,7 @@ impl Pipeline {
             stats: Box::new(decoder::Stats::parse(&std::fs::read(
                 runtime.join(VAE_CONFIG),
             )?)?),
-            source: Source::Store {
-                root: root.into(),
-                converted,
-            },
+            source: Source::Store(root.into()),
         })
     }
 
@@ -130,40 +120,10 @@ impl Pipeline {
         checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<Weights> {
         match &self.source {
-            Source::Cache(weights) => mapped::cached(weights, role, checkpoint),
-            Source::Store { root, converted } => {
-                let dtype = if role == ComponentRole::Vae {
-                    self.variant.vae_dtype()
-                } else {
-                    Dtype::Bfloat16
-                };
-                if dtype == Dtype::Bfloat16
-                    && let Some(shards) = open_bf16_weights(role, root, self.variant.bundle())?
-                {
-                    return mapped::load(&shards);
-                }
-                let names: &[&str] = match role {
-                    ComponentRole::TextEncoder if matches!(self.variant, Variant::Turbo) => {
-                        &["text_encoder/model.safetensors"]
-                    }
-                    ComponentRole::TextEncoder => &[
-                        "text_encoder/model-00001-of-00004.safetensors",
-                        "text_encoder/model-00002-of-00004.safetensors",
-                        "text_encoder/model-00003-of-00004.safetensors",
-                        "text_encoder/model-00004-of-00004.safetensors",
-                    ],
-                    ComponentRole::Transformer => &[
-                        "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
-                        "transformer/diffusion_pytorch_model-00002-of-00002.safetensors",
-                    ],
-                    ComponentRole::Vae => &["vae/diffusion_pytorch_model.safetensors"],
-                    _ => return Err("unexpected weight component".into()),
-                };
-                let roles = match self.variant {
-                    Variant::Base => ROLES,
-                    Variant::Turbo => TURBO_ROLES,
-                };
-                Weights::load(converted, names, roles, dtype)
+            Source::Cache(weights) => load_direct(weights.shards(role), checkpoint),
+            Source::Store(root) => {
+                let shards = open_direct_weights(role, root, self.variant.bundle())?;
+                load_direct(shards.iter(), checkpoint)
             }
         }
     }
