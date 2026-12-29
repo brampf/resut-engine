@@ -94,6 +94,7 @@ pub(crate) fn fingerprint(
         serde_json::to_vec(manifest).map_err(|error| Failure::integrity("manifest.json", error))?;
     hash.update(metadata);
     let mut paths = vec!["manifest.json".to_owned()];
+    let bf16 = crate::store::conversion_dir(entry, resut_contracts::DType::Bf16)?;
     if entry.private_child("original")?.is_some() {
         paths.extend(
             manifest
@@ -101,25 +102,23 @@ pub(crate) fn fingerprint(
                 .iter()
                 .map(|file| file.path.as_str().to_owned()),
         );
-    } else {
+    } else if bf16.is_some() {
         paths.extend(
             catalog
                 .runtime_assets()
                 .map(|asset| format!("runtime/{}", asset.path)),
         );
     }
-    for name in crate::store::VARIANTS {
-        if entry.private_child(name)?.is_some() {
-            let path = format!("{name}/manifest.json");
-            let manifest = crate::store::read_manifest(entry, &path)?;
-            paths.push(path);
-            paths.extend(manifest.conversion.iter().flat_map(|conversion| {
-                conversion
-                    .files
-                    .iter()
-                    .map(|file| file.path.as_str().to_owned())
-            }));
-        }
+    if let Some(name) = bf16 {
+        let path = format!("{name}/manifest.json");
+        let manifest = crate::store::read_manifest(entry, &path)?;
+        paths.push(path);
+        paths.extend(manifest.conversion.iter().flat_map(|conversion| {
+            conversion
+                .files
+                .iter()
+                .map(|file| file.path.as_str().to_owned())
+        }));
     }
     for path in &paths {
         hash.update(path);

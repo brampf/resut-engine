@@ -7,20 +7,17 @@ use mlx_rs::{
     with_device,
 };
 
-use resut_contracts::QuantizedBits;
-
 use crate::{Result, invalid};
 
 pub struct Weights {
     dense: HashMap<String, Array>,
-    packed: HashMap<String, crate::affine::Packed>,
 }
 
 impl Weights {
     /// Replace each dense coefficient as soon as its FP32 copy is ready.
     /// Evaluating here lets MLX release the mapped input before the next cast.
     pub fn widen_bf16(mut self, mut checkpoint: impl FnMut() -> Result<()>) -> Result<Self> {
-        if !self.packed.is_empty() || self.dense.values().any(|a| a.dtype() != Dtype::Bfloat16) {
+        if self.dense.values().any(|a| a.dtype() != Dtype::Bfloat16) {
             return Err(invalid("expected dense BF16 weights"));
         }
         for tensor in self.dense.values_mut() {
@@ -32,32 +29,10 @@ impl Weights {
     }
 
     pub fn from_named_arrays(tensors: HashMap<String, Array>) -> Self {
-        Self {
-            dense: tensors,
-            packed: HashMap::new(),
-        }
+        Self { dense: tensors }
     }
 
     pub fn load(root: &Path, assets: &[&str], roles: &str, dtype: Dtype) -> Result<Self> {
-        Self::load_shards(root, assets, roles, dtype, None)
-    }
-
-    pub fn load_affine(
-        root: &Path,
-        assets: &[&str],
-        roles: &str,
-        bits: QuantizedBits,
-    ) -> Result<Self> {
-        Self::load_shards(root, assets, roles, Dtype::Bfloat16, Some(bits))
-    }
-
-    fn load_shards(
-        root: &Path,
-        assets: &[&str],
-        roles: &str,
-        dtype: Dtype,
-        packed: Option<QuantizedBits>,
-    ) -> Result<Self> {
         let mut weights = Self::from_named_arrays(HashMap::new());
 
         for asset in assets {
@@ -74,19 +49,6 @@ impl Weights {
                     .split('×')
                     .map(str::parse)
                     .collect::<std::result::Result<_, _>>()?;
-                if let Some(bits) = packed
-                    && let Some(coefficient) =
-                        crate::affine::Packed::from_shard(bits, &tensors, name, &shape)?
-                {
-                    if weights
-                        .packed
-                        .insert(name.to_owned(), coefficient)
-                        .is_some()
-                    {
-                        return Err(invalid(format!("duplicate packed coefficient {name}")));
-                    }
-                    continue;
-                }
                 let tensor = tensors
                     .get(name)
                     .ok_or_else(|| invalid(format!("missing {asset}:{name}")))?;
@@ -100,11 +62,6 @@ impl Weights {
                 }
             }
         }
-        if packed.is_some() && weights.packed.is_empty() {
-            return Err(invalid(
-                "affine transformer contains no packed coefficients",
-            ));
-        }
         Ok(weights)
     }
 
@@ -112,10 +69,6 @@ impl Weights {
         for tensor in self.dense.values() {
             checkpoint()?;
             tensor.eval()?;
-        }
-        for matrix in self.packed.values() {
-            checkpoint()?;
-            matrix.materialize()?;
         }
         Ok(())
     }
@@ -128,14 +81,7 @@ impl Weights {
 
     pub fn linear(&self, input: &Array, name: &str) -> Result<Array> {
         let weight = format!("{name}.weight");
-        match self.packed.get(&weight) {
-            Some(matrix) => matrix.apply(input),
-            None => Ok(input.matmul(self.get(&weight)?.transpose()?)?),
-        }
-    }
-
-    pub fn is_packed(&self, name: &str) -> bool {
-        self.packed.contains_key(&format!("{name}.weight"))
+        Ok(input.matmul(self.get(&weight)?.transpose()?)?)
     }
 
     pub fn affine(&self, input: &Array, name: &str) -> Result<Array> {

@@ -6,7 +6,6 @@ pub mod support;
 use half::bf16;
 use mlx_rs::{Array, Device, Dtype, memory, with_device};
 use reference::{METRICS, Tensors, checked_load, distances, values};
-use resut_contracts::DType;
 use resut_model_store::{QWEN_IMAGE, ReadLease};
 use resut_qwen_image::{Boundary, ConditioningInput, Geometry, Pipeline, STEPS, Schedule, service};
 use serde_json::{Value, json};
@@ -500,10 +499,10 @@ fn q1_reference() {
     let store = out.join("store");
     let lease = ReadLease::configured(&store, &out.join("receipts")).unwrap();
     let cache = lease
-        .verify_precision(QWEN_IMAGE.model, QWEN_IMAGE.revision, None)
+        .verify_weights(QWEN_IMAGE.model, QWEN_IMAGE.revision)
         .unwrap();
     assert!(cache.is_some());
-    let p = service::load(cache, &store, None, || Ok(())).unwrap();
+    let p = service::load(cache, &store, || Ok(())).unwrap();
     let teacher = &e.fixtures["teacher_forced"];
     with_device(Device::gpu(), || {
         let (input, output) = fp32_products::identity_product(Dtype::Float32);
@@ -519,7 +518,7 @@ fn q1_reference() {
         verify_inputs(&primary, teacher, &input, g, &noise);
         assert_eq!(values(&witness["initial_noise"]), values(&noise));
         let plan = 30_379_334_224
-            + service::PROFILE.activation_bytes(w, h, DType::Bf16)
+            + service::PROFILE.activation_bytes(w, h)
             + service::text_allowance(input.retained())
             + resut_model_mlx::service::CACHE_BYTES;
         assert!(plan <= 48 << 30);

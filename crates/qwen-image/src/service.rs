@@ -1,7 +1,7 @@
 //! Fixed Qwen-Image-2.1 text-to-image profile.
 use crate::{Boundary, Geometry, Pipeline, Result};
 use mlx_rs::{Device, with_device};
-use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress, QuantizedBits};
+use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress};
 use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
@@ -11,7 +11,6 @@ use std::path::Path;
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: QWEN_IMAGE.model,
     revision: QWEN_IMAGE.revision,
-    precisions: QWEN_IMAGE.precisions,
     compute_dtype: DType::Bf16,
     vae_dtype: DType::F32,
     accelerated_fp32_max_area: None,
@@ -34,12 +33,8 @@ pub fn text_allowance(retained: usize) -> u64 {
 pub fn load(
     cached: Option<resut_model_store::CachedWeights>,
     root: &Path,
-    packed: Option<QuantizedBits>,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
-    if packed.is_some() {
-        return Err("Qwen-Image-2.1 requires the original BF16 and FP32 weights".into());
-    }
     let pipeline = Pipeline::load(cached, root)?;
     checkpoint()?;
     Ok(pipeline)

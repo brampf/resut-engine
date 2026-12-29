@@ -265,7 +265,7 @@ fn step_zero_gpu() -> Result<()> {
     let store = out.join("store");
     let lease = ReadLease::configured(&store, &out.join("receipts")).unwrap();
     let cache = lease
-        .verify_precision(QWEN_IMAGE.model, QWEN_IMAGE.revision, None)
+        .verify_weights(QWEN_IMAGE.model, QWEN_IMAGE.revision)
         .unwrap();
     assert!(cache.is_some());
     let p = Pipeline::load(cache, &store)?;

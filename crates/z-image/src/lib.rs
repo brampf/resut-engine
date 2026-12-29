@@ -7,8 +7,6 @@ pub mod service;
 
 use std::path::{Path, PathBuf};
 
-use resut_contracts::QuantizedBits;
-
 use mlx_rs::{Array, Dtype, ops::clip};
 pub use resut_model_mlx::Result;
 use resut_model_mlx::{invalid, ops, ops::Weights};
@@ -68,16 +66,8 @@ impl Pipeline {
     /// Open the pinned G6a conversion in a caller-verified local store.
     /// The caller owns stream selection and residency.
     pub fn from_verified_store(root: &Path) -> Result<Self> {
-        Self::open(root, None)
-    }
-
-    pub fn from_verified_affine_store(root: &Path, bits: QuantizedBits) -> Result<Self> {
-        Self::open(root, Some(bits))
-    }
-
-    fn open(root: &Path, packed: Option<QuantizedBits>) -> Result<Self> {
         let (converted, tokenizer_path) =
-            resut_model_store::runtime_paths(root, &resut_model_store::Z_IMAGE, packed)?;
+            resut_model_store::runtime_paths(root, &resut_model_store::Z_IMAGE)?;
         let load = |assets: &[&str]| Weights::load(&converted, assets, ROLES, Dtype::Bfloat16);
         Ok(Self {
             tokenizer: PromptTokenizer::load(&tokenizer_path)?,
@@ -85,11 +75,7 @@ impl Pipeline {
                 "text_encoder/model-00001-of-00003.safetensors",
                 "text_encoder/model-00002-of-00003.safetensors",
             ])?,
-            transformer: if let Some(bits) = packed {
-                Weights::load_affine(&converted, TRANSFORMER_SHARDS, ROLES, bits)?
-            } else {
-                load(TRANSFORMER_SHARDS)?
-            },
+            transformer: load(TRANSFORMER_SHARDS)?,
             vae: load(&["vae/diffusion_pytorch_model.safetensors"])?,
         })
     }

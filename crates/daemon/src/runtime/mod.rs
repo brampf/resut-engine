@@ -39,28 +39,9 @@ use crate::{
 };
 use admission::{MemoryLimits, MemoryPlan, PRESSURE_GRACE, Residency};
 use backend::Model;
-pub use backend::convert_affine;
 use jobs::{Api, Jobs, Watch, failed};
 
-const PRECISIONS: [DType; 3] = [DType::Bf16, DType::U8, DType::U4];
-const SLOTS: usize = Model::ALL.len() * PRECISIONS.len();
-
-fn packed(precision: DType) -> Option<QuantizedBits> {
-    match precision {
-        DType::U8 => Some(QuantizedBits::Int8),
-        DType::U4 => Some(QuantizedBits::Int4),
-        DType::Bf16 => None,
-        _ => unreachable!("unsupported generation precision"),
-    }
-}
-
-fn slot(model: Model, precision: DType) -> usize {
-    model as usize * PRECISIONS.len()
-        + PRECISIONS
-            .iter()
-            .position(|&value| value == precision)
-            .expect("supported precision")
-}
+const SLOTS: usize = Model::ALL.len();
 
 const POLL: Duration = Duration::from_millis(25);
 
@@ -79,26 +60,13 @@ struct Config {
 struct ModelEntry {
     summary: ModelSummary,
     manifest: ModelManifest,
-    packed: Option<QuantizedBits>,
 }
 
 impl ModelEntry {
     fn open(lease: &ReadLease, model: Model) -> backend::Result<Self> {
         let profile = model.profile();
         let (summary, manifest) = lease.inspect(profile.model, profile.revision, false)?;
-        let packed =
-            manifest
-                .conversion
-                .as_ref()
-                .and_then(|conversion| match conversion.quantization {
-                    Quantization::Grouped { bits, .. } => Some(bits),
-                    Quantization::None {} => None,
-                });
-        Ok(Self {
-            summary,
-            manifest,
-            packed,
-        })
+        Ok(Self { summary, manifest })
     }
 }
 
@@ -358,8 +326,14 @@ impl Runtime {
         let mut weights = [None; SLOTS];
         let mut model_states = [ModelState::Absent; SLOTS];
         for (model, entry) in Model::ALL.iter().copied().zip(&models) {
-            for variant in entry.summary.installed_precisions.iter().flatten() {
-                let index = slot(model, variant.precision);
+            if let Some(variant) = entry
+                .summary
+                .installed_precisions
+                .iter()
+                .flatten()
+                .find(|row| row.precision == DType::Bf16)
+            {
+                let index = model as usize;
                 weights[index] = Some(variant.store_bytes.get());
                 model_states[index] = variant.state;
             }
@@ -380,9 +354,7 @@ impl Runtime {
                 .copied()
                 .map(|model| {
                     let entry = &models[model as usize];
-                    model
-                        .profile()
-                        .capability(entry.summary.state, entry.packed)
+                    model.profile().capability(entry.summary.state)
                 })
                 .collect(),
             limits,
@@ -423,7 +395,7 @@ impl Runtime {
     // Discovery has a short handshake deadline. Only inventory or a request
     // for this model may start a full hash, always outside the job mutex.
     fn refresh(&self, model: Model, verify: bool) {
-        let i = slot(model, DType::Bf16);
+        let i = model as usize;
         if self.config.weights[i].is_some() {
             return;
         }
@@ -508,11 +480,14 @@ impl Runtime {
             capability.store_bytes = Some(summary.store_bytes);
             capability.cache_bytes = summary.cache_bytes;
             capability.partial_bytes = summary.partial_bytes;
-            capability.installed_precisions = summary.installed_precisions;
+            capability.installed_precisions = summary.installed_precisions.map(|mut rows| {
+                rows.retain(|row| row.precision == DType::Bf16);
+                rows
+            });
             for variant in capability.installed_precisions.iter_mut().flatten() {
                 let (min, max, multiple) = model.profile().dimensions;
                 let max = max.min(model.profile().max_image_area.isqrt());
-                let index = slot(model, variant.precision);
+                let index = model as usize;
                 let largest = (min.div_ceil(multiple)..=max / multiple)
                     .rev()
                     .map(|units| units * multiple)
@@ -521,10 +496,7 @@ impl Runtime {
                             &state,
                             model,
                             index,
-                            model
-                                .profile()
-                                .activation_bytes(side, side, variant.precision)
-                                + model.max_prompt_bytes(),
+                            model.profile().activation_bytes(side, side) + model.max_prompt_bytes(),
                             false,
                         )
                         .is_ok()
@@ -541,22 +513,13 @@ impl Runtime {
                     .and_then(|variant| variant.admissible_max_square)
                     .unwrap_or_else(|| count(0)),
             );
-            // Keep the primary profile and precision first for existing consumers.
-            for variant in capability.installed_precisions.iter().flatten() {
-                if !capability.profiles.contains(&variant.profile) {
-                    capability.profiles.push(variant.profile);
-                }
-                if !capability.precision.contains(&variant.precision) {
-                    capability.precision.push(variant.precision);
-                }
-            }
         }
         capabilities
     }
 
     fn summary(&self, state: &State, model: Model) -> ModelSummary {
         let mut summary = self.config.models[model as usize].summary.clone();
-        let bf16 = slot(model, DType::Bf16);
+        let bf16 = model as usize;
         if let Some(info) = state.cached[bf16] {
             info.report(&mut summary);
         }
@@ -567,8 +530,13 @@ impl Runtime {
         {
             summary.partial_bytes = Some(bytes);
         }
-        for variant in summary.installed_precisions.iter_mut().flatten() {
-            let index = slot(model, variant.precision);
+        for variant in summary
+            .installed_precisions
+            .iter_mut()
+            .flatten()
+            .filter(|row| row.precision == DType::Bf16)
+        {
+            let index = model as usize;
             variant.state = if state.stale[index] {
                 ModelState::Available
             } else {
@@ -599,10 +567,7 @@ impl Runtime {
         summary
     }
 
-    fn request_model(
-        &self,
-        request: &GenerationRequest,
-    ) -> Api<(Model, usize, Option<QuantizedBits>)> {
+    fn request_model(&self, request: &GenerationRequest) -> Api<Model> {
         let model = self
             .model(&request.model, &request.revision)
             .map_err(|mut error| {
@@ -610,20 +575,18 @@ impl Runtime {
                 error
             })?;
         let precision = request.parameters.precision.unwrap_or(DType::Bf16);
-        if !PRECISIONS.contains(&precision) || !model.profile().precisions.contains(&precision) {
-            let reason = if PRECISIONS.contains(&precision) {
-                format!(
+        if precision != DType::Bf16 {
+            let mut error = failure(
+                ErrorCode::UnsupportedCapability,
+                &format!(
                     "{} does not support precision {precision:?}",
                     model.profile().model
-                )
-            } else {
-                "requested precision is unsupported; see resut capabilities".into()
-            };
-            let mut error = failure(ErrorCode::UnsupportedCapability, &reason);
+                ),
+            );
             error.context.field = Some(crate::message("/parameters/precision"));
             return Err(Box::new(error));
         }
-        Ok((model, slot(model, precision), packed(precision)))
+        Ok(model)
     }
 
     fn model(&self, id: &ModelId, revision: &GitHash) -> Api<Model> {
@@ -650,36 +613,16 @@ impl Runtime {
         activation: u64,
         protect_queue: bool,
     ) -> Api<MemoryPlan> {
-        let precision = PRECISIONS[index % PRECISIONS.len()];
         let requested = self.weight(state, index).ok_or_else(|| {
-            let entry = &self.config.models[model as usize];
-            let installed = entry.summary.state != ModelState::Absent
-                || state.cached[slot(model, DType::Bf16)].is_some();
-            let precision = match precision {
-                DType::Bf16 => "bf16",
-                DType::U8 => "u8",
-                DType::U4 => "u4",
-                _ => unreachable!("supported precision"),
-            };
             if let Some(error) = &state.cache_error[index] {
                 return Box::new(error.clone());
             }
-            let reason = if installed {
-                format!("Precision {precision} is not installed")
-            } else {
-                concat!(
-                    "No installed conversion or complete verified pinned snapshot ",
-                    "in the shared Hugging Face cache"
-                )
-                .to_owned()
-            };
             let mut error = failure(
-                if installed {
-                    ErrorCode::UnsupportedCapability
-                } else {
-                    ErrorCode::Unavailable
-                },
-                &format!("{reason}. {}", model.install_help(precision)),
+                ErrorCode::Unavailable,
+                &format!(
+                    "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. {}",
+                    model.install_help("bf16"),
+                ),
             );
             error.context.field = Some(crate::message("/parameters/precision"));
             Box::new(error)
@@ -818,7 +761,7 @@ impl Runtime {
             Command::Generate { request, .. }
                 if request.parameters.precision.unwrap_or(DType::Bf16) == DType::Bf16 =>
             {
-                let (model, _, _) = self.request_model(request)?;
+                let model = self.request_model(request)?;
                 self.refresh(model, true);
             }
             _ => {}
@@ -942,13 +885,12 @@ impl Runtime {
                         "generation deferred while draining or under an idle maintenance lease",
                     ));
                 }
-                let (model, index, packed) = self.request_model(&request)?;
-                let settings = model.profile().settings(&request, packed)?;
-                let mut activation = model.profile().activation_bytes(
-                    settings.width.get(),
-                    settings.height.get(),
-                    PRECISIONS[index % PRECISIONS.len()],
-                );
+                let model = self.request_model(&request)?;
+                let index = model as usize;
+                let settings = model.profile().settings(&request)?;
+                let mut activation = model
+                    .profile()
+                    .activation_bytes(settings.width.get(), settings.height.get());
                 if model.max_prompt_bytes() > 0 && self.weight(&state, index).is_some() {
                     // Tokenization can be expensive. Leave the worker and cancel requests unblocked.
                     drop(state);
@@ -1008,7 +950,7 @@ impl Runtime {
                 )))?;
                 let mut models = Vec::with_capacity(range.len());
                 for &model in &Model::ALL[range] {
-                    if let Some(error) = &state.cache_error[slot(model, DType::Bf16)]
+                    if let Some(error) = &state.cache_error[model as usize]
                         && matches!(
                             error.code,
                             ErrorCode::Cancelled | ErrorCode::DeadlineExceeded
@@ -1028,13 +970,23 @@ impl Runtime {
                 let entry = &self.config.models[model as usize];
                 let summary = self.summary(&state, model);
                 if summary.state == ModelState::Error
-                    && let Some(error) = &state.cache_error[slot(model, DType::Bf16)]
+                    && summary
+                        .installed_precisions
+                        .iter()
+                        .flatten()
+                        .next()
+                        .is_none()
+                    && let Some(error) = &state.cache_error[model as usize]
                 {
                     return Err(Box::new(error.clone()));
                 }
+                let mut manifest = entry.manifest.clone();
+                if state.cached[model as usize].is_some() {
+                    manifest.conversion = None;
+                }
                 Reply::Model {
                     model: summary,
-                    manifest: Some(entry.manifest.clone()),
+                    manifest: Some(manifest),
                 }
             }
             Command::ArtifactInspect { artifact_id } => Reply::Artifact {
@@ -1261,10 +1213,11 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
             );
         }
         let request = &record.snapshot.request;
-        let (model, index, packed) = runtime
+        let model = runtime
             .request_model(request)
             .map_err(|error| io::Error::other(error.message.as_str().to_owned()))?;
-        if packed.is_none() && runtime.config.weights[index].is_none() {
+        let index = model as usize;
+        if runtime.config.weights[index].is_none() {
             drop(state);
             runtime.refresh(model, true);
             state = runtime.state.lock().unwrap();
@@ -1399,7 +1352,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 #[cfg(feature = "telemetry")]
                 let load_start = telemetry::start(&trace);
                 model_stage(runtime, &job_id, index, ModelState::Loading, "model_load")?;
-                let cached = backend::verify(&runtime.config.store, model, packed)
+                let cached = backend::verify(&runtime.config.store, model)
                     .inspect_err(|_| error_code = JobFailureCode::IntegrityFailed)?;
                 checkpoint()?;
                 backend::configure(runtime.config.memory.budget)?;
@@ -1407,7 +1360,7 @@ fn worker(runtime: &Runtime, model_root: &Path) -> io::Result<()> {
                 if let Some(trace) = trace.as_mut().filter(|t| t.collectors.telemetry) {
                     allocator.before_load(trace);
                 }
-                resident.load(model, cached, model_root, packed, &mut checkpoint)?;
+                resident.load(model, cached, model_root, &mut checkpoint)?;
                 #[cfg(feature = "telemetry")]
                 if runtime.config.telemetry.telemetry() {
                     resident.loads += 1;

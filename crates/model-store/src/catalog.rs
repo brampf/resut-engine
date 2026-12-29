@@ -13,8 +13,6 @@ pub struct Bundle {
     pub tokenizer: &'static str,
     extra_runtime: &'static [&'static str],
     pub(crate) local_only: bool,
-    pub precisions: &'static [DType],
-    pub(crate) affine_prefixes: &'static [&'static str],
     pub model: &'static str,
     pub revision: &'static str,
     pub pipeline: &'static str,
@@ -31,8 +29,6 @@ pub static FLUX: Bundle = Bundle {
     extra_runtime: &[],
     local_only: false,
     tokenizer: "tokenizer/tokenizer.json",
-    precisions: &[DType::Bf16, DType::U8, DType::U4],
-    affine_prefixes: &["transformer_blocks.", "single_transformer_blocks."],
     model: "black-forest-labs/FLUX.2-klein-4B",
     revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294",
     pipeline: "flux2-klein-4b",
@@ -49,8 +45,6 @@ pub static Z_IMAGE: Bundle = Bundle {
     extra_runtime: &[],
     local_only: false,
     tokenizer: "tokenizer/tokenizer.json",
-    precisions: &[DType::Bf16, DType::U8, DType::U4],
-    affine_prefixes: &["noise_refiner.", "context_refiner.", "layers."],
     model: "Tongyi-MAI/Z-Image-Turbo",
     revision: "f332072aa78be7aecdf3ee76d5c247082da564a6",
     pipeline: "z-image-turbo",
@@ -81,8 +75,6 @@ pub static FLUX3: Bundle = Bundle {
         "text_encoder/README.md",
     ],
     local_only: true,
-    precisions: &[DType::Bf16],
-    affine_prefixes: &[],
     model: "black-forest-labs/flux-3-image-klein",
     revision: "3b767ff9b5261d71645e2ec49d87d298d955238d",
     pipeline: "flux3-image-klein",
@@ -131,8 +123,6 @@ pub static QWEN_IMAGE: Bundle = Bundle {
         "vae/config.json",
     ],
     local_only: true,
-    precisions: &[DType::Bf16],
-    affine_prefixes: &[],
     model: "Qwen/Qwen-Image-2.1",
     revision: "d26bb61231c349cf6b7896fa83353113880e1ba3",
     pipeline: "qwen-image-2.1",
@@ -195,7 +185,7 @@ impl Bundle {
     }
 
     pub fn require_precision(&self, precision: DType) -> crate::Result<()> {
-        if self.precisions.contains(&precision) {
+        if precision == DType::Bf16 {
             return Ok(());
         }
         Err(crate::Failure::new(
@@ -225,8 +215,6 @@ pub(crate) static TEST: Bundle = Bundle {
     indexes: &[],
     cast_component: None,
     tokenizer: "text_encoder/tokenizer.json",
-    precisions: &[DType::Bf16],
-    affine_prefixes: &[],
 };
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -467,14 +455,6 @@ mod tests {
         for bundle in BUNDLES {
             assert!(pipelines.insert(bundle.pipeline));
             assert!(identities.insert((bundle.model, bundle.revision)));
-            assert!(bundle.precisions.contains(&DType::Bf16));
-            assert_eq!(
-                bundle
-                    .precisions
-                    .iter()
-                    .any(|dtype| matches!(dtype, DType::U4 | DType::U8)),
-                !bundle.affine_prefixes.is_empty()
-            );
             let catalog = Catalog::pinned(bundle);
             assert!(
                 catalog

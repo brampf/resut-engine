@@ -41,16 +41,16 @@ No absolute seconds-per-image, maximum resolution, memory ceiling, speedup ratio
 
 | Capability | P0 | Later scope |
 |---|---|---|
-| FLUX.2 Klein 4B distilled | Text-to-image, BF16 reference | Editing / references, validated quantization |
+| FLUX.2 Klein 4B distilled | Text-to-image, BF16 reference | Editing / references |
 | Z-Image-Turbo | Text-to-image, BF16 reference | Model-specific validated extensions |
-| Quantization | Rust conversion framework; validated 8-bit and 4-bit for initial release where feasibility and quality gates pass | Broader schemes, per-component tuning |
+| Model weights | Pinned full model weights and established runtime arithmetic | Other weight formats require a new scope decision |
 | FLUX.2 Klein 4B Base, Z-Image Base, FLUX.2 Klein 9B | Not required | Separate model enablement and license checks |
 | Image editing, multi-reference conditioning, LoRA inference | Contract extension points, no false advertised support | P1, only where supported by model architecture |
 | Training / fine-tuning | Architectural accommodation only | LoRA and parameter-efficient training first; other fine-tuning separately evaluated |
 | Video | Architectural accommodation only | Separate feasibility and scope approval |
 | Other capabilities | No workflow editor, cloud service, remote authentication infrastructure or full image editor | Inpainting, outpainting, ControlNet, upscaling, weight streaming, HTTP adapter only as justified |
 
-P0 quantization is contingent on passing explicit validation; if a requested mode fails, keep it unavailable and record a release-blocking gap against the intended quantized scope, or seek a scope decision. Do not silently advertise a mode that has not passed. The first BF16 reference milestone precedes quantization. No training runtime or video generation is required in P0/P1 by this document. FLUX.2 Klein 9B licensing is not assumed to be the same as 4B.
+On 2026-12-29 the decision owner retired Engine-produced 8-bit and 4-bit conversion and generation. See [ADR 0035](../adr/0035-full-models-only.md). No training runtime or video generation is required in P0/P1 by this document. FLUX.2 Klein 9B licensing is not assumed to be the same as 4B.
 
 ## 3. System boundaries and architecture
 
@@ -103,10 +103,10 @@ Initial upstream identifiers (verify and pin immutable revisions at model regist
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
 | MOD-001 | P0 | C | Discover, register, inspect, download/import, validate, load, unload and remove local model variants using CLI. Support offline operation from validated local assets. | Import or download both initial model bundles; list capabilities; generate offline; remove only explicitly selected unreferenced assets. |
-| MOD-002 | P0 | D | Use manifest with upstream repository, immutable revision, file SHA-256, component roles, shapes/dtypes, license, model/pipeline compatibility, conversion version and quantization settings. | Corrupted or missing shard and mismatched component version rejected with precise error. |
+| MOD-002 | P0 | D | Record upstream repository, immutable revision, file SHA-256, component roles, shapes and dtypes, license, model/pipeline compatibility and conversion version. Retain revision 1 decoding of historical quantization metadata. | Reject corrupt or missing active shards and mismatched versions with precise errors. Published manifests remain readable. |
 | MOD-003 | P0 | C | Implement Rust-native Safetensors ingestion and conversion into a documented MLX-compatible tensor representation using approved libraries. Do not execute arbitrary remote model code. | Convert pinned source model with repeatable tensor mapping; shape and tensor checks validate; no Python subprocess in own converter. |
 | MOD-004 | P0 | C | Establish original-weight BF16 reference (or documented required higher precision for individual operations); specify all dtype/accumulator choices. | Stage-level comparison against an independent pinned reference; actual effective precision reported per component. |
-| MOD-005 | P0 | C/G | Implement 8-bit and 4-bit conversion and runtime execution only after reference validation. Record group size, scale/zero-point scheme, packing, exceptions, algorithm revision and source hash. | Each released quantization mode passes predeclared quality and numerical tests and records memory/time tradeoffs. Unsupported modes are explicit. |
+| MOD-005 | P0 | C/G | Serve full pinned models. Refuse creation and execution of Engine-produced 8-bit and 4-bit variants without fallback. List and inspect retired private versions with their sizes and unavailable state. Support targeted removal of each without affecting BF16 or shared inputs. | Check refusal, legacy-slot visibility and deletion, BF16 discovery alongside retired versions, and revision 1 compatibility. *(amended 2026-12-29)* |
 | MOD-006 | P0 | D | Keep original files immutable; atomic conversion/download completion, resumable downloads where supported, cache locking and checksum verification. | Interrupted conversion never appears as valid model; concurrent cache operations do not corrupt it. |
 | MOD-007 | P0 | D | Configurable central local model cache; report disk use and referenced/resident state; no hidden download or model license acceptance. | CLI lists expected assets and size before explicit acquisition; offline missing model returns actionable failure. |
 | MOD-008 | P1 | C | LoRA loading/application, image editing and multiple reference images exposed according to model capability; no implied support across all models. | Valid compatible adapter/reference input succeeds; incompatible architecture, invalid dimensions or unsupported editing task rejected. |
@@ -136,12 +136,12 @@ A job is `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled` o
 | Profile | Required behavior |
 |---|---|
 | `reference` | Faithful model implementation, documented scheduler and original precision; no approximation beyond declared reference arithmetic. Correctness baseline. |
-| `optimized` | Only validated optimizations; report actual selected features and any changed precision. Recommended release default once validation passes. |
+| `optimized` | Retained as a revision 1 value for historical documents. Generation uses `reference`, which reports validated model-specific optimizations such as FLUX 3 FP32 product selection. |
 | `experimental` | Explicit opt-in; potentially approximate or unstable techniques; report every effective change and warning. |
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| OPT-001 | P0 | C | Provide three profiles plus individual controls for implemented optimizations, with compatibility constraints and effective settings. | Run same request with profiles and toggles; manifest identifies actual execution configuration. |
+| OPT-001 | P0 | C | Advertise implemented profiles and report effective optimizations. Reserve historical or future profile identifiers in the contract. | Capability discovery lists usable profiles and a result identifies the actual execution settings. *(amended 2026-12-29)* |
 | OPT-002 | P0 | D | Classify optimizations as numerically preserving within declared tolerance, precision-changing or algorithmically approximate; do not equate diffusion feature reuse with exact LLM speculative decoding. | Every optimization has classification, reference tests, memory/time/quality results and rollback flag. |
 | OPT-003 | P1 | C/G | Investigate model-specific Metal kernels, fusion, mixed precision and conditioning reuse after measuring bottlenecks. Feature caching/forecasting and alternate schedulers remain experimental until validated. | Ablation isolates each change and rejects regressions outside predeclared budgets. |
 | OPT-004 | P0 | D | Future training should be possible through model math/parameter interfaces; optimize inference without permanently binding model architecture to packed immutable inference-only weights. | Design review documents differentiable operations, non-differentiable kernels and fallback/extension approach. |
@@ -343,7 +343,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | G5 | First BF16 pipeline | FLUX.2 Klein 4B distilled matches G3 reference within thresholds; complete CLI and independent measurements through it; no optimization before correctness. |
 | G6 | Second architecture | Z-Image-Turbo passes same framework/gates without forcing generic pipeline rewrite; document model-specific capabilities. |
 | G7 | Observability and overhead | Same-commit feature matrix, external measurements, MCP inspection, missing-metric policy and trace integrity verified. |
-| G8 | Quantization and optimization | Validated 8/4-bit profiles per intended model, measured quality/memory/runtime effects, single-toggle ablation and rollback; reject failing modes or seek scope approval. |
+| G8 | Evidence-driven optimization | Qualify implemented optimizations with measured quality, memory and runtime effects and controlled comparison. Retain historical 8-bit and 4-bit evidence and retire those enforcement bars. *(amended 2026-12-29)* |
 | G9 | Engine source build, compatibility and physical hardware | Reproducible build checks, native binaries from a clean build, actual reference Mac tests, licenses/notices and documented support matrix. |
 | G10 | Source release readiness | A clean account builds a tagged commit and generates an image by following only the README. CI passes on the release commit. The published tree and history contain no credentials, private data or unlicensed material. The user approves publication. *(amended 2026-12-18)* |
 
@@ -357,7 +357,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | AT-04 | Cancel, shutdown, restart | Queued/running cancellation safe; no partial success, daemon recovery documented. |
 | AT-05 | Invalid request / memory refusal | Unsupported model parameters and infeasible allocations fail before execution; next valid job works. |
 | AT-06 | Corrupt model / interrupted conversion | Invalid cache never marked available; successful retry verified by hash. |
-| AT-07 | Quantization comparison | Reference vs approved 8/4-bit settings, quality and time/memory evidence retained; actual scheme reported. |
+| AT-07 | Full model and retired variant compatibility | Full weights pass the existing acceptance checks. Retired private variants remain discoverable and individually removable. Requests for them fail explicitly and historical comparison evidence remains readable. |
 | AT-08 | Same-commit builds | All variants compiled; Minimal excludes optional dependencies/calls; functional contracts remain equivalent; overhead measured by external harness through the public CLI. |
 | AT-13 | MCP read-only investigation | Frontier client finds run, execution plan, timings, evidence, external measurement results and image; cannot mutate jobs or read arbitrary paths. Reject unknown external bundle versions. |
 | AT-14 | Missing telemetry | Minimal returns only available counters, with detailed telemetry unsupported or absent; external measurement reports available external metrics only, no false zeros. |
@@ -385,7 +385,7 @@ The phases describe dependency order. Break technical design into small, indepen
 | 4 | FLUX.2 Klein 4B BF16 runtime, converter, daemon and CLI | G5 |
 | 5 | Z-Image-Turbo BF16 integration and shared architecture verification | G6 |
 | 6 | Optional instrumentation builds, read-only MCP, published portable evidence schema and fixtures | G7 |
-| 7 | Validated quantization and initial evidence-driven optimization | G8 |
+| 7 | Validated optimizations and retained historical comparison evidence | G8 |
 | 8 | Independent source release on GitHub, lifecycle fixtures and end-to-end Engine checks | G9, G10 |
 | 9 | P1 editing, multi-reference, LoRA inference and future optimization investigations | Approved P0 baseline |
 
@@ -408,7 +408,7 @@ These are deliberately deferred technical design choices, not unresolved product
 | OD-01 | Identity and remaining release decisions | Resut and repository owner `brampf` are confirmed; `brampf/resut-engine` stays private until the user decides otherwise. Bundle identifier prefix `de.brampf.resut`; Engine local data/socket namespace `de.brampf.resut.engine`. The legal name review remains open. |
 | OD-02 | MLX binding/FFI version, supported macOS minimum and older-chip coverage | G1/G9 physical validation; pin compatible dependencies. macOS 27 initial development target is a derived assumption based on prior project discussion. |
 | OD-03 | Exact model revisions, shapes, resolution limits, defaults and numerical tolerances | G3 model-specific spec and fixtures; no universal hard-coded settings. |
-| OD-04 | Rust conversion/quantization details and validated model/precision matrix | G8; original assets immutable; no automatic fallback in controlled comparison. |
+| OD-04 | Full model and precision matrix, runtime conversion details and historical evidence | G8. Original assets remain immutable. Unsupported precision is refused without fallback. |
 | OD-06 | API field names, exit codes, IPC framing, artifact policies and timeout defaults | G4 freeze and test contracts; examples in this document are proposed. |
 | OD-07 | Memory headroom, queue bounds, thermal/recovery thresholds, leak tolerance | Use G1 and external reference Mac measurements through the public CLI; predeclare thresholds before trials. |
 | OD-08 | Performance improvement targets and minimum quality budgets | G3/G5/G6 baselines, then approve targets before optimization. |
@@ -464,10 +464,11 @@ Sources below retain the previous discussion's REF identifiers where possible. P
 
 This baseline records requirements. Design, implementation, clean-room certification, licensing audit, physical verification and published performance claims remain future work. No namespace or trademark clearance or passed gate is established by this document. Do not invent identities, keys or a final visual identity.
 
-Derived defaults include macOS 27, proposed command/state/exit-code and feature names, FIFO, immutable evidence bundle exchange and PNG for P0. Quantization, Rust binding completeness, instrumentation overhead and hardware support remain gated. Interface evolution is owned by the Engine within its releases. Training and video remain future extensions.
+Derived defaults include macOS 27, proposed command/state/exit-code and feature names, FIFO, immutable evidence bundle exchange and PNG for P0. Rust binding completeness, instrumentation overhead and hardware support remain gated. Interface evolution is owned by the Engine within its releases. Training and video remain future extensions.
 
 ### Revision history
 
 | Revision | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |
+| 1.1 | 2026-12-29 | E7 retires Engine-produced 8-bit and 4-bit variants and preserves revision 1 document compatibility. |

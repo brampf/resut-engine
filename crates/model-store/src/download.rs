@@ -11,7 +11,7 @@ use std::{
 use resut_contracts::{DType, DownloadPlan, ErrorCode, GitHash, ModelId, PinnedModel, PlannedFile};
 
 use crate::{
-    Failure, Result, affine,
+    Failure, Result,
     catalog::{Asset, BUNDLES, Bundle, Catalog},
     files::{Deadline, Directory, Source},
     progress::{self, Phase},
@@ -37,11 +37,7 @@ impl Acquisition {
         revision_defaulted: bool,
         precisions: Vec<DType>,
     ) -> Result<Self> {
-        if precisions.is_empty()
-            || precisions
-                .iter()
-                .any(|precision| !matches!(precision, DType::Bf16 | DType::U8 | DType::U4))
-        {
+        if precisions.is_empty() {
             return Err(Failure::new(
                 ErrorCode::InvalidInput,
                 "expected at least one supported precision",
@@ -270,84 +266,54 @@ impl Acquisition {
             .transpose()?
             .flatten()
             .is_some();
-        let mut needs_originals = false;
         let receipts = crate::verification::Cache {
             root,
             store: root,
             hub: self.cache_root.as_deref(),
             rehash: false,
         };
-        let mut complete = false;
-        for &precision in &self.precisions {
-            let bits = match precision {
-                DType::Bf16 => None,
-                DType::U8 => Some(resut_contracts::QuantizedBits::Int8),
-                DType::U4 => Some(resut_contracts::QuantizedBits::Int4),
-                _ => {
-                    return Err(Failure::new(
-                        ErrorCode::InvalidInput,
-                        "unsupported download precision",
-                    ));
+        let has_conversion = entry
+            .as_ref()
+            .map(|entry| store::conversion_dir(entry, DType::Bf16))
+            .transpose()?
+            .flatten()
+            .is_some();
+        let complete = if has_conversion {
+            false
+        } else {
+            match crate::hub::Snapshot::verified(&receipts, catalog, Deadline::start()) {
+                Ok(_) => true,
+                Err(e) if matches!(e.code, ErrorCode::Cancelled | ErrorCode::DeadlineExceeded) => {
+                    return Err(e);
                 }
-            };
-            if let Some(entry) = &entry
-                && store::conversion_dir(entry, bits)?.is_some()
-            {
-                continue;
+                Err(_) => false,
             }
-            if !has_original || bits.is_none() {
-                if !needs_originals {
-                    complete =
-                        match crate::hub::Snapshot::verified(&receipts, catalog, Deadline::start())
-                        {
-                            Ok(_) => true,
-                            Err(e)
-                                if matches!(
-                                    e.code,
-                                    ErrorCode::Cancelled | ErrorCode::DeadlineExceeded
-                                ) =>
-                            {
-                                return Err(e);
-                            }
-                            Err(_) => false,
-                        };
-                }
-                needs_originals = !has_original || complete;
-                if bits.is_none() && needs_originals {
-                    continue;
-                }
-            }
-            plan.conversion_bytes_needed += catalog
+        };
+        let needs_originals = !has_conversion && (!has_original || complete);
+        if !has_conversion && !needs_originals {
+            plan.conversion_bytes_needed = catalog
                 .assets
                 .iter()
                 .filter(|asset| asset.has_active_tensors())
                 .map(|asset| {
-                    let layout = bits.and_then(|bits| affine::layout(bits, bundle, asset));
-                    let payload = layout
-                        .as_ref()
-                        .unwrap_or(asset)
+                    let payload = asset
                         .tensors
                         .values()
                         .filter(|spec| spec.active)
                         .map(|spec| {
                             let width = match spec.converted_dtype() {
                                 DType::Bf16 => 2,
-                                DType::F32 | DType::U32 => 4,
+                                DType::F32 => 4,
                                 DType::I64 => 8,
                                 _ => unreachable!("catalog tensor dtype"),
                             };
                             spec.tensor.shape.iter().map(|n| n.get()).product::<u64>() * width
                         })
                         .sum::<u64>();
-                    // Reserve the maximum converted-header growth allowed by the store.
                     payload + 1024 * 1024
                 })
                 .sum::<u64>()
                 + 1024 * 1024;
-        }
-        if needs_originals && entry.is_none() && plan.conversion_bytes_needed > 0 {
-            plan.conversion_bytes_needed +=
-                catalog.runtime_assets().map(|a| a.bytes).sum::<u64>() + 1024 * 1024;
         }
         let cache = self
             .cache_root
@@ -1037,20 +1003,18 @@ pub(crate) mod tests {
         assert_eq!(request.plan(&base.join("three")).unwrap().cache_bytes, 6);
     }
 
-    pub(crate) fn assert_existing_precisions_need_no_originals(root: &Path, catalog: &Catalog) {
+    pub(crate) fn assert_offline_bf16_reuse(root: &Path, catalog: &Catalog, hub: Option<PathBuf>) {
         let acquisition = Acquisition {
             catalog: Catalog {
                 bundle: catalog.bundle,
                 assets: catalog.assets.clone(),
             },
             revision_defaulted: true,
-            precisions: vec![DType::Bf16, DType::U8, DType::U4],
-            cache_root: None,
+            precisions: vec![DType::Bf16],
+            cache_root: hub,
         };
         let plan = acquisition.plan(root).unwrap();
-        let download = acquisition
-            .acquire_with(root, Some(&root.join("no-curl")), |_| Ok(()))
-            .unwrap();
+        let download = acquisition.acquire(root, true).unwrap();
         for result in [plan, download] {
             assert_eq!(result.transfer_bytes, 0);
             assert_eq!(result.original_bytes_needed, 0);

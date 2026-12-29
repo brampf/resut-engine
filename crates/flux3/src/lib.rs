@@ -50,7 +50,7 @@ pub enum Boundary<'a> {
 
 impl Pipeline {
     pub fn from_verified_store(root: &Path) -> Result<Self> {
-        let (converted, path) = runtime_paths(root, &FLUX3, None)?;
+        let (converted, path) = runtime_paths(root, &FLUX3)?;
         Ok(Self {
             source: Source::Store {
                 root: root.into(),
@@ -72,7 +72,7 @@ impl Pipeline {
     ) -> Result<Weights> {
         let weights = match &self.source {
             Source::Store { root, converted } => {
-                if let Some(shards) = open_bf16_weights(role, root, &FLUX3, None)? {
+                if let Some(shards) = open_bf16_weights(role, root, &FLUX3)? {
                     mapped::load(&shards)?
                 } else {
                     Weights::load(converted, names, ROLES, Dtype::Bfloat16)?

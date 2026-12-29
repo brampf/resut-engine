@@ -7,12 +7,12 @@ use std::{
 use resut_contracts::{
     Command, ComponentRole, Conversion, Count, DType, ErrorCode, Identifier, InstalledPrecision,
     IpcResponse, ModelManifest, ModelState, ModelSummary, Page, Positive, Profile, Quantization,
-    QuantizedBits, Reply, Revision1,
+    Reply, Revision1,
     json::{decode_object, decode_object_value},
 };
 
 use crate::{
-    Failure, Result, affine,
+    Failure, Result,
     catalog::{BUNDLES, Bundle, Catalog, FORMAT},
     files::{Deadline, Directory, Source, asset_error, clone_unavailable},
     progress::{self, Phase},
@@ -34,47 +34,60 @@ pub enum Removal {
     Partial,
 }
 
-pub(crate) const VARIANTS: [&str; 4] = [
+const VARIANTS: [&str; 4] = [
     "converted",
     "converted-bf16",
     "converted-q8",
     "converted-q4",
 ];
 
-fn precision(packed: Option<QuantizedBits>) -> DType {
-    match packed {
-        None => DType::Bf16,
-        Some(QuantizedBits::Int8) => DType::U8,
-        Some(QuantizedBits::Int4) => DType::U4,
-    }
-}
-
-fn packed(format: &str) -> Option<Option<QuantizedBits>> {
-    match format {
-        FORMAT => Some(None),
-        "mlx-affine-q8" => Some(Some(QuantizedBits::Int8)),
-        "mlx-affine-q4" => Some(Some(QuantizedBits::Int4)),
-        _ => None,
-    }
-}
-
-pub(crate) fn conversion_dir(
-    entry: &Directory,
-    wanted: Option<QuantizedBits>,
-) -> Result<Option<&'static str>> {
-    for name in VARIANTS {
-        if entry.private_child(name)?.is_some() {
-            let path = format!("{name}/manifest.json");
-            let manifest = read_manifest(entry, &path)?;
-            let found = manifest
+// Dedicated slots identify their precision even if a retired payload is incomplete.
+fn slot_precision(entry: &Directory, name: &str) -> Result<DType> {
+    Ok(match name {
+        "converted-bf16" => DType::Bf16,
+        "converted-q8" => DType::U8,
+        "converted-q4" => DType::U4,
+        "converted" => {
+            let path = "converted/manifest.json";
+            let manifest = read_manifest(entry, path)?;
+            match manifest
                 .conversion
                 .as_ref()
-                .and_then(|conversion| packed(conversion.format.as_str()))
-                .ok_or_else(|| Failure::integrity(&path, "missing or unknown conversion format"))?;
-            if found == wanted {
-                return Ok(Some(name));
+                .map(|value| value.format.as_str())
+            {
+                Some(FORMAT) => DType::Bf16,
+                Some("mlx-affine-q8") => DType::U8,
+                Some("mlx-affine-q4") => DType::U4,
+                _ => {
+                    return Err(Failure::integrity(
+                        path,
+                        "missing or unknown conversion format",
+                    ));
+                }
             }
         }
+        _ => unreachable!("known conversion slot"),
+    })
+}
+
+pub(crate) fn conversion_dir(entry: &Directory, wanted: DType) -> Result<Option<&'static str>> {
+    let dedicated = match wanted {
+        DType::Bf16 => "converted-bf16",
+        DType::U8 => "converted-q8",
+        DType::U4 => "converted-q4",
+        _ => {
+            return Err(Failure::new(
+                ErrorCode::InvalidInput,
+                "unsupported removal precision",
+            ));
+        }
+    };
+    if entry.private_child(dedicated)?.is_some() {
+        return Ok(Some(dedicated));
+    }
+    if entry.private_child("converted")?.is_some() && slot_precision(entry, "converted")? == wanted
+    {
+        return Ok(Some("converted"));
     }
     Ok(None)
 }
@@ -127,15 +140,14 @@ pub(crate) fn execute(
     command: Command,
     cache: Option<&Cache<'_>>,
 ) -> Result<IpcResponse> {
-    execute_with_packer(root, catalogs, command, cache, None, Removal::All)
+    execute_with_removal(root, catalogs, command, cache, Removal::All)
 }
 
-pub(crate) fn execute_with_packer(
+pub(crate) fn execute_with_removal(
     root: &Path,
     catalogs: &[Catalog],
     command: Command,
     cache: Option<&Cache<'_>>,
-    packer: Option<(QuantizedBits, affine::Packer)>,
     removal: Removal,
 ) -> Result<IpcResponse> {
     let deadline = Deadline::start();
@@ -172,13 +184,7 @@ pub(crate) fn execute_with_packer(
             )
         })?;
     let bundle = catalog.bundle;
-    if let Some((bits, _)) = packer {
-        bundle.require_precision(precision(Some(bits)))?;
-    }
-    if let Removal::Precision(precision) = removal {
-        bundle.require_precision(precision)?;
-    }
-    let create = matches!(command, Command::ModelImport { .. }) || packer.is_some();
+    let create = matches!(command, Command::ModelImport { .. });
     let mutate = !matches!(command, Command::ModelInspect { .. });
     let mut _store_lock = None;
     let mut _download_lock = None;
@@ -260,10 +266,9 @@ pub(crate) fn execute_with_packer(
             model_reply(model, Some(manifest))
         }
         Command::ModelConvert { .. } => {
-            let bits = packer.map(|(bits, _)| bits);
             let existing = entry
                 .as_ref()
-                .map(|dir| conversion_dir(dir, bits))
+                .map(|dir| conversion_dir(dir, DType::Bf16))
                 .transpose()?
                 .flatten();
             let original = entry
@@ -276,97 +281,27 @@ pub(crate) fn execute_with_packer(
                 verify_originals(current, catalog, &expected, deadline, true)?;
                 read_conversion(current, catalog, &expected, deadline, true, name)?;
                 name
-            } else if bits.is_none() && original.is_none() {
+            } else if let Some(original) = original {
+                let inputs = catalog
+                    .assets
+                    .iter()
+                    .map(|asset| original.read(asset.original_path()))
+                    .collect::<Result<Vec<_>>>()?;
+                let current = entry.as_ref().unwrap();
+                let name = if current.private_child("converted")?.is_none() {
+                    "converted"
+                } else {
+                    "converted-bf16"
+                };
+                convert(current, catalog, expected.clone(), deadline, name, inputs)?;
+                name
+            } else {
                 let (model, manifest) =
                     inspect_offline(entry.as_ref(), catalog, expected, deadline, cache, true)?;
                 if model.cache_bytes.is_none_or(|n| n.get() == 0) {
                     return Err(originals_missing(bundle));
                 }
                 return Ok(response(model_reply(model, Some(manifest))));
-            } else {
-                let mut inputs = if let Some(original) = original {
-                    catalog
-                        .assets
-                        .iter()
-                        .map(|asset| original.read(asset.original_path()))
-                        .collect::<Result<Vec<_>>>()?
-                } else {
-                    crate::hub::Snapshot::verified(
-                        cache.ok_or_else(|| originals_missing(bundle))?,
-                        catalog,
-                        deadline,
-                    )?
-                    .files
-                };
-                if let Some(current) = &entry {
-                    let name = if current.private_child("converted")?.is_none() {
-                        "converted"
-                    } else {
-                        match bits {
-                            None => "converted-bf16",
-                            Some(QuantizedBits::Int8) => "converted-q8",
-                            Some(QuantizedBits::Int4) => "converted-q4",
-                        }
-                    };
-                    convert(
-                        current,
-                        catalog,
-                        expected.clone(),
-                        deadline,
-                        packer,
-                        name,
-                        inputs,
-                    )?;
-                    name
-                } else {
-                    // Publish runtime assets and the first packed conversion together.
-                    let pipeline = pipeline
-                        .as_ref()
-                        .expect("packed conversion initializes store");
-                    publish(
-                        pipeline,
-                        PENDING_IMPORT,
-                        bundle.revision,
-                        deadline,
-                        |stage| {
-                            write_manifest(stage, &expected)?;
-                            let runtime = stage.ensure_private_child("runtime")?;
-                            for asset in catalog.runtime_assets() {
-                                let index = catalog
-                                    .assets
-                                    .iter()
-                                    .position(|a| a.path == asset.path)
-                                    .unwrap();
-                                let (parent, name) = runtime.asset_parent(&asset.path)?;
-                                use std::io::Seek;
-                                stage_original(
-                                    &parent,
-                                    name,
-                                    &mut inputs[index],
-                                    asset,
-                                    catalog,
-                                    deadline,
-                                    Directory::clone_asset,
-                                )?;
-                                inputs[index]
-                                    .rewind()
-                                    .map_err(|e| asset_error(&asset.path, e))?;
-                            }
-                            convert(
-                                stage,
-                                catalog,
-                                expected.clone(),
-                                deadline,
-                                packer,
-                                "converted",
-                                inputs,
-                            )?;
-                            Ok(())
-                        },
-                    )?;
-                    entry = pipeline.private_child(bundle.revision)?;
-                    "converted"
-                }
             };
             let current = entry.as_ref().unwrap();
             let (model, _) = inspect(Some(current), catalog, expected, deadline, false)?;
@@ -384,18 +319,19 @@ pub(crate) fn execute_with_packer(
                         remove_child(current, "original")?;
                     }
                     Removal::Precision(precision) => {
-                        let bits = match precision {
-                            DType::Bf16 => None,
-                            DType::U8 => Some(QuantizedBits::Int8),
-                            DType::U4 => Some(QuantizedBits::Int4),
-                            _ => {
-                                return Err(Failure::new(
-                                    ErrorCode::InvalidInput,
-                                    "unsupported removal precision",
+                        if let Some(name) = conversion_dir(current, precision)? {
+                            let path = format!("{name}/manifest.json");
+                            if precision != DType::Bf16
+                                && let Ok(manifest) = read_manifest(current, &path)
+                                && manifest
+                                    .conversion
+                                    .is_some_and(|conversion| conversion.format.as_str() == FORMAT)
+                            {
+                                return Err(Failure::integrity(
+                                    &path,
+                                    "BF16 conversion in a retired slot",
                                 ));
                             }
-                        };
-                        if let Some(name) = conversion_dir(current, bits)? {
                             remove_child(current, name)?;
                         }
                     }
@@ -518,9 +454,12 @@ fn inspect_offline(
     cache: Option<&Cache<'_>>,
     inspecting: bool,
 ) -> Result<(ModelSummary, ModelManifest)> {
-    let (mut summary, manifest) = inspect_store(entry, catalog, expected, deadline, cache)?;
+    let (mut summary, mut manifest) = inspect_store(entry, catalog, expected, deadline, cache)?;
     if let Some(cache) = cache {
         crate::hub::add_to_summary(&mut summary, catalog, cache, deadline, inspecting)?;
+        if summary.cache_bytes.is_some_and(|bytes| bytes.get() > 0) {
+            manifest = catalog.manifest();
+        }
     }
     Ok((summary, manifest))
 }
@@ -537,7 +476,12 @@ fn inspect_store(
     };
     let snapshot = |rehash| {
         let current = inspect(Some(entry), catalog, expected.clone(), deadline, rehash)?;
-        let fingerprint = verification::fingerprint(entry, catalog, &current.1)?;
+        let verified_manifest = if current.0.state == ModelState::Available {
+            &current.1
+        } else {
+            &expected
+        };
+        let fingerprint = verification::fingerprint(entry, catalog, verified_manifest)?;
         Ok((current, fingerprint))
     };
     let mut receipt = cache.and_then(|cache| cache.open(catalog.bundle.pipeline));
@@ -565,48 +509,68 @@ fn inspect(
 ) -> Result<(ModelSummary, ModelManifest)> {
     let mut installed = Vec::new();
     let mut primary = None;
+    let mut retired_manifest = None;
     let mut original_bytes = 0;
     let mut runtime_bytes = 0;
     if let Some(entry) = entry {
-        original_bytes = verify_originals(entry, catalog, &expected, deadline, verify_bytes)?;
+        let has_originals = entry.private_child("original")?.is_some();
+        let has_bf16 = conversion_dir(entry, DType::Bf16)?.is_some();
+        if has_originals || has_bf16 {
+            original_bytes = verify_originals(entry, catalog, &expected, deadline, verify_bytes)?;
+        }
         if let Some(runtime) = entry.private_child("runtime")? {
             runtime_bytes = runtime.bytes()?;
         }
         for name in VARIANTS {
-            if entry.private_child(name)?.is_none() {
+            let Some(directory) = entry.private_child(name)? else {
                 continue;
-            }
-            let manifest =
-                read_conversion(entry, catalog, &expected, deadline, verify_bytes, name)?;
-            let conversion = manifest.conversion.as_ref().unwrap();
-            let bits = packed(conversion.format.as_str()).unwrap();
-            let precision = precision(bits);
+            };
+            let precision = slot_precision(entry, name)?;
             if installed
                 .iter()
                 .any(|variant: &InstalledPrecision| variant.precision == precision)
             {
                 return Err(Failure::integrity(name, "duplicate installed precision"));
             }
-            let bytes = conversion
-                .files
-                .iter()
-                .map(|file| file.size_bytes.get())
-                .sum();
+            let (profile, state, bytes) = if precision == DType::Bf16 {
+                let manifest =
+                    read_conversion(entry, catalog, &expected, deadline, verify_bytes, name)?;
+                let bytes = manifest
+                    .conversion
+                    .as_ref()
+                    .unwrap()
+                    .files
+                    .iter()
+                    .map(|file| file.size_bytes.get())
+                    .sum();
+                primary = Some(manifest);
+                (Profile::Reference, ModelState::Available, bytes)
+            } else {
+                // Inventory only. Read the receipt for older clients and count
+                // actual files without interpreting or hashing retired weights.
+                if retired_manifest.is_none() {
+                    retired_manifest = read_manifest(entry, &format!("{name}/manifest.json"))
+                        .ok()
+                        .filter(|manifest| {
+                            manifest.model == expected.model
+                                && manifest.revision == expected.revision
+                                && manifest.pipeline == expected.pipeline
+                                && manifest
+                                    .conversion
+                                    .as_ref()
+                                    .is_some_and(|conversion| conversion.format.as_str() != FORMAT)
+                        });
+                }
+                (Profile::Optimized, ModelState::Error, directory.bytes()?)
+            };
             installed.push(InstalledPrecision {
                 source: Some(resut_contracts::ModelSource::EngineStore),
                 precision,
-                profile: if bits.is_some() {
-                    Profile::Optimized
-                } else {
-                    Profile::Reference
-                },
-                state: ModelState::Available,
+                profile,
+                state,
                 store_bytes: Count::new(bytes).unwrap(),
                 admissible_max_square: None,
             });
-            if primary.is_none() {
-                primary = Some(manifest);
-            }
         }
     }
     let store_bytes = original_bytes
@@ -622,10 +586,12 @@ fn inspect(
             cache_bytes: Some(Count::new(0).unwrap()),
             model: expected.model.clone(),
             revision: expected.revision.clone(),
-            state: if installed.is_empty() {
+            state: if primary.is_some() {
+                ModelState::Available
+            } else if installed.is_empty() {
                 ModelState::Absent
             } else {
-                ModelState::Available
+                ModelState::Error
             },
             store_bytes: Count::new(store_bytes).unwrap(),
             referenced: false,
@@ -633,7 +599,7 @@ fn inspect(
             original_bytes: Some(Count::new(original_bytes).unwrap()),
             partial_bytes: None,
         },
-        primary.unwrap_or(expected),
+        primary.or(retired_manifest).unwrap_or(expected),
     ))
 }
 
@@ -778,7 +744,6 @@ fn convert(
     catalog: &Catalog,
     mut manifest: ModelManifest,
     deadline: Deadline,
-    packer: Option<(QuantizedBits, affine::Packer)>,
     name: &str,
     inputs: Vec<File>,
 ) -> Result<ModelManifest> {
@@ -790,22 +755,9 @@ fn convert(
             progress::begin(Phase::Convert, &asset.path, asset.bytes);
             if asset.has_active_tensors() {
                 let (parent, output) = stage.create_asset(&asset.path)?;
-                let (size, hash) = safetensors::convert(
-                    &mut input,
-                    &output,
-                    asset,
-                    deadline,
-                    packer.map(|(bits, pack)| (catalog.bundle, bits, pack)),
-                )?;
+                let (size, hash) = safetensors::convert(&mut input, &output, asset, deadline)?;
                 parent.seal(&output, &asset.path)?;
-                let layout =
-                    packer.and_then(|(bits, _)| affine::layout(bits, catalog.bundle, asset));
-                files.push(
-                    layout
-                        .as_ref()
-                        .unwrap_or(asset)
-                        .converted_file(name, size, hash),
-                );
+                files.push(asset.converted_file(name, size, hash));
             } else {
                 safetensors::verify(
                     &mut input,
@@ -817,31 +769,18 @@ fn convert(
                 )?;
             }
         }
-        manifest.conversion = Some(conversion(catalog, files, packer.map(|(bits, _)| bits)));
+        manifest.conversion = Some(conversion(catalog, files));
         write_manifest(stage, &manifest)
     })?;
     Ok(manifest)
 }
 
-fn conversion(
-    catalog: &Catalog,
-    files: Vec<resut_contracts::ModelFile>,
-    packed: Option<QuantizedBits>,
-) -> Conversion {
+fn conversion(catalog: &Catalog, files: Vec<resut_contracts::ModelFile>) -> Conversion {
     Conversion {
-        format: Identifier::new(packed.map_or(FORMAT, affine::format).into()).unwrap(),
-        revision: Positive::new(if packed.is_some() {
-            affine::REVISION
-        } else {
-            catalog.bundle.conversion_revision
-        })
-        .unwrap(),
+        format: Identifier::new(FORMAT.into()).unwrap(),
+        revision: Positive::new(catalog.bundle.conversion_revision).unwrap(),
         files,
-        quantization: if let Some(bits) = packed {
-            affine::manifest(bits, catalog)
-        } else {
-            Quantization::None {}
-        },
+        quantization: Quantization::None {},
     }
 }
 
@@ -937,23 +876,13 @@ fn read_conversion(
         .conversion
         .as_ref()
         .ok_or_else(|| Failure::integrity(&manifest_path, "missing conversion"))?;
-    let packed = packed(saved.format.as_str())
-        .ok_or_else(|| Failure::integrity(&manifest_path, "unknown conversion format"))?;
-    catalog.bundle.require_precision(precision(packed))?;
-    if name != "converted"
-        && name
-            != match packed {
-                None => "converted-bf16",
-                Some(QuantizedBits::Int8) => "converted-q8",
-                Some(QuantizedBits::Int4) => "converted-q4",
-            }
-    {
+    let mut verified_conversion = conversion(catalog, Vec::new());
+    if saved.format != verified_conversion.format {
         return Err(Failure::integrity(
             &manifest_path,
-            "conversion directory does not match precision",
+            "expected BF16 conversion format",
         ));
     }
-    let mut verified_conversion = conversion(catalog, Vec::new(), packed);
     if saved.revision != verified_conversion.revision {
         return Err(Failure::integrity(
             &manifest_path,
@@ -963,7 +892,7 @@ fn read_conversion(
     if saved.quantization != verified_conversion.quantization {
         return Err(Failure::integrity(
             &manifest_path,
-            "quantization recipe or source hash mismatch",
+            "unexpected quantization settings in BF16 conversion",
         ));
     }
     let assets: Vec<_> = catalog
@@ -986,13 +915,7 @@ fn read_conversion(
                 format!("unexpected size for {}", asset.path),
             ));
         }
-        let layout = if let Some(bits) = packed {
-            affine::layout(bits, catalog.bundle, asset)
-        } else {
-            None
-        };
-        let converted = layout.as_ref().unwrap_or(asset);
-        let expected_file = converted.converted_file(name, size, file.sha256.clone());
+        let expected_file = asset.converted_file(name, size, file.sha256.clone());
         if file != &expected_file {
             return Err(Failure::integrity(
                 &manifest_path,
@@ -1007,7 +930,7 @@ fn read_conversion(
                 expected_file.path.as_str(),
                 size,
                 &file.sha256,
-                Some(converted),
+                Some(asset),
                 deadline,
             )?;
         } else {
@@ -1088,15 +1011,13 @@ pub fn open_bf16_weights(
     component: ComponentRole,
     root: &Path,
     bundle: &'static Bundle,
-    bits: Option<QuantizedBits>,
 ) -> Result<Option<Vec<safetensors::WeightShard>>> {
-    bundle.require_precision(precision(bits))?;
     let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
     let root = Directory::absolute(root, false)?.ok_or_else(missing)?;
     root.require_private()?;
     let models = root.private_child("models")?;
     let entry = open_entry(models.as_ref(), bundle)?.ok_or_else(missing)?;
-    let name = conversion_dir(&entry, bits)?.ok_or_else(missing)?;
+    let name = conversion_dir(&entry, DType::Bf16)?.ok_or_else(missing)?;
     let converted = entry.private_child(name)?.ok_or_else(missing)?;
     let catalog = Catalog::pinned(bundle);
     let mut shards = Vec::new();
@@ -1118,14 +1039,12 @@ pub fn open_bf16_weights(
 pub fn runtime_paths(
     root: &Path,
     bundle: &Bundle,
-    bits: Option<QuantizedBits>,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
-    bundle.require_precision(precision(bits))?;
     let missing = || Failure::new(ErrorCode::NotFound, "requested conversion is missing");
     let path = bundle.entry_path(root);
     let entry = Directory::absolute(&path, false)?.ok_or_else(missing)?;
     entry.require_private()?;
-    let conversion = conversion_dir(&entry, bits)?.ok_or_else(missing)?;
+    let conversion = conversion_dir(&entry, DType::Bf16)?.ok_or_else(missing)?;
     let tokenizer = if entry.private_child("original")?.is_some() {
         "original"
     } else {
@@ -1264,7 +1183,9 @@ impl ReadLease {
             .iter()
             .find(|a| a.path == bundle.tokenizer)
             .ok_or_else(|| Failure::integrity(bundle.tokenizer, "no tokenizer pin"))?;
-        let input = if let Some(entry) = entry {
+        let input = if let Some(entry) = entry
+            && conversion_dir(entry, DType::Bf16)?.is_some()
+        {
             match entry.private_child("original")? {
                 Some(original) => original,
                 None => entry
@@ -1296,36 +1217,22 @@ impl ReadLease {
         Ok(bytes)
     }
 
-    pub fn verify_precision(
+    pub fn verify_weights(
         &self,
         model: &str,
         revision: &str,
-        bits: Option<QuantizedBits>,
     ) -> Result<Option<crate::CachedWeights>> {
         let (catalog, entry) = self.entry(model, revision)?;
-        catalog.bundle.require_precision(precision(bits))?;
-        if bits.is_none()
-            && entry
-                .as_ref()
-                .map(|dir| conversion_dir(dir, None))
-                .transpose()?
-                .flatten()
-                .is_none()
+        if let Some(entry) = entry
+            && let Some(name) = conversion_dir(entry, DType::Bf16)?
         {
-            let snapshot =
-                crate::hub::Snapshot::verified(&self.cache(), catalog, Deadline::start())?;
-            return snapshot.weights(&self.root, catalog).map(Some);
+            let expected = catalog.manifest();
+            let deadline = Deadline::start();
+            verify_originals(entry, catalog, &expected, deadline, true)?;
+            read_conversion(entry, catalog, &expected, deadline, true, name)?;
+            return Ok(None);
         }
-        let entry = entry
-            .as_ref()
-            .ok_or_else(|| originals_missing(catalog.bundle))?;
-        let name = conversion_dir(entry, bits)?.ok_or_else(|| {
-            Failure::new(ErrorCode::Unavailable, "requested conversion is missing")
-        })?;
-        let expected = catalog.manifest();
-        let deadline = Deadline::start();
-        verify_originals(entry, catalog, &expected, deadline, true)?;
-        read_conversion(entry, catalog, &expected, deadline, true, name)?;
-        Ok(None)
+        let snapshot = crate::hub::Snapshot::verified(&self.cache(), catalog, Deadline::start())?;
+        snapshot.weights(&self.root, catalog).map(Some)
     }
 }

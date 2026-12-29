@@ -484,9 +484,7 @@ fn download_plan_and_catalog_errors_are_machine_readable_offline() {
                 source,
                 "--plan",
                 "--precision",
-                "u8",
-                "--precision",
-                "u4",
+                "bf16",
                 "--store-root",
             ])
             .arg(&root)
@@ -500,11 +498,52 @@ fn download_plan_and_catalog_errors_are_machine_readable_offline() {
     assert_eq!(plan["revision"], REVISION);
     assert_eq!(plan["revision_defaulted"], true);
     assert_eq!(plan["license"], "Apache-2.0");
-    assert_eq!(plan["precisions"], serde_json::json!(["u8", "u4"]));
+    assert_eq!(plan["precisions"], serde_json::json!(["bf16"]));
     assert_eq!(plan["transfer_bytes"], 15_980_131_745u64);
     assert_eq!(plan["cache_bytes"], 0);
     assert_eq!(plan["files"].as_array().unwrap().len(), 18);
-    assert!(plan["conversion_bytes_needed"].as_u64().unwrap() > 0);
+    assert_eq!(plan["conversion_bytes_needed"], 0);
+
+    for precision in ["u8", "u4"] {
+        for operation in ["download", "convert"] {
+            let mut command = cli();
+            command.args([
+                "model",
+                operation,
+                MODEL,
+                "--precision",
+                precision,
+                "--json",
+            ]);
+            if operation == "convert" {
+                command.args(["--revision", REVISION]);
+            } else {
+                command.arg("--plan");
+            }
+            let refused = error(
+                command.arg("--store-root").arg(&root).output().unwrap(),
+                ErrorCode::UnsupportedCapability,
+            );
+            assert_eq!(refused["context"]["field"], "/precision");
+        }
+    }
+    for flag in ["--q8", "--q4"] {
+        error(
+            cli()
+                .args([
+                    "model",
+                    "convert",
+                    MODEL,
+                    "--revision",
+                    REVISION,
+                    flag,
+                    "--json",
+                ])
+                .output()
+                .unwrap(),
+            ErrorCode::InvalidInput,
+        );
+    }
 
     let conflicting = error(
         run(MODEL, &["--offline", "--json"]),

@@ -1,7 +1,7 @@
 //! Public distilled text-to-image profile.
 use crate::{Boundary, Geometry, Pipeline, Result};
 use mlx_rs::Device;
-use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress, QuantizedBits};
+use resut_contracts::{DType, EffectiveSettings, GenerationRequest, Progress};
 use resut_model_mlx::precision::{ACCELERATED_FP32_PRODUCTS, Fp32Products, with_fp32_products};
 use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 #[cfg(feature = "telemetry")]
@@ -14,7 +14,6 @@ const ACCELERATED_FP32_MAX_AREA: u64 = 2_088_960;
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: FLUX3.model,
     revision: FLUX3.revision,
-    precisions: FLUX3.precisions,
     compute_dtype: DType::F32,
     vae_dtype: DType::F32,
     accelerated_fp32_max_area: Some(ACCELERATED_FP32_MAX_AREA),
@@ -42,12 +41,8 @@ pub fn text_allowance(padded: usize) -> u64 {
 pub fn load(
     cached: Option<resut_model_store::CachedWeights>,
     root: &Path,
-    packed: Option<QuantizedBits>,
     mut checkpoint: impl FnMut() -> Result<()>,
 ) -> Result<Pipeline> {
-    if packed.is_some() {
-        return Err("FLUX 3 requires the BF16 conversion".into());
-    }
     let pipeline = if let Some(weights) = cached {
         Pipeline {
             tokenizer: crate::PromptTokenizer::from_bytes(&weights.tokenizer)?,

@@ -300,74 +300,15 @@ Engine-owned originals, conversions and staged data for the revision. The [model
 [FLUX store and conversion](../../docs/adr/0009-offline-flux-model-store.md),
 [Z-Image-Turbo catalog and conversion](../../docs/adr/0013-z-image-model-store.md).
 
-### 8-bit conversion and generation
+### Removing retired conversions
 
-The 8-bit profile packs eligible denoiser matrices into groupwise affine
-weights and keeps the text encoder, VAE and scheduler at their reference
-precision. An 8-bit conversion can share a store with BF16 and 4-bit.
-The commands below prepare the dedicated store for G8b tests by importing
-from the pinned local snapshots.
-
-```sh
-. ./tools/native/env.sh
-cargo build --locked --release -p resut --bins
-resut_cli="$PWD/build/target/release/resut"
-store="$PWD/build/g8b-model-store"
-: "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
-
-hub="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
-convert_q8() {
-    model=$1 repository=$2 revision=$3
-    "$resut_cli" model import "$model" --revision "$revision" --store-root "$store" \
-        --directory "$hub/$repository/snapshots/$revision" --json
-    lockf -k "$RESUT_GPU_LOCK" "$resut_cli" model convert "$model" \
-        --revision "$revision" --store-root "$store" --q8 --json
-}
-convert_q8 black-forest-labs/FLUX.2-klein-4B models--black-forest-labs--FLUX.2-klein-4B \
-    e7b7dc27f91deacad38e78976d1f2b499d76a294
-convert_q8 Tongyi-MAI/Z-Image-Turbo models--Tongyi-MAI--Z-Image-Turbo \
-    f332072aa78be7aecdf3ee76d5c247082da564a6
-```
-
-Start the daemon with `RESUT_MODEL_STORE_ROOT` pointing to the chosen
-store. With an isolated empty Hub, `resut capabilities --json` reports
-`profiles: ["optimized"]`, `precision: ["u8"]` and the admissible square
-size for that entry's actual resident weight bytes. Set both
-`"profile": "optimized"` and `"parameters": {"precision": "u8"}` in the
-generation request, retaining the workload's other parameters. Success
-reports `affine_q8` in effective optimizations. A request specifying
-an uninstalled mode returns `unsupported_capability`. With both modes
-installed in the same store, switch by changing the request.
-
-For reviewer comparisons, build the previous main and the candidate
-as separate release binary pairs using the same build command and
-native inputs. Use the cache with a private empty store for BF16 on a
-cache-capable baseline or candidate. Use the 8-bit store for U8 and keep
-the original workload prompt, seed, dimensions and steps. Run the measurement
-cohorts under the GPU lock, including daemon start and stop.
-[8-bit format and qualification](../../docs/adr/0019-8-bit-qualification.md).
-
-### 4-bit conversion and reviewer runs
-
-The 4-bit profile uses the same denoiser matrix selection as 8-bit, with
-eight codes per word. Use the import commands above with
-`store="$PWD/build/g8c-model-store"` and replace `--q8` with `--q4`.
-Conversion uses Metal and holds `$RESUT_GPU_LOCK`.
-
-Start a fresh daemon epoch with `RESUT_MODEL_STORE_ROOT` pointing to the
-4-bit store. Hold the shared GPU lock from daemon start through stop. Capabilities
-report the installed `optimized` profile, `u4` precision and the
-admissible square size. Set the request profile to `optimized` and
-`parameters.precision` to `u4`. The result reports `affine_q4`.
-
-For paired comparisons, use the same prompt, seed, dimensions and steps
-in separate daemon epochs. Use the original reference request and a
-private empty store with the cache for BF16. Use `optimized` / `u8`
-with the 8-bit store. Run Klein at
-512×512 and four steps and Z-Image at 512×512 and nine steps. The
-[qualification record](../../docs/validation/RESULTS.md#g8c--production-4-bit-qualification)
-has the numerical results and independent image review.
-[4-bit format and contract](../../docs/adr/0020-4-bit-qualification.md).
+Use `model list` or `model inspect` to see retired versions and their
+logical private sizes. After stopping the daemon, run
+`resut model remove MODEL --revision SHA --precision u8` or select
+`u4`. See [model management](../../schemas/README.md#model-management)
+for the revision 1 inventory and removal contract. Packed qualification
+bars in [tolerances.toml](tolerances.toml) are retired. Historical
+qualification results remain in [RESULTS.md](RESULTS.md).
 
 ## Repository documents
 
@@ -489,20 +430,83 @@ Full FLUX.2 and Z-Image acceptance also requires the approved G3a handoff
 under `artifacts/g3a/`, including its manifest and BF16 and FP32 tensors.
 The FLUX 3 replay uses `artifacts/n1-attempt2/`. Run the accelerated and
 exact variants using the [P6 GPU commands](P6-flux3-accelerated.md#claude-gpu-results).
-Prepare the separate `build/g8b-model-store` using the 8-bit conversion
-commands above for paired model and serving checks. Prepare
-`build/g8c-model-store` using the 4-bit commands for the G8c checks.
+### E7 GPU review
+
+Use the complete pinned Hub snapshots for all four models and the approved
+G3a, N1 and Q1 captures. Run each command separately from the repository
+root. Every test process takes the shared lock. Review the early daemon
+image and smoke cases against the approved images before proceeding.
+Follow [verification strategy §11](verification-strategy.md#11-order-of-long-reference-and-model-runs).
 
 ```sh
-export RESUT_GPU_TESTS=1
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES RESUT_QWEN_REPEAT_NATIVE
+. ./tools/native/env.sh
+export CARGO_TARGET_DIR="$PWD/build/e7-metal" RESUT_GPU_TESTS=1
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux --test gpu -- --include-ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib affine_matches_r3_probe -- --include-ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-model-mlx --lib ops::tests::fused_gpu -- --exact --ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-flux -p resut-z-image --test model -- --include-ignored --nocapture --test-threads=1 --skip r3_q8_paired_acceptance --skip r3_q4_paired_acceptance
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut-flux -p resut-z-image --test model r3_q8_paired_acceptance -- --include-ignored --nocapture --test-threads=1
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release --no-fail-fast -p resut-flux -p resut-z-image --test model r3_q4_paired_acceptance -- --include-ignored --nocapture --test-threads=1
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib -- --include-ignored --nocapture --test-threads=1
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked -p resut-z-image --lib fp32_denoiser_witness -- --include-ignored --nocapture
-lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release -p resut --test daemon public_ -- --include-ignored --nocapture --test-threads=1
+
+gpu() {
+  lockf -n -k "$RESUT_GPU_LOCK" cargo test --locked --release "$@" \
+    -- --exact --ignored --nocapture
+}
+
+gpu -p resut-flux --test gpu metal_bf16_matmul_and_euler_boundaries
+gpu -p resut-model-mlx --lib ops::tests::fused_gpu
+gpu -p resut-model-mlx --lib qwen3::tests::causal_ramp_gpu
+MLX_ENABLE_TF32=1 gpu -p resut-model-mlx --test fp32_products fp32_products_switch_and_restore_on_metal
+cargo build --locked --release -p resut --bins
+lockf -n -k "$RESUT_GPU_LOCK" sh -eu -c '
+  smoke=$(mktemp -d "$PWD/build/e7-pear.XXXXXX")
+  export RESUT_RUNTIME_ROOT="$smoke/run" RESUT_DATA_ROOT="$smoke/data"
+  export RESUT_MODEL_STORE_ROOT="$smoke/models"
+  cli="$CARGO_TARGET_DIR/release/resut"
+  "$cli" start --json
+  trap '\''"$cli" stop --json'\'' EXIT
+  "$cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json
+'
+gpu -p resut --test daemon public_observability_variants
+gpu -p resut --test daemon public_flux3_preserves_qwen_products_in_one_daemon
+gpu -p resut-flux --test model cached_bf16_smoke
+
+flux3_case() {
+  RESUT_FLUX3_CASE="$1" gpu -p resut-flux3 --test model "$2"
+}
+qwen_case() {
+  RESUT_QWEN_CASE="$1" gpu -p resut-qwen-image --test model q1_reference
+}
+flux3_case pear n1_reference_acceptance_accelerated
+flux3_case pear n1_reference_acceptance_exact
+RESUT_QWEN_CASE=pear gpu -p resut-qwen-image --lib denoiser::diagnostic::step_zero_gpu
+qwen_case pear
+```
+
+Check the daemon artifact and the pear replay images against the approved
+BF16 captures and FP32 control
+where available. Run each next case only after the previous one passes.
+The FLUX.2 and Z-Image replay tests run their fixed case order internally.
+
+```sh
+flux3_case boat n1_reference_acceptance_accelerated
+flux3_case boat n1_reference_acceptance_exact
+qwen_case boat
+gpu -p resut-z-image --lib denoiser::precision_review::fp32_denoiser_witness
+gpu -p resut-z-image --lib denoiser::precision_review::r1_denoiser_embedded_inputs
+gpu -p resut-flux --test model g3a_reference_acceptance
+gpu -p resut-z-image --test model g3a_reference_acceptance
+gpu -p resut --test daemon public_three_model_daemon_acceptance
+flux3_case pitcher n1_reference_acceptance_accelerated
+flux3_case pitcher n1_reference_acceptance_exact
+qwen_case pitcher
+flux3_case repairs n1_reference_acceptance_accelerated
+flux3_case repairs n1_reference_acceptance_exact
+qwen_case repairs
+gpu -p resut --test daemon public_flux_daemon_acceptance
+gpu -p resut --test daemon public_two_model_daemon_acceptance
+```
+
+Run the native 2048² tests last.
+
+```sh
+gpu -p resut --test daemon public_flux_2048_with_explicit_budget
+gpu -p resut --test daemon public_z_image_2048_with_explicit_budget
+qwen_case native
 ```

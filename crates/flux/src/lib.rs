@@ -16,8 +16,6 @@ use resut_model_mapped as mapped;
 mod text;
 mod vae;
 
-use resut_contracts::QuantizedBits;
-
 use mlx_rs::{Array, Dtype};
 use ops::Weights;
 use std::path::Path;
@@ -65,22 +63,13 @@ impl Pipeline {
     /// Open the pinned G5a entry in a caller-verified local store. Uses only
     /// read operations. The caller owns stream selection and residency.
     pub fn from_verified_store(root: &Path) -> Result<Self> {
-        Self::open(root, None)
-    }
-
-    pub fn from_verified_affine_store(root: &Path, bits: QuantizedBits) -> Result<Self> {
-        Self::open(root, Some(bits))
-    }
-
-    fn open(root: &Path, packed: Option<QuantizedBits>) -> Result<Self> {
         let (converted, tokenizer_path) =
-            resut_model_store::runtime_paths(root, &resut_model_store::FLUX, packed)?;
+            resut_model_store::runtime_paths(root, &resut_model_store::FLUX)?;
         let tokenizer = PromptTokenizer::load(&tokenizer_path)?;
         let text = match resut_model_store::open_bf16_weights(
             resut_contracts::ComponentRole::TextEncoder,
             root,
             &resut_model_store::FLUX,
-            packed,
         )? {
             Some(shards) => mapped::load(&shards)?,
             None => Weights::load(&converted, TEXT_ASSETS, ROLES, Dtype::Bfloat16)?,
@@ -88,14 +77,12 @@ impl Pipeline {
         Ok(Self {
             tokenizer,
             text,
-            transformer: {
-                let assets = &["transformer/diffusion_pytorch_model.safetensors"];
-                if let Some(bits) = packed {
-                    Weights::load_affine(&converted, assets, ROLES, bits)?
-                } else {
-                    Weights::load(&converted, assets, ROLES, Dtype::Bfloat16)?
-                }
-            },
+            transformer: Weights::load(
+                &converted,
+                &["transformer/diffusion_pytorch_model.safetensors"],
+                ROLES,
+                Dtype::Bfloat16,
+            )?,
             vae: Weights::load(
                 &converted,
                 &["vae/diffusion_pytorch_model.safetensors"],
