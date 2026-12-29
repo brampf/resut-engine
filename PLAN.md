@@ -10,7 +10,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 ## Current state
 
 **E7 full models only — review, 2026-12-29.**
-Candidate `cc4f526` on `m/e7-full-models-only` from `62a2219`.
+Candidate `affd6b6` on `m/e7-full-models-only` from `62a2219`.
+Claude found that Studio's live inventory lost retired rows. The
+correction reports them in capabilities alongside list and inspect.
+Generation profiles, precision and admission describe BF16.
 The decision owner retired Engine-produced U8 and U4. Generation and
 acquisition use full pinned weights with the established runtime
 arithmetic. Retired private versions remain visible and individually
