@@ -235,6 +235,15 @@ The download correction passed formatting, six locked Clippy configurations
 with warnings denied, 79 focused tests and both workspace suites
 (144 default, 142 without default features, 35 ignored each).
 
+### Final build at `62eb088`
+
+Claude built the clean Standard release, which reports 0.4.0 and
+`dirty: false`. On that build the FLUX.2, Z-Image and FLUX 3 regression
+PNGs were byte-identical to 0.3.0. Four-model switching, repeated PNGs,
+cancellation and recovery passed again. Studio 0.4.0 generated and
+exported one verified image with each of the four models. The size
+measurements above were not repeated.
+
 ### Initial preparation at `b25f8f7`
 
 With six Cargo build jobs, an isolated empty Hub root and CPU-only native

@@ -33,8 +33,11 @@ and a cyclist riding the wrong way). Direction and posture varied with
 seed at smaller sizes as well. The sample cannot establish relative
 reliability by size.
 
-**Next action** Claude builds the committed 0.4.0 candidate and runs Studio
-0.4.0 against it with all four models. The visual controls are complete.
+The clean 0.4.0 build from `62eb088` repeated the PNG regression, switching,
+cancellation and recovery checks. Studio 0.4.0 passed its live check
+against that build with all four models.
+
+**Next action** Studio completes its native window and accessibility pass.
 The user decides on the tolerance freeze, merge and publication.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
