@@ -35,10 +35,9 @@ reliability by size.
 
 The clean 0.4.0 build from `62eb088` repeated the PNG regression, switching,
 cancellation and recovery checks. Studio 0.4.0 passed its live check
-against that build with all four models.
+against that build with all four models, and its UI journeys.
 
-**Next action** Studio completes its native window and accessibility pass.
-The user decides on the tolerance freeze, merge and publication.
+**Next action** The user decides on the tolerance freeze, merge and publication.
 
 **Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
