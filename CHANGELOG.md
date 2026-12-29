@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-29)
+
+[Release notes](docs/validation/0.3.0-release-notes.md) · Source only.
+This is the first tagged version.
 
 ### Models from the Hugging Face cache
 

@@ -9,14 +9,16 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.3.0 — done.** Local source candidate on `release/0.3.0`.
+**Engine 0.3.0 — done.** Tagged `v0.3.0` on 2026-12-29.
 N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
 cover the three models, gated FLUX 3 installation and measured limits.
 The earlier 0.1.0 candidate was never published separately.
 
 Studio 0.3.0 integration passed against this build with all three models.
 
-**Release decision** remains with the user. No tag or publication is authorized.
+**Release decision** On 2026-12-29 the user authorized the tag. It precedes
+publication because hosted checks run only while the repository is public.
+The tag rests on local checks. The user still decides on publication.
 
 ## Completed milestones
 

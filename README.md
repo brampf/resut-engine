@@ -58,9 +58,7 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-Direct cache use is an unreleased change. Build this checkout to try it.
-The commands below are for reproducing the earlier 0.3.0 build once published.
-If you already have the 0.3.0 source checkout, skip this block.
+If you already have the `v0.3.0` source checkout, skip this block.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
