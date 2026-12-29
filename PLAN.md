@@ -9,13 +9,13 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**P6 accelerated FLUX 3 products — review, 2026-12-29.**
+**P6 accelerated FLUX 3 products — done, 2026-12-29.**
 Claude reviewed `945a76f` and all GPU checks passed. The decision owner
 then limited acceleration to images through 2,088,960 pixels (1920×1088)
 at any aspect ratio. Larger images use exact products because one of
 three comparisons at 2560×1440 lost a fine detail with acceleration.
-The follow-up in `m/p6-flux3-accelerated` is uncommitted and awaits
-Claude's GPU check of the limit. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
+Claude reviewed the limit in `fe55bd7`. Images on both sides of it match
+the comparison images byte for byte. Not released yet. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
 records the policy. [P6 validation](docs/validation/P6-flux3-accelerated.md)
 lists the checks and comparisons.
 

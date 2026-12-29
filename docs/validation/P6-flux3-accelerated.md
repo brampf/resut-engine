@@ -98,8 +98,21 @@ The decision owner selected accelerated FP32 products through 2,088,960
 pixels (1920×1088) at any aspect ratio. Larger images use exact products
 because one of three pairs at 2560×1440 lost a fine detail with acceleration.
 
-Pending Claude GPU check of the effective optimization and telemetry at
-1920×1088 and above the limit.
+Claude's GPU check on 29 December 2026 used the release build of this
+change and one daemon for all four jobs, in this order.
+
+| Size | Run | Effective optimizations | PNG |
+| --- | ---: | --- | --- |
+| 1024×1024 | 61 s | `accelerated_fp32_products` | Identical to the accelerated comparison image |
+| 1920×1088 | 146 s | `accelerated_fp32_products` | Identical to the accelerated comparison image |
+| 2560×1440 | 670 s | none | Identical to the exact N5 image |
+| 1920×1088 again | 148 s | `accelerated_fp32_products` | Identical to the second job |
+
+The CPU suites passed again (149 default, 147 without default features),
+with formatting and Clippy. An intermittent lease error seen once by the
+implementer did not recur in four runs. Telemetry above the limit was not
+inspected separately. The frozen replay was not repeated after `945a76f`,
+because the products at its sizes are unchanged.
 
 ## Reproducing the GPU checks
 
