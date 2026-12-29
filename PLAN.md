@@ -9,9 +9,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.5.0 — review, 2026-12-29.** Source candidate `a7ef80e` on
-`release/0.5.0` from `5aacea0`. The user approved this version, the merge
-into `main` and tag `v0.5.0`. Claude reviewed the code since `v0.4.0`
+**Engine 0.5.0 — done, 2026-12-29.** Merged through `release/0.5.0`
+into `main` and tagged `v0.5.0`, as the user approved. Checked candidate
+`d1bf846`, followed only by this record. Claude reviewed the code since `v0.4.0`
 for this release and found no blockers. The
 [release notes](docs/validation/0.5.0-release-notes.md) cover full-model
 serving, Qwen Turbo, FLUX 3 acceleration and staged weight loading.
@@ -24,10 +24,10 @@ documents byte for byte. The checked-in schemas match `v0.4.0`.
 Turbo's independent numerical qualification and other hardware remain
 open.
 
-**Next action** Claude runs the
-[final release checks](docs/validation/0.5.0-release-notes.md#final-release-checks),
-records the results, then merges and tags if the checks pass. Publication
-remains a separate user decision.
+The [final release checks](docs/validation/0.5.0-release-notes.md#final-release-checks)
+passed on a clean clone and on the reference GPU.
+
+**Next action** The user decides on publication.
 
 **P7 repeat jobs as fast as the first — done, 2026-12-29.**
 Claude accepted candidate `8a22322` on `m/p7-repeat-jobs` with no
