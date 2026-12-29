@@ -4,7 +4,13 @@ use mlx_rs::{Device, Dtype, with_device};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{DenoiserInput, ROLES, TRANSFORMER_SHARDS, denoiser, entry_path, ops::Weights};
+use resut_contracts::ComponentRole;
+use resut_model_store::Z_IMAGE;
+
+use crate::{DenoiserInput, ROLES, TRANSFORMER_SHARDS, denoiser, ops::Weights};
+
+#[path = "../../../tests/support/model_cache.rs"]
+mod model_cache;
 
 #[path = "../../../tests/support/reference.rs"]
 mod reference;
@@ -41,9 +47,14 @@ fn fp32_denoiser_witness() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let artifacts = root.join("artifacts/g3a");
     let manifest = read_manifest(&artifacts);
-    let original = entry_path(&root.join("build/g6a-model-store")).join("original");
+    let temp = model_cache::private_root(&root);
+    model_cache::verify(temp.path(), &temp.path().join("receipts"), &Z_IMAGE);
+    let original = model_cache::snapshot(&Z_IMAGE);
     with_device(Device::gpu(), || {
-        let weights = Weights::load(&original, TRANSFORMER_SHARDS, ROLES, Dtype::Float32).unwrap();
+        let weights = model_cache::require(
+            &Z_IMAGE,
+            Weights::load(&original, TRANSFORMER_SHARDS, ROLES, Dtype::Float32),
+        );
         for case in ["pear", "boat", "pitcher"] {
             let path = format!("z-image-turbo/fp32/{case}/tensors.safetensors");
             let witness = checked_load(&artifacts, &path, &manifest);
@@ -127,11 +138,15 @@ fn r1_denoiser_embedded_inputs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let artifacts = root.join("artifacts/g3a");
     let manifest = read_manifest(&artifacts);
-    let converted = entry_path(&root.join("build/g6a-model-store")).join("converted");
+    let temp = model_cache::private_root(&root);
+    let cached = model_cache::weights(temp.path(), &Z_IMAGE);
+    let first = cached.shards(ComponentRole::Transformer).next().unwrap();
     let blocks = r1_blocks();
     with_device(Device::gpu(), || {
-        let weights =
-            Weights::load(&converted, &TRANSFORMER_SHARDS[..1], ROLES, Dtype::Bfloat16).unwrap();
+        let weights = model_cache::require(
+            &Z_IMAGE,
+            resut_model_mapped::load(std::slice::from_ref(first)),
+        );
         let pear = checked_load(
             &artifacts,
             "z-image-turbo/bf16/pear/tensors.safetensors",

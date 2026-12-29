@@ -6,16 +6,16 @@ Run these procedures from the Engine checkout. For the source-build quickstart, 
 ## Generate the pear workload through the CLI
 
 From the checkout root, prepare the documented [native environment](#development-checks)
-and build the two sibling executables. Use a single local store containing
-both imported and converted bundles. The reference checkout's verified
-store is `build/g6a-model-store`. Omit the override to use the default store.
+and build the two sibling executables. Use complete pinned FLUX.2 and
+Z-Image snapshots in the configured Hugging Face cache and a fresh private
+store root.
 On the shared reference Mac, hold `lockf -n -k "$RESUT_GPU_LOCK"`
 around the entire generation sequence, including daemon stop.
 
 ```sh
 . ./tools/native/env.sh
 cargo build --locked --release -p resut
-export RESUT_MODEL_STORE_ROOT="$PWD/build/g6a-model-store"
+export RESUT_MODEL_STORE_ROOT="$(mktemp -d "$PWD/build/pear-store.XXXXXX")"
 export RESUT_DATA_ROOT="$PWD/build/g6c-pear-data"
 export RESUT_RUNTIME_ROOT="$PWD/build/g6c-pear-run"
 resut_cli="$PWD/build/target/release/resut"
@@ -50,7 +50,7 @@ high-water mark measures the allocator inside that daemon.
 
 For the G8a 512×512 measurements, first load the native build environment.
 Build and run each revision from the checkout root using the same build
-configuration, verified model store, and shared GPU lock.
+configuration, pinned snapshots and shared GPU lock.
 
 ```sh
 . ./tools/native/env.sh
@@ -59,7 +59,8 @@ lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon z-image
 lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon klein
 ```
 
-Each invocation starts a fresh daemon with the default admission budget.
+Each invocation starts a fresh daemon with an empty private store and the
+default admission budget.
 It runs the pear fixture once cold and five times warm, at four steps for
 Klein and the default nine steps for Z-Image. The JSON lines report blocking CLI
 wall time in seconds, the output PNG hash, the daemon lifetime maximum
@@ -92,8 +93,9 @@ physical memory. An explicit budget also sets the dual-residency ceiling.
 The daemon unloads an idle model before allocating when the combined plan
 exceeds that ceiling. If the requested job exceeds the admission budget on
 its own, the daemon refuses it before creating a job.
-Klein maps the sealed BF16 text-encoder weights read-only from the verified
-store. The admission planner still charges the full weight bytes.
+Klein maps BF16 text-encoder weights read-only from private clones of the
+verified snapshot when cloning is supported. The admission planner charges
+the full active weight payload.
 [File-backed weight decision](../../docs/adr/0016-klein-file-backed-weights.md).
 Each model in `capabilities --json` reports `admissible_max_square`, the
 largest supported square side that passes the daemon's current memory
@@ -303,9 +305,8 @@ Engine-owned originals, conversions and staged data for the revision. The [model
 The 8-bit profile packs eligible denoiser matrices into groupwise affine
 weights and keeps the text encoder, VAE and scheduler at their reference
 precision. An 8-bit conversion can share a store with BF16 and 4-bit.
-The commands below prepare the dedicated store used by the historical
-G8b tests. The import can use a pinned local snapshot or the verified
-`original/` directory from an existing Engine entry.
+The commands below prepare the dedicated store for G8b tests by importing
+from the pinned local snapshots.
 
 ```sh
 . ./tools/native/env.sh
@@ -314,21 +315,22 @@ resut_cli="$PWD/build/target/release/resut"
 store="$PWD/build/g8b-model-store"
 : "${RESUT_GPU_LOCK:?set to the shared GPU lock file}"
 
+hub="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
 convert_q8() {
-    model=$1 pipeline=$2 revision=$3 source=$4
+    model=$1 repository=$2 revision=$3
     "$resut_cli" model import "$model" --revision "$revision" --store-root "$store" \
-        --directory "$PWD/build/$source/models/$pipeline/$revision/original" --json
+        --directory "$hub/$repository/snapshots/$revision" --json
     lockf -k "$RESUT_GPU_LOCK" "$resut_cli" model convert "$model" \
         --revision "$revision" --store-root "$store" --q8 --json
 }
-convert_q8 black-forest-labs/FLUX.2-klein-4B flux2-klein-4b \
-    e7b7dc27f91deacad38e78976d1f2b499d76a294 g5a-model-store
-convert_q8 Tongyi-MAI/Z-Image-Turbo z-image-turbo \
-    f332072aa78be7aecdf3ee76d5c247082da564a6 g6a-model-store
+convert_q8 black-forest-labs/FLUX.2-klein-4B models--black-forest-labs--FLUX.2-klein-4B \
+    e7b7dc27f91deacad38e78976d1f2b499d76a294
+convert_q8 Tongyi-MAI/Z-Image-Turbo models--Tongyi-MAI--Z-Image-Turbo \
+    f332072aa78be7aecdf3ee76d5c247082da564a6
 ```
 
 Start the daemon with `RESUT_MODEL_STORE_ROOT` pointing to the chosen
-store. For an 8-bit entry, `resut capabilities --json` reports
+store. With an isolated empty Hub, `resut capabilities --json` reports
 `profiles: ["optimized"]`, `precision: ["u8"]` and the admissible square
 size for that entry's actual resident weight bytes. Set both
 `"profile": "optimized"` and `"parameters": {"precision": "u8"}` in the
@@ -339,10 +341,9 @@ installed in the same store, switch by changing the request.
 
 For reviewer comparisons, build the previous main and the candidate
 as separate release binary pairs using the same build command and
-native inputs. Use the BF16 store with the baseline. Use the 8-bit
-store with the candidate and keep the original workload prompt, seed,
-dimensions and steps. For a same-build BF16 control, run the candidate
-with the BF16 store and the original reference request. Run the measurement
+native inputs. Use the cache with a private empty store for BF16 on a
+cache-capable baseline or candidate. Use the 8-bit store for U8 and keep
+the original workload prompt, seed, dimensions and steps. Run the measurement
 cohorts under the GPU lock, including daemon start and stop.
 [8-bit format and qualification](../../docs/adr/0019-8-bit-qualification.md).
 
@@ -360,8 +361,9 @@ admissible square size. Set the request profile to `optimized` and
 `parameters.precision` to `u4`. The result reports `affine_q4`.
 
 For paired comparisons, use the same prompt, seed, dimensions and steps
-in separate daemon epochs. Use the original reference request with the
-BF16 store and `optimized` / `u8` with the 8-bit store. Run Klein at
+in separate daemon epochs. Use the original reference request and a
+private empty store with the cache for BF16. Use `optimized` / `u8`
+with the 8-bit store. Run Klein at
 512×512 and four steps and Z-Image at 512×512 and nine steps. The
 [qualification record](../../docs/validation/RESULTS.md#g8c--production-4-bit-qualification)
 has the numerical results and independent image review.
@@ -426,7 +428,7 @@ for both models in the BF16 512² paired comparisons.
 [G9b instrumentation results](../../docs/validation/G9b-completion.md#instrumentation-results).
 
 To measure overhead through the public CLI, run the native procedure on the
-reference Mac with `$RESUT_GPU_LOCK` set and the retained stores available.
+reference Mac with `$RESUT_GPU_LOCK` set and the pinned snapshots available.
 For a variant comparison, build Minimal and the measured variants from the
 same commit. Use the same model, workload and host conditions, and record the
 environment switches.
@@ -479,11 +481,13 @@ the executable set and CLI build identity. [CI and reproducibility decisions](..
 
 The **GPU and model tiers are reference-Mac only**. Run them on the
 reference M5 Pro Mac under the shared GPU lock.
-The synthetic GPU check
-uses no weights. The model tests read the retained stores at
-`build/g5a-model-store` and `build/g6a-model-store`. Full acceptance also
-requires the approved G3a handoff for both models under `artifacts/g3a/`,
-including its manifest and original BF16 and FP32 tensors.
+The synthetic GPU check uses no weights. BF16 model and daemon tests
+require complete pinned snapshots in `HF_HUB_CACHE`, `HF_HOME/hub` or
+the default user cache, in that order. The tests verify existing files
+and fail if a required snapshot is missing or incomplete.
+Full FLUX.2 and Z-Image acceptance also requires the approved G3a handoff
+under `artifacts/g3a/`, including its manifest and BF16 and FP32 tensors.
+The FLUX 3 replay uses `artifacts/n1-attempt2/` and `MLX_ENABLE_TF32=0`.
 Prepare the separate `build/g8b-model-store` using the 8-bit conversion
 commands above for paired model and serving checks. Prepare
 `build/g8c-model-store` using the 4-bit commands for the G8c checks.

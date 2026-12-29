@@ -1,6 +1,8 @@
 #[path = "../../../tests/support/allocator.rs"]
 mod allocator;
 mod common;
+#[path = "../../../tests/support/model_cache.rs"]
+mod model_cache;
 #[path = "../../../tests/support/r3.rs"]
 mod r3;
 #[path = "../../../tests/support/reference.rs"]
@@ -13,13 +15,13 @@ use mlx_rs::{Array, Device, Dtype, with_device};
 use resut_flux::{
     Boundary, ConditioningInput, DenoiserInput, PRECISION, Pipeline, PromptTokenizer, Schedule,
 };
+use resut_model_store::FLUX;
 use serde_json::Value;
 
 use common::{digest, fixture, geometry, root};
 use reference::{METRICS, Tensors, checked_load, measure, values};
 
 const MODEL: &str = "flux2-klein-4b";
-const STORE: &str = "build/g5a-model-store";
 
 fn gpu() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
@@ -45,11 +47,19 @@ fn check(name: &str, x: &Array, shape_dtype: &Value, dtype_key: &str) {
     assert_eq!(x.dtype(), dtype(&shape_dtype[dtype_key]), "{name} dtype");
 }
 
+fn load_cached_bf16() -> Pipeline {
+    let temp = model_cache::private_root(&root());
+    let store = temp.path();
+    let weights = model_cache::weights(store, &FLUX);
+    model_cache::require(
+        &FLUX,
+        resut_flux::service::load(Some(weights), store, None, || Ok(())),
+    )
+}
+
 fn verify_tokens() {
-    let path = resut_model_store::FLUX
-        .entry_path(&root().join(STORE))
-        .join("original/tokenizer/tokenizer.json");
-    let tokenizer = PromptTokenizer::load(&path).unwrap();
+    let path = model_cache::snapshot(&FLUX).join(FLUX.tokenizer);
+    let tokenizer = model_cache::require(&FLUX, PromptTokenizer::load(&path));
     for (name, case) in fixture()["cases"].as_object().unwrap() {
         let input = tokenizer
             .encode(case["inputs"]["prompt"].as_str().unwrap())
@@ -93,12 +103,12 @@ fn step_key(boundary: Boundary) -> (String, Dtype) {
 
 #[test]
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
-fn verified_store_smoke() {
+fn cached_bf16_smoke() {
     gpu();
-    verify_tokens();
     with_device(Device::gpu(), || {
         let fixture = fixture();
-        let pipeline = Pipeline::from_verified_store(&root().join(STORE)).unwrap();
+        let pipeline = load_cached_bf16();
+        verify_tokens();
         for name in ["pear", "boat"] {
             let case = &fixture["cases"][name];
             let geometry = geometry(case);
@@ -238,7 +248,6 @@ fn teacher_forced(
 #[ignore = "set RESUT_GPU_TESTS=1; requires the original G3a FLUX handoff"]
 fn g3a_reference_acceptance() {
     gpu();
-    verify_tokens();
     let artifacts = root().join("artifacts/g3a");
     let manifest = fs::read(artifacts.join("manifest.json"))
         .expect("missing approved artifacts/g3a/manifest.json");
@@ -263,7 +272,8 @@ fn g3a_reference_acceptance() {
     assert_eq!(teacher_bars.len(), teacher_spec.as_object().unwrap().len());
     with_device(Device::gpu(), || {
         allocator::configure_default_budget();
-        let pipeline = Pipeline::from_verified_store(&root().join(STORE)).unwrap();
+        let pipeline = load_cached_bf16();
+        verify_tokens();
         let mut failures = Vec::new();
         for name in ["pear", "boat", "pitcher"] {
             println!("G3a case {name}");
@@ -403,13 +413,13 @@ fn metrics_use_each_channels_reference_norm_and_linear_quantile() {
 }
 
 #[test]
-#[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a BF16 store"]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the G3a handoff, cached BF16 pin and packed U8 store"]
 fn r3_q8_paired_acceptance() {
     paired_acceptance(resut_contracts::QuantizedBits::Int8);
 }
 
 #[test]
-#[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a 4-bit store"]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the G3a handoff, cached BF16 pin and packed U4 store"]
 fn r3_q4_paired_acceptance() {
     paired_acceptance(resut_contracts::QuantizedBits::Int4);
 }
@@ -439,7 +449,6 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
     } else {
         ("build/g8b-model-store", "build/g8b-production-images")
     };
-    let store = root().join(STORE);
     let packed_store = root()
         .join(store_path)
         .canonicalize()
@@ -457,7 +466,7 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
         } if stored == bits
     ));
     with_device(Device::gpu(), || {
-        let bf16 = Pipeline::from_verified_store(&store).unwrap();
+        let bf16 = load_cached_bf16();
         let packed = Pipeline::from_verified_affine_store(&packed_store, bits).unwrap();
         let mut failures = Vec::new();
         let hash_tensors = std::env::var("RESUT_G8B_HASH_TENSORS").as_deref() == Ok("1");

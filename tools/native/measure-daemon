@@ -11,11 +11,10 @@ bins=${2:-build/target/release}
 cli="$bins/resut"
 test -x "$cli"
 test -x "$bins/resutd"
-test -d build/g6a-model-store
 
 run=$(mktemp -d "$PWD/build/g8a.XXXXXX")
 export RESUT_DATA_ROOT="$run/data" RESUT_RUNTIME_ROOT="$run/run"
-export RESUT_MODEL_STORE_ROOT="$PWD/build/g6a-model-store"
+export RESUT_MODEL_STORE_ROOT="$run/store"
 unset RESUT_MEMORY_BUDGET_BYTES
 
 cleanup() {
