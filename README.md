@@ -557,6 +557,32 @@ documents variants, collector switches and measurement scope.
 [Source-release verification](docs/validation/G10-source-release.md) ·
 [Requirements](docs/requirements/Resut_Engine_Requirements.md).
 
+### Opt-in tests
+
+BF16 model and serving tests use the complete pinned Hugging Face
+snapshots for FLUX.2 Klein, Z-Image or FLUX 3, depending on the test.
+The Engine checks `HF_HUB_CACHE`, then `HF_HOME/hub`, then
+`$HOME/.cache/huggingface/hub`. Test stores are private and start empty.
+A missing or incomplete pin fails the test. The tests use existing files
+without downloading. Packed tests still use `build/g8b-model-store` for
+U8 and `build/g8c-model-store` for U4, with cache-backed BF16 controls
+in the paired tests.
+
+To verify those three pins without Metal, load the native build
+environment and run the opt-in CPU check. It uses the real cache and
+writes verification receipts in its private test root.
+
+```sh
+export RESUT_CPU_ONLY=1 CARGO_TARGET_DIR="$PWD/build/target-cpu"
+. ./tools/native/env.sh
+cargo test --locked --release -p resut-model-store --test model_cache \
+    pinned_bf16_snapshots -- --exact --ignored --nocapture
+```
+
+Run GPU tests only on the reference Mac with `RESUT_GPU_TESTS=1`
+and the shared GPU lock. The [development checks](docs/validation/engine-development.md#development-checks)
+describe the native setup, replay captures and packed stores.
+
 ## License
 
 Original Engine code is MIT. Model assets carry their own terms.

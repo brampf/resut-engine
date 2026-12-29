@@ -1,6 +1,8 @@
 #[path = "../../../tests/support/allocator.rs"]
 mod allocator;
 mod common;
+#[path = "../../../tests/support/model_cache.rs"]
+mod model_cache;
 #[path = "../../../tests/support/r3.rs"]
 mod r3;
 #[path = "../../../tests/support/reference.rs"]
@@ -9,9 +11,10 @@ mod reference;
 use std::fs;
 
 use mlx_rs::{Array, Device, Dtype, with_device};
+use resut_model_store::Z_IMAGE;
 use resut_z_image::{
     Boundary, ConditioningInput, DenoiserInput, PRECISION, Pipeline, PromptTokenizer, Schedule,
-    decoder_input, entry_path,
+    decoder_input,
 };
 use serde_json::Value;
 
@@ -19,7 +22,16 @@ use common::{digest, exact_schedule, fixture, floats_bytes, geometry, root};
 use reference::{METRICS, Tensors, checked_load, measure, values};
 
 const MODEL: &str = "z-image-turbo";
-const STORE: &str = "build/g6a-model-store";
+
+fn load_cached_bf16() -> Pipeline {
+    let temp = model_cache::private_root(&root());
+    let store = temp.path();
+    let weights = model_cache::weights(store, &Z_IMAGE);
+    model_cache::require(
+        &Z_IMAGE,
+        resut_z_image::service::load(Some(weights), store, None, || Ok(())),
+    )
+}
 
 fn check(name: &str, x: &Array, meta: &Value) {
     let shape: Vec<_> = meta["shape"]
@@ -250,11 +262,10 @@ fn stage_key(boundary: Boundary) -> (String, Dtype) {
 }
 
 #[test]
-#[ignore = "set RESUT_GPU_TESTS=1; requires the original G3a Z-Image handoff and G6a store"]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the G3a Z-Image handoff and complete cached pin"]
 fn g3a_reference_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     let artifacts = root().join("artifacts/g3a");
-    let store = root().join(STORE);
     let manifest =
         fs::read(artifacts.join("manifest.json")).expect("missing approved G3a manifest");
     assert!(
@@ -279,13 +290,12 @@ fn g3a_reference_acceptance() {
     let fixture = fixture();
     let teacher_spec = &fixture["teacher_forced"];
     assert_eq!(teacher_bars.len(), teacher_spec.as_object().unwrap().len());
-    let tokenizer =
-        PromptTokenizer::load(&entry_path(&store).join("original/tokenizer/tokenizer.json"))
-            .unwrap();
 
     with_device(Device::gpu(), || {
         allocator::configure_default_budget();
-        let pipeline = Pipeline::from_verified_store(&store).unwrap();
+        let pipeline = load_cached_bf16();
+        let tokenizer_path = model_cache::snapshot(&Z_IMAGE).join(Z_IMAGE.tokenizer);
+        let tokenizer = model_cache::require(&Z_IMAGE, PromptTokenizer::load(&tokenizer_path));
         let mut failures = Vec::new();
 
         for name in ["pear", "boat", "pitcher"] {
@@ -480,13 +490,13 @@ fn g3a_reference_acceptance() {
 }
 
 #[test]
-#[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a BF16 store"]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the G3a handoff, cached BF16 pin and packed U8 store"]
 fn r3_q8_paired_acceptance() {
     paired_acceptance(resut_contracts::QuantizedBits::Int8);
 }
 
 #[test]
-#[ignore = "set RESUT_GPU_TESTS=1; requires the approved G3a handoff and a 4-bit store"]
+#[ignore = "set RESUT_GPU_TESTS=1; requires the G3a handoff, cached BF16 pin and packed U4 store"]
 fn r3_q4_paired_acceptance() {
     paired_acceptance(resut_contracts::QuantizedBits::Int4);
 }
@@ -516,7 +526,6 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
     } else {
         ("build/g8b-model-store", "build/g8b-production-images")
     };
-    let store = root().join(STORE);
     let packed_store = root()
         .join(store_path)
         .canonicalize()
@@ -534,7 +543,7 @@ fn paired_acceptance(bits: resut_contracts::QuantizedBits) {
         } if stored == bits
     ));
     with_device(Device::gpu(), || {
-        let bf16 = Pipeline::from_verified_store(&store).unwrap();
+        let bf16 = load_cached_bf16();
         let packed = Pipeline::from_verified_affine_store(&packed_store, bits).unwrap();
         let mut failures = Vec::new();
         let hash_tensors = std::env::var("RESUT_G8B_HASH_TENSORS").as_deref() == Ok("1");

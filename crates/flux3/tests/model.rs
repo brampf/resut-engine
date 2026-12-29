@@ -1,5 +1,7 @@
 #[path = "../../../tests/support/allocator.rs"]
 mod allocator;
+#[path = "../../../tests/support/model_cache.rs"]
+mod model_cache;
 #[path = "../../../tests/support/reference.rs"]
 mod reference;
 mod common {
@@ -17,7 +19,7 @@ use reference::{METRICS, Tensors, checked_load, measure, values};
 use resut_contracts::DType;
 use resut_flux3::service::{PROFILE, text_allowance};
 use resut_flux3::{Boundary, ConditioningInput, Geometry, Pipeline, STEPS, Schedule};
-use resut_model_store::{FLUX3, ReadLease};
+use resut_model_store::FLUX3;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -105,12 +107,11 @@ fn isolated(p: &Pipeline, witness: &Tensors, stage: &str, entry: &Value) -> Arra
 }
 
 #[test]
-#[ignore = "RESUT_GPU_TESTS=1, N3 store and N1 attempt 2 captures"]
+#[ignore = "RESUT_GPU_TESTS=1, complete cached FLUX 3 pin and N1 attempt 2 captures"]
 fn n1_reference_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     assert_eq!(std::env::var("MLX_ENABLE_TF32").as_deref(), Ok("0"));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let store = root.join("build/n3-flux3-store").canonicalize().unwrap();
     let artifacts = root.join("artifacts/n1-attempt2").join(FLUX3.pipeline);
     let frozen: toml::Value = toml::from_str(include_str!(
         "../../../docs/validation/tolerances-flux3.toml"
@@ -134,11 +135,13 @@ fn n1_reference_acceptance() {
     assert_eq!(fixture["environment"]["model_id"], FLUX3.model);
     assert_eq!(fixture["environment"]["revision"], FLUX3.revision);
     assert_eq!(fixture["environment"]["device"], "mps");
-    let lease = ReadLease::open(&store).unwrap();
-    lease
-        .verify_precision(FLUX3.model, FLUX3.revision, None)
-        .unwrap();
-    let p = Pipeline::from_verified_store(&store).unwrap();
+    let temp = model_cache::private_root(&root);
+    let store = temp.path();
+    let weights = model_cache::weights(store, &FLUX3);
+    let p = model_cache::require(
+        &FLUX3,
+        resut_flux3::service::load(Some(weights), store, None, || Ok(())),
+    );
     let mut failures = Vec::new();
     with_device(Device::gpu(), || {
         allocator::configure_default_budget();

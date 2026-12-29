@@ -1,3 +1,6 @@
+#[path = "../../../tests/support/model_cache.rs"]
+mod model_cache;
+
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -20,6 +23,7 @@ use resut_contracts::{
     ErrorCode,
     framing::{read_frame, write_frame},
 };
+use resut_model_store::{Bundle, FLUX, FLUX3, Z_IMAGE};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -27,6 +31,9 @@ const MODEL: &str = resut_model_store::FLUX.model;
 const REVISION: &str = resut_model_store::FLUX.revision;
 const Z_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
 const Z_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+// Active BF16 tensor payload charged by the shared cache path (E5).
+const FLUX_BYTES: u64 = 14_078_506_566;
+const Z_BYTES: u64 = 20_251_977_862;
 
 fn pinned<'a>(document: &'a Value, model: &str, revision: &str) -> &'a Value {
     document["models"]
@@ -48,12 +55,13 @@ fn repo() -> &'static Path {
 struct Fixture {
     temp: tempfile::TempDir,
     model_store: Option<PathBuf>,
+    use_hub_cache: bool,
     budget: Option<u64>,
     connections: u64,
 }
 
 impl Fixture {
-    fn new(model: bool) -> Self {
+    fn new() -> Self {
         let base = repo().join("build");
         fs::create_dir_all(&base).unwrap();
         let temp = tempfile::Builder::new()
@@ -62,10 +70,20 @@ impl Fixture {
             .unwrap();
         Self {
             temp,
-            model_store: model.then(|| repo().join("build/g5a-model-store")),
+            model_store: None,
+            use_hub_cache: false,
             budget: None,
             connections: 8,
         }
+    }
+
+    fn with_cache(bundles: &[&Bundle]) -> Self {
+        let mut fixture = Self::new();
+        fixture.use_hub_cache = true;
+        for bundle in bundles {
+            model_cache::verify(&fixture.path("models"), &fixture.path("data"), bundle);
+        }
+        fixture
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -79,7 +97,6 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_resut"));
         command
             .args(args)
-            .env("HF_HUB_CACHE", self.path("hub"))
             .env("RESUT_RUNTIME_ROOT", self.path("r"))
             .env("RESUT_DATA_ROOT", self.path("data"))
             .env("RESUT_WAITING_JOBS", "2")
@@ -96,6 +113,9 @@ impl Fixture {
                     .clone()
                     .unwrap_or_else(|| self.path("models")),
             );
+        if !self.use_hub_cache {
+            command.env("HF_HUB_CACHE", self.path("hub"));
+        }
         if let Some(budget) = self.budget {
             command.env("RESUT_MEMORY_BUDGET_BYTES", budget.to_string());
         }
@@ -324,7 +344,7 @@ fn kill_peer(stream: &UnixStream) {
 
 #[test]
 fn live_transport_and_endpoint_lifecycle() {
-    let fixture = Fixture::new(false);
+    let fixture = Fixture::new();
     assert_eq!(
         fixture.json(&["status", "--json"], 0, "daemon-status")["state"],
         "stopped"
@@ -475,7 +495,7 @@ fn live_transport_and_endpoint_lifecycle() {
 
 #[test]
 fn artifact_export_cli_errors() {
-    let fixture = Fixture::new(false);
+    let fixture = Fixture::new();
     let directory = fixture.temp.path().to_str().unwrap();
     for args in [
         vec!["artifact", "export", "--json"],
@@ -539,7 +559,7 @@ fn artifact_export_cli_errors() {
 
 #[test]
 fn symlinked_root_components_report_private_path_error() {
-    let fixture = Fixture::new(false);
+    let fixture = Fixture::new();
     let target = fixture.path("real");
     fs::create_dir(&target).unwrap();
     let link = fixture.path("link");
@@ -609,7 +629,7 @@ fn check_allocator_peak(result: &Value, size: u32, cold: bool) {
 
 #[test]
 fn live_and_offline_model_pages_agree() {
-    let fixture = Fixture::new(false);
+    let fixture = Fixture::new();
     fixture.start();
     let root = fixture.path("models");
     let mut cursor = None;
@@ -638,7 +658,7 @@ fn live_and_offline_model_pages_agree() {
 
 #[test]
 fn dimensions_and_area_are_checked_before_model_availability() {
-    let fixture = Fixture::new(false);
+    let fixture = Fixture::new();
     fixture.start();
     let capabilities = fixture.json(&["capabilities", "--json"], 0, "capabilities");
     for model in [
@@ -712,7 +732,7 @@ fn dimensions_and_area_are_checked_before_model_availability() {
 
 #[test]
 fn measurement_and_maintenance_leases_defer_competitors_and_release() {
-    let fixture = Fixture::new(false);
+    let fixture = Fixture::new();
     fixture.start();
     let (mut owner, granted) = fixture.hold_lease(&[
         "measurement",
@@ -803,7 +823,7 @@ fn measurement_and_maintenance_leases_defer_competitors_and_release() {
 
 #[test]
 fn measurement_preserves_the_only_job_connection() {
-    let mut fixture = Fixture::new(false);
+    let mut fixture = Fixture::new();
     fixture.connections = 1;
     fixture.start();
     let (mut owner, _) = fixture.hold_lease(&[
@@ -846,7 +866,7 @@ fn measurement_preserves_the_only_job_connection() {
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_flux_daemon_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let mut fixture = Fixture::new(true);
+    let mut fixture = Fixture::with_cache(&[&FLUX]);
     // Keep a memory refusal within the valid geometry now that 2048² fits at 48 GiB.
     fixture.budget = Some(42 << 30);
     let epoch = fixture.start();
@@ -872,12 +892,9 @@ fn public_flux_daemon_acceptance() {
     );
     assert_eq!(refusal["code"], "resource_refused");
     assert_eq!(refusal["context"]["limit"], 42u64 << 30);
-    assert!(
-        refusal["message"]
-            .as_str()
-            .unwrap()
-            .contains("with requested model alone (resident weights 14078577094,")
-    );
+    assert!(refusal["message"].as_str().unwrap().contains(&format!(
+        "with requested model alone (resident weights {FLUX_BYTES},"
+    )));
     let unsupported = fixture.request("unsupported.json", json!({"precision":"f16"}), 256, 256);
     let result = fixture.json(
         &[
@@ -1207,10 +1224,7 @@ fn valid_png(fixture: &Fixture, result: &Value, size: u32) -> Vec<u8> {
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_two_model_daemon_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    const FLUX_BYTES: f64 = 14_078_577_094.0;
-    const Z_BYTES: f64 = 20_252_118_470.0;
-    let mut fixture = Fixture::new(false);
-    fixture.model_store = Some(repo().join("build/g6a-model-store"));
+    let mut fixture = Fixture::with_cache(&[&FLUX, &Z_IMAGE]);
     // Exercise explicit dual residence. Default BF16 switching is qualified by G9d.
     fixture.budget = Some(48 << 30);
     let flux = repo().join("tests/fixtures/g5c/pear.json");
@@ -1296,16 +1310,19 @@ fn public_two_model_daemon_acceptance() {
     check_allocator_peak(&first, 256, true);
     check_allocator_peak(&second, 256, true);
     check_allocator_peak(&third, 256, false);
-    assert_eq!(metric(&first, "resident_weights_bytes"), FLUX_BYTES);
+    assert_eq!(metric(&first, "resident_weights_bytes"), FLUX_BYTES as f64);
     for result in [&second, &third] {
         assert_eq!(
             metric(result, "resident_weights_bytes"),
-            FLUX_BYTES + Z_BYTES
+            (FLUX_BYTES + Z_BYTES) as f64
         );
         assert_eq!(metric(result, "model_loads"), 1.0);
     }
-    assert_eq!(metric(&second, "retained_other_model_bytes"), FLUX_BYTES);
-    assert_eq!(metric(&third, "retained_other_model_bytes"), Z_BYTES);
+    assert_eq!(
+        metric(&second, "retained_other_model_bytes"),
+        FLUX_BYTES as f64
+    );
+    assert_eq!(metric(&third, "retained_other_model_bytes"), Z_BYTES as f64);
     assert_eq!(first["outcome"]["outputs"], third["outcome"]["outputs"]);
     assert_eq!(second["outcome"]["effective_settings"]["steps"], 9);
     assert_eq!(second["outcome"]["effective_settings"]["guidance"], 0.0);
@@ -1382,7 +1399,7 @@ fn public_two_model_daemon_acceptance() {
     assert_eq!(error["code"], "resource_refused");
     let message = error["message"].as_str().unwrap();
     assert!(
-        message.contains("additional resident weights 14078577094"),
+        message.contains(&format!("additional resident weights {FLUX_BYTES}")),
         "{error}"
     );
     println!("Combined residency refusal {message}");
@@ -1407,9 +1424,12 @@ fn public_two_model_daemon_acceptance() {
     check_allocator_peak(&after_refusal, 1536, false);
     assert_eq!(
         metric(&after_refusal, "unloaded_other_model_bytes"),
-        Z_BYTES
+        Z_BYTES as f64
     );
-    assert_eq!(metric(&after_refusal, "resident_weights_bytes"), FLUX_BYTES);
+    assert_eq!(
+        metric(&after_refusal, "resident_weights_bytes"),
+        FLUX_BYTES as f64
+    );
 
     let z_large = resized(&fixture, &z, "large-z.json", 1536);
     let (mut client, stdout, switching) = at_model_load(&fixture, &z_large);
@@ -1458,19 +1478,18 @@ fn sha256(bytes: &[u8]) -> String {
 #[test]
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_flux_2048_with_explicit_budget() {
-    public_2048("tests/fixtures/g5c/pear.json", 56 << 30);
+    public_2048(&FLUX, "tests/fixtures/g5c/pear.json", 56 << 30);
 }
 
 #[test]
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_z_image_2048_with_explicit_budget() {
-    public_2048("tests/fixtures/g6c/pear-z-image.json", 61 << 30);
+    public_2048(&Z_IMAGE, "tests/fixtures/g6c/pear-z-image.json", 61 << 30);
 }
 
-fn public_2048(workload: &str, budget: u64) {
+fn public_2048(bundle: &Bundle, workload: &str, budget: u64) {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let mut fixture = Fixture::new(false);
-    fixture.model_store = Some(repo().join("build/g6a-model-store"));
+    let mut fixture = Fixture::with_cache(&[bundle]);
     fixture.budget = Some(budget);
     host_memory(&format!("Before 2048 job at budget {budget}"));
     fixture.start();
@@ -1496,7 +1515,7 @@ fn public_2048(workload: &str, budget: u64) {
 #[ignore = "set RESUT_GPU_TESTS=1 and select the model tier on the reference Mac"]
 fn public_observability_variants() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let fixture = Fixture::new(true);
+    let fixture = Fixture::with_cache(&[&FLUX]);
     let pear = fixture.request("observed.json", json!({"steps":1}), 256, 256);
     fixture.start();
     let default = fixture.wait(&fixture.detach(&pear), 0);
@@ -1664,7 +1683,7 @@ fn packed_daemon_acceptance(store: &str, dtype: &str, other_dtype: &str, optimiz
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     let root = repo().join(store);
     assert!(root.is_dir(), "missing converted packed store");
-    let mut fixture = Fixture::new(false);
+    let mut fixture = Fixture::new();
     fixture.model_store = Some(root);
     fixture.budget = Some(20 << 30);
     fixture.start();
@@ -1783,7 +1802,7 @@ fn refused(fixture: &Fixture, path: &Path, code: ErrorCode) -> Value {
 
 #[test]
 fn public_distilled_profile_checks_options_before_missing_installation() {
-    let f = Fixture::new(false);
+    let f = Fixture::new();
     f.start();
     let bundle = &resut_model_store::FLUX3;
     let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
@@ -1834,11 +1853,10 @@ fn public_distilled_profile_checks_options_before_missing_installation() {
 }
 
 #[test]
-#[ignore = "RESUT_GPU_TESTS=1 and RESUT_THREE_MODEL_STORE containing all three BF16 conversions"]
+#[ignore = "RESUT_GPU_TESTS=1 and complete FLUX.2, Z-Image and FLUX 3 snapshots"]
 fn public_three_model_daemon_acceptance() {
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let mut f = Fixture::new(false);
-    f.model_store = Some(std::env::var_os("RESUT_THREE_MODEL_STORE").unwrap().into());
+    let f = Fixture::with_cache(&[&FLUX, &Z_IMAGE, &FLUX3]);
     f.start();
     let bundle = &resut_model_store::FLUX3;
     let caps = f.json(&["capabilities", "--json"], 0, "capabilities");
@@ -1943,7 +1961,7 @@ fn public_three_model_daemon_acceptance() {
 
 #[test]
 fn live_inventory_uses_the_starters_cache_until_restart() {
-    let f = Fixture::new(false);
+    let f = Fixture::new();
     f.start();
     let state = || {
         let output = f
@@ -1989,7 +2007,7 @@ fn live_inventory_uses_the_starters_cache_until_restart() {
 
 #[test]
 fn failing_cache_entry_does_not_break_list_or_capabilities() {
-    let f = Fixture::new(false);
+    let f = Fixture::new();
     let dir = f
         .path("hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots")
         .join(REVISION);
@@ -2011,7 +2029,7 @@ fn failing_cache_entry_does_not_break_list_or_capabilities() {
 
 #[test]
 fn public_qwen_profile_exposes_license_and_accepts_only_the_fixed_count() {
-    let f = Fixture::new(false);
+    let f = Fixture::new();
     f.start();
     let b = &resut_model_store::QWEN_IMAGE;
     let caps = f.json(&["capabilities", "--json"], 0, "capabilities");

@@ -108,6 +108,7 @@ def with_daemon(cli, folder)
   FileUtils.mkdir_p(folder, mode: 0o700)
   ENV["RESUT_RUNTIME_ROOT"] = File.join(folder, "r")
   ENV["RESUT_DATA_ROOT"] = File.join(folder, "data")
+  ENV["RESUT_MODEL_STORE_ROOT"] = File.join(folder, "store")
   command(cli, "start", "--json")
   begin
     yield
@@ -274,7 +275,6 @@ Dir.mkdir(base, 0o700)
 bins = File.realpath(ARGV[1])
 cli = File.join(bins, "resut")
 mcp = File.join(bins, "resut-mcp")
-ENV["RESUT_MODEL_STORE_ROOT"] = File.realpath("build/g6a-model-store")
 ENV.delete("RESUT_MEMORY_BUDGET_BYTES")
 ENV["RESUT_TELEMETRY"] = "1"
 ENV["RESUT_PROFILING"] = "1"
