@@ -2368,3 +2368,37 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3  tolerances.toml
 121669ca74a51c3c68fd0fe9b5cfca63ab46e6e16de0798f68e66058e2f1c271  verification-strategy.md
 ```
+
+## T1 implementation session, 2026-12-29
+
+- **Session ID** `t1-implement-2026-12-29`.
+- **Role and scope** Codex implementer and CPU tester on `m/t1-qwen-turbo`
+  from `28246e1`. Claude owns independent review and subsequent GPU checks.
+- **Engine inputs** User assignment and publisher-fact handoff, AGENTS.md,
+  README, PLAN, Q1 spec, asset and role tables, Q2–Q4 findings, tolerances
+  and input fixture, ADRs 0031–0033 and 0035, requirements, schemas,
+  affected crates and tests, native build instructions, and Q4 drivers from
+  repository history. Applied the Rust development and Cargo skills.
+- **Input hashes** Q1 spec SHA-256
+  `43cf91889d99718bbc158c861506752dca504c35ef199b8f73c753e89d3cc759`.
+  Q1 asset handoff SHA-256
+  `7b0a6e747382d6fdabe4b9a869a22284fb2d53e35a28e12b5e3658eb2439a50c`.
+- **External inputs** Hugging Face model API and pinned file listings for
+  Turbo `fc13ba1986fcb905854dc8de2f52eee395f49b5b` and base
+  `d26bb61231c349cf6b7896fa83353113880e1ba3`. Read the pinned cards,
+  licenses, processors, configs, indexes and tokenizers. Retrieved only
+  the length fields and JSON headers of the safetensors files via bounded
+  range requests. The [T1 record](../validation/T1-qwen-turbo.md) records
+  the comparison.
+- **Outputs** Turbo spec delta SHA-256
+  `a015b140086df91839ee041f86654f63dcfd45fa273ce3bbb741ebcc171e532c`.
+  [Turbo receipt](../../crates/model-store/src/qwen-image-turbo-assets.json)
+  SHA-256 `01242f419ee9a1d0a426d1777d9c6013a0750fa2977292fc9b433cc9d89f36dd`.
+  [Turbo roles](../specs/qwen-image-2.1-turbo-tensor-roles.tsv) SHA-256
+  `41014c9b1d8ec64f948f73e7e87716906cbf7f5dac83e4c9ff51c5202c7f2472`.
+- **Exposure and disposition** No third-party target source, research
+  corpus, client source, weight payload or local Hugging Face snapshot was
+  read. Publisher metadata stayed in ignored build output. CPU runs used
+  an empty Hub. The published Turbo VAE config contains publisher training
+  provenance in a metadata field. The recorded comparison uses only the
+  field name and confirmed equality of the arithmetic values.

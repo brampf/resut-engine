@@ -463,3 +463,18 @@ Research check on 2026-12-20 for GOV-003/006. These findings are for rights revi
 The patch retains upstream licensing and includes the
 [MLX MIT notice](licenses/MLX-MIT). The license also remains in the
 verified source archive. The existing MLX and MLX C pins are unchanged.
+
+## T1 · Qwen-Image-2.1-Turbo
+
+[Qwen-Image-2.1-Turbo][t1-card] is public and ungated at
+`fc13ba1986fcb905854dc8de2f52eee395f49b5b`. Its pinned [license][t1-license]
+is byte-identical to Qwen-Image-2.1's license (SHA-256
+`8dc973f024ff95966bea25866efa443fd16776dcb1001e681e3d467ea572b28d`).
+The Qwen Research License Agreement covers research and evaluation use
+only. Apply the Q1 license assessment above. The receipt covers the
+bundled processor, text encoder, transformer, VAE, configs and license
+files. The intake used publisher metadata, small files and safetensors
+headers. Distribution contains original Engine code and metadata records.
+
+[t1-card]: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/README.md
+[t1-license]: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE

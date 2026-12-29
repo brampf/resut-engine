@@ -334,7 +334,7 @@ impl Runtime {
                 .find(|row| row.precision == DType::Bf16)
             {
                 let index = model as usize;
-                weights[index] = Some(variant.store_bytes.get());
+                weights[index] = Some(model.private_weight_charge(variant.store_bytes.get()));
                 model_states[index] = variant.state;
             }
         }

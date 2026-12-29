@@ -268,7 +268,7 @@ fn step_zero_gpu() -> Result<()> {
         .verify_weights(QWEN_IMAGE.model, QWEN_IMAGE.revision)
         .unwrap();
     assert!(cache.is_some());
-    let p = Pipeline::load(cache, &store)?;
+    let p = Pipeline::load(crate::Variant::Base, cache, &store)?;
     with_device(Device::gpu(), || {
         let (input, output) = fp32_products::identity_product(Dtype::Float32);
         assert_eq!(input, output);

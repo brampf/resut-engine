@@ -12,6 +12,7 @@ pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: MODEL,
     revision: REVISION,
     compute_dtype: resut_contracts::DType::Bf16,
+    vae_weights: resut_contracts::DType::Bf16,
     vae_dtype: resut_contracts::DType::Bf16,
     accelerated_fp32_max_area: None,
     reference_bytes_per_pixel: 7 * 1024,

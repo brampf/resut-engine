@@ -95,6 +95,7 @@ macro_rules! adapters {
         }
     };
 }
+use resut_qwen_image::turbo as qwen_image_turbo;
 resut_model_store::pinned_models!(adapters);
 
 #[derive(Default)]
@@ -157,6 +158,7 @@ pub(super) const QHD_CASES: &[(Model, u64, u64)] = &[
 #[derive(Default)]
 pub(super) struct PromptAdmission {
     flux3: std::sync::OnceLock<resut_flux3::PromptTokenizer>,
+    qwen_turbo: std::sync::OnceLock<resut_qwen_image::PromptTokenizer>,
     qwen: std::sync::OnceLock<resut_qwen_image::PromptTokenizer>,
 }
 
@@ -182,10 +184,19 @@ fn tokenizer<'a, T>(
 }
 
 impl Model {
+    pub fn private_weight_charge(self, stored: u64) -> u64 {
+        // Private Turbo conversions store the active decoder payload in BF16.
+        // Match the cache path's additional runtime charge for widening to FP32.
+        match self {
+            Self::QwenImageTurbo => stored + resut_model_store::QWEN_TURBO_VAE_BF16_BYTES,
+            _ => stored,
+        }
+    }
+
     pub fn max_prompt_bytes(self) -> u64 {
         match self {
             Self::Flux3 => resut_flux3::service::text_allowance(resut_flux3::TEXT_LIMIT),
-            Self::QwenImage => {
+            Self::QwenImage | Self::QwenImageTurbo => {
                 resut_qwen_image::service::text_allowance(resut_qwen_image::TEXT_LIMIT)
             }
             _ => 0,
@@ -207,14 +218,21 @@ impl Model {
             )?
             .encode(prompt)
             .map(|input| resut_flux3::service::text_allowance(input.token_ids.len())),
-            Self::QwenImage => tokenizer(
-                &cache.qwen,
-                lease,
-                &resut_model_store::QWEN_IMAGE,
-                resut_qwen_image::PromptTokenizer::from_bytes,
-            )?
-            .encode(prompt)
-            .map(|input| resut_qwen_image::service::text_allowance(input.retained())),
+            Self::QwenImage | Self::QwenImageTurbo => {
+                let (cell, bundle) = if self == Self::QwenImageTurbo {
+                    (&cache.qwen_turbo, &resut_model_store::QWEN_IMAGE_TURBO)
+                } else {
+                    (&cache.qwen, &resut_model_store::QWEN_IMAGE)
+                };
+                tokenizer(
+                    cell,
+                    lease,
+                    bundle,
+                    resut_qwen_image::PromptTokenizer::from_bytes,
+                )?
+                .encode(prompt)
+                .map(|input| resut_qwen_image::service::text_allowance(input.retained()))
+            }
             _ => Ok(0),
         }
         .map_err(|e| {
@@ -228,6 +246,7 @@ impl Model {
     pub fn install_help(self, precision: &str) -> String {
         match self {
             Self::Flux3 => resut_model_store::FLUX3.import_help(),
+            Self::QwenImageTurbo => resut_model_store::QWEN_IMAGE_TURBO.import_help(),
             Self::QwenImage => resut_model_store::QWEN_IMAGE.import_help(),
             _ => format!(
                 "Run resut model download {} --precision {precision}",
