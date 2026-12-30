@@ -169,9 +169,9 @@ private let noFollow = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
 struct Dir {
   let handle: FileHandle
   var fd: Int32 { handle.fileDescriptor }
-  @TaskLocal static var syncDirectory: @Sendable (Int32) -> Int32 = { fsync($0) }
+  @TaskLocal static var syncDescriptor: @Sendable (Int32) -> Int32 = { fsync($0) }
   func sync() throws {
-    guard Self.syncDirectory(fd) == 0 else { throw storeIO("sync directory") }
+    guard Self.syncDescriptor(fd) == 0 else { throw storeIO("sync directory") }
   }
   func unlink(_ name: String) throws {
     guard unlinkat(fd, name, 0) == 0 || errno == ENOENT else { throw storeIO("remove " + name) }
@@ -383,13 +383,16 @@ final class ChunkReader {
 
 extension FileHandle {
   func writeAll(_ bytes: UnsafeRawBufferPointer) throws {
+    try writeAll(bytes) { storeIO("write file", $0) }
+  }
+  func writeAll(_ bytes: UnsafeRawBufferPointer, onError: (Int32) -> StructuredError) throws {
     defer { withExtendedLifetime(self) {} }
     guard let base = bytes.baseAddress else { return }
     var i = 0
     while i < bytes.count {
       let n = Darwin.write(fileDescriptor, base + i, bytes.count - i)
       if n < 0 && errno == EINTR { continue }
-      guard n > 0 else { throw storeIO("write file", n == 0 ? EIO : errno) }
+      guard n > 0 else { throw onError(n == 0 ? EIO : errno) }
       i += n
     }
   }

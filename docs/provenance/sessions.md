@@ -2624,3 +2624,10 @@ system APIs, synthetic files and read-only pinned assets. The CPU timing
 compared serial and three-reader hashing. Store interoperability used
 temporary roots. No GPU, third-party inference source, research corpus or
 public download was used.
+
+SW3 review 5 and 3d, 2026-12-30. Codex implementation and CPU tests.
+Inputs were the review of `e7bcea7`, Engine Rust and Swift sources, schemas,
+fixtures, the system SDK and read-only pinned assets. At the owner's request,
+checked Studio's CLI selection, contracts and live test entry points read-only
+for integration. No client dependency, third-party inference source, research
+corpus, GPU run or public download.

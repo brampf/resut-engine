@@ -23,6 +23,14 @@ package struct Client {
     guard let c = try Endpoint().connect() else { throw stoppedError }
     return try Client(c)
   }
+  package func hold(_ command: Command, granted: (DaemonStatus) throws -> Void) throws {
+    try socket.send(IpcRequest(command))
+    guard let status = try receive().reply.status else {
+      throw StructuredError(.incompatible_version, "daemon returned an unexpected status response")
+    }
+    try granted(status)
+    try socket.waitForClose()
+  }
   package func request(_ command: Command) throws {
     try socket.send(IpcRequest(command))
     if shutdown(socket.fd, SHUT_WR) != 0 && errno != ENOTCONN && errno != EINVAL {

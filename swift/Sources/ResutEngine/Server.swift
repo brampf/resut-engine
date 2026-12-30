@@ -28,10 +28,16 @@ private func decode<T: Contract>(_ type: T.Type, _ data: Data) throws -> T {
   }
 }
 extension Service {
-  func handle(_ channel: Channel, until end: Double, reject: Bool = false) {
+  func handle(_ channel: Channel, until end: Double, reject: Bool = false, release: () -> Void = {})
+  {
+    func frame(_ deadline: Double) throws -> Data? {
+      do { return try channel.read(limit: 65536, until: deadline) } catch let e as StructuredError
+        where e.code == .size_limit_exceeded
+      { throw e } catch { return nil }
+    }
     var writing = false
     do {
-      guard let helloData = try? channel.read(limit: 65536, until: end) else { return }
+      guard let helloData = try frame(end) else { return }
       let client = try decode(ClientHello.self, helloData)
       guard !reject else {
         throw StructuredError(
@@ -42,9 +48,15 @@ extension Service {
       try channel.send(hello, until: end)
       writing = false
       if hello.selected_ipc == nil { return }
-      guard let data = try? channel.read(limit: 65536, until: uptime() + 5) else { return }
+      guard let data = try frame(uptime() + 5) else { return }
       let request = try decode(IpcRequest.self, data)
-      try execute(request.command, closed: { channel.closed }) {
+      try execute(
+        request.command, closed: { channel.closed },
+        hold: { deadline in
+          if deadline != nil { release() }
+          try channel.waitForClose(until: deadline)
+        }
+      ) {
         writing = true
         try channel.send($0)
       }
@@ -96,11 +108,17 @@ extension Service {
       if reject && overflow.wait(timeout: .now()) != .success { return }
       connections.enter(channel)
       Thread.detachNewThread { [self] in
+        var released = false
         defer {
-          (reject ? overflow : slots).signal()
+          if !released { (reject ? overflow : slots).signal() }
           connections.leave(channel)
         }
-        autoreleasepool { handle(channel, until: deadline, reject: reject) }
+        autoreleasepool {
+          handle(channel, until: deadline, reject: reject) {
+            released = true
+            slots.signal()
+          }
+        }
       }
     }
     while !stopped { try autoreleasepool(invoking: acceptOne) }

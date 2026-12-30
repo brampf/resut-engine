@@ -1,5 +1,10 @@
 import Foundation
 
+extension MeasurementLease {
+  package init(_ holder: String, _ now: Int, _ ttl: Int) {
+    self.init(holder: holder, acquired_unix_ms: now, expires_unix_ms: now + ttl * 1000)
+  }
+}
 extension ClientHello {
   package static let current = Self(discovery_revision: 1, ipc: .init(min: 1, max: 1))
 }
@@ -156,5 +161,20 @@ extension EffectiveSettings {
       model: r.model, revision: r.revision, width: r.width, height: r.height, seed: r.seed,
       profile: r.profile, steps: steps, guidance: 1, scheduler: "flux2_euler",
       hardware_path: "apple_metal_mpsgraph", precision: precision, optimizations: [:])
+  }
+}
+
+extension Measurement {
+  package init(
+    _ metric: String, _ source: String, _ unit: Unit, _ value: Double?, stage: String? = nil,
+    aggregation: MeasurementMethod.Tag = .instant, clock: Clock = .none, reason: String? = nil
+  ) {
+    self.init(
+      metric: metric, unit: unit, source: source,
+      observation: .init(
+        availability: value == nil ? .unavailable : reason == nil ? .measured : .estimated,
+        value: value,
+        method: value == nil ? nil : .init(aggregation: aggregation, clock: clock), reason: reason),
+      stage: stage)
   }
 }

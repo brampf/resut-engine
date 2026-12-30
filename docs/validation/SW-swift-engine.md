@@ -55,10 +55,10 @@ output goes to ignored `build/swift`.
 | `ResutModels` | Tokenizer, safetensors, text encoders, denoisers, decoders, schedules |
 | `ResutContracts` | Codable documents, shared schema validation, limits and errors. No Metal. |
 | `ResutEngine` | Library product for the model store, jobs and daemon service. |
-| `resut`, `resutd` | Thin executables |
+| `resut`, `resutd` | CLI and local daemon |
+| `resut-dev` | Development and validation only |
 
-`resut-mcp` and the build variants follow in SW3. Merge targets if a boundary does
-not earn its place.
+SW3 adds the instrumentation build variants. Merge targets if a boundary does not earn its place.
 
 ## SW0 · Spikes
 
@@ -137,11 +137,11 @@ looks fundamental, stop and give the decision owner the numbers.
 
 | Step | Delivers | Done when |
 |---|---|---|
-| **SW3 service** | Contracts, cache-backed model store and downloads, daemon, CLI, admission, cancellation, history, telemetry, MCP, for Klein | Existing schema fixtures and the ported daemon and CLI behaviour tests pass. Studio's real-Engine tests pass against it |
+| **SW3 service** | Contracts, cache-backed model store and downloads, daemon, CLI, admission, cancellation, history and telemetry for Klein | Existing schema fixtures and the ported daemon and CLI behaviour tests pass. Studio's real-Engine tests pass against it |
 | **SW4** | Z-Image-Turbo | SW2 method against Rust |
 | **SW5** | Qwen-Image-2.1-Turbo, then the 40-step base on the same code | SW2 method, Turbo first |
 | **SW6** | FLUX 3 Image Klein with the area-limited acceleration policy | SW2 method, exact path above the limit |
-| **SW7** | Studio accepts 0.7.x, Benchmark compares both, Rust code removed on the branch, docs updated | Full suites, five-model switch, long run, then the decision owner decides on merge and tag |
+| **SW7** | Studio accepts 0.7.x, Benchmark compares both, Rust code removed on the branch, docs updated. Remove `resut-mcp` from README, AGENTS.md, build variants and CHANGELOG when Swift replaces Rust | Full suites, five-model switch, long run, then the decision owner decides on merge and tag |
 
 ## SW3 · Service compatibility inventory
 
@@ -160,8 +160,7 @@ store interface changed in this range. No merge here.
 | 3b | `model list`, `inspect`, `download`, `import`, `convert`, `remove` | Offline store, `--store-root`, pagination, `--rehash`, `--revision`, `--directory`, `--plan`, `--offline`, `--precision`, `--originals`, `--partial`, JSONL progress and results. Default live reads route to `model_list` and `model_inspect` in 3c. Mutations need the stopped guard. |
 | 3c | `start`, `stop`, `status`, `resutd --serve-local` | Local launch, stopped status, hello and version negotiation, `stop`, `status`, `hardware`, model reads and peer authentication. `model_import`, `model_download`, `model_convert`, `model_load`, `model_unload`, `model_remove` are schema operations returning unsupported capability in the live Rust daemon. |
 | 3c | `generate --request FILE` with wait, `--detach` or `--events jsonl`, `job list/status/wait/cancel`, `artifact inspect/export` | `generate`, `job_list`, `job_status`, `job_wait` (including events), `job_cancel`, `artifact_inspect`, `artifact_export`. FIFO admission, recovery, cancellation, retention, atomic PNG publication and export. |
-| 3d | `maintenance status/drain/resume/lock/health`, `measurement lock HOLDER --ttl-seconds N` | `maintenance_status`, `maintenance_drain`, `maintenance_resume`, `maintenance_lock`, `maintenance_health`, `measurement_lock`. Hold lease connections open. Schema operations `metrics`, `trace_list`, `trace_export` currently return unsupported capability and have no baseline CLI verb. Preserve build variants and telemetry in job results. |
-| 3d | `resut-mcp` with `--engine-root`, `--bundle-root` or `--bundle` and ID/absolute directory | Separate stdio JSON-RPC endpoint. `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Tools are `list_runs`, `inspect_run`, `list_stages`, `list_metrics`, `list_artifacts`. No daemon calls. |
+| 3d | `maintenance status/drain/resume/lock/health`, `measurement lock HOLDER --ttl-seconds N` | `maintenance_status`, `maintenance_drain`, `maintenance_resume`, `maintenance_lock`, `maintenance_health`, `measurement_lock`. Hold lease connections open. Schema operations `metrics`, `trace_list`, `trace_export` currently return unsupported capability and have no baseline CLI verb. Preserve build variants and telemetry in job results. Advertise `mcp_tools: []`. |
 
 Machine output uses one JSON document plus LF or one event per LF. Preserve
 human output for model commands. Exit groups are 0 success, 2 input/path,
@@ -174,21 +173,27 @@ connection and deadline defaults.
 
 | Slice | Files and environment |
 |---|---|
-| 3a | `resut`, `resut.build-info` and `Resut_ResutContracts.bundle/{v1,v2}` from the shared schemas. The helper records Git commit and dirty state, Swift compiler and Cargo.lock SHA-256. Rust embeds `RESUT_BUILD_COMMIT`, `RESUT_BUILD_DIRTY`, `RESUT_BUILD_TARGET`, `RESUT_BUILD_COMPILER`, `RESUT_BUILD_LOCK`, `RESUT_BUILD_PROFILE`, `RESUT_BUILD_FLAGS` at build time. Development identity is Minimal until 3d. |
+| 3a | `resut`, `resut.build-info` and `Resut_ResutContracts.bundle/{v1,v2}` from the shared schemas. The helper records Git commit and dirty state, Swift compiler and Cargo.lock SHA-256. Rust embeds `RESUT_BUILD_COMMIT`, `RESUT_BUILD_DIRTY`, `RESUT_BUILD_TARGET`, `RESUT_BUILD_COMPILER`, `RESUT_BUILD_LOCK`, `RESUT_BUILD_PROFILE`, `RESUT_BUILD_FLAGS` at build time. Development builds default to Standard. |
 | 3b | Data root D is `RESUT_DATA_ROOT` or `$HOME/Library/Application Support/de.brampf.resut.engine`. Store S is `--store-root`, `RESUT_MODEL_STORE_ROOT` or D. S contains `store.lock`, `downloads/PIPELINE/{store.lock,files/INDEX}` and `models/PIPELINE/REVISION/` with `manifest.json`, `original/`, `runtime/`, `converted{,-bf16,-q8,-q4}/` and their manifests and catalog payloads. Recover `pending-import`, `pending-conversion`, `pending-remove`. D holds `model-verification/v1-[hub-]PIPELINE-STORE_SHA256` fingerprint receipts. The developer receipt option selects a private data root for this same format. |
 | 3b | Hub H is `HF_HUB_CACHE`, `$HF_HOME/hub` or `$HOME/.cache/huggingface/hub`. Preserve `models--OWNER--NAME/{snapshots/PIN/PATH,blobs/BLOB}`, `blobs/PREFIX/XET`, `.locks/REPO/BLOB.lock`, `BLOB.resutenginev1.incomplete`. Exact per-file names, sizes and hashes are in the [asset catalogs](../../crates/model-store/src/). Isolated `.load-*` clones are unlinked. Only explicit downloads use the network. |
 | 3c | `RESUT_RUNTIME_ROOT` or the per-user Darwin temporary directory plus `de.brampf.resut.engine` holds `s` and `daemon.lock`. D contains `daemon.log`, `jobs.lock`, `jobs.sqlite3` revision 1 including nullable residency plans and SQLite journals, `objects/.pending-png` and `objects/SHA256.png`. Export through `.resut-export-*/png` to `SHA256.png`. `RESUT_CONNECTIONS`, `RESUT_WAITING_JOBS`, `RESUT_MEMORY_BUDGET_BYTES` control admission. Rust ships `mlx.metallib` locally. Swift uses the Metal and model bundles. |
-| 3d | Runtime `measurement.lock`. `RESUT_TELEMETRY`, `RESUT_PROFILING`, `RESUT_DIAGNOSTICS`, `RESUT_TRACE_EVERY`, `RESUT_TRACE_CAPACITY`. MCP reads authorized `ID/job.json`, `bundle.json` and manifest-relative artifacts. |
+| 3d | Runtime `measurement.lock`. `RESUT_TELEMETRY`, `RESUT_PROFILING`, `RESUT_DIAGNOSTICS`, `RESUT_TRACE_EVERY`, `RESUT_TRACE_CAPACITY`. |
 
-Only creation and serving of private U8/U4 variants are retired under
+Creation and serving of private U8/U4 variants are retired under
 [ADR 0035](../adr/0035-full-models-only.md). Preserve their schemas,
-inventory, history and removal. No other drops proposed.
+inventory, history and removal.
+
+**Decision, 2026-12-30.** The Swift Engine ships without `resut-mcp` from
+0.7.0 because no client uses it outside its own acceptance exercise.
+Rust 0.5.x keeps its server. Preserve the published v1 contracts, including
+the `mcp` feature value, and both evidence bundle revisions and fixtures
+for Benchmark exports. See [ADR 0038](../adr/0038-native-swift-engine.md).
 
 Run `sh swift/build.sh test`, `sh swift/build.sh build` and
 `sh swift/compare-cli.sh` from the root. The last uses a private absent
 endpoint. It compares deterministic stdout, stderr and status with
 `build/baseline/resut`, checks each executable digest, and checks local
-hardware and capabilities separately. Live discovery comparison awaits 3c.
+hardware and capabilities separately. The service script checks live discovery.
 
 3a CPU check, 2026-12-30. The release build passed, with 28 tests run and
 eight opt-in tests skipped. All 121 fixtures across 22 schemas agreed with
@@ -292,6 +297,96 @@ One worker owns one resident adapter. Dispatch verifies the source again
 and unloads a stale adapter before running a queued job. Hello checks
 receipts without hashing. Shutdown drains accepted jobs, allows handlers
 five more seconds and interrupts their remaining socket operations.
+
+### 3d · Lifecycle, measurements and evidence
+
+Maintenance drain suspends admission while accepted work finishes. An idle
+maintenance lock blocks generation. A measurement holder keeps the daemon
+ready for jobs, owns the runtime `measurement.lock` and releases its ordinary
+connection slot. Either lease excludes stop, phase changes and another lease.
+Closing its socket releases it. Measurement expiry also releases it.
+
+`sh swift/build.sh test` defaults to Standard. Append `--disable-default-traits`
+for Minimal, `--traits Profiling` for Observable or `--traits Diagnostics` for
+Research. Run the default build last.
+
+Compiled collectors accept 0 or 1. Telemetry and profiling default on,
+diagnostics off. Sample the first dispatch and then every
+`RESUT_TRACE_EVERY` dispatches (1–1,000,000, default 1). Keep at most
+`RESUT_TRACE_CAPACITY` events (1–128, default 128) plus fixed plan, host
+and collector counters. Successful jobs carry the measurements in history.
+Stage durations measure host time between completions. A denoising step
+includes the Euler update and can overlap encoding of the following step.
+Profiling reports available Metal device intervals. Allocation sizes are
+Metal counters. Individual kernel times and allocation lifetimes are
+unavailable. The model adapter uses no MLX counters. Research with
+`RESUT_DIAGNOSTICS=1` drains each step before velocity reuse and summarizes
+at most 256 elements per tensor. It retains no samples. Repeated steps share a summary per operation.
+Reference deltas require the separate validation runner.
+
+The service comparison checks each CLI against the other daemon for drain, health, resume,
+status, measurement exclusion and expiry.
+
+CPU check, 2026-12-30. Each of the four variants executed 80 tests with
+10 opt-in skips and reported its expected build identity. The Standard
+release build, 72 CLI byte comparisons, read-only Hub checks, and
+receipt reuse in both directions passed. Exact stages
+passed for pear and boat (10 each) and the nine tracked pitcher stages.
+Live cross-engine lease checks and GPU telemetry await host runs.
+
+**Client integration remains open.** The current Studio client accepts
+SemVer 0.3.x, 0.4.x and 0.5.x excluding prereleases at patch zero. The
+development identity is `0.5.1-swift.dev`. Studio checks discovery revision
+1, CLI revision 1, a matching live build apart from the binary digest, an
+executable sibling `resutd` and a readable regular `mlx.metallib`.
+Swift instead needs `resut.build-info` and the four SwiftPM resource bundles
+for ResutContracts, ResutEngine, ResutModels and ResutMetal. There is no
+MLX library in this build. Studio needs a native companion check. Its
+journey test also requires Z-Image-Turbo, and the 0.5.x cache test requires
+all five models. A Klein-only client test or a later integration gate is
+needed. No client code is part of the Engine build or tests.
+
+For generation the client checks `text_to_image`, installed BF16 with a
+usable state (available, loading, resident or unloading), profile, bounds,
+alignment, area, steps and admission. The journey checks replay, ordered
+events, verified PNG export and recovery after killing its private daemon.
+The cache test requires a cache-backed BF16 row, positive cache bytes and
+zero private bytes for every model. It expects Klein, Z-Image-Turbo, FLUX 3
+and both Qwen-Image-2.1 variants on 0.5.x.
+
+After the companion check and model prerequisites are met, run these from
+the Engine checkout with `STUDIO` set to the client checkout, the shared
+GPU lock configured and the required snapshots already cached. The
+journey uses the client's default Hub and a fresh private store. The
+second test takes an explicit `HF_HUB_CACHE` and acquires its own lock.
+
+```sh
+cli="$PWD/build/swift/product/release/resut"
+(
+  set -eu
+  cd "$STUDIO"
+  umask 077
+  root=$(mktemp -d /private/tmp/resut-journey.XXXXXX)
+  mkdir "$root/store"
+  lockf -k "$RESUT_GPU_LOCK" env \
+    TEST_RUNNER_RESUT_STUDIO_REAL_ENGINE=1 \
+    TEST_RUNNER_RESUT_STUDIO_TEST_ROOT="$root" \
+    TEST_RUNNER_RESUT_STUDIO_TEST_STORE="$root/store" \
+    TEST_RUNNER_RESUT_STUDIO_TEST_CLI="$cli" \
+    nice xcodebuild -jobs 4 -project 'macOS/Resut Studio.xcodeproj' \
+      -scheme 'Resut Studio' -destination 'platform=macOS,arch=arm64' \
+      -derivedDataPath "$root/DerivedData" \
+      -only-testing:ResutStudioCoreTests/RealEngineTests/testRealEngineJourney test
+)
+sh "$STUDIO/tools/check-cached-models.sh" "$cli"
+```
+
+### SW4 · Registry work with Z-Image
+
+- Move bundle identity, runtime assets and acquisition rules into the registered bundle.
+- Select conversion revision and coefficient casts per bundle.
+- Give prompt admission a verified tokenizer and a worst-case allowance for discovery.
+- Centralize residency decisions, including retaining another model and protecting queued work.
 
 ## Sharing the Mac
 

@@ -16,7 +16,7 @@
 
 Build Resut, an independent, CLI-first local image-generation engine in Rust using MLX as the foundational tensor framework. Optimize for fast, correct, reproducible execution on Apple Silicon rather than broad model coverage. Adopt useful architectural concepts from Splash and Siliconed, without copying their implementations. Make the engine an instrumented research platform for agent-assisted optimization, while retaining a production build free of optional instrumentation.
 
-The Engine delivers the Rust runtime, persistent daemon, CLI, public interface contracts, optional instrumentation and read-only MCP. Kherp and Lamadu are examples of external clients that can invoke the public CLI. Neither those applications nor changes to them are deliverables.
+The Engine delivers the Rust runtime, persistent daemon, CLI, public interface contracts and optional instrumentation. Rust 0.5.x releases retain their read-only MCP server. The Swift Engine ships without it from 0.7.0. Kherp and Lamadu are examples of external clients that can invoke the public CLI. Neither those applications nor changes to them are deliverables.
 
 Use **Resut** as the umbrella name and the product identifiers in section 13. “Dreams made visible.” reflects the dream-related naming inspiration and makes no claim about generated output or name exclusivity.
 
@@ -31,7 +31,7 @@ Requirement IDs are stable. Each requirement below has an observable acceptance 
 - Both initial model variants generate valid images locally through the same public CLI without Python, Rosetta, cloud inference or a graphical client.
 - Persistent daemon operation avoids repeated model loading when the compatible model is already resident.
 - Identical source commits produce verified Minimal and instrumented builds, with overhead measured through the public CLI by an external measurement harness.
-- A frontier model can investigate a recorded run via local read-only MCP, correlate results with actual execution decisions and propose a falsifiable optimization.
+- A frontier model can investigate a recorded run using recorded evidence, correlate results with actual execution decisions and propose a falsifiable optimization.
 - The repository can be built, tested, versioned and published independently as an MIT-licensed source project with documented third-party obligations.
 - A developer can clone a tagged release from the official GitHub repository, build it from source with the documented tools and generate an image by following only the README.
 
@@ -54,7 +54,7 @@ On 2026-12-29 the decision owner retired Engine-produced 8-bit and 4-bit convers
 
 ## 3. System boundaries and architecture
 
-The diagram expresses logical boundaries. The CLI is a thin local daemon client. MCP ships with qualifying Engine variants and runs as an explicitly launched separate process. It reads committed Engine evidence and authorized, conforming external evidence bundles.
+The diagram expresses logical boundaries. The CLI is a thin local daemon client.
 
 ```mermaid
 flowchart TD
@@ -64,9 +64,8 @@ flowchart TD
   R --> M[Model-specific typed pipelines]
   M --> L[MLX and optional custom Metal operations]
   R -. optional instrumentation .-> T[Engine evidence store]
-  T --> P[Read-only MCP process]
-  A[Authorized external evidence bundles] --> P
-  P --> F[Frontier model / coding agent]
+  T --> F[Frontier model / coding agent]
+  A[Authorized external evidence bundles] --> F
 ```
 
 ### Architecture requirements
@@ -156,7 +155,7 @@ A job is `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled` o
 
 ## 7. Engine: public CLI and IPC contract
 
-The CLI is the canonical integration surface. The Unix domain socket protocol, JSON/JSONL schemas, exit status, capability discovery and MCP schemas are owned and shipped by the Engine. They do not have an independent release or repository. A protocol/schema revision inside the Engine is allowed only as a compatibility discriminator; it is not a fourth product version.
+The CLI is the canonical integration surface. The Unix domain socket protocol, JSON/JSONL schemas, exit status, capability discovery and evidence bundle schemas are owned and shipped by the Engine. They do not have an independent release or repository. A protocol/schema revision inside the Engine is allowed only as a compatibility discriminator; it is not a fourth product version.
 
 ### 7.1 Required command families (proposed arguments and subcommands; freeze at G4)
 
@@ -171,11 +170,9 @@ resut job list | status | wait | cancel
 resut maintenance {status|drain|lock|health} --json
 resut metrics --json                 # available counters only
 resut trace list | export            # instrumented build only
-resut mcp                            # optional launcher for resut-mcp, read-only
-resut-mcp                            # optional direct stdio entry point, read-only
 ```
 
-`resut` is the canonical public CLI; `resutd` is the daemon executable launched by it. `resut-mcp` is a separate optional process within the Engine release; `resut mcp` may provide a convenient launcher. Never reserve or expose generic executable names such as `engine` as the public interface. Commands use stable documented noninteractive flags. A job ID is returned immediately for detached submission; `wait` or event streaming supports asynchronous consumers. A blocking call completes after output is finalized. Default human formatting is allowed; machine mode is mandatory for integration. Optional HTTP/OpenAI-compatible adapter is deferred and must not become a dependency of the P0 Engine.
+`resut` is the canonical public CLI; `resutd` is the daemon executable launched by it. Never reserve or expose generic executable names such as `engine` as the public interface. Commands use stable documented noninteractive flags. A job ID is returned immediately for detached submission; `wait` or event streaming supports asynchronous consumers. A blocking call completes after output is finalized. Default human formatting is allowed; machine mode is mandatory for integration. Optional HTTP/OpenAI-compatible adapter is deferred and must not become a dependency of the P0 Engine.
 
 ### 7.2 Illustrative request and result (not final schema)
 
@@ -208,68 +205,58 @@ Result envelope contains job ID, state, outputs (path or artifact ID, MIME, dime
 | API-008 | P0 | D | Keep essential job lifecycle/error/progress events in every build; detailed telemetry endpoints return unsupported or absent fields when compiled out. | Same generation contract passes on Minimal and Research variants. |
 | API-009 | P2 | C | Optional HTTP adapter, disabled by default; local-only by default and separate security design before remote access. | No listening TCP socket in P0 default build; any later adapter passes equivalent public contract tests. |
 
-## 8. Engine: compile-time instrumentation and read-only MCP
+## 8. Engine: compile-time instrumentation and evidence bundles
 
 Distinguish functional state, safety checks and optimization-required bookkeeping from optional observational instrumentation. Removing instrumentation must not remove admission control, cancellation, residency logic or required metadata. A minimal build is not a promise that MLX itself contains no internal counters. The requirement concerns optional project-owned instrumentation, whose absence must be independently verified.
 
 ### 8.1 Build matrix
 
-| Variant | `telemetry` | `profiling` | `diagnostics` | `mcp` |
-|---|---|---|---|---|
-| Minimal | off | off | off | off |
-| Standard | on | off | off | off |
-| Observable | on | off | off | on |
-| Research | on | on | on | on |
+| Variant | `telemetry` | `profiling` | `diagnostics` |
+|---|---|---|---|
+| Minimal | off | off | off |
+| Standard | on | off | off |
+| Observable | on | off | off |
+| Research | on | on | on |
 
-Feature names are proposed. Use Cargo optional dependencies and conditional compilation. Profiling/diagnostics may require telemetry; `mcp` may depend on read-only evidence schema but MUST NOT force the daemon to collect metrics if it is independently built without them. Build supported variants via separate package invocations/isolated target directories where necessary to prevent workspace feature unification. The MCP executable is built with the Observable/Research variants and is not launched automatically. Variants built from one Git commit share the engine SemVer and carry different embedded build identities, never misleadingly identical binaries.
+Feature names are proposed. Use Cargo optional dependencies and conditional compilation. Profiling/diagnostics may require telemetry. Build supported variants via separate package invocations/isolated target directories where necessary to prevent workspace feature unification. Variants built from one Git commit share the engine SemVer and carry different embedded build identities, never misleadingly identical binaries.
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| OBS-001 | P0 | C | Optional telemetry, profiling, diagnostics and MCP must be removable at compile time. No project-owned measurement calls, trace allocations, optional threads or instrumentation-only dependencies in minimal runtime. | CI builds variants from same clean commit; dependency/feature tree, symbol or code inspection and runtime test confirm removal; report unavoidable dependency internals separately. |
-| OBS-002 | P0 | C | Separate MCP process from daemon hot path; read-only evidence access; never required for generation. | Minimal runs without MCP binary; Observable runs without starting MCP; killing MCP does not interrupt inference. |
+| OBS-001 | P0 | C | Optional telemetry, profiling and diagnostics must be removable at compile time. No project-owned measurement calls, trace allocations, optional threads or instrumentation-only dependencies in minimal runtime. | CI builds variants from same clean commit; dependency/feature tree, symbol or code inspection and runtime test confirm removal; report unavoidable dependency internals separately. |
+| OBS-002 | P0 | C | Generation must remain independent of evidence readers. | Minimal and Observable builds generate without a running evidence reader. |
 | OBS-003 | P0 | C | Runtime enable/disable and selective sampling of compiled-in collectors, bounded buffers and retention; failures/drop counts visible. | Toggle collectors without rebuilding; bounded instrumentation under stress; dropped events flagged. |
 | OBS-004 | P0 | D | Standard telemetry includes run/stage times, queue wait, load/compile time, completed denoising step times, VAE and output encoding time, available process/MLX memory counters and cache behavior. | Known fixture trace has consistent IDs, units, timing boundaries and source/availability metadata. |
 | OBS-005 | P0 | D/G | Profiling captures supported operation/kernel dispatch timing and allocation lifetimes; diagnostics captures optional tensor shape/dtype, summary statistics and reference deltas. | Compare trace against instrumented fixture and Apple profiling tools where available; unsupported data explicitly null/unavailable. No invented hardware utilization. |
 | OBS-006 | P0 | D | Trace records effective execution decisions, selected hardware/precision, optimization toggles, model revision, build identity and evidence IDs. | Frontier reviewer can reconstruct an observed job's execution plan and link timing records to stages. |
 | OBS-007 | P0 | D | Full tensors, prompts and images may contain sensitive local content. Avoid raw tensor snapshots by default; opt-in diagnostics, bounded size, retention and authorization. | Default trace has no full tensor dump; configured export/cleanup tests prevent unauthorized access. |
-| OBS-008 | P0 | C | The Engine MUST verify overhead of Minimal, Standard, Observable and Research builds with an external measurement harness invoking the public CLI. Isolate collector cost and MCP idle and active query costs. *(rewritten for independence)* | Same-commit paired runs, actual active features recorded, output correctness checked, measured time and memory deltas reported. |
+| OBS-008 | P0 | C | The Engine MUST verify overhead of Minimal, Standard, Observable and Research builds with an external measurement harness invoking the public CLI. Isolate collector cost. *(rewritten for independence)* | Same-commit paired runs, actual active features recorded, output correctness checked, measured time and memory deltas reported. |
 | OBS-009 | P0 | D | The Engine MUST embed Git commit, dirty state, toolchain, dependency lock identity, build profile, effective feature flags, compilation flags and binary digest in the manifest or associated build record. *(rewritten for independence)* | Engine `--version --json` plus manifest uniquely identifies artifact; external harness records the digest of the actual executed binary. |
 
-### 8.2 MCP surface
+### 8.2 External evidence bundles and MCP retirement
 
-Use local stdio transport and an approved Rust MCP SDK (candidate: official `rmcp`, REF-15). MCP is an evidence-reading interface, not a remote control surface. Its protocol implementation version is internal to the Engine release. Read-only means no launching jobs, executing commands, applying changes, downloading assets, deleting data or arbitrarily opening filesystem paths. External clients and frontier agents initiate experiments via explicit CLI calls separately.
-
-| Tool family (names illustrative) | Readable evidence |
-|---|---|
-| `engine.capabilities`, `engine.build_info` | Features, versions, supported models, hardware paths |
-| `runs.list`, `runs.get` | Run/job manifests, inputs subject to policy, status and provenance |
-| `trace.timeline`, `trace.execution_plan` | Actual stages, dependencies, selected implementations, decision rationale |
-| `trace.memory`, `trace.kernels`, `trace.tensor_stats` | Available memory events, operation timings, diagnostic values |
-| `trace.cache_stats` | Cache metrics, invalidations, reuse decisions |
-| `evidence.list`, `evidence.results`, `evidence.compare` | Explicitly authorized conforming external evidence bundles; comparison criteria and raw measurements |
-| `artifact.get_image`, `artifact.describe` | Authorized image/artifact by ID, checksums and metadata; bounded responses |
+On 2026-12-30 the decision owner retired the MCP server from 0.7.0 because no client uses it outside its own acceptance exercise. Rust 0.5.x releases keep the server under [ADR 0018](../adr/0018-read-only-mcp.md). The Swift Engine retains the published schemas and fixtures, including evidence bundles used for Benchmark exports. The v1 feature value `mcp` remains valid and Swift advertises an empty `mcp_tools` array. See [ADR 0038](../adr/0038-native-swift-engine.md).
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| MCP-001 | P0 | C | The Engine MUST expose its own evidence and conforming, explicitly authorized external evidence bundles through read-only local MCP, explicitly launched as a separate process. *(rewritten for independence)* | MCP client lists tools and inspects a completed Engine run and compatible external results; no registered mutating tools. |
-| MCP-002 | P0 | D | Paginate large results, filter by run/stage/metric, bound payload and return units, provenance and availability. | Query long trace without dumping entire tensor/log data; missing metric distinguishable from zero. |
-| MCP-003 | P0 | D | Access only configured evidence roots and authorized artifacts; canonical path containment, reject traversal/symlink escapes; no secrets or arbitrary file reads. | Negative tests for unauthorized paths, tokens and untrusted result references. |
-| MCP-004 | P0 | D | MCP MUST read snapshots or committed evidence without blocking inference writes, and MUST NOT implicitly trigger live diagnostic sampling. *(rewritten for independence)* | Concurrent querying and trace writes do not corrupt data; external measurement verifies active-query overhead. |
-| MCP-005 | P0 | D | The Engine MUST own, version and publish the immutable external evidence bundle schema, version discriminators, portable artifact and checksum rules, and conformance fixtures for independent producers. MCP MUST read any authorized conforming bundle for a supported version, report unknown versions as unsupported, and MUST NOT guess parsing. *(rewritten for independence)* | Open a compatible independently produced bundle with the daemon stopped; reject unsupported future schema versions and invalid fixtures. Verify the published fixtures exercise both acceptance and rejection. |
-| MCP-006 | P0 | D | MCP MUST provide sufficient correlated evidence for an independent reviewer to investigate a performance regression and reproduce recorded measurement inputs, explicitly reporting missing evidence. *(rewritten for independence)* | Reviewer acceptance exercise uses MCP alone for evidence retrieval, identifies supported bottleneck hypotheses, references run IDs and selects a reproducible follow-up experiment. |
+| MCP-001 | P0 | C | **Retired from 0.7.0 (2026-12-30).** Read-only MCP server. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
+| MCP-002 | P0 | D | **Retired from 0.7.0 (2026-12-30).** MCP pagination and filtering. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
+| MCP-003 | P0 | D | **Retired from 0.7.0 (2026-12-30).** MCP root and artifact authorization. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
+| MCP-004 | P0 | D | **Retired from 0.7.0 (2026-12-30).** Concurrent MCP reads. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
+| MCP-005 | P0 | D | The Engine MUST own, version and publish the immutable external evidence bundle schema, version discriminators, portable artifact and checksum rules, and conformance fixtures for independent producers. | Validate a compatible independently produced bundle against the published schema and reject unsupported future schema versions and invalid fixtures. Verify the published fixtures exercise both acceptance and rejection. |
+| MCP-006 | P0 | D | **Retired from 0.7.0 (2026-12-30).** MCP investigation exercise. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
 
 The maintenance commands above serve users and external clients that replace a build or run controlled measurements. REL-014 defines the lifecycle requirements.
 
 ## 11. Evidence, persistence and data contracts
 
-Proposed implementation uses SQLite for structured job and trace indexes and content-addressed filesystem objects for large artifacts. The Engine owns the mutable job/evidence store and the immutable external evidence exchange schema. Use logical artifact IDs and portable relative paths. MCP reads explicitly authorized bundles and committed Engine snapshots. Document supported schema revisions, migration or compatibility without a separate contract release.
+Proposed implementation uses SQLite for structured job and trace indexes and content-addressed filesystem objects for large artifacts. The Engine owns the mutable job/evidence store and the immutable external evidence exchange schema. Use logical artifact IDs and portable relative paths. Document supported schema revisions, migration or compatibility without a separate contract release.
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
 | DAT-001 | P0 | D | The Engine MUST persist job ID, request and effective settings, status and artifact provenance in all builds. Only optional trace data is omitted in Minimal. *(rewritten for independence)* | Successful output survives daemon exit; Minimal manifest supports an external measurement harness. |
 | DAT-002 | P0 | D | Evidence manifest links run/trial/job IDs, suite/model/build/environment identity, measurements with units/source, outputs and missing-data reasons. | Validate fixture and actual bundle; tampered or missing artifact detected by checksum. |
 | DAT-003 | P0 | D | Atomic writes, schema revision handling, retention/cleanup, bounded disk use and recovery; no automatic deletion of user exports. | Crash recovery, old/unknown schema and disk-full tests; referenced artifacts retained. |
-| DAT-004 | P0 | D | The Engine MUST export portable bundles with relative paths and exclude credentials or private absolute paths by default. Sensitive diagnostics require explicit opt-in. *(rewritten for independence)* | Copy bundle to a different root and open with MCP or an independent conforming reader; scan for leaked secrets. |
+| DAT-004 | P0 | D | The Engine MUST export portable bundles with relative paths and exclude credentials or private absolute paths by default. Sensitive diagnostics require explicit opt-in. *(rewritten for independence)* | Copy bundle to a different root and open with an independent conforming reader; scan for leaked secrets. |
 | DAT-005 | P0 | D | Document all units, timing clock, aggregation, availability (`null` plus reason), peak definition and sampling policy. | Schema fixtures distinguish zero, unavailable, estimated and measured values. |
 
 ## 12. Nonfunctional requirements
@@ -289,23 +276,23 @@ Proposed implementation uses SQLite for structured job and trace indexes and con
 
 ## 13. Repository and release organization
 
-Repository `brampf/resut-engine». Public executables are `resut` (CLI), `resutd` (daemon), and optional `resut-mcp` (read-only MCP). Local data and socket namespace `de.brampf.resut.engine`.
+Repository `brampf/resut-engine». Public executables are `resut` (CLI) and `resutd` (daemon). Local data and socket namespace `de.brampf.resut.engine`.
 
 The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf` and this repository stays private until the user decides otherwise. Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. The document revision is independent of the product version. Internal implementation names may remain descriptive; public executables and interfaces use the product names in this section.
 
 ```text
 resut-engine/
   Cargo.toml, Cargo.lock, rust-toolchain.toml
-  crates/{runtime,models,compute,model-store,conversion,daemon,cli,telemetry,mcp,contracts}/
+  crates/{runtime,models,compute,model-store,conversion,daemon,cli,telemetry,contracts}/
   schemas/  tests/  docs/{requirements,adr,research,validation}/  .github/workflows/
   README.md  CHANGELOG.md  LICENSE  THIRD_PARTY_NOTICES.md  CONTRIBUTING.md  SECURITY.md
 ```
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| REL-001 | P0 | C | The Engine MUST have independent SemVer releases and tags `vMAJOR.MINOR.PATCH`. The tagged source contains the CLI, daemon, public contracts, optional instrumentation and MCP. *(amended 2026-12-18)* | Compatible external clients continue operating across an Engine update without a synchronized release. Verify own tags and changelog. |
+| REL-001 | P0 | C | The Engine MUST have independent SemVer releases and tags `vMAJOR.MINOR.PATCH`. The tagged source contains the CLI, daemon, public contracts and optional instrumentation. *(amended 2026-12-18)* | Compatible external clients continue operating across an Engine update without a synchronized release. Verify own tags and changelog. |
 | REL-002 | P0 | D | Adopt pre-1.0 explicit compatibility policy: breaking public changes bump minor and document migration; compatible fixes bump patch; after 1.0 apply SemVer normal public API rules. | Changelog and compatibility table accompany every contract change. |
-| REL-003 | P0 | D | The Engine MUST publish its CLI/IPC/MCP schemas, external evidence bundle schema and versioned fixtures with the Engine version and compatibility discriminators. Document supported ranges so consumers can pin compatible releases without source submodules. *(rewritten for independence)* | Public contract fixtures validate supported client and external evidence combinations and reject incompatible ones. |
+| REL-003 | P0 | D | The Engine MUST publish its CLI/IPC schemas, external evidence bundle schema and versioned fixtures with the Engine version and compatibility discriminators. Document supported ranges so consumers can pin compatible releases without source submodules. *(rewritten for independence)* | Public contract fixtures validate supported client and external evidence combinations and reject incompatible ones. |
 | REL-004 | P0 | C | Engine releases MUST be source-only: an annotated SemVer tag and a GitHub Release with release notes in the official repository. The Engine MUST NOT publish binaries, installers or model weights. *(user decision 2026-12-18; replaces binary packages)* | The release page carries notes with no uploaded binaries. A Git clone of the tag builds as documented. GitHub’s automatically generated archives are unsupported build inputs. |
 | REL-005 | P0 | D | The Engine MUST run standalone CI for unit, contract, integration, formatting/linting and feature-matrix checks, including a native Metal build of each variant from locked inputs. Physical Apple Silicon tests are required for real GPU/model performance claims; hosted runners cannot substitute. *(amended 2026-12-18)* | CI identifies physical tests; reference-system results gate the release. |
 | REL-006 | P0 | D | The Engine README MUST document prerequisites, building from source, quickstart, supported models, compatibility, CLI examples, offline operation, updating and removing a build, reproducing external measurements, security boundaries and limitations. *(amended 2026-12-18)* | Independent reviewer follows the documented clean source build on an account without an existing checkout or build cache. |
@@ -325,10 +312,10 @@ No publisher signing key, signed metadata or updater exists. A user updates by c
 | REL-009 | P0 | D | Withdrawn 2026-12-18 (user decision): Engine releases are source-only. The ID stays reserved. | None. There is no release manifest to verify. |
 | REL-011 | P0 | D | The Engine MUST restrict workflow permissions, protect `main` and release tags where available, review publication, pin third-party Actions and keep credentials out of source and history. Builds record commit, toolchain, build flags, features and binary hashes in the build identity (OBS-009). *(amended 2026-12-18)* | Review shows least-privilege workflows, pinned Actions and no credentials or private data in the published tree and history. |
 | REL-012 | P0 | D | Withdrawn 2026-12-18 (user decision): Engine releases are source-only. The ID stays reserved. | None. Releases are found on the GitHub Releases page; clients check compatibility through `--version --json` and capabilities. |
-| REL-013 | P0 | D | A source build MUST run without root from a user-chosen location, with the CLI, daemon, Metal library and optional MCP kept together. Clients use an explicitly configured CLI path. Model store, job evidence and settings MUST stay outside the checkout and build output by default. *(amended 2026-12-18)* | Build two versions in separate checkouts and switch between them by CLI path. Rebuilding or deleting one leaves the model store, evidence and the other build intact. |
+| REL-013 | P0 | D | A source build MUST run without root from a user-chosen location, with the CLI, daemon and Metal library kept together. Clients use an explicitly configured CLI path. Model store, job evidence and settings MUST stay outside the checkout and build output by default. *(amended 2026-12-18)* | Build two versions in separate checkouts and switch between them by CLI path. Rebuilding or deleting one leaves the model store, evidence and the other build intact. |
 | REL-014 | P0 | D | The Engine MUST provide public lifecycle commands to report active and queued jobs, drain and stop gracefully, hold a lock that defers new work, and check CLI/daemon health. A controlled measurement session can hold the documented lock. Document data migration and supported version boundaries. *(amended 2026-12-18)* | Lifecycle fixtures exercise occupied and idle states, a held measurement lock, drain, health and restart after a crash. Replacing a build after a clean stop preserves data. |
 | REL-016 | P0 | D | The Engine MUST document building a tagged release, updating to a newer tag, returning to an older tag and removing a build together with its data. Prerequisites and their sources are listed. *(amended 2026-12-18)* | Independent reviewer builds, updates, goes back and removes the Engine by following only the README. |
-| REL-017 | P0 | C/D | The Engine MUST use section 13 identities in CLI help, docs, schemas and fixtures, and release independently via SemVer. *(amended 2026-12-18)* | A clean build produces `resut`, `resutd` and optional `resut-mcp` as appropriate, with no generic command-name collision or invented owner namespace. |
+| REL-017 | P0 | C/D | The Engine MUST use section 13 identities in CLI help, docs, schemas and fixtures, and release independently via SemVer. *(amended 2026-12-18)* | A clean build produces `resut` and `resutd`, with no generic command-name collision or invented owner namespace. |
 
 ## 14. Validation methodology and acceptance gates
 
@@ -350,7 +337,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | G4 | Engine and external interface contracts | Freeze CLI/IPC and external evidence schemas, examples, compatibility policy, process/job state machine, paths/permissions, resource limits and published conformance fixtures usable by independent clients. |
 | G5 | First BF16 pipeline | FLUX.2 Klein 4B distilled matches G3 reference within thresholds; complete CLI and independent measurements through it; no optimization before correctness. |
 | G6 | Second architecture | Z-Image-Turbo passes same framework/gates without forcing generic pipeline rewrite; document model-specific capabilities. |
-| G7 | Observability and overhead | Same-commit feature matrix, external measurements, MCP inspection, missing-metric policy and trace integrity verified. |
+| G7 | Observability and overhead | Same-commit feature matrix, external measurements, missing-metric policy and trace integrity verified. |
 | G8 | Evidence-driven optimization | Qualify implemented optimizations with measured quality, memory and runtime effects and controlled comparison. Retain historical 8-bit and 4-bit evidence and retire those enforcement bars. *(amended 2026-12-29)* |
 | G9 | Engine source build, compatibility and physical hardware | Reproducible build checks, native binaries from a clean build, actual reference Mac tests, licenses/notices and documented support matrix. |
 | G10 | Source release readiness | A clean account builds a tagged commit and generates an image by following only the README. CI passes on the release commit. The published tree and history contain no credentials, private data or unlicensed material. The user approves publication. *(amended 2026-12-18)* |
@@ -367,7 +354,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | AT-06 | Corrupt model / interrupted conversion | Invalid cache never marked available; successful retry verified by hash. |
 | AT-07 | Full model and retired variant compatibility | Full weights pass the existing acceptance checks. Retired private variants remain discoverable and individually removable. Requests for them fail explicitly and historical comparison evidence remains readable. |
 | AT-08 | Same-commit builds | All variants compiled; Minimal excludes optional dependencies/calls; functional contracts remain equivalent; overhead measured by external harness through the public CLI. |
-| AT-13 | MCP read-only investigation | Frontier client finds run, execution plan, timings, evidence, external measurement results and image; cannot mutate jobs or read arbitrary paths. Reject unknown external bundle versions. |
+| AT-13 | External evidence bundle conformance | Validate supported external bundle versions and reject unknown versions and invalid fixtures (MCP-005). |
 | AT-14 | Missing telemetry | Minimal returns only available counters, with detailed telemetry unsupported or absent; external measurement reports available external metrics only, no false zeros. |
 | AT-16 | Independent release | Engine builds and releases from its own repository; a compatible update works through an external client fixture and unsupported interfaces fail cleanly. |
 | AT-17 | Resource stress | Repeat fixed workload and model switch within predeclared resource/thermal budgets; leak and swap evaluation documented. |
@@ -379,7 +366,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | AT-23 | Supply-chain rejection | Pinned source and native build inputs with a wrong hash fail closed before use; `Cargo.lock` is enforced. *(amended 2026-12-18)* |
 | AT-24 | Lifecycle recovery | Active/queued jobs or a held external measurement lock defer drain and stop as documented. A daemon crash or failed start recovers without corrupting data or mixing versions. *(amended 2026-12-18)* |
 | AT-25 | Release review | The release commit passed CI and the reference-system checks, workflows are least-privilege and pinned, and the tree and history review is recorded. G10 failure blocks publication. *(amended 2026-12-18)* |
-| AT-26 | Resut Engine identity | Checkout and builds use section 13 identities; documented CLI examples work against intended binaries, and MCP is absent in Minimal. |
+| AT-26 | Resut Engine identity | Checkout and builds use section 13 identities; documented CLI examples work against intended binaries. |
 
 ## 15. Implementation order and agent handoff
 
@@ -392,14 +379,14 @@ The phases describe dependency order. Break technical design into small, indepen
 | 3 | CLI/IPC/job/evidence contracts, external schema and compatibility fixtures | G4 |
 | 4 | FLUX.2 Klein 4B BF16 runtime, converter, daemon and CLI | G5 |
 | 5 | Z-Image-Turbo BF16 integration and shared architecture verification | G6 |
-| 6 | Optional instrumentation builds, read-only MCP, published portable evidence schema and fixtures | G7 |
+| 6 | Optional instrumentation builds, published portable evidence schema and fixtures | G7 |
 | 7 | Validated optimizations and retained historical comparison evidence | G8 |
 | 8 | Independent source release on GitHub, lifecycle fixtures and end-to-end Engine checks | G9, G10 |
 | 9 | P1 editing, multi-reference, LoRA inference and future optimization investigations | Approved P0 baseline |
 
 For every task: state requirements and inputs; produce focused implementation; run relevant tests; retain actual command/output evidence; update ADR, source register and changelog as appropriate; mark complete only when acceptance checks pass. Do not make broad unrelated refactors. Do not silently relax thresholds, substitute models, change provider configuration, fabricate measurements or claim tests executed on hardware that was unavailable. If blocked by missing hardware, data, access or unsupported functionality, record the precise reproduction command, expected result, observed result and remaining requirement IDs. Keep blocked items separate from completed ones.
 
-Optimization loop: measure baseline through the public CLI with an external harness → inspect evidence via MCP → formulate hypothesis → isolate code change → rerun comparable measurements → evaluate numerical/quality/memory/performance gates → accept or revert.
+Optimization loop: measure baseline through the public CLI with an external harness → inspect recorded evidence → formulate hypothesis → isolate code change → rerun comparable measurements → evaluate numerical/quality/memory/performance gates → accept or revert.
 
 Source exposure and role separation rules apply to follow-up coding agents too.
 
@@ -447,7 +434,7 @@ Sources below retain the previous discussion's REF identifiers where possible. P
 | REF-11 | https://github.com/black-forest-labs/flux2 | Inherited official implementation reference; black-box research role, no source transplant. |
 | REF-12 | https://huggingface.co/docs/diffusers/using-diffusers/reusing_seeds | Verified reproducibility caveats; same seed not sufficient. |
 | REF-15 | https://github.com/modelcontextprotocol/rust-sdk | Verified official Rust SDK and stdio support. |
-| REF-16 | https://modelcontextprotocol.io/specification/ | Inherited protocol reference; pin supported revision at G4/G7. |
+| REF-16 | https://modelcontextprotocol.io/specification/ | Historical protocol reference for the Rust 0.5.x MCP server. |
 | REF-17 | https://github.com/facebookresearch/GenEval2 | Inherited optional quality evaluator lead; not required or validated in this session. |
 | REF-18 | https://github.com/zai-org/ImageReward | Inherited optional quality evaluator lead; same caveat. |
 | REF-19 | https://github.com/ml-explore/mlx | Verified MLX project and unified-memory model; confirm exact release license. |

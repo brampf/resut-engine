@@ -219,11 +219,10 @@ final class History {
   private func prune(_ reserve: Int) throws {
     func delete(_ raw: String) throws {
       let row = try decode(raw)
-      try transaction {
-        try sql("DELETE FROM jobs WHERE id=? AND completed IS NOT NULL", [row.id])
-        guard sqlite3_changes(db) == 1 else { throw Failure("inconsistent job index") }
-        if let a = row.artifact { try removeOrphan(a.id) }
-      }
+      // Commit first. Recovery can remove an orphan, but cannot restore an unlinked object.
+      try sql("DELETE FROM jobs WHERE id=? AND completed IS NOT NULL", [row.id])
+      guard sqlite3_changes(db) == 1 else { throw Failure("inconsistent job index") }
+      if let a = row.artifact { try removeOrphan(a.id) }
     }
     let cutoff = String(nowMS() - 2_592_000_000)
     while let row = try sql(

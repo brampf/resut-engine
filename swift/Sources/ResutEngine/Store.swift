@@ -9,6 +9,7 @@ package enum Removal: Equatable {
 package struct ModelStore {
   let root: String, data: String, hub: String, runtime: String, op: Operation
   var catalog: Catalog
+  var previous: Data?
   var verifiedSource: ((Data, VerifiedSnapshot?) -> Void)?
   var snapshot: String { hub + "/" + repository + "/snapshots/" + pin }
   package init(
@@ -54,7 +55,8 @@ package struct ModelStore {
     op = operation
   }
   func shared(_ rehash: Bool = false, receiptOnly: Bool = false) throws -> VerifiedSnapshot {
-    try VerifiedSnapshot(snapshot, data, hub, catalog, op, rehash, receiptOnly: receiptOnly)
+    try VerifiedSnapshot(
+      snapshot, data, hub, catalog, op, rehash, receiptOnly: receiptOnly, previous: previous)
   }
   func privateEntry(_ root: Dir?) throws -> Dir? {
     try root?.child("models")?.child(pipeline)?.child(pin)
@@ -281,11 +283,12 @@ extension ModelStore {
     let receipt = Receipt(data, root, shared: false)
     for _ in 0..<2 {
       let before = try stamp()
-      if !rehash, entry.handle.localAPFS, receipt?.matches(before) == true {
+      if !rehash, previous == before || (entry.handle.localAPFS && receipt?.matches(before) == true)
+      {
         if bf != nil { verifiedSource?(before, nil) }
         return
       }
-      if receiptOnly { throw failure(.not_found, "no matching verification receipt") }
+      if receiptOnly { throw failure(.unavailable, "cache snapshot needs verification") }
       try receipt?.invalidate()
       var inputs = [(FileHandle, Asset)]()
       for (path, a) in checks {

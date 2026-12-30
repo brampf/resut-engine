@@ -46,3 +46,10 @@ stay unchanged. SW1 remains open.
 This decision covers Klein development only. Keep the Rust control,
 public interfaces and frozen quality bars unchanged. Replacement still
 requires SW1 parity, image review and the SW2 time and memory comparison.
+
+On 2026-12-30 the decision owner superseded [ADR 0018](0018-read-only-mcp.md)
+for the Swift Engine from 0.7.0. No client uses the MCP server outside its
+own acceptance exercise, so Swift omits it. Rust 0.5.x retains the server.
+Swift advertises an empty `mcp_tools` array and preserves the published v1
+contracts, including the `mcp` feature value. MCP-005 continues to cover
+the evidence bundle schemas and fixtures used for Benchmark exports.

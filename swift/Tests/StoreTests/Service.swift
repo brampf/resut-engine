@@ -54,7 +54,7 @@ private final class Fake: Generator {
   }
   func load(checkpoint: () throws -> Void) throws { try checkpoint() }
   func generate(
-    _ prompt: String, _ settings: EffectiveSettings,
+    _ prompt: String, _ settings: EffectiveSettings, trace: Trace? = nil,
     checkpoint: (ResutContracts.Event?) throws -> Void
   ) throws
     -> Data
@@ -467,7 +467,7 @@ private func pair() throws -> (Channel, Channel) {
   #expect(try next.get(r.id).snapshot.state == .interrupted)
   #expect(throws: (any Error).self) { try next.objects.file(name) }
 }
-@Test func cleanupFailureKeepsCharge() throws {
+@Test func cleanupFailureCommitsDeletion() throws {
   let t = Sandbox()
   defer { t.clean() }
   let dir = try t.dir(t.root + "/objects")
@@ -491,7 +491,7 @@ private func pair() throws -> (Channel, Channel) {
   try dir.unlink(a.id + ".png")
   _ = try dir.ensure(a.id + ".png")
   #expect(throws: (any Error).self) { try h.publish(Data([1]), req) }
-  #expect(try h.get(r.id).artifact?.id == a.id)
+  #expect(throws: StructuredError.self) { try h.get(r.id) }
 }
 @Test func bufferedAdmissionAndHash() throws {
   final class Storage: WeightStorage {
@@ -529,11 +529,14 @@ private func pair() throws -> (Channel, Channel) {
   let dir = try t.dir(t.store().snapshot)
   let started = DispatchSemaphore(value: 0)
   let gate = DispatchSemaphore(value: 0)
-  let loads = Mutex(0)
+  let loads = Mutex([Data]())
   var profile = try ModelProfile.klein { files in
     let digest = try files.isolate(asset.path, nil).hash()
     #expect(digest == asset.sha256)
-    loads.withLock { $0 += 1 }
+    loads.withLock { ids in
+      #expect(ids.last != files.identity, "reloaded an unchanged source")
+      ids.append(files.identity)
+    }
     return Fake(started, gate)
   }
   profile.catalog = Catalog(testAssets: [asset])
@@ -548,6 +551,7 @@ private func pair() throws -> (Channel, Channel) {
   for remove in [false, true] {
     _ = try run(s, generation(.detach, "gate"))
     try #require(started.wait(timeout: .now() + 2) == .success)
+    let before = loads.withLock { $0.count }
     var wait = Command(.job_wait)
     wait.events = false
     wait.job_id = try #require(run(s, generation()).first?.submission?.job_id)
@@ -555,16 +559,20 @@ private func pair() throws -> (Channel, Channel) {
     if !remove { try install() }
     gate.signal()
     let outcome = try #require(run(s, wait).last?.result?.outcome)
+    let after = loads.withLock { $0.count }
     if remove {
+      #expect(after == before)
       #expect(outcome.error?.code == .integrity_failed)
     } else {
       #expect(outcome.state == .succeeded)
-      #expect(loads.withLock { $0 } == 2)
+      #expect(after == before + 1)
     }
   }
+  let beforeRestore = loads.withLock { $0.count }
   try install()
   #expect(try run(s, generation(.wait)).last?.result?.outcome.state == .succeeded)
-  #expect(loads.withLock { $0 } == 3)
+  let totalLoads = loads.withLock { $0.count }
+  #expect(totalLoads == beforeRestore + 1)
   try dir.unlink(asset.path)
   #expect(s.capabilities().models.first?.state != .resident)
   _ = try run(s, Command(.stop))
@@ -687,4 +695,274 @@ private func pair() throws -> (Channel, Channel) {
   let result = try #require(run(s, generation(.wait, "validated")).first?.result)
   #expect(result.outcome.effective_settings?.steps == 7)
   _ = try run(s, Command(.stop))
+}
+
+@Test func pressureRechecksAdmission() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let waiting = DispatchSemaphore(value: 0)
+  let invalid = DispatchSemaphore(value: 0)
+  let config = try ServiceConfig(
+    t.env, config(t).caps,
+    pressure: {
+      waiting.signal()
+      return invalid.wait(timeout: .now()) == .success ? nil : "pressure"
+    })
+  let s = try Service(config, t)
+  let snapshot = try t.dir(t.store().snapshot)
+  let done = DispatchSemaphore(value: 0)
+  Thread.detachNewThread {
+    defer { done.signal() }
+    do {
+      _ = try run(s, generation())
+      Issue.record("acknowledged stale plan")
+    } catch let e as StructuredError { #expect(e.code == .integrity_failed) } catch {
+      Issue.record(error)
+    }
+  }
+  try #require(waiting.wait(timeout: .now() + 2) == .success)
+  try snapshot.unlink(asset.path)
+  _ = s.capabilities()
+  invalid.signal()
+  #expect(done.wait(timeout: .now() + 3) == .success)
+}
+
+@Test func receiptMissPreservesVerification() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  var list = Command(.model_list)
+  list.page = Page(1, after: nil)
+  _ = try run(s, list)
+  let receipt = try #require(Receipt(t.root, t.hub, shared: true))
+  try receipt.invalidate()
+  #expect(s.capabilities().models.first?.state == .available)
+  let file = try t.dir(t.store().snapshot).file(asset.path, O_RDWR)
+  try file.write(contentsOf: Data(repeating: 1, count: bytes.count))
+  #expect(throws: StructuredError.self) { try run(s, generation()) }
+  #expect(s.capabilities().models.first?.state == .error)
+  withExtendedLifetime(receipt) {}
+}
+
+@Test func oversizedServerFrames() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  for hello in [true, false] {
+    let (a, b) = try pair()
+    Thread.detachNewThread { s.handle(b, until: uptime() + 2) }
+    if !hello { _ = try Client(a) }
+    try a.file.write(contentsOf: Data([0, 1, 0, 1]))
+    let error = try Wire.decode(IpcResponse.self, a.read(until: uptime() + 2)).reply.error
+    #expect(error?.code == .size_limit_exceeded)
+  }
+}
+
+@Test func cancelDispatchVerification() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  var cancel = Command(.job_cancel)
+  cancel.job_id = try #require(run(s, generation()).first?.submission?.job_id)
+  s.verification.lock()
+  defer { s.verification.unlock() }
+  let done = DispatchSemaphore(value: 0)
+  Thread.detachNewThread {
+    s.worker()
+    done.signal()
+  }
+  usleep(100000)
+  _ = try run(s, cancel)
+  s.shutdown()
+  #expect(done.wait(timeout: .now() + 1) == .success)
+}
+
+@Test func exportSyncError() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let f = try t.dir(t.root).file("source", O_RDWR | O_CREAT)
+  try f.write(contentsOf: bytes)
+  try f.seek(toOffset: 0)
+  let req = try #require(generation().request)
+  do {
+    _ = try Dir.$syncDescriptor.withValue({ _ in
+      errno = ENOSPC
+      return -1
+    }) {
+      try exportPNG(Artifact(asset.sha256, bytes.count, req), f, t.root)
+    }
+    Issue.record("ignored staging failure")
+  } catch let e as StructuredError {
+    #expect(e.code == .execution_failed)
+    #expect(e.context.resource == "export_destination_io")
+    #expect(e.context.field == "/command/directory")
+  }
+}
+
+@Test func lifecycleExclusion() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  #expect(try run(s, .init(.maintenance_drain)).first?.status?.state == .draining)
+  #expect(try run(s, .init(.maintenance_health)).first?.status?.state == .draining)
+  var lock = Command(.measurement_lock)
+  lock.holder = "check"
+  lock.ttl_seconds = 2
+  #expect(throws: StructuredError.self) { try run(s, lock) }
+  #expect(try run(s, .init(.maintenance_resume)).first?.status?.state == .ready)
+  try s.execute(
+    .init(.maintenance_lock),
+    hold: { (expiry: Double?) throws in
+      #expect(expiry == nil)
+      #expect(try run(s, .init(.maintenance_status)).first?.status?.maintenance_locked == true)
+      #expect(throws: StructuredError.self) { try run(s, generation()) }
+      #expect(throws: StructuredError.self) { try run(s, lock) }
+    }
+  ) { _ in }
+  let endpoint = try Endpoint(t.env)
+  try s.execute(
+    lock,
+    hold: { (expiry: Double?) throws in
+      #expect(expiry != nil)
+      #expect(try run(s, .init(.status)).first?.status?.measurement_lease?.holder == "check")
+      for op in [Command.Tag.stop, .maintenance_drain, .maintenance_lock] {
+        #expect(throws: StructuredError.self) { try run(s, .init(op)) }
+      }
+      #expect(throws: StructuredError.self) { try endpoint.measurementGuard() }
+    }
+  ) { r in _ = try Wire.encode(r) }
+  let held = try endpoint.measurementGuard()
+  _ = withExtendedLifetime(held) {
+    #expect(throws: StructuredError.self) { try run(s, lock) }
+  }
+  #expect(try run(s, .init(.status)).first?.status?.measurement_lease == nil)
+}
+
+@Test func leaseDisconnectAndTimeout() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  for measurement in [false, true] {
+    let (peer, daemon) = try pair()
+    let done = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+      s.handle(daemon, until: uptime() + 3)
+      shutdown(daemon.fd, SHUT_RDWR)
+      done.signal()
+    }
+    let timeout = DispatchWorkItem { shutdown(daemon.fd, SHUT_RDWR) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 4, execute: timeout)
+    defer { timeout.cancel() }
+    let client = try Client(peer)
+    var command = Command(.maintenance_lock)
+    if measurement {
+      command = Command(.measurement_lock)
+      command.holder = "check"
+      command.ttl_seconds = 1
+    }
+    try client.hold(command) { status in
+      if measurement {
+        #expect(status.measurement_lease?.holder == "check")
+      } else {
+        #expect(status.maintenance_locked)
+        shutdown(peer.fd, SHUT_RDWR)
+      }
+    }
+    #expect(done.wait(timeout: .now() + 2) == .success)
+    let after = try #require(run(s, Command(.status)).first?.status)
+    #expect(!after.maintenance_locked && after.measurement_lease == nil)
+  }
+}
+
+@Test func sampledTelemetry() throws {
+  #if Telemetry
+    let t = Sandbox()
+    defer { t.clean() }
+    let caps = try config(t).caps
+    for (key, value) in [
+      ("RESUT_TELEMETRY", "off"), ("RESUT_TRACE_CAPACITY", "129"), ("RESUT_TRACE_EVERY", "0"),
+    ] {
+      #expect(throws: Failure.self) { try ServiceConfig([key: value], caps) }
+    }
+    var env = t.env
+    env["RESUT_TRACE_EVERY"] = "2"
+    env["RESUT_TRACE_CAPACITY"] = "1"
+    let s = try Service(ServiceConfig(env, caps, pressure: { nil }), t)
+    let done = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+      s.worker()
+      done.signal()
+    }
+    defer {
+      s.shutdown()
+      #expect(done.wait(timeout: .now() + 5) == .success)
+    }
+    for n in 0..<3 {
+      let result = try #require(run(s, generation(.wait)).last?.result)
+      let rows = result.outcome.measurements ?? []
+      if n == 1 {
+        #expect(rows.isEmpty)
+        continue
+      }
+      #expect(rows.first { $0.metric == "model_loads" }?.observation.value == 1)
+      #expect(
+        rows.contains {
+          $0.metric == "estimated_peak_bytes" && $0.observation.availability == .estimated
+        })
+      #expect(rows.filter { $0.metric == "stage_duration_ns" }.map(\.stage) == ["queue"])
+      #expect((rows.first { $0.metric == "collector_dropped_events" }?.observation.value ?? 0) > 0)
+    }
+  #endif
+}
+
+@Test func collectorVariants() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let caps = try config(t).caps
+  let variant = BuildIdentity.buildVariant
+  #if Telemetry
+    let disabled = try ServiceConfig(
+      ["RESUT_TELEMETRY": "0", "RESUT_PROFILING": "0", "RESUT_DIAGNOSTICS": "0"], caps)
+    var i = 0
+    #expect(disabled.sampling.sample(&i, uptime()) == nil)
+    let config = try ServiceConfig(["RESUT_DIAGNOSTICS": "1"], caps)
+    let trace = try #require(config.sampling.sample(&i, uptime()))
+    trace.stage("denoising_step_01", 1, deviceMS: 0.9)
+    #if Diagnostics
+      #expect(variant == .research)
+      trace.tensor("denoising", [1, 2], true, [0, 1], step: 1, last: false)
+      trace.tensor("denoising", [1, 2], true, [3, 4], step: 2)
+    #elseif Profiling
+      #expect(variant == .observable)
+    #else
+      #expect(variant == .standard)
+    #endif
+    let rows = try trace.finish(Plan.klein(512, 512, budget: Int.max), 0, true, 1)
+    #if Profiling
+      #expect(
+        rows.contains {
+          $0.metric == "stage_device_duration_ns" && $0.observation.method?.clock == .device
+        })
+    #endif
+    #if Diagnostics
+      #expect(
+        rows.contains {
+          $0.stage == "denoising_steps_01_to_02" && $0.metric == "tensor_mean"
+            && $0.observation.value == 2
+        })
+    #endif
+    let job = try #require(generation().request)
+    var outcome = try JobOutcome(
+      Artifact(asset.sha256, bytes.count, job), EffectiveSettings.klein(job))
+    outcome.measurements = rows
+    let snapshot = JobSnapshot(caps.engine, "job-test", job, try EffectiveSettings.klein(job))
+    let terminal = JobEvent("job-test", 1, nowMS(), snapshot.result(outcome))
+    _ = try Wire.decode(JobEvent.self, Wire.encode(terminal))
+    let stored =
+      try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]]
+    #expect(stored?.contains { ($0["observation"] as? [String: Any])?["value"] is NSNull } == true)
+    #expect(rows.contains { $0.stage == "denoising_step_01" && $0.metric == "stage_duration_ns" })
+  #else
+    #expect(variant == .minimal)
+  #endif
 }

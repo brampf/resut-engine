@@ -159,7 +159,7 @@ package struct VerifiedSnapshot {
   }
   init(
     _ path: String, _ root: String, _ key: String, _ catalog: Catalog, _ op: Operation,
-    _ rehash: Bool, receiptOnly: Bool = false
+    _ rehash: Bool, receiptOnly: Bool = false, previous: Data? = nil
   ) throws {
     func open() throws -> Self {
       let source = try SnapshotFiles(path)
@@ -180,6 +180,10 @@ package struct VerifiedSnapshot {
       return Self(files: files, fingerprintData: Data(h.finalize()))
     }
     var first = try open()
+    if !rehash, previous == first.fingerprintData {
+      self = first
+      return
+    }
     let receipt = Receipt(root, key, shared: true)
     if !rehash, first.files.values.allSatisfy({ $0.0.localAPFS }),
       receipt?.matches(first.fingerprintData) == true
@@ -187,7 +191,7 @@ package struct VerifiedSnapshot {
       self = first
       return
     }
-    if receiptOnly { throw failure(.not_found, "no matching verification receipt") }
+    if receiptOnly { throw failure(.unavailable, "cache snapshot needs verification") }
     try receipt?.invalidate()
     for _ in 0..<2 {
       try op.verify(

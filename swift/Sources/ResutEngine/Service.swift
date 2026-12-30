@@ -5,10 +5,14 @@ import ResutContracts
 package protocol Generator: AnyObject {
   func load(checkpoint: () throws -> Void) throws
   func generate(
-    _ prompt: String, _ settings: EffectiveSettings, checkpoint: (Event?) throws -> Void
+    _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
+    checkpoint: (Event?) throws -> Void
   ) throws -> Data
 }
 struct ServiceConfig: Sendable {
+  #if Telemetry
+    let sampling: Sampling
+  #endif
   let env: [String: String], budget: Int
   var caps: Capabilities
   let pressure: @Sendable () -> String?
@@ -20,11 +24,16 @@ struct ServiceConfig: Sendable {
     self.pressure = pressure
     func setting(_ name: String, _ value: Int, _ max: Int) throws -> Int {
       guard let s = env[name] else { return value }
-      guard let n = Int(s), n > 0, n <= max else { throw Failure("invalid " + name) }
+      guard let n = Int(s), n > 0, n <= max else {
+        throw Failure(name + " must be an integer from 1 to " + String(max))
+      }
       return n
     }
     let physical = Int(ProcessInfo.processInfo.physicalMemory)
     budget = try setting("RESUT_MEMORY_BUDGET_BYTES", physical / 4 * 3, physical)
+    #if Telemetry
+      sampling = try Sampling(env, setting)
+    #endif
     caps = capabilities
     caps.limits.waiting_jobs = try setting("RESUT_WAITING_JOBS", 16, 16)
     caps.limits.concurrent_connections = try setting("RESUT_CONNECTIONS", 32, 32)
@@ -45,14 +54,26 @@ func memoryPressure() -> String? {
 
 private struct Waiting {
   let id: String, model: String, accepted: Double
+  let cancellation = Cancellation()
 }
 // The condition serializes mutable state and SQLite. A separate lock serializes verification.
 final class Service: @unchecked Sendable {
   let config: ServiceConfig
   private let changed = NSCondition()
-  private let verification = NSLock()
+  let verification = NSLock()
   private let history: History
   private let lease: FileHandle?
+  private struct Lifecycle {
+    let owner: UUID
+    var measurement: MeasurementLease?
+    var expiry: Double?
+    var guardFile: FileHandle?
+  }
+  private var lifecycle: Lifecycle?
+  private var maintenanceLocked: Bool { lifecycle != nil && lifecycle?.measurement == nil }
+  private func expireLease() {
+    if let end = lifecycle?.expiry, uptime() >= end { lifecycle = nil }
+  }
   private let registry: [String: Slot], ordered: [Slot]
   private let stopping = Cancellation()
   private var loaded: String?, loadedIdentity: Data?
@@ -72,17 +93,19 @@ final class Service: @unchecked Sendable {
     guard registry.count == profiles.count else { throw Failure("duplicate model registration") }
   }
   @discardableResult private func refresh(
-    _ slot: Slot, receiptOnly: Bool = false, dispatch: Bool = false
+    _ slot: Slot, receiptOnly: Bool = false, dispatch: Cancellation? = nil
   ) -> ModelFiles? {
+    let token = dispatch ?? stopping
     while !verification.try() {
-      if receiptOnly || (!dispatch && stopping.requested) { return nil }
+      if receiptOnly || token.requested { return nil }
       usleep(10000)
     }
     defer { verification.unlock() }
     do {
-      let op = Operation(cancellation: dispatch ? Cancellation() : stopping)
+      let op = Operation(cancellation: token)
       try op.check()
       var store = try config.store(op, catalog: slot.profile.catalog)
+      store.previous = changed.withLock { slot.identity }
       var identity: Data?
       var snapshot: VerifiedSnapshot?
       store.verifiedSource = {
@@ -119,10 +142,15 @@ final class Service: @unchecked Sendable {
       }
       return files
     } catch {
-      if !dispatch && stopping.requested { return nil }
+      if token.requested { return nil }
       let e = storeError(error)
       changed.withLock {
-        slot.cacheError = e
+        let miss = receiptOnly && e.code == .unavailable
+        if miss && slot.identity == nil { return }
+        if miss {
+          slot.inventory = slot.initial
+        }
+        slot.cacheError = miss ? nil : e
         slot.identity = nil
         if loaded == slot.profile.discovery.model {
           reclaim = true
@@ -188,7 +216,10 @@ final class Service: @unchecked Sendable {
   var failed: Bool { changed.withLock { fatal } }
   var stopped: Bool { changed.withLock { phase == .stopping } }
   private func status() -> IpcResponse {
-    .init(DaemonStatus(phase, config.caps.engine, queue.count, active))
+    var status = DaemonStatus(phase, config.caps.engine, queue.count, active)
+    status.maintenance_locked = maintenanceLocked
+    status.measurement_lease = lifecycle?.measurement
+    return .init(status)
   }
   private func emit(_ r: Record, _ event: Event, offset: Int = 0) {
     guard let watchers = streams[r.id]?.keys else { return }
@@ -265,7 +296,10 @@ final class Service: @unchecked Sendable {
     } while uptime() < end
     throw StructuredError(.resource_refused, reason)
   }
-  func execute(_ c: Command, closed: () -> Bool = { false }, send: (IpcResponse) throws -> Void)
+  func execute(
+    _ c: Command, closed: () -> Bool = { false }, hold: (Double?) throws -> Void = { _ in },
+    send: (IpcResponse) throws -> Void
+  )
     throws
   {
     if [.model_list, .model_inspect].contains(c.op)
@@ -281,11 +315,51 @@ final class Service: @unchecked Sendable {
     }
     changed.lock()
     defer { changed.unlock() }
+    expireLease()
     var response: IpcResponse
     switch c.op {
-    case .status: response = status()
+    case .status, .maintenance_status, .maintenance_health: response = status()
+    case .maintenance_drain, .maintenance_resume:
+      guard lifecycle == nil, !stop else {
+        throw failure(
+          .unavailable, "maintenance deferred while a lifecycle lease or shutdown is in progress")
+      }
+      phase = c.op == .maintenance_drain ? .draining : .ready
+      response = status()
+    case .maintenance_lock, .measurement_lock:
+      guard lifecycle == nil, !stop else {
+        throw failure(.unavailable, "a lifecycle lease or shutdown is in progress")
+      }
+      let owner = UUID()
+      if c.op == .measurement_lock {
+        guard phase == .ready else { throw failure(.unavailable, "daemon is draining") }
+        guard let holder = c.holder, let ttl = c.ttl_seconds, (1...3600).contains(ttl) else {
+          throw failure(.invalid_input, "invalid measurement lease")
+        }
+        let file = try Endpoint(config.env).measurementGuard()
+        lifecycle = Lifecycle(
+          owner: owner, measurement: MeasurementLease(holder, nowMS(), ttl),
+          expiry: uptime() + Double(ttl), guardFile: file)
+      } else {
+        guard active == nil, queue.isEmpty else {
+          throw failure(.unavailable, "activation deferred while jobs are active or queued")
+        }
+        lifecycle = Lifecycle(owner: owner)
+      }
+      let deadline = lifecycle?.expiry
+      response = status()
+      changed.unlock()
+      defer {
+        changed.lock()
+        if lifecycle?.owner == owner { lifecycle = nil }
+      }
+      try send(response)
+      return try hold(deadline)
     case .hardware: response = try .hardware()
     case .stop:
+      guard lifecycle == nil else {
+        throw failure(.unavailable, "stop deferred while a lifecycle lease is held")
+      }
       stopping.cancel()
       stop = true
       phase = phase == .stopping ? .stopping : .draining
@@ -328,7 +402,7 @@ final class Service: @unchecked Sendable {
       response = slot.inventory
       response.reply.model = summary(slot)
     case .generate:
-      guard phase == .ready else {
+      guard phase == .ready, !maintenanceLocked else {
         throw failure(
           .unavailable, "generation deferred while draining or under an idle maintenance lease")
       }
@@ -341,12 +415,13 @@ final class Service: @unchecked Sendable {
           "model and revision are not a pinned bundle; see resut capabilities", field: "/model")
       }
       let settings = try slot.profile.validate(req)
-      let plan = try slot.admission(req, config.budget)
+      _ = try slot.admission(req, config.budget)
       try awaitPressure()
-      guard phase == .ready else {
+      guard phase == .ready, !maintenanceLocked else {
         throw failure(
           .unavailable, "generation deferred while draining or under an idle maintenance lease")
       }
+      let plan = try slot.admission(req, config.budget)
       try expireLocked()
       guard queue.count < config.caps.limits.waiting_jobs else {
         var e = failure(
@@ -376,6 +451,7 @@ final class Service: @unchecked Sendable {
       if c.op == .job_cancel {
         if r.snapshot.state == .queued {
           try fail(&r, .cancelled, "job was cancelled")
+          queue.first { $0.id == r.id }?.cancellation.cancel()
           queue.removeAll { $0.id == r.id }
         } else if r.snapshot.state == .running {
           try transition(&r, .cancelling)
@@ -411,12 +487,13 @@ final class Service: @unchecked Sendable {
     }
   }
   private func expireLocked() throws {
+    expireLease()
     while let first = queue.first,
       uptime() - first.accepted >= Double(config.caps.limits.queue_timeout_ms) / 1000
     {
       var r = try history.get(first.id)
       try fail(&r, .deadline_exceeded, "job expired in the queue")
-      queue.removeFirst()
+      queue.removeFirst().cancellation.cancel()
     }
   }
   private func checkpoint(_ id: String, _ deadline: Double, _ event: Event?) throws {
@@ -448,6 +525,10 @@ final class Service: @unchecked Sendable {
   func worker() {
     var adapter: (any Generator)?
     var residentBytes = 0
+    #if Telemetry
+      var loads = 0
+      var nextSample = 0
+    #endif
     changed.lock()
     defer {
       phase = .stopping
@@ -475,7 +556,12 @@ final class Service: @unchecked Sendable {
         let next = queue[0]
         guard let slot = registry[next.model] else { throw Failure("unknown queued model") }
         changed.unlock()
-        var files = refresh(slot, dispatch: true)
+        #if Telemetry
+          let trace = config.sampling.sample(&nextSample, next.accepted)
+        #else
+          let trace: Trace? = nil
+        #endif
+        var files = refresh(slot, dispatch: next.cancellation)
         changed.lock()
         try expireLocked()
         guard queue.first?.id == next.id else { return }
@@ -486,7 +572,13 @@ final class Service: @unchecked Sendable {
         if adapter != nil && (reclaim || loaded != next.model || loadedIdentity != slot.identity) {
           resident = .unloading
           changed.unlock()
+          #if Telemetry
+            let unloadStart = uptime()
+          #endif
           adapter = nil
+          #if Telemetry
+            trace?.duration("model_unload", uptime() - unloadStart)
+          #endif
           changed.lock()
           loaded = nil
           residentBytes = 0
@@ -522,22 +614,30 @@ final class Service: @unchecked Sendable {
         residentBytes = record.plan.resident_bytes
         try transition(&record, .running, otherBytes: otherBytes)
         let deadline = uptime() + Double(config.caps.limits.job_timeout_ms) / 1000
-        if adapter == nil { resident = .loading }
+        let cold = adapter == nil
+        if cold { resident = .loading }
         changed.unlock()
         let result = autoreleasepool {
           Result<Data, Error> {
             func check(_ event: Event? = nil) throws { try checkpoint(id, deadline, event) }
             if adapter == nil {
+              #if Telemetry
+                let start = uptime()
+              #endif
               try check(Event("model_load"))
               guard let files else { throw Failure("missing model files") }
               let loaded = try slot.profile.make(files)
               try loaded.load { try check() }
               adapter = loaded
+              #if Telemetry
+                loads += 1
+                trace?.duration("model_load", uptime() - start)
+              #endif
             }
             try check(Event("text_encoder"))
             guard let adapter else { throw Failure("model not loaded") }
             let png = try adapter.generate(
-              record.snapshot.request.prompt, settings, checkpoint: check)
+              record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
             try check()
             return png
           }
@@ -551,7 +651,11 @@ final class Service: @unchecked Sendable {
           case .success(let png):
             let outcome: JobOutcome
             do {
-              outcome = try JobOutcome(history.publish(png, record.snapshot.request), settings)
+              var success = try JobOutcome(history.publish(png, record.snapshot.request), settings)
+              #if Telemetry
+                success.measurements = trace?.finish(record.plan, otherBytes, cold, loads)
+              #endif
+              outcome = success
             } catch {
               let e = error as? StructuredError
               var problem = StructuredError(

@@ -106,6 +106,7 @@ package struct ModelProfile: Sendable {
 // Mutable inventory is accessed only under the service condition.
 final class Slot {
   let profile: ModelProfile
+  let initial: IpcResponse
   var inventory: IpcResponse
   var cacheError: StructuredError?
   var identity: Data?
@@ -115,7 +116,8 @@ final class Slot {
   init(_ profile: ModelProfile) throws {
     self.profile = profile
     let m = try profile.catalog.manifest()
-    inventory = IpcResponse(ModelSummary(m), m)
+    initial = IpcResponse(ModelSummary(m), m)
+    inventory = initial
   }
   func admission(_ request: GenerationRequest, _ budget: Int) throws -> Plan {
     if let cacheError { throw cacheError }

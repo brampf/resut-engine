@@ -31,7 +31,18 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
     }
     return problem(
       .execution_failed, "destination_io",
-      "export destination I/O failed: " + String(cString: strerror(code)))
+      "export destination I/O failed: " + String(cString: strerror(code)) + " (os error "
+        + String(code) + ")")
+  }
+  func directory(_ parent: Dir, _ name: String) throws -> Dir {
+    let fd = openat(parent.fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { throw io() }
+    return Dir(handle: FileHandle(fileDescriptor: fd, closeOnDealloc: true))
+  }
+  func metadata(_ dir: Dir) throws -> stat {
+    var s = stat()
+    guard fstat(dir.fd, &s) == 0 else { throw io() }
+    return s
   }
   guard path.hasPrefix("/") else {
     throw problem(.unsafe_path, "destination_invalid", "invalid export destination")
@@ -66,10 +77,9 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
         .unsafe_path, "destination_not_directory",
         "export destination path contains a non-directory component")
     }
-    guard let next = try? d.child(part, secure: false) else { throw io() }
-    d = next
+    d = try directory(d, part)
   }
-  guard try d.handle.metadata().st_uid == geteuid() else {
+  guard try metadata(d).st_uid == geteuid() else {
     throw problem(
       .permission_denied, "destination_not_owned",
       "export destination directory must be owned by the calling user")
@@ -83,9 +93,9 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
   guard mkdirat(d.fd, temp, 0o700) == 0 else {
     throw io()
   }
-  guard let stage = try d.child(temp, secure: false) else { throw io() }
+  let stage = try directory(d, temp)
   defer { removeStage(stage, from: d, name: temp) }
-  let metadata = try stage.handle.metadata()
+  let metadata = try metadata(stage)
   guard metadata.st_uid == geteuid(), metadata.st_mode & 0o7777 == 0o700 else {
     throw problem(
       .permission_denied, "staging_not_private", "cannot create a private export staging directory")
@@ -96,12 +106,18 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
       .permission_denied, "staging_not_private", "cannot create a private export staging directory")
   }
   guard errno == ENOENT || errno == ENOTSUP else { throw io() }
-  let f = try stage.file("png", O_RDWR | O_CREAT | O_EXCL)
+  let fd = openat(stage.fd, "png", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+  guard fd >= 0 else { throw io() }
+  let f = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
   defer { unlinkat(stage.fd, "png", 0) }
-  try f.write(contentsOf: bytes)
-  try f.synchronize()
-  try f.seek(toOffset: 0)
-  _ = try verifiedPNG(a, f)
+  try bytes.withUnsafeBytes { try f.writeAll($0, onError: io) }
+  guard Dir.syncDescriptor(fd) == 0 else { throw io() }
+  do {
+    try f.seek(toOffset: 0)
+    _ = try verifiedPNG(a, f)
+  } catch {
+    throw failure(.integrity_failed, "cannot verify the written artifact length and SHA-256", a.id)
+  }
   guard renameatx_np(stage.fd, "png", d.fd, name, UInt32(RENAME_EXCL)) == 0 else {
     if errno == EEXIST {
       throw problem(.invalid_input, "target_exists", "export target already exists")

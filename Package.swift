@@ -3,6 +3,11 @@ import PackageDescription
 
 let package = Package(
   name: "Resut", platforms: [.macOS(.v26)],
+  traits: [
+    .trait(name: "Telemetry"), .trait(name: "Profiling", enabledTraits: ["Telemetry"]),
+    .trait(name: "Diagnostics", enabledTraits: ["Profiling"]),
+    .default(enabledTraits: ["Telemetry"]),
+  ],
   targets: [
     .target(
       name: "ResutContracts", path: "swift/Sources/ResutContracts",

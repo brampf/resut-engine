@@ -30,6 +30,18 @@ struct Channel: Sendable {
       fcntl(fd, F_SETFL, O_NONBLOCK) == 0
     else { throw systemError() }
   }
+  func waitForClose(until deadline: Double? = nil) throws {
+    var byte: UInt8 = 0
+    while true {
+      if recv(fd, &byte, 1, 0) >= 0 || errno == ECONNRESET { return }
+      if errno == EINTR { continue }
+      guard errno == EWOULDBLOCK else { throw systemError() }
+      let ms = deadline.map { Int32(max(0, ceil(($0 - uptime()) * 1000))) } ?? -1
+      if ms == 0 { return }
+      var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+      if poll(&p, 1, ms) < 0 && errno != EINTR { throw systemError() }
+    }
+  }
   var closed: Bool {
     var p = pollfd(fd: fd, events: 0, revents: 0)
     return poll(&p, 1, 0) > 0 && p.revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0
@@ -172,6 +184,17 @@ struct Endpoint: Sendable {
       guard error == 0 else { throw systemError(error) }
     }
     return try Channel(file)
+  }
+  func measurementGuard() throws -> FileHandle {
+    guard let dir = try directory(true) else { throw denied }
+    let file = try dir.serviceFile("measurement.lock", O_RDWR | O_CREAT)
+    guard flock(file.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else {
+      if errno == EWOULDBLOCK {
+        throw failure(.unavailable, "model store maintenance is in progress")
+      }
+      throw failure(.execution_failed, String(cString: strerror(errno)))
+    }
+    return file
   }
   func held() throws -> Bool {
     guard let dir = try directory(false) else { return false }

@@ -31,6 +31,34 @@ if [ "$gpu" = 1 ]; then
   test -d "$snapshot"
 fi
 jq '.width=512 | .height=512' tests/fixtures/g5c/pear.json >"$d/request"
+lifecycle() {
+  run "$1" maintenance drain --json >"$d/draining"
+  jq -e '.state=="draining"' "$d/draining" >/dev/null
+  run "$2" maintenance health --json >"$d/peer"
+  cmp "$d/draining" "$d/peer"
+  run "$2" maintenance resume --json >"$d/ready"
+  run "$1" maintenance status --json >"$d/peer"
+  cmp "$d/ready" "$d/peer"
+  jq -e '.state=="ready"' "$d/ready" >/dev/null
+  # The peer CLI owns the lease. Its lifetime is bounded even on test failure.
+  : >"$d/grant"
+  run "$2" measurement lock check --ttl-seconds 3 --json >"$d/grant" &
+  owner=$!
+  for tick in $(jot 100); do
+    if [ -s "$d/grant" ]; then break; fi
+    sleep .02
+  done
+  run "$1" status --json >"$d/peer"
+  cmp "$d/grant" "$d/peer"
+  jq -e '.measurement_lease.holder=="check"' "$d/peer" >/dev/null
+  code=0
+  run "$1" measurement lock conflict --ttl-seconds 1 --json >"$d/conflict" || code=$?
+  test "$code" = 4
+  jq -e '.code=="unavailable" and .retryable' "$d/conflict" >/dev/null
+  wait "$owner"
+  run "$2" status --json >"$d/peer"
+  cmp "$d/ready" "$d/peer"
+}
 start() {
   run "$1" start --json >"$d/status"
   jq -e '.state=="ready"' "$d/status" >/dev/null
@@ -41,6 +69,7 @@ start() {
   jq -e '.context.resource=="daemon_running"' "$d/locked" >/dev/null
   run "$2" status --json >"$d/peer"
   cmp "$d/status" "$d/peer"
+  lifecycle "$1" "$2"
   run "$2" capabilities --json >"$d/caps"
   run "$2" hardware --json >"$d/hardware"
   run "$2" job list --json >"$d/list"
@@ -57,6 +86,8 @@ if [ "$gpu" != 1 ]; then
   test "$code" = 4
   jq -e '.code=="unavailable"' "$d/error" >/dev/null
   run "$r" stop --json
+  start "$r" "$s"
+  run "$s" stop --json
   exit
 fi
 # Sample this daemon only. The endpoint and history lock are unique to this run.
@@ -100,6 +131,7 @@ cancel_at() {
 cancel_at "$d/request" '.event.stage=="model_load"'
 run "$s" generate --request "$d/request" >"$d/result"
 "$d/usage" "$pid" 512x512
+jq -e '.outcome.measurements | any(.metric=="stage_duration_ns" and .stage=="denoising_step_01") and any(.metric=="metal_allocated_bytes")' "$d/result" >/dev/null
 jq '.width=768' "$d/request" >"$d/wide"
 run "$s" generate --request "$d/wide" >"$d/wideresult"
 "$d/usage" "$pid" 768x512

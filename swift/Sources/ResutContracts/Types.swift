@@ -408,6 +408,14 @@ package struct NumberRange: Codable, Sendable {
 }
 
 package struct Observation: Codable, Sendable {
+  // History writes Codable directly. Rust requires an explicit null for unavailable samples.
+  package func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(availability, forKey: .availability)
+    try c.encode(value, forKey: .value)
+    try c.encodeIfPresent(method, forKey: .method)
+    try c.encodeIfPresent(reason, forKey: .reason)
+  }
   package enum Tag: String, Codable, Sendable {
     case measured, estimated, unavailable
   }

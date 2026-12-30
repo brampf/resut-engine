@@ -35,7 +35,7 @@ compare job cancel ../unsafe
 compare job status abc
 compare artifact inspect abc
 compare artifact export abc --directory relative
-compare maintenance drain
+for action in status drain resume lock health; do compare maintenance "$action" --json; done
 compare measurement lock abc --ttl-seconds 3601
 compare measurement lock abc --ttl-seconds 10
 compare generate

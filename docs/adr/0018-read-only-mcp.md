@@ -1,5 +1,7 @@
 # 0018 Read-only MCP over stdio
 
+**Superseded for the Swift Engine from 0.7.0 by [ADR 0038](0038-native-swift-engine.md), 2026-12-30.** Rust 0.5.x retains this server.
+
 Requirements MCP-001–006, OBS-001/002/008 and REF-16.
 
 `resut-mcp` is a separately built and launched process. It implements

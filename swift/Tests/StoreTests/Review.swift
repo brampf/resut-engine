@@ -137,7 +137,7 @@ private func shard(_ t: Sandbox) throws -> (ModelStore, Asset, Data) {
   defer { t.clean() }
   let d = try t.dir(t.root)
   _ = try d.ensure("remove")
-  Dir.$syncDirectory.withValue({ _ in
+  Dir.$syncDescriptor.withValue({ _ in
     errno = ENOSPC
     return -1
   }) {
@@ -181,7 +181,7 @@ private func shard(_ t: Sandbox) throws -> (ModelStore, Asset, Data) {
   try stage.ensure("files").file("0", O_CREAT | O_RDWR).write(contentsOf: bytes)
   let parent = try t.dir(store.snapshot).ensure("config")
   let inode = try parent.handle.metadata().st_ino
-  Dir.$syncDirectory.withValue({ fd in
+  Dir.$syncDescriptor.withValue({ fd in
     var s = stat()
     if fstat(fd, &s) == 0 && s.st_ino == inode {
       errno = EIO

@@ -2,6 +2,19 @@ import CryptoKit
 import Foundation
 
 extension BuildIdentity {
+  #if Diagnostics
+    package static let buildVariant = BuildVariant.research
+    static let builtFeatures: [Feature] = [.telemetry, .profiling, .diagnostics]
+  #elseif Profiling
+    package static let buildVariant = BuildVariant.observable
+    static let builtFeatures: [Feature] = [.telemetry, .profiling]
+  #elseif Telemetry
+    package static let buildVariant = BuildVariant.standard
+    static let builtFeatures: [Feature] = [.telemetry]
+  #else
+    package static let buildVariant = BuildVariant.minimal
+    static let builtFeatures: [Feature] = []
+  #endif
   package static func current() throws -> Self {
     guard let binary = Bundle.main.executableURL else { throw WireError("missing executable") }
     let file = binary.deletingLastPathComponent().appendingPathComponent("resut.build-info")
@@ -10,10 +23,10 @@ extension BuildIdentity {
     let hash = try SHA256.hash(data: Data(contentsOf: binary)).map { String(format: "%02x", $0) }
       .joined()
     return Self(
-      engine_version: "0.5.0-swift.dev", git_commit: info[0], dirty: info[1] == "dirty",
+      engine_version: "0.5.1-swift.dev", git_commit: info[0], dirty: info[1] == "dirty",
       target: "aarch64-apple-darwin", toolchain: info[2], cargo_lock_sha256: info[3],
       profile: "release",
-      variant: .minimal, features: [], compiler_flags: [], binary_sha256: hash)
+      variant: buildVariant, features: builtFeatures, compiler_flags: [], binary_sha256: hash)
   }
 }
 

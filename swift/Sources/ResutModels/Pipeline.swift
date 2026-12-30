@@ -192,6 +192,9 @@ final class Pipeline {
       return output
     }
   }
+  #if Diagnostics
+    var observeStep: ((Int, Tensor, Tensor) -> Void)?
+  #endif
   struct Prediction {
     let latent: Tensor, text: Tensor, time: UInt16
   }
@@ -199,7 +202,7 @@ final class Pipeline {
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
     forced: [Int: Prediction] = [:], trajectory: Bool = true,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
-    completed: () throws -> Void = {},
+    completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
     try stage("denoiser", "transformer") { w in
@@ -225,13 +228,18 @@ final class Pipeline {
       var observed = [String: Tensor]()
       var pending: Submission?
       var previousEnd: Double?
-      func drain(_ cb: Submission) throws {
+      @discardableResult func drain(_ cb: Submission) throws -> Double? {
         let spans = try cb.drain()
         intervals += spans
         if let previousEnd, let first = spans.map(\.lowerBound).min() {
           timings["denoiser_gap_ms", default: 0] += max(0, first - previousEnd) * 1000
         }
         previousEnd = max(previousEnd ?? 0, spans.map(\.upperBound).max() ?? 0)
+        #if Profiling
+          return gpuMilliseconds(spans)
+        #else
+          return nil
+        #endif
       }
       func evaluate(_ p: Prediction, _ dst: Tensor, update: (Submission) throws -> Void = { _ in })
         throws
@@ -262,7 +270,9 @@ final class Pipeline {
         // single tracked queue orders reuse of states, mods and samples.
         let prior = pending
         pending = next
-        if let prior { try drain(prior); try completed() }
+        if let prior {
+          try completed(drain(prior))
+        }
       }
       do {
         for i in schedule.times.indices {
@@ -282,6 +292,15 @@ final class Pipeline {
               cb, "euler", [current, v, dst],
               [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: dst.count)
           }
+          #if Diagnostics
+            // The next submission overwrites velocity. Drain only for opt-in sampling.
+            if let observeStep, let submitted = pending {
+              pending = nil
+              let deviceMS = try drain(submitted)
+              observeStep(i, v, dst)
+              try completed(deviceMS)
+            }
+          #endif
           if capture {
             observed["denoiser_" + key] = v
             observed["scheduler_" + key] = dst
@@ -293,7 +312,9 @@ final class Pipeline {
         if let pending { try drain(pending) }
         throw error
       }
-      if let pending { try drain(pending); try completed() }
+      if let pending {
+        try completed(drain(pending))
+      }
       try checkpoint()
       return (current, observed)
     }

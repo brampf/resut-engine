@@ -68,6 +68,19 @@ func run(_ args: [String]) throws {
   default:
     let command = try words == ["hardware"] ? Command(.hardware) : serviceCommand(words)
     let client = try Client.connect()
+    if [.maintenance_lock, .measurement_lock].contains(command.op) {
+      var started = false
+      do {
+        try client.hold(command) {
+          try output($0)
+          started = true
+        }
+      } catch  where started {
+        FileHandle.standardError.write(Data((String(describing: error) + "\n").utf8))
+        exit(storeError(error).code.exitCode)
+      }
+      return
+    }
     let delivery: Delivery? =
       command.op == .job_wait ? (command.events == true ? .events : .wait) : command.delivery
     guard let delivery else {

@@ -9,9 +9,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**SW3 Native Swift service · 3a and 3b review fixes in progress, 2026-12-30.**
+**SW3 Native Swift service · 3d and review corrections in progress, 2026-12-30.**
 The owner approved Klein after SW2. [Service compatibility inventory](docs/validation/SW-swift-engine.md#sw3--service-compatibility-inventory).
-The coordinator verified [3c](docs/validation/SW-swift-engine.md#3c--klein-service) with both daemons. Store interoperability and live lock checks passed on the host. Recheck the 3c review fixes with the expanded service script before 3d.
+The coordinator verified [3c](docs/validation/SW-swift-engine.md#3c--klein-service) with both daemons. Store interoperability and live lock checks passed on the host. Recheck the six corrections and [3d](docs/validation/SW-swift-engine.md#3d--lifecycle-measurements-and-evidence) with both daemons. Studio integration needs a native companion check and a Klein-only test or a later gate.
 [ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
