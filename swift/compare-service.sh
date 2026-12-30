@@ -135,12 +135,18 @@ jq -e '.outcome.measurements | any(.metric=="stage_duration_ns" and .stage=="den
 jq '.width=768' "$d/request" >"$d/wide"
 run "$s" generate --request "$d/wide" >"$d/wideresult"
 "$d/usage" "$pid" 768x512
+run "$s" generate --request "$d/request" >"$d/before-switch"
+"$d/usage" "$pid" klein-before-switch
+jq '.model="Tongyi-MAI/Z-Image-Turbo" | .revision="f332072aa78be7aecdf3ee76d5c247082da564a6" | .parameters={precision:"bf16"}' "$d/request" >"$d/z"
+run "$s" generate --request "$d/z" --events jsonl >"$d/z-events"
+jq -es '.[-1].event.result.outcome.state=="succeeded"' "$d/z-events" >/dev/null
+"$d/usage" "$pid" z-image
 first=$(jq -er '.job_id' "$d/result")
 id=$(jq -er '.outcome.outputs[0].id' "$d/result")
 run "$r" generate --request "$d/request" --events jsonl >"$d/events"
 jq -es --arg id "$id" '.[0].event.type=="queued" and map(.sequence)==[range(length)] and
   .[-1].event.result.outcome.outputs[0].id==$id' "$d/events" >/dev/null
-"$d/usage" "$pid" 512x512
+"$d/usage" "$pid" klein-after-switch
 # Force publication to fail without modifying any weights. Restore the object
 # before checking that the next request loads a fresh adapter.
 inside "$d/data/objects"

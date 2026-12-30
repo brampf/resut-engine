@@ -15,7 +15,8 @@ private final class WideGraph: Graph {
   }
   override func weight(_ name: String) throws -> Node {
     guard let shape = shapes[name] else { throw Failure("missing weight " + name) }
-    return super.cast(super.input(name, shape, .bFloat16), .float32)
+    let w = super.input(name, shape, mappedFloat.contains(name) ? .float32 : .bFloat16)
+    return super.cast(super.cast(w, .bFloat16), .float32)
   }
   override func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node {
     super.cast(a, .float32)
@@ -96,7 +97,7 @@ private final class Witness {
   func promote(_ t: Tensor) throws -> Tensor {
     try gpu.tensor(t.shape, .float32, bytes(floats(t.data(), "BF16")))
   }
-  func text(_ tokens: Tokens) throws -> Tensor {
+  func text(_ tokens: Tokens, z: Bool = false) throws -> Tensor {
     let (c, s) = phases((0..<512).map(Int64.init), half: 64, base: 1e6, reciprocal: true)
     let mask: [Float] = (0..<512 * 512).map {
       $0 % 512 <= $0 / 512 && tokens.mask[$0 % 512] == 1 ? 0 : -.infinity
@@ -113,10 +114,14 @@ private final class Witness {
         $0, "embedding32", [w.get("model.embed_tokens.weight"), ids, x], [2560], count: x.count)
     }
     var taps = [String: Tensor]()
-    for i in 0..<27 {
+    for i in 0..<(z ? 35 : 27) {
       args["x"] = x
       x = try run("text", "model.layers.\(i).", args) { try $0.qwen() }[0]
       if i % 9 == 8 { taps["tap\(i/9)"] = x }
+    }
+    if z {
+      let count = tokens.mask.prefix(while: { $0 == 1 }).count
+      return try Tensor(x.buffer, [count, 2560], .float32)
     }
     return try run("join", "", taps) { g in
       [g.cat((0..<3).map { g.input("tap\($0)", [512, 2560]) }, 1)]
@@ -166,7 +171,9 @@ private final class Witness {
         [g.add(g.input("x", y.shape), g.input("y", y.shape))]
       }[0]
     }
-    var x = try conv(conv(promote(latent), "post_quant_conv"), "decoder.conv_in")
+    var x = try conv(
+      latent.shape[3] == 16 ? promote(latent) : conv(promote(latent), "post_quant_conv"),
+      "decoder.conv_in")
     x = try residual(x, "decoder.mid_block.resnets.0")
     x = try run("spatial", "decoder.mid_block.attentions.0.", ["x": x]) {
       [try $0.spatialOutput(x.shape)]
@@ -186,13 +193,15 @@ private let env = ProcessInfo.processInfo.environment
 func teacherEvidence() throws {
   let name = try #require(env["RESUT_TEACHER_CASE"])
   let stage = try #require(env["RESUT_TEACHER_STAGE"])
-  let fixtures = try Fixtures.load()
+  let fixtures = try Fixtures.load(env["RESUT_TEACHER_MODEL"] ?? "flux2-klein-4b")
   let f = try #require(fixtures.cases[name])
+  let z = f.z
   let spec = try #require(fixtures.teacher_forced[stage])
   let meta = try #require(f.stages[stage])
   let root = URL(fileURLWithPath: try #require(env["RESUT_REFERENCE"]))
   let ref = try References(root, f)
   let snapshot = try Snapshot(URL(fileURLWithPath: try #require(env["RESUT_SNAPSHOT"])))
+  try #require(snapshot.z == z)
   let geo = try Geometry(f.inputs.width, f.inputs.height)
   let p = try Pipeline(snapshot, geo)
   func input(_ key: String) throws -> Data {
@@ -205,39 +214,67 @@ func teacherEvidence() throws {
     func ints(_ key: String) throws -> [Int64] {
       try input(key).withUnsafeBytes { Array($0.bindMemory(to: Int64.self)) }
     }
-    let tokens = try Tokens(ids: ints("input_ids"), mask: ints("attention_mask"))
+    let tokens = try Tokens(
+      ids: ints("input_ids"),
+      mask: z ? input("attention_mask").map(Int64.init) : ints("attention_mask"))
     core = try p.text(tokens)
-    fp = try Witness(p, "text_encoder").text(tokens)
-  case "scheduler_00", "scheduler_02", "scheduler_03":
+    fp = try Witness(p, "text_encoder").text(tokens, z: z)
+  case let key where key.hasPrefix("scheduler_"):
     let i = try #require(spec.step_index)
-    let schedule = try Schedule(geo, f.steps)
+    let schedule = try Schedule(geo, f.steps, z: z)
     try #require(schedule.times.indices.contains(i))
     try #require(try input("sigmas") == bytes(schedule.sigmas))
     try #require(try input("timesteps") == bytes(schedule.times))
     try #require(try input("time") == bytes([schedule.times[i]]))
     let delta = schedule.sigmas[i + 1] - schedule.sigmas[i]
-    let shape = [geo.n, 128]
-    let x = try p.gpu.tensor(shape, .bFloat16, input("sample"))
-    let v = try p.gpu.tensor(shape, .bFloat16, input("velocity"))
-    core = try p.gpu.tensor(shape, .bFloat16)
+    let shape = z ? geo.sample : [geo.n, 128]
+    let x = try p.gpu.tensor(shape, z ? .float32 : .bFloat16, input("sample"))
+    let v = try p.gpu.tensor(shape, z ? .float32 : .bFloat16, input("velocity"))
+    core = try p.gpu.tensor(shape, z ? .float32 : .bFloat16)
     _ = try p.gpu.submit {
-      try p.gpu.dispatch($0, "euler", [x, v, core], [delta.bitPattern], count: core.count)
+      try p.gpu.dispatch(
+        $0, z ? "euler32" : "euler", [x, v, core], [delta.bitPattern], count: core.count)
     }
-    let sample = try floats(x.data(), "BF16")
-    let velocity = try floats(v.data(), "BF16")
+    let sample = try floats(x.data(), z ? "F32" : "BF16")
+    let velocity = try floats(v.data(), z ? "F32" : "BF16")
     let result = zip(sample, velocity).map { $0 + $1 * delta }
     fp = try p.gpu.tensor(shape, .float32, bytes(result))
   case "vae_decode":
     let data = try input("latent")
     let plane = geo.n * 4
-    try #require(data.count == plane * 32 * 2)
+    let channels = z ? 16 : 32
+    try #require(data.count == plane * channels * 2)
     let nhwc = data.withUnsafeBytes { raw -> [UInt16] in
       let a = raw.bindMemory(to: UInt16.self)
-      return a.indices.map { a[($0 % 32) * plane + $0 / 32] }
+      return a.indices.map { a[($0 % channels) * plane + $0 / channels] }
     }
-    let latent = try p.gpu.tensor([1, geo.h * 2, geo.w * 2, 32], .bFloat16, bytes(nhwc))
+    let latent = try p.gpu.tensor([1, geo.h * 2, geo.w * 2, channels], .bFloat16, bytes(nhwc))
     core = try p.decode(latent, packed: false)
     fp = try Witness(p, "vae").decode(latent)
+  case _ where z:
+    let i = try #require(Int(stage.suffix(2)))
+    let time = try #require(floats(input("model_time"), "F32").first)
+    let shape = try #require(f.stages["text_encoder"]?.shape)
+    func predict(_ pipeline: Pipeline, wide: Bool) throws -> Tensor {
+      func feed(_ key: String, _ shape: [Int]) throws -> Tensor {
+        let data = try input(key)
+        return try p.gpu.tensor(
+          shape, wide ? .float32 : .bFloat16, wide ? bytes(floats(data, "BF16")) : data)
+      }
+      let forced = try Pipeline.ZInput(
+        latent: feed("hidden_states", geo.frame), text: feed("encoder_hidden_states", shape),
+        time: time)
+      let outputs = try pipeline.denoise(
+        forced.latent, forced.text, Schedule(geo, f.steps, z: true), zForced: [i: forced],
+        trajectory: false
+      ).1
+      return try #require(outputs["teacher." + stage])
+    }
+    core = try predict(p, wide: false)
+    let witness = Pipeline(p.model, geo)
+    witness.graphFactory = { WideGraph($0) }
+    witness.wideZ = true
+    fp = try predict(witness, wide: true)
   default:
     let i = try #require(Int(stage.suffix(2)))
     let time = try input("model_time")
@@ -249,12 +286,13 @@ func teacherEvidence() throws {
       text: p.gpu.tensor([512, 7680], .bFloat16, input("encoder_hidden_states")),
       time: time.withUnsafeBytes { $0.loadUnaligned(as: UInt16.self) })
     let outputs = try p.denoise(
-      forced.latent, forced.text, Schedule(geo, f.steps), forced: [i: forced], trajectory: false
+      forced.latent, forced.text, Schedule(geo, f.steps, z: z), forced: [i: forced],
+      trajectory: false
     ).1
     core = try #require(outputs["teacher." + stage])
     fp = try Witness(p, "transformer").predict(p, forced)
   }
-  try checkObservation(stage, core.shape, core.type, meta)
+  try checkObservation(stage, core.shape, core.type, meta, z: z)
   try #require(fp.shape == core.shape && fp.type == .float32)
   func read(_ t: Tensor) throws -> [Float] {
     let a = try floats(t.data(), t.type == .float32 ? "F32" : "BF16")
@@ -267,9 +305,10 @@ func teacherEvidence() throws {
   try data.write(to: evidence.dir.appendingPathComponent("swift32.f32"), options: .atomic)
   try JSONEncoder().encode(evidence.receipt("swift32", data, run)).write(
     to: evidence.dir.appendingPathComponent("swift32.json"), options: .atomic)
-  let bars = try Bars()
+  let bars = try Bars(f.pipeline)
   let result = try evidence.evaluate(
-    read(core), floats(ref.data(stage), "BF16"), meta, bars.floor, run: run)
+    read(core), floats(ref.data(stage), meta.dtype == "float32" ? "F32" : "BF16"), meta, bars.floor,
+    run: run)
   var report = result.fields
   report["build"] = build
   report["run"] = run
@@ -277,7 +316,7 @@ func teacherEvidence() throws {
   report["stage"] = stage
   report["capture_sha256"] = f.reference_tensor_file_sha256
   report["pass"] = result.pass
-  let bar = try #require(bars.values["teacher_forced.flux2-klein-4b." + stage])
+  let bar = try #require(bars.values["teacher_forced." + f.pipeline + "." + stage])
   report["bar"] = bar
   try JSONSerialization.data(withJSONObject: report, options: .sortedKeys).write(
     to: evidence.dir.appendingPathComponent("metrics.json"), options: .atomic)
@@ -357,4 +396,55 @@ func teacherEvidence() throws {
   #expect(throws: Failure.self) { try TeacherBuild.checked(root) }
   let changed = try rebuild()
   #expect(throws: Failure.self) { try changed.load() }
+}
+
+@Test func zImageGraphs() throws {
+  let catalog = try Catalog(.z)
+  let geo = try Geometry(304, 432)
+  #expect(catalog.roles.count == 7)
+  #expect(!catalog.used("text_encoder/model-00003-of-00003.safetensors"))
+  for wide in [false, true] {
+    func graph(_ prefix: String) -> Graph {
+      var shapes = [String: [Int]]()
+      for file in catalog.roles.values {
+        for (k, v) in file where k.hasPrefix(prefix) && catalog.active.contains(k) {
+          shapes[String(k.dropFirst(prefix.count))] = v.shape
+        }
+      }
+      let g = wide ? WideGraph(shapes) : Graph(shapes)
+      g.mappedFloat = Set(shapes.keys)
+      return g
+    }
+    let start = graph("")
+    let outputs = try start.zStart(geo, 23)
+    #expect(outputs.map { $0.shape?.map(\.intValue) } == [[544, 3840], [32, 3840], [1, 256]])
+    #expect(outputs.allSatisfy { $0.dataType == .float32 })
+    #expect(start.feeds["cap_pad_token"]?.dataType == .float32)
+    for (name, n) in [("context_refiner", 32), ("noise_refiner", 544), ("layers", 576)] {
+      let layer = graph(name + ".0.")
+      let state = try layer.zLayer(n, name != "context_refiner")
+      #expect(state.first?.shape?.map(\.intValue) == [n, 3840])
+      #expect(state.first?.dataType == .float32)
+    }
+    let final = try graph("").zLast(geo)
+    #expect(final.first?.shape?.map(\.intValue) == geo.frame)
+    #expect(final.first?.dataType == (wide ? .float32 : .bFloat16))
+  }
+}
+
+@Test func zImageSchedule() throws {
+  let fixture = try Fixtures.load("z-image-turbo")
+  #expect(Set(fixture.teacher_forced.keys) == Coverage.zTeacher)
+  let bars = try Bars("z-image-turbo")
+  #expect(bars.values.count == 43)
+  for f in fixture.cases.values {
+    let geo = try Geometry(f.inputs.width, f.inputs.height)
+    let schedule = try Schedule(geo, f.steps, z: true)
+    #expect(schedule.sigmas.suffix(2) == [0, 0])
+    for (key, row) in try f.exact(nil) { #expect(digest(row.0) == f.stages[key]?.sha256) }
+    let (c, s) = zPhases(geo, 23)
+    #expect(c.count == (geo.n + 32) * 64)
+    #expect(c[0] == Float(cos(33.0)))
+    #expect(s[geo.n * 64] == Float(sin(1.0)))
+  }
 }

@@ -36,24 +36,45 @@ extension DaemonStatus {
   }
 }
 
-extension Capabilities {
-  package static var klein: ModelCapability {
+package struct BundleSpec: Sendable, Equatable {
+  package let model, pin, pipeline, assets, scheduler: String
+  package let minSteps, steps, guidance, conversion: Int
+  package var maxSteps = 50
+  package var fp32Components: Set<String> = []
+  package var castComponent: String? = nil
+  package var tokenizer = "tokenizer/tokenizer.json"
+  package var extraRuntime: [String] = []
+  package var localOnly = false
+  package var license = "Apache-2.0"
+  package var repository: String { "models--" + model.replacingOccurrences(of: "/", with: "--") }
+  package static let klein = Self(
+    model: GenerationRequest.klein, pin: GenerationRequest.pin, pipeline: "flux2-klein-4b",
+    assets: "flux", scheduler: "flux2_euler", minSteps: 1, steps: 4, guidance: 1, conversion: 1)
+  package static let z = Self(
+    model: "Tongyi-MAI/Z-Image-Turbo", pin: "f332072aa78be7aecdf3ee76d5c247082da564a6",
+    pipeline: "z-image-turbo", assets: "z-image", scheduler: "z_image_euler", minSteps: 2, steps: 9,
+    guidance: 0, conversion: 2, castComponent: "transformer")
+  package static let all = [klein, z]
+  package var capability: ModelCapability {
     let size = DimensionLimit(min: 256, max: 2560, multiple_of: 16)
     return ModelCapability(
-      model: GenerationRequest.klein,
-      revision: GenerationRequest.pin, state: .absent,
+      model: model, revision: pin, state: .absent,
       tasks: [.text_to_image], profiles: [.reference], precision: [.bf16],
-      schedulers: ["flux2_euler"],
-      optimizations: [], width: size, height: size, steps: .init(min: 1, max: 50),
-      admissible_max_square: 0, cache_bytes: 0, guidance: .init(min: 1, max: 1),
+      schedulers: [scheduler],
+      optimizations: [], width: size, height: size, steps: .init(min: minSteps, max: maxSteps),
+      admissible_max_square: 0, cache_bytes: 0,
+      guidance: .init(min: Double(guidance), max: Double(guidance)),
       installed_precisions: [], max_image_area: 4_194_304,
       original_bytes: 0, partial_bytes: 0, store_bytes: 0)
   }
+}
+extension Capabilities {
+  package static var klein: ModelCapability { BundleSpec.klein.capability }
   package static func offline() throws -> Self {
     return try Self(
       discovery_revision: 1, engine: .current(),
       interfaces: .init(cli: [1], ipc: [1], evidence_bundle: [1, 2], mcp_tools: []),
-      models: [klein], limits: .defaults)
+      models: BundleSpec.all.map(\.capability), limits: .defaults)
   }
 }
 

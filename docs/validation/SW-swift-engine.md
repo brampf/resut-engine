@@ -381,12 +381,45 @@ cli="$PWD/build/swift/product/release/resut"
 sh "$STUDIO/tools/check-cached-models.sh" "$cli"
 ```
 
-### SW4 · Registry work with Z-Image
+### SW4 · Z-Image-Turbo
 
-- Move bundle identity, runtime assets and acquisition rules into the registered bundle.
-- Select conversion revision and coefficient casts per bundle.
-- Give prompt admission a verified tokenizer and a worst-case allowance for discovery.
-- Centralize residency decisions, including retaining another model and protecting queued work.
+In progress, 2026-12-30. Klein and Z-Image share the catalog and receipt code,
+Qwen3 blocks, tokenizer, pair rotation, SDPA and VAE decoder. The bundle chooses
+the pinned assets, runtime files, conversion and validation settings. Z-Image uses
+the assistant prefix, valid rows at layer 34 and a 16-channel VAE without a
+post-quantization convolution. Both profiles have scalar prompt limits. A profile
+can charge a verified tokenizer's prompt cost and use a worst case for discovery.
+
+The worker retains another current model only if the combined estimate fits half
+of physical memory or the explicit budget. Queued work protects its model. The
+**provisional** Z-Image estimate charges all 32,848,305,533 source bytes plus
+2 GiB and 4096 bytes per output pixel. Measure it again after selecting a loading
+strategy. The default maps the three FP32 transformer shards and narrows weights
+in the graph. The developer spike also tries one owned BF16 buffer, cast at load.
+Neither inference path writes converted weights. Explicit private store conversion
+uses Rust's revision 2 with per-tensor cast metadata.
+
+The residual stream, small projections, modulation and Euler state use FP32.
+Large products take BF16 inputs. As in P8 the nine-point schedule runs eight
+evaluations. The frozen Z-Image trajectory compares with the BF16 capture and
+checks the unchanged last sample as scheduler_08. Only the teacher run evaluates
+denoiser_08. All ten teacher stages use the approved comparison with Rust against
+both FP32 witnesses. The evidence lives under `build/teacher/z-image-turbo/`.
+Use the G3a artifact root for `RESUT_REFERENCE`. It includes pitcher.
+
+CPU checks passed for all three cases, 33 Z-Image and 30 Klein exact comparisons,
+including Z-Image's boolean mask, decoder input and velocity sign. The release
+suite ran with the pinned Z-Image snapshot. The Rust control built offline and
+the Metal source compiled offline. Both engines read each other's Hub receipts.
+Seeded service noise needs a separate black-box check. The FP32 inverse-erf
+approximation differed at three BF16 transition probes in a CPU experiment.
+The recorded-noise gates do not establish service noise identity.
+
+Run `sh swift/z-image.sh smoke` and inspect `build/sw4/smoke.png` before the
+longer runs. Use `spike` for loading, `stages` for all teacher pairs and three
+full verifications, then `noise` and the timing commands `512`, `1024`, `2560`.
+The GPU service comparison records both model switches. GPU results, visual
+review and admission calibration remain open.
 
 ## Sharing the Mac
 

@@ -16,6 +16,8 @@ let package = Package(
       name: "ResutEngine", dependencies: ["ResutContracts"], path: "swift/Sources/ResutEngine",
       resources: [
         .copy("../../../crates/model-store/src/flux-assets.json"),
+        .copy("../../../crates/model-store/src/z-image-assets.json"),
+        .copy("../../../docs/specs/z-image-turbo-tensor-roles.tsv"),
         .copy("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
       ]),
     .testTarget(

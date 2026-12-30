@@ -2631,3 +2631,11 @@ fixtures, the system SDK and read-only pinned assets. At the owner's request,
 checked Studio's CLI selection, contracts and live test entry points read-only
 for integration. No client dependency, third-party inference source, research
 corpus, GPU run or public download.
+
+SW4, 2026-12-30. Codex implementer and CPU tester. Inputs were the Engine's
+SW3 review, registry, Swift and Rust sources, ADRs 0013 and 0014, P8 decision,
+Z-Image and shared Qwen3/VAE specs, role tables, G3a fixtures and captures,
+frozen tolerances, pinned cache files, existing BF16 noise calibration and
+Apple SDK. Used the Rust control as a black box. Its CPU random call required
+Metal here. No GPU execution, third-party inference source, research corpus
+or downloads.

@@ -1,13 +1,13 @@
 extension ModelManifest {
-  package static func klein(_ files: [ModelFile]) -> Self {
+  package static func original(_ b: BundleSpec, _ files: [ModelFile]) -> Self {
     .init(
-      manifest_revision: 1, model: GenerationRequest.klein,
-      upstream_repository: GenerationRequest.klein, revision: GenerationRequest.pin,
-      license: "Apache-2.0", pipeline: "flux2-klein-4b", pipeline_revision: 1, files: files)
+      manifest_revision: 1, model: b.model,
+      upstream_repository: b.model, revision: b.pin,
+      license: b.license, pipeline: b.pipeline, pipeline_revision: 1, files: files)
   }
-  package mutating func converted(_ files: [ModelFile]) {
+  package mutating func converted(_ files: [ModelFile], revision: Int = 1) {
     conversion = .init(
-      format: "mlx-safetensors", revision: 1, files: files, quantization: .init(mode: .none))
+      format: "mlx-safetensors", revision: revision, files: files, quantization: .init(mode: .none))
   }
 }
 extension ModelFile {

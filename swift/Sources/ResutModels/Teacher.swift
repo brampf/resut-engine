@@ -47,16 +47,22 @@ struct TeacherEvidence {
     _ name: String, _ stage: String, _ f: Fixtures.Case, build: String,
     root: URL = URL(fileURLWithPath: "build/teacher")
   ) throws {
-    guard Coverage.teacher.contains(stage), let meta = f.stages[stage] else {
+    guard (f.z ? Coverage.zTeacher : Coverage.teacher).contains(stage), let meta = f.stages[stage]
+    else {
       throw Failure("unknown teacher evidence")
     }
     length = try Spec(dtype: "F32", shape: meta.shape).byteCount()
-    dir = root.appendingPathComponent(name).appendingPathComponent(stage)
+    dir = (f.z ? root.appendingPathComponent(f.pipeline) : root).appendingPathComponent(name)
+      .appendingPathComponent(stage)
     identity = try [
       "build": build, "case": name, "stage": stage, "capture": f.reference_tensor_file_sha256,
-      "snapshot": digest(Data(contentsOf: URL(fileURLWithPath: Snapshot.manifest))),
+      "snapshot": digest(
+        Data(
+          contentsOf: URL(
+            fileURLWithPath: f.z ? "crates/model-store/src/z-image-assets.json" : Snapshot.manifest)
+        )),
       "fixture": digest(
-        Data(contentsOf: fixtureRoot.appendingPathComponent("flux2-klein-4b.json"))),
+        Data(contentsOf: fixtureRoot.appendingPathComponent(f.pipeline + ".json"))),
     ]
   }
 

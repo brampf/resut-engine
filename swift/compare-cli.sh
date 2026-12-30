@@ -95,9 +95,9 @@ inspect --rehash
 for precision in bf16 u8 q4 8-bit; do
   compare model remove "$model" --revision "$pin" --precision "$precision" --events jsonl
 done
-# Rust has four additional pipelines. Compare only the Klein page's payload.
+# Compare the two shared pipelines.
 list() {
-  run "$rust" model list --limit 1 --json | jq -ce '.reply.models' >"$dir/rust"
+  run "$rust" model list --json | jq -ce '.reply.models|map(select(.model=="black-forest-labs/FLUX.2-klein-4B" or .model=="Tongyi-MAI/Z-Image-Turbo"))' >"$dir/rust"
   run "$swift" model list --json | jq -ce '.reply.models' >"$dir/swift"
   cmp "$dir/rust" "$dir/swift"
 }
@@ -109,6 +109,8 @@ plan() {
   cmp "$dir/baseline" "$dir/release"
 }
 list
+compare model inspect Tongyi-MAI/Z-Image-Turbo --revision f332072aa78be7aecdf3ee76d5c247082da564a6 --json
+plan Tongyi-MAI/Z-Image-Turbo --plan --json
 plan "$model" --plan --json
 for name in rs sw; do
   roots "$name" "$name" "hub-$name"
@@ -130,7 +132,7 @@ for name in rs sw; do
 done
 inspect --json
 list
-echo "$count cumulative byte comparisons plus Klein list and plan projections passed"
+echo "$count cumulative byte comparisons plus Klein and Z-Image list and plan projections passed"
 
 if [ -n "${snapshot:-}" ]; then
   case "$snapshot" in
@@ -151,6 +153,18 @@ if [ -n "${snapshot:-}" ]; then
   }
   receipts rust-first "$rust" "$swift"
   receipts swift-first "$swift" "$rust"
+  z=Tongyi-MAI/Z-Image-Turbo
+  zpin=f332072aa78be7aecdf3ee76d5c247082da564a6
+  if [ -d "$readonly_hub/models--Tongyi-MAI--Z-Image-Turbo/snapshots/$zpin" ]; then
+    for first in "$swift" "$rust"; do
+      if [ "$first" = "$swift" ]; then shared=z-sw; second=$rust; else shared=z-rs; second=$swift; fi
+      run "$first" model inspect "$z" --revision "$zpin" --json >"$dir/first"
+      run "$second" model inspect "$z" --revision "$zpin" --events jsonl >"$dir/second"
+      jq -es 'length==1 and .[0].event.type=="result"' "$dir/second" >/dev/null
+      jq -c '.event.result.output' "$dir/second" >"$dir/again"
+      cmp "$dir/first" "$dir/again"
+    done
+  fi
   shared=
   list
   inspect --json

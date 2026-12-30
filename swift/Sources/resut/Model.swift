@@ -8,7 +8,7 @@ private func validID(_ s: String) -> Bool {
       of: #"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\z"#, options: .regularExpression)
       != nil
 }
-private func resolve(_ source: String) throws -> Bool {
+private func resolve(_ source: String) throws -> (BundleSpec, Bool) {
   let bad = StructuredError(
     .invalid_input, "expected owner/name or an https://huggingface.co model URL", field: "/source")
   let prefix = "https://huggingface.co/"
@@ -30,14 +30,18 @@ private func resolve(_ source: String) throws -> Bool {
           || (parts.count >= 5 && ["blob", "resolve"].contains(parts[2]))))
   else { throw bad }
   let defaulted = parts.count == 2 || parts[3] == "main"
-  guard model == GenerationRequest.klein, defaulted || parts[3] == GenerationRequest.pin else {
+  guard let bundle = BundleSpec.all.first(where: { $0.model == model && !$0.localOnly }),
+    defaulted || parts[3] == bundle.pin
+  else {
     var e = StructuredError(
       .unsupported_capability, "repository or revision is outside the pinned model catalog",
       field: "/source")
-    e.context.supported_models = [.init(GenerationRequest.klein, GenerationRequest.pin)]
+    e.context.supported_models = BundleSpec.all.filter { !$0.localOnly }.map {
+      .init($0.model, $0.pin)
+    }
     throw e
   }
-  return defaulted
+  return (bundle, defaulted)
 }
 
 private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> ModelOutput {
@@ -108,8 +112,9 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
     read && flags["--events"] == nil && flags["--rehash"] == nil && flags["--store-root"] == nil
     ? try? Client.connect() : nil
   var defaulted = false
+  var bundle = BundleSpec.klein
   if download {
-    defaulted = try resolve(source)
+    (bundle, defaulted) = try resolve(source)
   } else if action == "list" {
     guard let n = UInt64(flags["--limit"] ?? "25"), n > 0 else {
       throw invalid("--limit must be an integer from 1 to 100")
@@ -120,7 +125,10 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
     {
       throw invalid("invalid --cursor")
     }
-    guard live != nil || (n <= 100 && (cursor == nil || cursor == "flux2-klein-4b")) else {
+    guard
+      live != nil
+        || (n <= 100 && (cursor == nil || BundleSpec.all.contains { $0.pipeline == cursor }))
+    else {
       throw invalid("model list requires a limit from 1 to 100 and a cursor issued by this store")
     }
   } else {
@@ -136,7 +144,9 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
       guard let dir = flags["--directory"] else { throw invalid("missing --directory") }
       guard validPath(dir) else { throw invalid("--directory must be an absolute path") }
     }
-    guard live != nil || (source == GenerationRequest.klein && revision == GenerationRequest.pin)
+    let found = BundleSpec.all.first { $0.model == source && $0.pin == revision }
+    if let found { bundle = found }
+    guard live != nil || found != nil
     else {
       throw StructuredError(
         .unsupported_capability, "model and revision are not a pinned bundle; use resut model list")
@@ -146,7 +156,7 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
   if !remove, let type = precisions.first(where: { $0 != .bf16 }) {
     throw StructuredError(
       .unsupported_capability,
-      GenerationRequest.klein + " does not support precision " + type.rawValue.uppercased(),
+      bundle.model + " does not support precision " + type.rawValue.uppercased(),
       field: "/precision")
   }
   if let client = live {
@@ -159,7 +169,21 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
     }
     return try .model(client.call(command))
   }
-  let store = try ModelStore(root: flags["--store-root"], readOnly: read, operation: op)
+  func make(_ b: BundleSpec) throws -> ModelStore {
+    try ModelStore(root: flags["--store-root"], readOnly: read, operation: op, catalog: Catalog(b))
+  }
+  if action == "list" {
+    let start = BundleSpec.all.firstIndex { $0.pipeline == flags["--cursor"] }.map { $0 + 1 } ?? 0
+    let list = BundleSpec.all.dropFirst(start).prefix(Int(flags["--limit"] ?? "25") ?? 25)
+    let rows = try list.flatMap {
+      try make($0).run("list", rehash: flags["--rehash"] != nil).reply.models ?? []
+    }
+    return .model(
+      .init(
+        models: rows, cursor: start + list.count < BundleSpec.all.count ? list.last?.pipeline : nil)
+    )
+  }
+  let store = try make(bundle)
   if download { return try store.acquire(defaulted: defaulted, planOnly: plan, offline: offline) }
   return try .model(
     store.run(

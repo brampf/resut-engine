@@ -40,11 +40,14 @@ struct Noise {
     return values[l] | (x < 0 ? 0x8000 : 0)
   }
   func samples(seed: UInt64, count: Int) -> [UInt16] {
+    words(seed: seed, count: count).map(normal)
+  }
+  func words(seed: UInt64, count: Int) -> [UInt32] {
     let hi = UInt32(seed >> 32)
     let lo = UInt32(truncatingIfNeeded: seed)
     let keys = [hi, lo, hi ^ lo ^ 0x1bd1_1bda]
     let rot = [13, 15, 26, 6, 17, 29, 16, 24]
-    var data = Array(repeating: UInt16(0), count: count)
+    var data = Array(repeating: UInt32(0), count: count)
     for i in 0..<count / 2 {
       var x = UInt32(i) &+ hi
       var y = UInt32(i + count / 2) &+ lo
@@ -58,9 +61,29 @@ struct Noise {
           y &+= keys[(s + 1) % 3] &+ UInt32(s)
         }
       }
-      data[i] = normal(x)
-      data[i + count / 2] = normal(y)
+      data[i] = x
+      data[i + count / 2] = y
     }
     return data
   }
+}
+
+// Juffa two-range inverse-erf approximation, evaluated with fused Horner steps.
+// The uniform lattice is the same as the BF16 path. Z-Image keeps FP32 samples.
+func normal32(_ word: UInt32) -> Float {
+  let x = min(Float(word) * 0x1p-32, Float(1).nextDown) * 2 - Float(1).nextDown
+  let t = logf(Float(1).addingProduct(-x, x))
+  let p: [Float]
+  if t < -6.125 {
+    p = [
+      3.03697567e-10, 2.93243101e-8, 1.22150334e-6, 2.84108955e-5, 3.93552968e-4, 3.02698812e-3,
+      4.83185798e-3, -2.64646143e-1, 8.40016484e-1,
+    ]
+  } else {
+    p = [
+      5.43877832e-9, 1.43286059e-7, 1.22775396e-6, 1.12962631e-7, -5.61531961e-5, -1.47697705e-4,
+      2.31468678e-3, 1.15392581e-2, -2.32015476e-1, 8.86226892e-1,
+    ]
+  }
+  return (p.reduce(Float(0)) { $1.addingProduct($0, t) } * x) * sqrtf(2)
 }

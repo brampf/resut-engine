@@ -108,11 +108,12 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 }
 extension Operation {
   func fetch(
-    _ dir: Dir, _ index: String, _ a: Asset, testPort: Int? = nil,
+    _ dir: Dir, _ index: String, _ a: Asset, bundle: BundleSpec = .klein, testPort: Int? = nil,
     transport: URLProtocol.Type? = nil
   ) throws -> FileHandle {
     let host = testPort.map { "http://127.0.0.1:\($0)" } ?? "https://huggingface.co"
-    guard let url = URL(string: host + "/" + modelID + "/resolve/" + pin + "/" + a.path) else {
+    guard let url = URL(string: host + "/" + bundle.model + "/resolve/" + bundle.pin + "/" + a.path)
+    else {
       throw Failure("invalid asset URL")
     }
     var stalls = 0

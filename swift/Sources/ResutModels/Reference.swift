@@ -11,39 +11,55 @@ struct Fixtures: Decodable {
     struct Inputs: Decodable { let prompt: String, width: Int, height: Int }
     let inputs: Inputs, steps: Int, reference_tensor_file: String,
       reference_tensor_file_sha256: String, stages: [String: Meta]
+    var z: Bool { reference_tensor_file.hasPrefix("z-image-turbo/") }
+    var pipeline: String { z ? "z-image-turbo" : "flux2-klein-4b" }
     func exact(_ tokenizer: Tokenizer?) throws -> [String: (Data, [Int], String)] {
       let geo = try Geometry(inputs.width, inputs.height)
-      let s = try Schedule(geo, steps)
+      let s = try Schedule(geo, steps, z: z)
       var result: [String: (Data, [Int], String)] = [
         "image_positions": (bytes(geo.image), [1, geo.n, 4], "int64"),
         "text_positions": (bytes(geo.text), [1, 512, 4], "int64"),
         "sigmas": (bytes(s.sigmas), [steps + 1], "float32"),
         "timesteps": (bytes(s.times), [steps], "float32"),
       ]
-      for i in [0, 2, 3] where i < steps {
+      if z {
+        result.removeValue(forKey: "image_positions")
+        result.removeValue(forKey: "text_positions")
+        for i in [0, 4, 7, 8] where i < steps {
+          result[String(format: "model_time_%02d", i)] = (
+            bytes([(1000 - s.times[i]) / 1000]), [1], "float32"
+          )
+        }
+      }
+      for i in [0, 2, 3] where !z && i < steps {
         result[String(format: "model_time_%02d", i)] = (bytes([s.modelTime(i)]), [1], "bfloat16")
       }
       if let path = stages["initial_noise"]?.file {
         let data = try Data(contentsOf: fixtureRoot.appendingPathComponent(path))
-        guard data.count == geo.n * 256, try floats(data, "BF16").count == geo.n * 128 else {
+        guard data.count == geo.n * 256,
+          try floats(data, z ? "F32" : "BF16").count == geo.n * (z ? 64 : 128)
+        else {
           throw Failure("invalid fixture noise")
         }
-        result["initial_noise"] = (data, [1, geo.n, 128], "bfloat16")
+        result["initial_noise"] =
+          z ? (data, geo.sample, "float32") : (data, [1, geo.n, 128], "bfloat16")
       }
       if let tokenizer {
         let t = tokenizer.encode(inputs.prompt)
         result["token_ids"] = (bytes(t.ids), [1, 512], "int64")
-        result["attention_mask"] = (bytes(t.mask), [1, 512], "int64")
+        result["attention_mask"] =
+          z
+          ? (bytes(t.mask.map(UInt8.init)), [1, 512], "bool") : (bytes(t.mask), [1, 512], "int64")
       }
       return result
     }
   }
   struct Teacher: Decodable { let expected: String, inputs: [String: String], step_index: Int? }
   let cases: [String: Case], teacher_forced: [String: Teacher]
-  static func load() throws -> Fixtures {
+  static func load(_ model: String = "flux2-klein-4b") throws -> Fixtures {
     try JSONDecoder().decode(
       Self.self,
-      from: uniqueJSON(Data(contentsOf: fixtureRoot.appendingPathComponent("flux2-klein-4b.json"))))
+      from: uniqueJSON(Data(contentsOf: fixtureRoot.appendingPathComponent(model + ".json"))))
   }
 }
 
@@ -93,7 +109,7 @@ struct References {
   func data(_ name: String, witness: Bool = false) throws -> Data {
     let file = witness ? fp32 : bf16
     guard let meta = fixture.stages[name], let entry = file.entries[name],
-      let type = ["bfloat16": "BF16", "float32": "F32", "int64": "I64"][
+      let type = ["bfloat16": "BF16", "float32": "F32", "int64": "I64", "bool": "BOOL"][
         witness ? meta.witness_dtype ?? "" : meta.dtype],
       entry.spec == Spec(dtype: type, shape: meta.shape)
     else { throw Failure("wrong reference metadata for \(name)") }
@@ -101,7 +117,7 @@ struct References {
     if !witness, let hash = meta.sha256, hash != digest(d) {
       throw Failure("bad stage digest \(name)")
     }
-    if type != "I64" { _ = try floats(d, type) }
+    if type != "I64" && type != "BOOL" { _ = try floats(d, type) }
     return d
   }
 }
@@ -112,7 +128,7 @@ let metricNames = [
 struct Bars {
   var values = [String: [String: Double]]()
   let floor: Double
-  init() throws {
+  init(_ model: String = "flux2-klein-4b") throws {
     let text = try String(contentsOfFile: "docs/validation/tolerances.toml", encoding: .utf8)
     var group = ""
     var frozen = Set<String>()
@@ -132,7 +148,7 @@ struct Bars {
         if p[0] == "schema_version" { schema = p[1] }
         if p[0] == "channel_norm_floor" { norm = Double(p[1]) }
       }
-      if (group.hasPrefix("flux2-klein-4b.") || group.hasPrefix("teacher_forced.flux2-klein-4b."))
+      if (group.hasPrefix(model + ".") || group.hasPrefix("teacher_forced." + model + "."))
         && metricNames.contains(p[0])
       {
         guard let value = Double(p[1]), value.isFinite, value >= 0,
@@ -140,7 +156,8 @@ struct Bars {
         else { throw Failure("bad bar \(group)") }
       }
     }
-    guard schema == "8", frozen.contains(""), let norm, norm > 0, values.count == 35,
+    guard schema == "8", frozen.contains(""), let norm, norm > 0,
+      values.count == (model == "z-image-turbo" ? 43 : 35),
       values.allSatisfy({ key, v in
         v.count == 5 && (!key.hasPrefix("teacher_forced.") || frozen.contains(key))
       })

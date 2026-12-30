@@ -8,6 +8,10 @@ package enum Removal: Equatable {
 }
 package struct ModelStore {
   let root: String, data: String, hub: String, runtime: String, op: Operation
+  var pipeline: String { catalog.bundle.pipeline }
+  var modelID: String { catalog.bundle.model }
+  var pin: String { catalog.bundle.pin }
+  var repository: String { catalog.bundle.repository }
   var catalog: Catalog
   var previous: Data?
   var verifiedSource: ((Data, VerifiedSnapshot?) -> Void)?
@@ -225,7 +229,7 @@ extension ModelStore {
       checks = catalog.assets.map { ("original/" + $0.path, $0) }
       summary.original_bytes = catalog.assets.reduce(0) { $0 + $1.bytes }
     } else if bf != nil {
-      checks = catalog.assets.filter { $0.path == "tokenizer/tokenizer.json" }.map {
+      checks = catalog.assets.filter { catalog.runtime($0.path) }.map {
         ("runtime/" + $0.path, $0)
       }
     }
@@ -244,7 +248,7 @@ extension ModelStore {
         continue
       }
       let m = try entry.manifest(path)
-      let assets = catalog.assets.filter { catalog.roles[$0.path] != nil }
+      let assets = catalog.assets.filter { catalog.used($0.path) }
       guard let files = m.conversion?.files, files.count == assets.count else {
         throw corrupt(path, "incorrect number of converted shards")
       }
@@ -264,7 +268,7 @@ extension ModelStore {
           ))
         paths.append(file.path)
       }
-      manifest.converted(rebuilt)
+      manifest.converted(rebuilt, revision: catalog.bundle.conversion)
       guard try Wire.encode(m) == Wire.encode(manifest) else {
         throw corrupt(path, "incorrect conversion metadata")
       }
@@ -280,7 +284,7 @@ extension ModelStore {
       }
       return Data(h.finalize())
     }
-    let receipt = Receipt(data, root, shared: false)
+    let receipt = Receipt(data, root, shared: false, pipeline: pipeline)
     for _ in 0..<2 {
       let before = try stamp()
       if !rehash, previous == before || (entry.handle.localAPFS && receipt?.matches(before) == true)
@@ -300,7 +304,10 @@ extension ModelStore {
         {
           do {
             _ = try SafeFile.header(
-              size: a.bytes, expected: specs.filter { catalog.active.contains($0.key) }
+              size: a.bytes,
+              expected: specs.filter { catalog.active.contains($0.key) }.mapValues {
+                catalog.projected(String(path.drop(while: { $0 != "/" }).dropFirst()), $0)
+              }
             ) { offset, count in
               try f.seek(toOffset: UInt64(offset))
               return try f.read(upToCount: count) ?? Data()

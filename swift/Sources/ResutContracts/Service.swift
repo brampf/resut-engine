@@ -109,8 +109,11 @@ extension Artifact {
 }
 extension EffectiveSettings {
   package static func klein(_ r: GenerationRequest) throws -> Self {
+    try reference(r, .klein)
+  }
+  package static func reference(_ r: GenerationRequest, _ b: BundleSpec) throws -> Self {
     let p = r.parameters
-    guard r.model == GenerationRequest.klein, r.revision == GenerationRequest.pin else {
+    guard r.model == b.model, r.revision == b.pin else {
       throw StructuredError(
         .unsupported_capability,
         "model and revision are not a pinned bundle; see resut capabilities", field: "/model")
@@ -128,8 +131,8 @@ extension EffectiveSettings {
     }
     for (field, ok) in [
       ("/profile", r.profile == .reference),
-      ("/parameters/scheduler", (p.scheduler ?? "flux2_euler") == "flux2_euler"),
-      ("/parameters/guidance", (p.guidance ?? 1) == 1),
+      ("/parameters/scheduler", (p.scheduler ?? b.scheduler) == b.scheduler),
+      ("/parameters/guidance", (p.guidance ?? Double(b.guidance)) == Double(b.guidance)),
       ("/parameters/optimizations", p.optimizations?.isEmpty != false),
       ("/output_directory", r.output_directory == nil),
     ] where !ok {
@@ -147,19 +150,21 @@ extension EffectiveSettings {
       throw StructuredError(
         .invalid_input, "width times height must not exceed 4194304 pixels", field: "/height")
     }
-    let steps = p.steps ?? 4
-    guard (1...50).contains(steps) else {
+    let steps = p.steps ?? b.steps
+    guard (b.minSteps...b.maxSteps).contains(steps) else {
       throw StructuredError(
-        .invalid_input, "step count must be 1 to 50", field: "/parameters/steps")
+        .invalid_input, "step count must be \(b.minSteps) to \(b.maxSteps)",
+        field: "/parameters/steps")
     }
     let precision = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"].map {
       ComponentPrecision(
-        component: $0, weights: .bf16,
-        arithmetic: ["scheduler", "pixels"].contains($0) ? .f32 : .bf16, accumulator: .f32)
+        component: $0, weights: b.fp32Components.contains($0) ? .f32 : .bf16,
+        arithmetic: ["scheduler", "pixels"].contains($0) || b.fp32Components.contains($0)
+          ? .f32 : .bf16, accumulator: .f32)
     }
     return Self(
       model: r.model, revision: r.revision, width: r.width, height: r.height, seed: r.seed,
-      profile: r.profile, steps: steps, guidance: 1, scheduler: "flux2_euler",
+      profile: r.profile, steps: steps, guidance: Double(b.guidance), scheduler: b.scheduler,
       hardware_path: "apple_metal_mpsgraph", precision: precision, optimizations: [:])
   }
 }

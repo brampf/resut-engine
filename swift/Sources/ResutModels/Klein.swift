@@ -5,15 +5,16 @@ import ResutMetal
 import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.Event
 
-package final class KleinGenerator: Generator {
-  private var model: KleinModel?
+package final class ImageGenerator: Generator {
+  private var model: ResidentModel?
   private var tokenizer: Tokenizer?
   private var pipeline: Pipeline?
+  private var captionRows = 0
   private let snapshot: Snapshot
   package init(_ files: ModelFiles) { snapshot = Snapshot(files) }
   package func load(checkpoint: () throws -> Void) throws {
     try checkpoint()
-    let model = try KleinModel(snapshot)
+    let model = try ResidentModel(snapshot)
     for key in ["text_encoder", "transformer"] {
       try model.prepare(key)
       try checkpoint()
@@ -27,14 +28,19 @@ package final class KleinGenerator: Generator {
   ) throws
     -> Data
   {
-    guard let model, let tokenizer else { throw Failure("missing Klein model") }
+    guard let model, let tokenizer else { throw Failure("missing image model") }
     let geo = try Geometry(settings.width, settings.height)
-    let steps = settings.steps
+    let steps = settings.steps - (snapshot.z ? 1 : 0)
     guard let seed = UInt64(settings.seed, radix: 16) else { throw Failure("invalid seed") }
-    if pipeline?.geometry.width != geo.width || pipeline?.geometry.height != geo.height {
+    let tokens = tokenizer.encode(prompt)
+    let rows = snapshot.z ? tokens.mask.prefix(while: { $0 == 1 }).count : 512
+    if pipeline?.geometry.width != geo.width || pipeline?.geometry.height != geo.height
+      || rows != captionRows
+    {
+      captionRows = rows
       pipeline = Pipeline(model, geo)
     }
-    guard let p = pipeline else { throw Failure("missing Klein pipeline") }
+    guard let p = pipeline else { throw Failure("missing image pipeline") }
     p.timings = [:]
     #if Telemetry
       var started = milliseconds()
@@ -57,14 +63,11 @@ package final class KleinGenerator: Generator {
           stage, tensor.shape, bf16, values, step: step, last: step == nil || step == steps)
       }
     #endif
-    let tokens = tokenizer.encode(prompt)
-    let schedule = try Schedule(geo, steps)
+    let schedule = try Schedule(geo, settings.steps, z: snapshot.z)
     try checkpoint(nil)
     var noise: Tensor?
     let text = try p.text(tokens) {
-      _ = try p.rotary(text: false)
-      noise = try p.gpu.tensor(
-        [geo.n, 128], .bFloat16, bytes(Noise().samples(seed: seed, count: geo.n * 128)))
+      noise = try p.initial(Noise(), seed)
     }
     try checkpoint(nil)
     #if Telemetry

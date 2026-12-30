@@ -11,12 +11,29 @@ enum Coverage {
     "text_encoder", "denoiser_00", "denoiser_02", "denoiser_03", "scheduler_00", "scheduler_02",
     "scheduler_03", "vae_decode",
   ]
+  static let zTeacher: Set<String> = [
+    "text_encoder", "vae_decode", "denoiser_00", "denoiser_04", "denoiser_07", "denoiser_08",
+    "scheduler_00", "scheduler_04", "scheduler_07", "scheduler_08",
+  ]
+  static let zExact: Set<String> = [
+    "velocity_00", "vae_input", "sigmas", "timesteps", "token_ids", "attention_mask",
+    "initial_noise", "model_time_00", "model_time_04", "model_time_07", "model_time_08",
+  ]
   static let trajectory = teacher.union(["final_image"])
 }
 
-func checkObservation(_ stage: String, _ shape: [Int], _ type: MPSDataType, _ meta: Fixtures.Meta?)
+func checkObservation(
+  _ stage: String, _ shape: [Int], _ type: MPSDataType, _ meta: Fixtures.Meta?, z: Bool = false
+)
   throws
 {
+  if z && stage != "vae_decode" && stage != "final_image" {
+    let scheduler = stage.hasPrefix("scheduler_")
+    guard let meta, shape == meta.shape, type == (scheduler ? .float32 : .bFloat16),
+      meta.dtype == (scheduler ? "float32" : "bfloat16")
+    else { throw Failure("invalid observed " + stage) }
+    return
+  }
   guard let meta, type == .bFloat16 else { throw Failure("wrong observed dtype for " + stage) }
   let actual: [Int]
   if stage == "vae_decode" || stage == "final_image" {
@@ -38,13 +55,16 @@ func emit(_ fields: [String: Any]) throws {
 func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
   throws
 {
-  let fixtures = try Fixtures.load()
-  let bars = try Bars()
+  let z = snapshot.z
+  let model = snapshot.catalog.bundle.pipeline
+  let fixtures = try Fixtures.load(model)
+  let bars = try Bars(model)
+  let stages = z ? Coverage.zTeacher : Coverage.teacher
   guard ["pear", "boat", "pitcher"].contains(name), let f = fixtures.cases[name] else {
     throw Failure("expected pear, boat or pitcher")
   }
   let g = try Geometry(f.inputs.width, f.inputs.height)
-  let schedule = try Schedule(g, f.steps)
+  let schedule = try Schedule(g, f.steps, z: z)
   let tokenizer = try snapshot.tokenizer()
   var exact = try f.exact(tokenizer)
   func selected(_ group: String, _ key: String) -> Bool {
@@ -53,19 +73,36 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
   var failures = [String]()
   var expected = Set<String>()
   for (mode, keys) in [
-    ("exact", Coverage.exact), ("teacher", Coverage.teacher), ("trajectory", Coverage.trajectory),
+    ("exact", z ? Coverage.zExact : Coverage.exact), ("teacher", stages),
+    ("trajectory", stages.union(["final_image"]).subtracting(["denoiser_08"])),
   ] {
     for key in keys where selected(mode, key) { expected.insert(mode + "." + key) }
   }
   guard !expected.isEmpty else { throw Failure("unknown verification stage") }
   var checked = Set<String>()
   var external: References?
+  if z && expected.contains(where: { $0.hasPrefix("exact.") }) {
+    let files = try References(root, f)
+    external = files
+    let x = try floats(files.data("scheduler_08"), "F32")
+    let latent = x.map { bf(rounded(rounded($0) / 0.3611) + rounded(0.1159)) }
+    let raw = try floats(files.data("denoiser_00"), "BF16")
+    exact["velocity_00"] = (bytes(raw.map { -$0 }), g.sample, "float32")
+    exact["vae_input"] = (bytes(latent), g.sample, "bfloat16")
+    let noise = try files.data("initial_noise")
+    guard try noise == files.data("initial_noise", witness: true),
+      exact["initial_noise"]?.0 == nil || exact["initial_noise"]?.0 == noise
+    else { throw Failure("reference noise mismatch") }
+    exact["initial_noise"] = (noise, g.sample, "float32")
+  }
   if exact["initial_noise"] == nil && expected.contains("exact.initial_noise") {
     let files = try References(root, f)
     let noise = try files.data("initial_noise")
-    guard try floats(noise, "BF16") == floats(files.data("initial_noise", witness: true), "F32")
+    guard
+      try floats(noise, z ? "F32" : "BF16")
+        == floats(files.data("initial_noise", witness: true), "F32")
     else { throw Failure("reference noise mismatch") }
-    exact["initial_noise"] = (noise, [1, g.n, 128], "bfloat16")
+    exact["initial_noise"] = z ? (noise, g.sample, "float32") : (noise, [1, g.n, 128], "bfloat16")
     external = files
   }
   func report(_ mode: String, _ key: String, _ body: () throws -> ([String: Any], Bool)) throws {
@@ -98,6 +135,9 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
       guard let (data, shape, type) = exact[key], let meta = f.stages[key],
         let expected = meta.sha256
       else { throw Failure("missing exact stage") }
+      if z, let external, try external.data(key) != data {
+        throw Failure("external capture differs for " + key)
+      }
       let hash = digest(data)
       return (
         ["value": hash, "bar": expected, "shape": shape, "dtype": type],
@@ -105,10 +145,10 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
       )
     }
   }
-  let prefix = "flux2-klein-4b." + name + "."
+  let prefix = model + "." + name + "."
   let trajectory = bars.values.keys.filter { $0.hasPrefix(prefix) }.map {
     String($0.dropFirst(prefix.count))
-  }.filter { selected("trajectory", $0) }
+  }.filter { $0 != "denoiser_08" && selected("trajectory", $0) }
   let teacher = fixtures.teacher_forced.keys.filter { selected("teacher", $0) }.sorted()
   if trajectory.isEmpty && teacher.isEmpty {
     try finish()
@@ -118,20 +158,23 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
   let noiseData = try ref.data("initial_noise")
   guard digest(noiseData) == f.stages["initial_noise"]?.sha256,
     name == "pitcher" || noiseData == exact["initial_noise"]?.0,
-    try floats(noiseData, "BF16") == floats(ref.data("initial_noise", witness: true), "F32")
+    try floats(noiseData, z ? "F32" : "BF16")
+      == floats(ref.data("initial_noise", witness: true), "F32")
   else { throw Failure("reference noise mismatch") }
   let build = Result { try teacher.isEmpty ? "" : TeacherBuild.checked() }
   let pipeline = try Pipeline(snapshot, g)
   let gpu = pipeline.gpu
-  let noise = try gpu.tensor([g.n, 128], .bFloat16, noiseData)
+  let noise = try gpu.tensor(z ? g.sample : [g.n, 128], z ? .float32 : .bFloat16, noiseData)
   func compare(_ mode: String, _ key: String, _ make: () throws -> [Float]) throws {
     try report(mode, key) {
       let forced = mode == "teacher"
-      let group = forced ? "teacher_forced.flux2-klein-4b." + key : prefix + key
+      let group = forced ? "teacher_forced." + model + "." + key : prefix + key
       guard let bar = bars.values[group], let meta = f.stages[key], let axis = meta.channel_axis
       else { throw Failure("missing frozen metrics") }
       let target =
-        try floats(ref.data(key, witness: !forced), forced ? "BF16" : "F32")
+        try floats(
+          ref.data(key, witness: !forced && !z),
+          (forced || z) && meta.dtype == "bfloat16" ? "BF16" : "F32")
       let observed = try make()
       let value = try metrics(observed, target, shape: meta.shape, axis: axis, floor: bars.floor)
       if forced {
@@ -164,12 +207,23 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
     try gpu.tensor(shape, .bFloat16, input(key, arg))
   }
   func output(_ x: Tensor, _ key: String) throws -> [Float] {
-    try checkObservation(key, x.shape, x.type, f.stages[key])
-    return try floats(x.data(), "BF16")
+    try checkObservation(key, x.shape, x.type, f.stages[key], z: z)
+    return try floats(x.data(), x.type == .float32 ? "F32" : "BF16")
   }
   let tokens = tokenizer.encode(f.inputs.prompt)
+  var zForced = [Int: Pipeline.ZInput]()
   var forced = [Int: Pipeline.Prediction]()
   for key in teacher where key.hasPrefix("denoiser_") {
+    if z {
+      guard let i = Int(key.suffix(2)), let shape = f.stages["text_encoder"]?.shape else {
+        throw Failure("invalid stage")
+      }
+      zForced[i] = try Pipeline.ZInput(
+        latent: tensor(key, "hidden_states", g.frame),
+        text: tensor(key, "encoder_hidden_states", shape),
+        time: floats(input(key, "model_time"), "F32")[0])
+      continue
+    }
     guard let i = Int(key.suffix(2)), schedule.times.indices.contains(i),
       try input(key, "img_ids") == bytes(g.image), try input(key, "txt_ids") == bytes(g.text)
     else { throw Failure("wrong rotary positions") }
@@ -187,12 +241,13 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
         try input(key, "sigmas") == bytes(schedule.sigmas),
         try input(key, "time") == bytes([schedule.times[step]])
       else { throw Failure("wrong teacher schedule") }
-      let x = try tensor(key, "sample", [g.n, 128])
-      let v = try tensor(key, "velocity", [g.n, 128])
-      let y = try gpu.tensor(x.shape, .bFloat16)
+      let x = try gpu.tensor(
+        z ? g.sample : [g.n, 128], z ? .float32 : .bFloat16, input(key, "sample"))
+      let v = try gpu.tensor(x.shape, x.type, input(key, "velocity"))
+      let y = try gpu.tensor(x.shape, x.type)
       _ = try gpu.submit {
         try gpu.dispatch(
-          $0, "euler", [x, v, y],
+          $0, z ? "euler32" : "euler", [x, v, y],
           [(schedule.sigmas[step + 1] - schedule.sigmas[step]).bitPattern],
           count: y.count)
       }
@@ -206,9 +261,12 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
       let ids = try input("text_encoder", "input_ids").withUnsafeBytes {
         Array($0.bindMemory(to: Int64.self))
       }
-      let mask = try input("text_encoder", "attention_mask").withUnsafeBytes {
-        Array($0.bindMemory(to: Int64.self))
-      }
+      let mask =
+        try z
+        ? input("text_encoder", "attention_mask").map(Int64.init)
+        : input("text_encoder", "attention_mask").withUnsafeBytes {
+          Array($0.bindMemory(to: Int64.self))
+        }
       let result = try pipeline.text(Tokens(ids: ids, mask: mask))
       if ids == tokens.ids && mask == tokens.mask { text = result }
       return try output(result, "text_encoder")
@@ -219,12 +277,13 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
     try compare("trajectory", "text_encoder") { try output(text, "text_encoder") }
   }
   let run = trajectory.contains { $0 != "text_encoder" }
-  if run || !forced.isEmpty {
-    guard let conditioning = text ?? forced.values.first?.text else {
+  if run || !forced.isEmpty || !zForced.isEmpty {
+    guard let conditioning = text ?? forced.values.first?.text ?? zForced.values.first?.text else {
       throw Failure("missing conditioning")
     }
     let (latent, outputs) = try pipeline.denoise(
-      noise, conditioning, schedule, capture: run, forced: forced, trajectory: run)
+      noise, conditioning, schedule, capture: run, forced: forced, zForced: zForced, trajectory: run
+    )
     for key in teacher where key.hasPrefix("denoiser_") {
       try compare("teacher", key) {
         guard let t = outputs["teacher." + key] else { throw Failure("missing prediction") }
@@ -254,12 +313,13 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
     try compare("teacher", "vae_decode") {
       let d = try input("vae_decode", "latent")
       let plane = g.n * 4
-      guard d.count == plane * 32 * 2 else { throw Failure("invalid VAE input") }
+      let channels = z ? 16 : 32
+      guard d.count == plane * channels * 2 else { throw Failure("invalid VAE input") }
       let nhwc = d.withUnsafeBytes { raw -> [UInt16] in
         let a = raw.bindMemory(to: UInt16.self)
-        return a.indices.map { a[($0 % 32) * plane + $0 / 32] }
+        return a.indices.map { a[($0 % channels) * plane + $0 / channels] }
       }
-      let t = try gpu.tensor([1, g.h * 2, g.w * 2, 32], .bFloat16, bytes(nhwc))
+      let t = try gpu.tensor([1, g.h * 2, g.w * 2, channels], .bFloat16, bytes(nhwc))
       return try nchw(output(pipeline.decode(t, packed: false), "vae_decode"))
     }
   }

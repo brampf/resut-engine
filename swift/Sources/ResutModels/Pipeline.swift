@@ -33,7 +33,7 @@ func timeFeatures(_ model: UInt16) -> Data {
 
 // Serial ownership. Changing geometry drops the old graph and phase cache,
 // while the device and validated weights survive.
-final class KleinModel {
+final class ResidentModel {
   let gpu: Runtime, snapshot: Snapshot
   let readAhead = ReadAhead()
   private var weights = [String: Weights]()
@@ -64,7 +64,13 @@ func gpuMilliseconds(_ intervals: [ClosedRange<Double>]) -> Double {
 
 final class Pipeline {
   private var intervals = [ClosedRange<Double>]()
-  private let model: KleinModel
+  #if Profiling
+    private(set) var lastDeviceMS = 0.0
+  #endif
+  let model: ResidentModel
+  var z: Bool { model.snapshot.z }
+  var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
+  var wideZ = false
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }
   let geometry: Geometry
@@ -72,12 +78,12 @@ final class Pipeline {
   private var blocks = [String: Block]()
   var timings = [String: Double]()
   var maxMetal = 0
-  init(_ model: KleinModel, _ geometry: Geometry) {
+  init(_ model: ResidentModel, _ geometry: Geometry) {
     self.model = model
     self.geometry = geometry
   }
   convenience init(_ snapshot: Snapshot, _ geometry: Geometry) throws {
-    try self.init(KleinModel(snapshot), geometry)
+    try self.init(ResidentModel(snapshot), geometry)
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
@@ -130,6 +136,9 @@ final class Pipeline {
     whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
     let spans = try gpu.submit(whileRunning: whileRunning, body)
+    #if Profiling
+      lastDeviceMS = gpuMilliseconds(spans)
+    #endif
     intervals += spans
   }
   func block(_ id: String, _ w: Weights, _ prefix: String, _ build: (Graph) throws -> [Node]) throws
@@ -137,10 +146,14 @@ final class Pipeline {
   {
     if let b = blocks[id] { return b }
     var shapes = [String: [Int]]()
+    var mapped = Set<String>()
     for (key, t) in w.tensors where key.hasPrefix(prefix) {
-      shapes[String(key.dropFirst(prefix.count))] = t.shape
+      let name = String(key.dropFirst(prefix.count))
+      shapes[name] = t.shape
+      if t.type == .float32 { mapped.insert(name) }
     }
-    let graph = Graph(shapes)
+    let graph = graphFactory(shapes)
+    graph.mappedFloat = mapped
     let targets = try build(graph)
     let b = try Block(gpu, graph.g, graph.feeds, targets)
     blocks[id] = b
@@ -151,13 +164,18 @@ final class Pipeline {
   {
     guard tokens.ids.count == 512, tokens.mask.count == 512,
       tokens.ids.allSatisfy({ (0..<151936).contains($0) }), tokens.mask.first == 1,
-      tokens.mask.allSatisfy({ $0 == 0 || $0 == 1 })
+      tokens.mask.allSatisfy({ $0 == 0 || $0 == 1 }),
+      !tokens.mask.drop(while: { $0 == 1 }).contains(1)
     else { throw Failure("invalid conditioning") }
     return try stage("text_encoder", "text_encoder") { w in
       let type: MPSDataType = .float32
       let layer = try block("qwen", w, "model.layers.0.") { try $0.qwen() }
-      let join = try block("taps", w, "") { g in
-        [g.cast(g.cat((0..<3).map { g.input("tap\($0)", [512, 2560], type) }, 1), .bFloat16)]
+      let rows = z ? tokens.mask.reduce(0) { $0 + Int($1) } : 512
+      let join = try block("taps" + String(rows), w, "") { g in
+        if z { return [g.cast(g.slice(g.input("last", [512, 2560], type), 0, 0, rows))] }
+        return [
+          g.cast(g.cat((0..<3).map { g.input("tap\($0)", [512, 2560], type) }, 1), .bFloat16)
+        ]
       }
       let (c, s) = try rotary(text: true)
       let mask: [UInt16] = (0..<512 * 512).map {
@@ -169,7 +187,7 @@ final class Pipeline {
         "cos": c, "sin": s,
       ]
       let ids = try gpu.tensor([512], .uInt32, bytes(tokens.ids.map(UInt32.init)))
-      let output = try gpu.tensor([512, 7680], .bFloat16)
+      let output = try gpu.tensor([rows, z ? 2560 : 7680], .bFloat16)
       let pair = try (0..<2).map { _ in try gpu.tensor([512, 2560], type) }
       try submit(whileRunning: whileRunning) { cb in
         try gpu.dispatch(
@@ -178,16 +196,16 @@ final class Pipeline {
           count: 512 * 2560)
         var state = pair[0]
         var taps = [String: Tensor]()
-        for i in 0..<27 {
+        for i in 0..<(z ? 35 : 27) {
           args["x"] = state
-          let tap = (i + 1) % 9 == 0
+          let tap = !z && (i + 1) % 9 == 0
           let dst =
             try tap ? gpu.tensor([512, 2560], type) : pair[(i + 1) % 2]
           try layer.encode(cb, args, [dst]) { try w.get("model.layers.\(i)." + $0) }
           state = dst
           if tap { taps["tap\(i/9)"] = state }
         }
-        try join.encode(cb, taps, [output], weight: w.get)
+        try join.encode(cb, z ? ["last": state] : taps, [output], weight: w.get)
       }
       return output
     }
@@ -198,14 +216,28 @@ final class Pipeline {
   struct Prediction {
     let latent: Tensor, text: Tensor, time: UInt16
   }
+  func initial(_ rng: Noise, _ seed: UInt64) throws -> Tensor {
+    if z {
+      let values = rng.words(seed: seed, count: geometry.n * 64).map(normal32)
+      return try gpu.tensor(geometry.sample, .float32, bytes(values))
+    }
+    _ = try rotary(text: false)
+    return try gpu.tensor(
+      [geometry.n, 128], .bFloat16, bytes(rng.samples(seed: seed, count: geometry.n * 128)))
+  }
   func denoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
-    forced: [Int: Prediction] = [:], trajectory: Bool = true,
+    forced: [Int: Prediction] = [:], zForced: [Int: ZInput] = [:], trajectory: Bool = true,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
     completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
-    try stage("denoiser", "transformer") { w in
+    if z {
+      return try zDenoise(
+        noise, conditioning, schedule, capture: capture, forced: zForced, trajectory: trajectory,
+        checkpoint: checkpoint, completed: completed, whileRunning: whileRunning)
+    }
+    return try stage("denoiser", "transformer") { w in
       let geo = geometry
       let n = geo.n + 512
       let prepareStart = milliseconds()

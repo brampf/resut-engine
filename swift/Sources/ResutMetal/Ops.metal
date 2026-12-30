@@ -55,3 +55,19 @@ kernel void embedding32(device const bfloat *table,device const uint *ids,device
                        constant uint &width,uint i [[thread_position_in_grid]]) {
     out[i]=float(table[ids[i/width]*width+i%width]);
 }
+
+kernel void narrow(device const float *x,device bfloat *y,uint i [[thread_position_in_grid]]) {
+    y[i]=bfloat(x[i]);
+}
+kernel void zDecode(device const float *x,device bfloat *y,constant uint &plane,uint i [[thread_position_in_grid]]) {
+    bfloat v=bfloat(x[(i%16)*plane+i/16]);
+    y[i]=bfloat(float(v)/0.3611f)+bfloat(0.1159f);
+}
+kernel void zStep(device const float *x,device const bfloat *raw,device float *y,constant float &delta,uint i [[thread_position_in_grid]]) {
+    float term=-float(raw[i])*delta;
+    y[i]=x[i]+term;
+}
+kernel void euler32(device const float *x,device const float *v,device float *y,constant float &delta,uint i [[thread_position_in_grid]]) {
+    float term=v[i]*delta;
+    y[i]=x[i]+term;
+}

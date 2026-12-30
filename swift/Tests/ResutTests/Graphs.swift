@@ -201,15 +201,16 @@ func isolatedMetalBuffers() throws {
 )
 func cancelBetweenEvaluations() throws {
   let snapshot = try Snapshot(URL(fileURLWithPath: try #require(snapshotPath)))
-  let model = try KleinModel(snapshot)
+  let model = try ResidentModel(snapshot)
   let geo = try Geometry(256, 256)
   let p = Pipeline(model, geo)
-  let x = try model.gpu.tensor([geo.n, 128])
-  let text = try model.gpu.tensor([512, 7680])
+  let x = try model.gpu.tensor(
+    snapshot.z ? geo.sample : [geo.n, 128], snapshot.z ? .float32 : .bFloat16)
+  let text = try model.gpu.tensor(snapshot.z ? [23, 2560] : [512, 7680])
   var checkpoints = 0
   do {
     _ = try p.denoise(
-      x, text, Schedule(geo, 4),
+      x, text, Schedule(geo, 4, z: snapshot.z),
       checkpoint: {
         checkpoints += 1
         if checkpoints == 2 { throw CancellationError() }
@@ -220,7 +221,8 @@ func cancelBetweenEvaluations() throws {
   #expect((p.timings["denoiser_gpu_ms"] ?? 0) > 0)
   #expect(p.timings["denoiser_gap_ms"] == nil)
   let other = Pipeline(model, try Geometry(304, 432))
-  let a = try p.prepare("transformer").get("x_embedder.weight")
-  let b = try other.prepare("transformer").get("x_embedder.weight")
+  let key = snapshot.z ? "all_x_embedder.2-1.weight" : "x_embedder.weight"
+  let a = try p.prepare("transformer").get(key)
+  let b = try other.prepare("transformer").get(key)
   #expect(a.buffer === b.buffer)
 }

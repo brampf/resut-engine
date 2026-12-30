@@ -1,6 +1,8 @@
 import Foundation
 import ResutMetal
 
+import struct ResutContracts.BundleSpec
+import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.GenerationRequest
 import enum ResutContracts.Wire
 
@@ -15,14 +17,14 @@ extension GenerationRequest {
     }
   }
   func validate() throws -> (Geometry, UInt64, Int) {
-    guard profile == .reference, prompt.unicodeScalars.count <= 16384,
-      (256...2560).contains(width), (256...2560).contains(height), width * height <= 2048 * 2048,
-      (1...50).contains(parameters.steps ?? 4), output_directory == nil,
-      parameters.optimizations?.isEmpty != false, model == Self.klein, revision == Self.pin,
-      let value = UInt64(seed, radix: 16), parameters.precision ?? .bf16 == .bf16,
-      parameters.scheduler ?? "flux2_euler" == "flux2_euler", parameters.guidance ?? 1 == 1
-    else { throw Failure("unsupported FLUX.2 Klein reference settings") }
-    return try (Geometry(width, height), value, parameters.steps ?? 4)
+    guard let b = BundleSpec.all.first(where: { $0.model == model }),
+      let value = UInt64(seed, radix: 16)
+    else { throw Failure("unknown request") }
+    let settings: EffectiveSettings
+    do { settings = try EffectiveSettings.reference(self, b) } catch {
+      throw Failure(String(describing: error))
+    }
+    return try (Geometry(width, height), value, settings.steps)
   }
 }
 
@@ -30,8 +32,11 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let cold = milliseconds()
   let request = try Request.read(requestURL)
   let (geo, seed, steps) = try request.validate()
-  let schedule = try Schedule(geo, steps)
-  let snapshot = try Snapshot(root, receipts: receipts)
+  let bundle = BundleSpec.all.first { $0.model == request.model }
+  let snapshot = try Snapshot(
+    root, receipts: receipts, bundle: bundle,
+    narrow: ProcessInfo.processInfo.environment["RESUT_Z_WEIGHTS"] == "load")
+  let schedule = try Schedule(geo, steps, z: snapshot.z)
   let p = try Pipeline(snapshot, geo)
   try p.prepare("text_encoder")
   try p.prepare("transformer")
@@ -49,11 +54,10 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       var noiseHash = ""
       p.timings["inputs_wall_ms"] = milliseconds() - start
       let conditioning = try p.text(tokens) {
-        _ = try p.rotary(text: false)
         let begin = milliseconds()
-        let data = bytes(rng.samples(seed: seed, count: geo.n * 128))
-        noiseHash = digest(data)
-        noise = try p.gpu.tensor([geo.n, 128], .bFloat16, data)
+        let tensor = try p.initial(rng, seed)
+        noiseHash = digest(tensor.data())
+        noise = tensor
         p.timings["inputs_wall_ms", default: 0] += milliseconds() - begin
       }
       guard let initial = noise else { throw Failure("missing noise") }
@@ -85,20 +89,40 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
 }
 
 public func developer(_ args: [String]) throws {
+  if args.count == 2, args[0] == "noise-check" {
+    let source = try Data(contentsOf: URL(fileURLWithPath: args[1]))
+    let values = try Noise().words(seed: 42, count: 32768).map(normal32)
+    let target = try floats(source, "F32")
+    guard source.count == values.count * 4 else { throw Failure("invalid noise length") }
+    try emit([
+      "swift": digest(bytes(values)), "rust": digest(source),
+      "different": zip(values, target).filter { $0 != $1 }.count,
+      "max_absolute": zip(values, target).map { abs($0 - $1) }.max() ?? 0,
+    ])
+    guard source == bytes(values) else { throw Failure("FP32 noise differs") }
+    return
+  }
   if args == ["teacher-manifest"] { return try emit(TeacherBuild.binaries()) }
   if args.first == "teacher-check", args.count == 1 || args.count == 3 {
     let build = try TeacherBuild.checked()
-    let fixtures = try Fixtures.load()
+    let model =
+      ProcessInfo.processInfo.environment["RESUT_TEACHER_MODEL"] ?? BundleSpec.klein.pipeline
+    guard BundleSpec.all.contains(where: { $0.pipeline == model }) else {
+      throw Failure("unknown teacher model")
+    }
+    let fixtures = try Fixtures.load(model)
     for name in args.count == 1 ? ["pear", "boat", "pitcher"] : [args[1]] {
       guard let f = fixtures.cases[name] else { throw Failure("unknown teacher case") }
-      for stage in args.count == 1 ? Coverage.teacher.sorted() : [args[2]] {
+      for stage in args.count == 1
+        ? (f.z ? Coverage.zTeacher : Coverage.teacher).sorted() : [args[2]]
+      {
         try TeacherEvidence(name, stage, f, build: build).checkReport()
       }
     }
     return
   }
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--receipts DIR] --reference DIR --case pear|boat|pitcher [--stage exact|teacher|trajectory|NAME] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher [--stage exact|teacher|trajectory|NAME] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
@@ -119,11 +143,16 @@ public func developer(_ args: [String]) throws {
     else { throw Failure(usage) }
     try generate(url(request), url(root), url(out), jobs, receipts)
   case "verify":
+    var bundle: BundleSpec?
+    if let name = flags.removeValue(forKey: "--model") {
+      bundle = BundleSpec.all.first { $0.pipeline == name || $0.model == name }
+      guard bundle != nil else { throw Failure("unknown model") }
+    }
     guard let ref = flags["--reference"], let name = flags["--case"],
       flags.count == (flags["--stage"] == nil ? 3 : 4)
     else { throw Failure(usage) }
     try verify(
-      snapshot: Snapshot(url(root), receipts: receipts), root: url(ref), name: name,
+      snapshot: Snapshot(url(root), receipts: receipts, bundle: bundle), root: url(ref), name: name,
       stage: flags["--stage"])
   default: throw Failure(usage)
   }

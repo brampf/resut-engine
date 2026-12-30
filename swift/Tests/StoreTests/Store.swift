@@ -5,6 +5,9 @@ import Testing
 
 @testable import ResutEngine
 
+let pipeline = BundleSpec.klein.pipeline
+let pin = BundleSpec.klein.pin
+let repository = BundleSpec.klein.repository
 struct Sandbox {
   let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
     "build/" + UUID().uuidString)
@@ -181,4 +184,41 @@ let asset = Asset(
   _ = try t.dir(t.root)
   try FileManager.default.createSymbolicLink(atPath: t.hub, withDestinationPath: "..")
   #expect(throws: Failure.self) { try t.store() }
+}
+
+@Test func combinedResidency() throws {
+  let solo = try Plan.fit(100, 50, 400)
+  let both = try solo.placement(other: 120, protected: 0, limit: 270, current: 0)
+  #expect(both.resident_bytes == 220 && both.headroom_bytes == 130)
+  let switched = try solo.placement(other: 200, protected: 0, limit: 250, current: 0)
+  #expect(switched.resident_bytes == 100 && switched.peak_bytes == 200)
+  #expect(throws: StructuredError.self) {
+    try solo.placement(other: 120, protected: 120, limit: 250, current: 0)
+  }
+}
+
+@Test func zProjection() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.root)
+  var header = Data(#"{"v":{"dtype":"F32","shape":[4],"data_offsets":[0,16]}}"#.utf8)
+  header.append(Data(repeating: 32, count: (64 - (8 + header.count) % 64) % 64))
+  let f = try dir.file("src", O_CREAT | O_RDWR)
+  try f.write(contentsOf: withUnsafeBytes(of: UInt64(header.count)) { Data($0) })
+  try f.write(contentsOf: header)
+  try f.write(
+    contentsOf: [UInt32(0x3f80_8000), 0x3f81_8000, 0xbf80_8000, 0x7f80_0001].withUnsafeBytes {
+      Data($0)
+    })
+  let src = try SafeFile(t.base.appendingPathComponent("data/src"))
+  let dst = try dir.file("dst", O_CREAT | O_RDWR)
+  _ = try project(src, ["v"], dst, ResutEngine.Operation(), cast: true)
+  let result = try SafeFile(t.base.appendingPathComponent("data/dst"))
+  #expect(result.entries["v"]?.spec.dtype == "BF16")
+  let data = try result.read("v")
+  #expect(
+    data.withUnsafeBytes { Array($0.bindMemory(to: UInt16.self)) } == [
+      0x3f80, 0x3f82, 0xbf80, 0x7fc0,
+    ])
+  #expect(try result.file.read(0, result.size).range(of: Data("F32->BF16".utf8)) != nil)
 }

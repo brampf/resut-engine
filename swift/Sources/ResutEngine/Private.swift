@@ -47,7 +47,7 @@ extension ModelStore {
   func importFiles(_ path: String, _ parent: Dir, _ entry: Dir?, verified: inout [String: Data])
     throws
   {
-    let source = try SnapshotFiles(path)
+    let source = try SnapshotFiles(path, catalog.bundle)
     let inputs = try catalog.assets.map { try source.open($0) }
     for (a, f) in zip(catalog.assets, inputs) {
       let n = try f.metadata().st_size
@@ -79,12 +79,13 @@ extension ModelStore {
     }
   }
   func retainTokenizer(_ entry: Dir, _ original: Dir) throws {
-    for a in catalog.assets where a.path == "tokenizer/tokenizer.json" {
+    let assets = catalog.assets.filter { catalog.runtime($0.path) }
+    if !assets.isEmpty {
       if let d = try entry.child("runtime") {
-        try a.check(op.hash(d.file(a.path), a))
+        for a in assets { try a.check(op.hash(d.file(a.path), a)) }
       } else {
         try entry.stage("pending-conversion", "runtime", op) {
-          try copy(original.file(a.path), a, $0)
+          for a in assets { try copy(original.file(a.path), a, $0) }
         }
       }
     }
@@ -103,7 +104,7 @@ extension ModelStore {
           throw corrupt(a.path, "size mismatch")
         }
         let original = "original/" + a.path
-        guard let specs = catalog.roles[a.path] else {
+        guard catalog.used(a.path), let specs = catalog.roles[a.path] else {
           let before = try fingerprint(input.metadata())
           try a.check(op.hash(input, a, .convert))
           verified[original] = before
@@ -115,20 +116,25 @@ extension ModelStore {
         let source = try SafeFile(isolated, expected: specs)
         let (parent, leaf) = try stage.parent(a.path, create: true)
         let output = try parent.file(leaf, O_WRONLY | O_CREAT | O_EXCL)
-        let (size, digest) = try project(source, catalog.active, output, op)
+        let (size, digest) = try project(
+          source, catalog.active, output, op,
+          cast: a.path.split(separator: "/").first.map(String.init) == catalog.bundle.castComponent)
         try parent.seal(output)
         verified[name + "/" + a.path] = try fingerprint(output.metadata())
         files.append(try catalog.file(a, name, size, digest))
       }
-      manifest.converted(files)
+      manifest.converted(files, revision: catalog.bundle.conversion)
       try stage.write(manifest)
     }
   }
 }
 
-// Klein has no dtype conversions. Keep storage order for payloads and
+// Keep storage order for payloads and
 // lexicographic order for header keys, including Rust's 64-byte alignment.
-func project(_ source: SafeFile, _ active: Set<String>, _ output: FileHandle, _ op: Operation)
+func project(
+  _ source: SafeFile, _ active: Set<String>, _ output: FileHandle, _ op: Operation,
+  cast: Bool = false
+)
   throws -> (Int, String)
 {
   let entries = source.entries.filter { active.contains($0.key) }.sorted {
@@ -138,10 +144,19 @@ func project(_ source: SafeFile, _ active: Set<String>, _ output: FileHandle, _ 
   var rows = [String]()
   for (key, t) in entries {
     let shape = t.spec.shape.map(String.init).joined(separator: ",")
+    let narrow = cast && t.spec.dtype == "F32"
+    let dtype = narrow ? "BF16" : t.spec.dtype
+    let length = narrow ? t.length / 2 : t.length
     rows.append(
-      "\"\(key)\":{\"dtype\":\"\(t.spec.dtype)\",\"shape\":[\(shape)],\"data_offsets\":[\(n),\(n+t.length)]}"
+      "\"\(key)\":{\"dtype\":\"\(dtype)\",\"shape\":[\(shape)],\"data_offsets\":[\(n),\(n+length)]}"
     )
-    n += t.length
+    n += length
+  }
+  if cast {
+    let casts = entries.filter { $0.value.spec.dtype == "F32" }.map {
+      "\"" + $0.key + "\":\"F32->BF16\""
+    }.sorted()
+    if !casts.isEmpty { rows.append("\"__metadata__\":{" + casts.joined(separator: ",") + "}") }
   }
   var header = Data(("{" + rows.sorted().joined(separator: ",") + "}").utf8)
   header.append(Data(repeating: 32, count: (64 - (8 + header.count) % 64) % 64))
@@ -155,7 +170,18 @@ func project(_ source: SafeFile, _ active: Set<String>, _ output: FileHandle, _ 
   try header.withUnsafeBytes(emit)
   let reader = ChunkReader(source.file)
   for (_, t) in entries {
-    try reader.chunks(t.offset..<(t.offset + t.length), emit)
+    try reader.chunks(t.offset..<(t.offset + t.length)) { raw in
+      guard cast && t.spec.dtype == "F32" else { return try emit(raw) }
+      var values = [UInt16](repeating: 0, count: raw.count / 4)
+      for i in values.indices {
+        let u = raw.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self)
+        values[i] =
+          Float(bitPattern: u).isNaN
+          ? UInt16(u >> 16) | 0x40
+          : UInt16(truncatingIfNeeded: (u &+ 32767 &+ ((u >> 16) & 1)) >> 16)
+      }
+      try values.withUnsafeBytes(emit)
+    }
   }
   return (8 + header.count + n, hex(hash.finalize()))
 }

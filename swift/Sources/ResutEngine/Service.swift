@@ -76,9 +76,9 @@ final class Service: @unchecked Sendable {
   }
   private let registry: [String: Slot], ordered: [Slot]
   private let stopping = Cancellation()
-  private var loaded: String?, loadedIdentity: Data?
+  private var loaded: String?
   private var phase = DaemonState.ready, stop = false, fatal = false
-  private var active: String?, resident = ModelState.available
+  private var active: String?
   private var queue = [Waiting]()
   private var streams = [String: [UUID: [JobEvent]]]()
   private var reclaim = false
@@ -130,13 +130,18 @@ final class Service: @unchecked Sendable {
           files?.buffered = buffered
         }
       }
+      var counter = changed.withLock { slot.identity == identity ? slot.counter : nil }
+      if !receiptOnly, let make = slot.profile.tokenizer, counter == nil, let files {
+        let f = try files.isolate(files.catalog.bundle.tokenizer, nil)
+        counter = try make(f.read(0, f.size))
+      }
       changed.withLock {
+        slot.counter = counter
         slot.inventory = response
         slot.cacheError = nil
         slot.identity = identity
         slot.buffered = files?.buffered ?? false
-        if loaded == slot.profile.discovery.model && identity != loadedIdentity {
-          reclaim = true
+        if slot.stale {
           changed.broadcast()
         }
       }
@@ -152,8 +157,7 @@ final class Service: @unchecked Sendable {
         }
         slot.cacheError = miss ? nil : e
         slot.identity = nil
-        if loaded == slot.profile.discovery.model {
-          reclaim = true
+        if slot.stale {
           changed.broadcast()
         }
       }
@@ -163,7 +167,7 @@ final class Service: @unchecked Sendable {
   private func summary(_ slot: Slot) -> ModelSummary? {
     guard var m = slot.inventory.reply.model else { return nil }
     let id = slot.profile.discovery.model
-    let resident = loaded == id && loadedIdentity == slot.identity ? self.resident : .available
+    let resident = slot.stale ? .available : slot.state
     if slot.cacheError != nil {
       m.state = .error
       m.installed_precisions = []
@@ -195,7 +199,7 @@ final class Service: @unchecked Sendable {
               from: min(c.width.max, c.height.max), through: c.width.min, by: -c.width.multiple_of
             ).first {
               $0 * $0 <= (c.max_image_area ?? Int.max)
-                && (try? slot.profile.plan($0, $0, "", config.budget, slot.buffered)) != nil
+                && (try? slot.plan($0, $0, nil, config.budget, slot.buffered)) != nil
             } ?? 0
           c.admissible_max_square = max
           c.installed_precisions?[i].admissible_max_square = max
@@ -415,13 +419,13 @@ final class Service: @unchecked Sendable {
           "model and revision are not a pinned bundle; see resut capabilities", field: "/model")
       }
       let settings = try slot.profile.validate(req)
-      _ = try slot.admission(req, config.budget)
+      _ = try placement(slot, req).plan
       try awaitPressure()
       guard phase == .ready, !maintenanceLocked else {
         throw failure(
           .unavailable, "generation deferred while draining or under an idle maintenance lease")
       }
-      let plan = try slot.admission(req, config.budget)
+      let plan = try placement(slot, req).plan
       try expireLocked()
       guard queue.count < config.caps.limits.waiting_jobs else {
         var e = failure(
@@ -515,16 +519,48 @@ final class Service: @unchecked Sendable {
         try check(r)
       }
       if let event {
-        if event.stage == "text_encoder" { resident = .resident }
+        if event.stage == "text_encoder", let loaded { registry[loaded]?.state = .resident }
         r.sequence += 1
         try history.save(r)
         emit(r, event)
       }
     }
   }
+  private func placement(_ slot: Slot, _ req: GenerationRequest, buffered: Bool? = nil) throws -> (
+    plan: Plan, victims: [Slot], own: Int
+  ) {
+    let solo =
+      try buffered.map { try slot.plan(req.width, req.height, req.prompt, config.budget, $0) }
+      ?? slot.admission(req, config.budget)
+    let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 && !$0.stale }
+    let other = others.reduce(0) { $0 + $1.residentBytes }
+    let limit =
+      config.env["RESUT_MEMORY_BUDGET_BYTES"] == nil
+      ? Int(ProcessInfo.processInfo.physicalMemory / 2) : config.budget
+    let stale = ordered.filter { $0.stale }
+    let decision = try solo.placement(
+      other: other,
+      protected: others.filter { s in queue.contains { $0.model == s.profile.discovery.model } }
+        .reduce(0) { $0 + $1.residentBytes }, limit: limit, current: slot.residentBytes)
+    let victims = others.filter { s in !queue.contains { $0.model == s.profile.discovery.model } }
+    return (
+      decision, stale + (decision.resident_bytes < solo.resident_bytes + other ? victims : []),
+      solo.resident_bytes
+    )
+  }
   func worker() {
-    var adapter: (any Generator)?
-    var residentBytes = 0
+    func unload(_ victims: [Slot]) {
+      guard !victims.isEmpty else { return }
+      for s in victims { s.state = .unloading }
+      changed.unlock()
+      for s in victims { s.adapter = nil }
+      changed.lock()
+      for s in victims {
+        s.loadedIdentity = nil
+        s.residentBytes = 0
+        s.state = .available
+      }
+    }
     #if Telemetry
       var loads = 0
       var nextSample = 0
@@ -540,16 +576,9 @@ final class Service: @unchecked Sendable {
         try expireLocked()
         if queue.isEmpty {
           if stop { return }
-          if reclaim || (adapter != nil && config.pressure() != nil) {
-            reclaim = false
-            resident = .unloading
-            changed.unlock()
-            adapter = nil
-            changed.lock()
-            loaded = nil
-            residentBytes = 0
-            resident = .available
-          }
+          let all = reclaim || config.pressure() != nil
+          reclaim = false
+          unload(ordered.filter { $0.residentBytes > 0 && (all || $0.stale) })
           _ = changed.wait(until: Date(timeIntervalSinceNow: 0.1))
           return
         }
@@ -568,35 +597,39 @@ final class Service: @unchecked Sendable {
         if files?.identity != slot.identity { return }
         let id = queue.removeFirst().id
         var record = try history.get(id)
-        let otherBytes = loaded == next.model ? 0 : residentBytes
-        if adapter != nil && (reclaim || loaded != next.model || loadedIdentity != slot.identity) {
-          resident = .unloading
-          changed.unlock()
-          #if Telemetry
-            let unloadStart = uptime()
-          #endif
-          adapter = nil
-          #if Telemetry
-            trace?.duration("model_unload", uptime() - unloadStart)
-          #endif
-          changed.lock()
-          loaded = nil
-          residentBytes = 0
+        var otherBytes = 0
+        var own = 0
+        if reclaim || ordered.contains(where: { $0.stale }) {
+          let all = reclaim
           reclaim = false
-          resident = .available
+          unload(ordered.filter { $0.residentBytes > 0 && (all || $0.stale) })
           record = try history.get(id)
           if record.snapshot.state == .cancelled { return }
         }
         do {
           let req = record.snapshot.request
-          record.plan = try slot.admission(req, config.budget)
+          let selection = try placement(slot, req)
+          own = selection.own
+          otherBytes = selection.victims.reduce(0) { $0 + $1.residentBytes }
+          if !selection.victims.isEmpty {
+            #if Telemetry
+              let start = uptime()
+            #endif
+            unload(selection.victims)
+            #if Telemetry
+              trace?.duration("model_unload", uptime() - start)
+            #endif
+            record = try history.get(id)
+            if record.snapshot.state == .cancelled { return }
+          }
+          record.plan = selection.plan
           if let source = files {
             guard source.identity == slot.identity else {
               throw Failure("model changed at dispatch")
             }
             files?.allowBuffer =
-              (try? slot.profile.plan(req.width, req.height, req.prompt, config.budget, true))
-              != nil
+              (try? placement(slot, req, buffered: true).victims.isEmpty)
+              == true
           }
           reclaim = false
         } catch {
@@ -610,17 +643,17 @@ final class Service: @unchecked Sendable {
         }
         active = id
         loaded = next.model
-        loadedIdentity = slot.identity
-        residentBytes = record.plan.resident_bytes
+        slot.loadedIdentity = slot.identity
+        slot.residentBytes = own
         try transition(&record, .running, otherBytes: otherBytes)
         let deadline = uptime() + Double(config.caps.limits.job_timeout_ms) / 1000
-        let cold = adapter == nil
-        if cold { resident = .loading }
+        let cold = slot.adapter == nil
+        if cold { slot.state = .loading }
         changed.unlock()
         let result = autoreleasepool {
           Result<Data, Error> {
             func check(_ event: Event? = nil) throws { try checkpoint(id, deadline, event) }
-            if adapter == nil {
+            if slot.adapter == nil {
               #if Telemetry
                 let start = uptime()
               #endif
@@ -628,14 +661,14 @@ final class Service: @unchecked Sendable {
               guard let files else { throw Failure("missing model files") }
               let loaded = try slot.profile.make(files)
               try loaded.load { try check() }
-              adapter = loaded
+              slot.adapter = loaded
               #if Telemetry
                 loads += 1
                 trace?.duration("model_load", uptime() - start)
               #endif
             }
             try check(Event("text_encoder"))
-            guard let adapter else { throw Failure("model not loaded") }
+            guard let adapter = slot.adapter else { throw Failure("model not loaded") }
             let png = try adapter.generate(
               record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
             try check()
@@ -680,13 +713,7 @@ final class Service: @unchecked Sendable {
         }
         active = nil
         if record.snapshot.state != .succeeded {
-          resident = .unloading
-          changed.unlock()
-          adapter = nil
-          changed.lock()
-          loaded = nil
-          residentBytes = 0
-          resident = .available
+          unload([slot])
         }
         changed.broadcast()
       }

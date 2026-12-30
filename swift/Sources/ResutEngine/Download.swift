@@ -45,14 +45,14 @@ extension ModelStore {
     let need = !converted && (!original || complete)
     if !need && !converted {
       plan.conversion_bytes_needed = 1 << 20
-      for roles in catalog.roles.values {
+      for (path, roles) in catalog.roles where catalog.used(path) {
         plan.conversion_bytes_needed += 1 << 20
         for (k, v) in roles where catalog.active.contains(k) {
-          plan.conversion_bytes_needed += UInt64(try v.byteCount())
+          plan.conversion_bytes_needed += UInt64(try catalog.projected(path, v).byteCount())
         }
       }
     }
-    let source = try? SnapshotFiles(snapshot)
+    let source = try? SnapshotFiles(snapshot, catalog.bundle)
     let cache = try? Dir.root(hub, privateRoot: false)
     var publish = false
     for (i, a) in catalog.assets.enumerated() {
@@ -67,7 +67,7 @@ extension ModelStore {
         } else {
           publish = true
           let partial = try? stage?.file(String(i))
-          if let cache, try op.matches(try? SnapshotFiles.blob(cache, a), a) {
+          if let cache, try op.matches(try? SnapshotFiles.blob(cache, a, catalog.bundle), a) {
             cached = size
           } else {
             if try op.matches(partial, a) {
@@ -131,7 +131,7 @@ extension ModelStore {
     let repo = try cache.ensure(repository, secure: false)
     let blobs = try repo.ensure("blobs", secure: false)
     let dest = try repo.ensure("snapshots", secure: false).ensure(pin, secure: false)
-    let source = try SnapshotFiles(snapshot)
+    let source = try SnapshotFiles(snapshot, catalog.bundle)
     for (i, a) in catalog.assets.enumerated() {
       let lock = try locks.lock(op, a.blob + ".lock", hub: true)
       defer { withExtendedLifetime(lock) {} }
@@ -144,7 +144,7 @@ extension ModelStore {
         guard try op.matches(existing, a) else { throw conflict }
         continue
       }
-      if let blob = try? SnapshotFiles.blob(cache, a) {
+      if let blob = try? SnapshotFiles.blob(cache, a, catalog.bundle) {
         guard try op.matches(blob, a) else { throw conflict }
       } else {
         var s = stat()
@@ -157,7 +157,7 @@ extension ModelStore {
           f = staged
         } else {
           if offline { throw missing(a) }
-          f = try op.fetch(files, index, a, testPort: testPort)
+          f = try op.fetch(files, index, a, bundle: catalog.bundle, testPort: testPort)
         }
         try f.synchronize()
         try op.check()

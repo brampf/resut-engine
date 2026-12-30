@@ -5,6 +5,7 @@ typealias Node = MPSGraphTensor
 class Graph {
   let g = MPSGraph()
   var feeds = [String: Node]()
+  var mappedFloat = Set<String>()
   let shapes: [String: [Int]]
   init(_ shapes: [String: [Int]]) {
     self.shapes = shapes
@@ -17,7 +18,7 @@ class Graph {
   }
   func weight(_ name: String) throws -> Node {
     guard let shape = shapes[name] else { throw Failure("missing graph weight \(name)") }
-    return input(name, shape)
+    return mappedFloat.contains(name) ? cast(input(name, shape, .float32)) : input(name, shape)
   }
   func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node {
     return a.dataType == dst ? a : g.cast(a, to: dst, name: nil)
@@ -45,7 +46,7 @@ class Graph {
   }
   // The modulation heads retain the FP32 result. Other small projections
   // round at the call site, before the next activation or stage boundary.
-  private func project32(_ x: Node, _ key: String) throws -> Node {
+  func project32(_ x: Node, _ key: String) throws -> Node {
     let w = try cast(weight(key + ".weight"), .float32)
     return g.matrixMultiplication(
       primary: cast(x, .float32), secondary: perm(w, [1, 0]), name: nil)
@@ -54,11 +55,11 @@ class Graph {
     let f = cast(a, .float32)
     return cast(mul(f, g.sigmoid(with: f, name: nil)))
   }
-  func normalized(_ a: Node, axes: [NSNumber], center: Bool) -> Node {
+  func normalized(_ a: Node, axes: [NSNumber], center: Bool, epsilon: Double = 1e-6) -> Node {
     let f = cast(a, .float32)
     let x = center ? sub(f, g.mean(of: f, axes: axes, name: nil)) : f
     let v = g.mean(of: mul(x, x), axes: axes, name: nil)
-    return mul(x, g.reciprocalSquareRoot(add(v, scalar(1e-6)), name: nil))
+    return mul(x, g.reciprocalSquareRoot(add(v, scalar(epsilon)), name: nil))
   }
   func rms(_ x: Node, _ name: String) throws -> Node {
     let z = normalized(x, axes: [-1], center: false)
@@ -123,10 +124,10 @@ class Graph {
     let scale = add(modulation(start + (final ? 0 : 1)), scalar(1))
     return cast(add(mul(x, scale), modulation(start + (final ? 1 : 0))))
   }
-  func rotate(_ x: Node, _ n: Int) -> Node {
+  func rotate(_ x: Node, _ n: Int, _ heads: Int = 24) -> Node {
     let c = input("cos", [n, 64, 1], .float32)
     let s = input("sin", [n, 64, 1], .float32)
-    let pair = shape(x, [1, 24, n, 64, 2])
+    let pair = shape(x, [1, heads, n, 64, 2])
     let l = cast(slice(pair, 4, 0, 1), .float32)
     let r = cast(slice(pair, 4, 1, 1), .float32)
     return shape(
@@ -134,7 +135,7 @@ class Graph {
         [
           cast(sub(mul(l, c), mul(r, s))),
           cast(add(mul(r, c), mul(l, s))),
-        ], 4), [1, 24, n, 128])
+        ], 4), [1, heads, n, 128])
   }
   func dual(_ n: Int) throws -> [Node] {
     let x = input("x", [n, 3072], .float32)

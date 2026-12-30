@@ -1,15 +1,17 @@
 #!/bin/sh
 set -eu
+. drafts/swift/teacher/model.sh
 nice build/swift/product/release/resut-dev teacher-check "$@"
 if [ "$#" -eq 2 ]; then
-  set -- "build/teacher/$1/$2/metrics.json"
+  set -- "$root/$1/$2/metrics.json"
   count=1
 else
-  set -- build/teacher/*/*/metrics.json
-  count=24
+  set -- $stages
+  count=$((3 * $#))
+  set -- "$root"/*/*/metrics.json
 fi
 # Keep the witnesses separate. A disagreement over rank is evidence too.
-jq -sr --argjson count "$count" '
+jq -sr --arg stages "$stages" --argjson count "$count" '
   def closest($m):
     to_entries | sort_by(.value[$m]) | .[0].value[$m] as $min |
     map(select(.value[$m] == $min).key) | join("=");
@@ -21,9 +23,9 @@ jq -sr --argjson count "$count" '
     and .swift.mean_absolute <= .rust.mean_absolute
     and .swift.rmse <= .rust.rmse and .swift.cosine_distance <= .rust.cosine_distance;
   . as $rows | [("pear","boat","pitcher") as $c |
-    ("scheduler_00","scheduler_02","scheduler_03","vae_decode","text_encoder","denoiser_00","denoiser_02","denoiser_03") |
+    ($stages|split(" ")[]) |
     [$c,.]] | sort as $expected | $rows |
-  if length != $count or ($count == 24 and (map([.case,.stage]) | sort) != $expected) then error("need all 24 teacher pairs") else . end |
+  if length != $count or ($count > 1 and (map([.case,.stage]) | sort) != $expected) then error("need all teacher pairs") else . end |
   if all(.[]; .pass == true and (.swift32 | passes) and (.mlx32 | passes)
     and (.swift32_vs_mlx32 | valid)) then . else error("invalid or failing teacher evidence") end |
 

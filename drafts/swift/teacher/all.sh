@@ -3,11 +3,11 @@
 set -eu
 : "${RESUT_SNAPSHOT:?}" "${RESUT_REFERENCE:?}" "${RESUT_GPU_LOCK:?}"
 tools=drafts/swift/teacher
-root=build/teacher
+. "$tools/model.sh"
 mkdir -p "$root"
 sh "$tools/build.sh" >&2
 failed=0
-for stage in scheduler_00 scheduler_02 scheduler_03 vae_decode denoiser_00 denoiser_02 denoiser_03 text_encoder; do
+for stage in $stages; do
   for name in pear boat pitcher; do
     dir="$root/$name/$stage"
     mkdir -p "$dir"

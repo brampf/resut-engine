@@ -30,7 +30,17 @@ struct Geometry {
 }
 struct Schedule {
   let sigmas: [Float], times: [Float]
-  init(_ g: Geometry, _ steps: Int) throws {
+  init(_ g: Geometry, _ steps: Int, z: Bool = false) throws {
+    if z {
+      guard (2...50).contains(steps) else { throw Failure("invalid Z-Image schedule") }
+      let values = (0..<steps).reversed().map { i -> Float in
+        let s = Float(i) / Float(steps - 1)
+        return 3 * s / (1 + 2 * s)
+      }
+      times = values.map { $0 * 1000 }
+      sigmas = values + [0]
+      return
+    }
     guard (1...65535).contains(steps) else { throw Failure("invalid step count") }
     let n = Double(g.n)
     let a = 0.0000873809524 * n + 1.89833333
@@ -69,7 +79,9 @@ struct Tokenizer {
   let added: [String: Int64], ranks: [UInt64: (Int, Int64)], alphabet: [Int64], pad: Int64,
     nfc: Bool
   static func pair(_ a: Int64, _ b: Int64) -> UInt64 { UInt64(a) << 32 | UInt64(b) }
-  init(data: Data) throws {
+  let thinking: Bool
+  init(data: Data, thinking: Bool = false) throws {
+    self.thinking = thinking
     let c = try JSONDecoder().decode(Config.self, from: uniqueJSON(data))
     let parts = c.pre_tokenizer.pretokenizers
     guard parts.count == 2, parts[0].type == "Split", parts[0].behavior == "Isolated",
@@ -146,7 +158,8 @@ struct Tokenizer {
   }
   func encode(_ prompt: String) -> Tokens {
     let rendered =
-      "<|im_start|>user\n\(prompt)<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+      ("<|im_start|>user\n\(prompt)<|im_end|>\n<|im_start|>assistant\n"
+      + (thinking ? "" : "<think>\n\n</think>\n\n"))
       as NSString
     var ids = [Int64]()
     var start = 0

@@ -125,9 +125,13 @@ extension Pipeline {
       let bBuffer = try gpu.buffer(pixels * 128 * 2)
       var state = try Tensor(aBuffer, [1, h, width, 512])
       try submit { cb in
-        let shape = [1, h, width, 32]
+        let shape = [1, h, width, z ? 16 : 32]
         let latent: Tensor
-        if packed {
+        if packed && z {
+          latent = try gpu.tensor(shape)
+          try gpu.dispatch(
+            cb, "zDecode", [source, latent], [UInt32(h * width)], count: latent.count)
+        } else if packed {
           latent = try gpu.tensor(shape)
           try gpu.dispatch(
             cb, "unpack",
@@ -136,8 +140,8 @@ extension Pipeline {
         } else {
           latent = source
         }
-        let projected = try gpu.tensor(shape)
-        try conv(cb, w, "post_quant_conv", latent, projected)
+        let projected = try z ? latent : gpu.tensor(shape)
+        if !z { try conv(cb, w, "post_quant_conv", latent, projected) }
         let a = try Tensor(bBuffer, state.shape)
         let tmp = try Tensor(scratchBuffer, state.shape)
         try conv(cb, w, "decoder.conv_in", projected, a)

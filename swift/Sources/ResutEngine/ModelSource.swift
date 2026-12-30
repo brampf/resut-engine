@@ -44,7 +44,7 @@ package struct ModelFiles {
       let runtime = try entry.child("original") == nil ? "runtime" : "original"
       converted = true
       open = { path, allocate in
-        let config = path == "tokenizer/tokenizer.json"
+        let config = store.catalog.runtime(path)
         let relative = (config ? runtime : name) + "/" + path
         let hash =
           config
@@ -68,6 +68,9 @@ extension Plan {
     let weights = buffered ? 15_964_212_614 : 14_078_577_094
     // The aligned VAE tensors coexist briefly with their source shard.
     let workspace = (2 << 30) + width * height * 3072 + (buffered ? 168_120_878 : 0)
+    return try fit(weights, workspace, budget)
+  }
+  static func fit(_ weights: Int, _ workspace: Int, _ budget: Int) throws -> Plan {
     let peak = weights + workspace
     guard peak <= budget else {
       var e = StructuredError(
@@ -91,11 +94,30 @@ package struct ModelProfile: Sendable {
   let plan: @Sendable (Int, Int, String, Int, Bool) throws -> Plan
   let make: @Sendable (ModelFiles) throws -> any Generator
 
+  // Scalar-limited profiles need no tokenizer at admission. Token-limited
+  // profiles build a counter from authenticated bytes outside the service lock.
+  typealias Counter = @Sendable (String) throws -> Int
+  var tokenizer: (@Sendable (Data) throws -> Counter)? = nil
+  var worstPromptBytes: Int = 0
+  package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws
+    -> Self
+  {
+    let b = BundleSpec.z
+    let catalog = try Catalog(b)
+    // Provisional. Charge every source page, including clean FP32 mappings.
+    let bytes = catalog.assets.reduce(0) { $0 + $1.bytes }
+    return Self(
+      discovery: b.capability, cursor: b.pipeline, catalog: catalog,
+      validate: { try EffectiveSettings.reference($0, b) },
+      plan: { w, h, _, budget, _ in
+        try Plan.fit(bytes, (2 << 30) + w * h * 4096, budget)
+      }, make: factory)
+  }
   package static func klein(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator)
     throws -> Self
   {
     try Self(
-      discovery: Capabilities.klein, cursor: pipeline, catalog: Catalog(),
+      discovery: Capabilities.klein, cursor: BundleSpec.klein.pipeline, catalog: Catalog(),
       validate: EffectiveSettings.klein,
       plan: { w, h, _, budget, buffered in try Plan.klein(w, h, budget: budget, buffered: buffered)
       },
@@ -111,6 +133,13 @@ final class Slot {
   var cacheError: StructuredError?
   var identity: Data?
   var buffered = false
+  var counter: ModelProfile.Counter?
+  var loadedIdentity: Data?
+  var residentBytes = 0
+  var state = ModelState.available
+  var stale: Bool { loadedIdentity != nil && loadedIdentity != identity }
+  // The adapter is touched only by the serial worker.
+  var adapter: (any Generator)?
   // Protected by the verification lock, including the filesystem probes.
   var cloneCheck: (identity: Data, buffered: Bool)?
   init(_ profile: ModelProfile) throws {
@@ -127,6 +156,34 @@ final class Slot {
         "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. Run resut model download "
           + request.model + " --precision bf16", field: "/parameters/precision")
     }
-    return try profile.plan(request.width, request.height, request.prompt, budget, buffered)
+    return try plan(request.width, request.height, request.prompt, budget, buffered)
+  }
+  func plan(_ w: Int, _ h: Int, _ prompt: String?, _ budget: Int, _ buffered: Bool) throws -> Plan {
+    let base = try profile.plan(w, h, prompt ?? "", budget, buffered)
+    guard profile.tokenizer != nil else { return base }
+    var extra = profile.worstPromptBytes
+    if let prompt {
+      guard let counter else { throw Failure("missing verified tokenizer") }
+      extra = try counter(prompt)
+    }
+    return try Plan.fit(base.resident_bytes, base.activation_bytes + extra, budget)
+  }
+}
+
+extension Plan {
+  func placement(other: Int, protected: Int, limit: Int, current: Int) throws -> Plan {
+    let keep = peak_bytes + other <= limit ? other : protected
+    if protected > 0 && peak_bytes + protected > limit {
+      var e = failure(
+        .resource_refused,
+        "resident conversions needed by queued jobs exceed the combined residency limit",
+        "unified_memory")
+      e.context.limit = limit
+      throw e
+    }
+    let peak = max(peak_bytes + keep, current + other)
+    return Plan(
+      resident_bytes: resident_bytes + keep, activation_bytes: activation_bytes, peak_bytes: peak,
+      headroom_bytes: headroom_bytes - (peak - peak_bytes))
   }
 }

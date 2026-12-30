@@ -2,10 +2,6 @@ import CryptoKit
 import Foundation
 import ResutContracts
 
-let pipeline = "flux2-klein-4b"
-let pin = GenerationRequest.pin
-let modelID = GenerationRequest.klein
-let repository = "models--black-forest-labs--FLUX.2-klein-4B"
 struct Asset: Decodable, Sendable {
   let path: String, bytes: Int, sha256: String, blob: String, role: ComponentRole, xet: String?
   var link: String {
@@ -19,17 +15,20 @@ struct Asset: Decodable, Sendable {
   }
 }
 package struct Catalog: Sendable {
+  package let bundle: BundleSpec
   let assets: [Asset]
   package private(set) var active = Set<String>()
   package private(set) var roles = [String: [String: Spec]]()
-  package init() throws {
+  package init(_ bundle: BundleSpec = .klein) throws {
+    self.bundle = bundle
     struct List: Decodable { let assets: [Asset] }
     let root = Bundle.module.bundleURL
     assets = try JSONDecoder().decode(
-      List.self, from: Data(contentsOf: root.appendingPathComponent("flux-assets.json"))
+      List.self, from: Data(contentsOf: root.appendingPathComponent(bundle.assets + "-assets.json"))
     ).assets
     let table = try String(
-      contentsOf: root.appendingPathComponent("flux2-klein-4b-tensor-roles.tsv"), encoding: .utf8)
+      contentsOf: root.appendingPathComponent(bundle.pipeline + "-tensor-roles.tsv"),
+      encoding: .utf8)
     for line in table.split(separator: "\n").dropFirst() {
       let p = line.components(separatedBy: "\t")
       guard p.count == 6 else { throw Failure("invalid tensor role") }
@@ -46,18 +45,36 @@ package struct Catalog: Sendable {
         roles[p[0], default: [:]].updateValue(Spec(dtype: p[2], shape: shape), forKey: p[1]) == nil
       else { throw Failure("duplicate tensor role") }
     }
-    guard roles.count == 4 else { throw Failure("missing snapshot roles") }
+    guard Set(roles.keys) == Set(assets.map(\.path).filter { $0.hasSuffix(".safetensors") }) else {
+      throw Failure("missing snapshot roles")
+    }
   }
   init(testAssets: [Asset], roles: [String: [String: Spec]] = [:]) {
+    bundle = .klein
     assets = testAssets
     self.roles = roles
     active = Set(roles.values.flatMap { $0.keys })
+  }
+  package func used(_ path: String) -> Bool {
+    roles[path]?.keys.contains(where: active.contains) == true
+  }
+  func runtime(_ path: String) -> Bool {
+    path == bundle.tokenizer || bundle.extraRuntime.contains(path)
+  }
+  package func projected(_ path: String, _ spec: Spec) -> Spec {
+    if let c = bundle.castComponent, path.hasPrefix(c + "/"), spec.dtype == "F32" {
+      return Spec(dtype: "BF16", shape: spec.shape)
+    }
+    return spec
   }
   func file(_ a: Asset, _ prefix: String, _ size: Int, _ hash: String) throws -> ModelFile {
     let tensors = try (roles[a.path] ?? [:]).sorted { $0.key < $1.key }.compactMap {
       key, spec -> (String, [Int], DType)? in
       if prefix != "original" && !active.contains(key) { return nil }
-      guard let dtype = DType(rawValue: spec.dtype.lowercased()) else {
+      guard
+        let dtype = DType(
+          rawValue: (prefix == "original" ? spec : projected(a.path, spec)).dtype.lowercased())
+      else {
         throw Failure("invalid dtype")
       }
       return (key, spec.shape, dtype)
@@ -65,13 +82,15 @@ package struct Catalog: Sendable {
     return ModelFile(prefix + "/" + a.path, a.role, size, hash, tensors)
   }
   func manifest() throws -> ModelManifest {
-    try .klein(assets.map { try file($0, "original", $0.bytes, $0.sha256) })
+    try .original(bundle, assets.map { try file($0, "original", $0.bytes, $0.sha256) })
   }
 }
 
 struct SnapshotFiles {
   let snapshot: Dir, hub: Dir?
-  init(_ path: String) throws {
+  let bundle: BundleSpec
+  init(_ path: String, _ bundle: BundleSpec = .klein) throws {
+    self.bundle = bundle
     guard let dir = try Dir.root(path, privateRoot: false) else {
       throw failure(
         .not_found,
@@ -82,7 +101,7 @@ struct SnapshotFiles {
     let parent = url.deletingLastPathComponent()
     let repo = parent.deletingLastPathComponent()
     if parent.lastPathComponent == "snapshots", repo.lastPathComponent.hasPrefix("models--") {
-      guard url.lastPathComponent == pin, repo.lastPathComponent == repository else {
+      guard url.lastPathComponent == bundle.pin, repo.lastPathComponent == bundle.repository else {
         throw corrupt(
           "directory", "cache repository or snapshot revision does not match the pinned bundle")
       }
@@ -96,8 +115,8 @@ struct SnapshotFiles {
     let n = readlinkat(dir.fd, name, &bytes, bytes.count)
     return n > 0 ? String(bytes: bytes.prefix(n), encoding: .utf8) : nil
   }
-  static func blob(_ hub: Dir, _ a: Asset) throws -> FileHandle {
-    let (dir, name) = try hub.parent(repository + "/blobs/" + a.blob, secure: false)
+  static func blob(_ hub: Dir, _ a: Asset, _ bundle: BundleSpec = .klein) throws -> FileHandle {
+    let (dir, name) = try hub.parent(bundle.repository + "/blobs/" + a.blob, secure: false)
     if let target = link(dir, name) {
       guard let x = a.xetPath, target == "../../blobs/" + x else {
         throw corrupt(a.path, "blob link points to a different Xet object")
@@ -110,7 +129,7 @@ struct SnapshotFiles {
     let (dir, name) = try snapshot.parent(a.path, secure: false)
     guard let target = Self.link(dir, name) else { return try snapshot.file(a.path, secure: false) }
     if let hub {
-      if target == a.link + a.blob { return try Self.blob(hub, a) }
+      if target == a.link + a.blob { return try Self.blob(hub, a, bundle) }
       for key in [a.blob, a.xetPath].compactMap({ $0 }) where target == "../" + a.link + key {
         return try hub.file("blobs/" + key, secure: false)
       }
@@ -121,7 +140,8 @@ struct SnapshotFiles {
 
 struct Receipt {
   let file: FileHandle
-  init?(_ root: String, _ store: String, shared: Bool) {
+  init?(_ root: String, _ store: String, shared: Bool, pipeline: String = BundleSpec.klein.pipeline)
+  {
     let name =
       "v1-" + (shared ? "hub-" : "") + pipeline + "-" + hex(SHA256.hash(data: Data(store.utf8)))
     guard
@@ -149,7 +169,7 @@ package struct VerifiedSnapshot {
   package init(_ url: URL, receipts: URL, catalog: Catalog) throws {
     let root = try Receipts(receipts, snapshot: url)
     let path = url.resolvingSymlinksInPath()
-    let source = try SnapshotFiles(path.path)
+    let source = try SnapshotFiles(path.path, catalog.bundle)
     let key =
       source.hub == nil
       ? path.path
@@ -162,10 +182,10 @@ package struct VerifiedSnapshot {
     _ rehash: Bool, receiptOnly: Bool = false, previous: Data? = nil
   ) throws {
     func open() throws -> Self {
-      let source = try SnapshotFiles(path)
+      let source = try SnapshotFiles(path, catalog.bundle)
       var files = [String: (FileHandle, Asset, Data)]()
       var h = SHA256()
-      h.update(data: Data(pin.utf8))
+      h.update(data: Data(catalog.bundle.pin.utf8))
       for a in catalog.assets {
         let f = try source.open(a)
         let s = try f.metadata()
@@ -184,7 +204,7 @@ package struct VerifiedSnapshot {
       self = first
       return
     }
-    let receipt = Receipt(root, key, shared: true)
+    let receipt = Receipt(root, key, shared: true, pipeline: catalog.bundle.pipeline)
     if !rehash, first.files.values.allSatisfy({ $0.0.localAPFS }),
       receipt?.matches(first.fingerprintData) == true
     {

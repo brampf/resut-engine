@@ -64,7 +64,8 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   ]
   for (prompt, expected) in samples {
     let ids =
-      [151644, 872, 198] + expected + [151645, 198, 151644, 77091, 198, 151667, 271, 151668, 271]
+      [151644, 872, 198] + expected + [151645, 198, 151644, 77091, 198]
+      + (snapshot.z ? [] : [151667, 271, 151668, 271])
     let result = t.encode(prompt)
     #expect(Array(result.ids.prefix(ids.count)) == ids)
     #expect(result.mask.reduce(0, +) == Int64(ids.count))
@@ -73,10 +74,9 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 }
 
 @Test func exactInputs() throws {
-  let fixtures = try Fixtures.load()
-  let tokenizer = try snapshotPath.map {
-    try Snapshot(URL(fileURLWithPath: $0)).tokenizer()
-  }
+  let snapshot = try snapshotPath.map { try Snapshot(URL(fileURLWithPath: $0)) }
+  let fixtures = try Fixtures.load(snapshot?.catalog.bundle.pipeline ?? "flux2-klein-4b")
+  let tokenizer = try snapshot?.tokenizer()
   for (name, f) in fixtures.cases {
     for (stage, (data, shape, dtype)) in try f.exact(tokenizer) {
       let expected = try #require(f.stages[stage])
@@ -105,16 +105,17 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   let file = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString + ".png")
   let png = try rgb.png()
-  var offset = 8, chunks = [String]()
+  var offset = 8
+  var chunks = [String]()
   while offset < png.count {
     try #require(offset + 12 <= png.count)
-    let size = png[offset..<(offset+4)].reduce(0) { $0 * 256 + Int($1) }
-    chunks.append(String(decoding: png[(offset+4)..<(offset+8)], as: UTF8.self))
+    let size = png[offset..<(offset + 4)].reduce(0) { $0 * 256 + Int($1) }
+    chunks.append(String(decoding: png[(offset + 4)..<(offset + 8)], as: UTF8.self))
     offset += size + 12
   }
   #expect(offset == png.count)
-  #expect(chunks == ["IHDR","IDAT","IEND"])
-  #expect(Array(png[24...28]) == [8,2,0,0,0])
+  #expect(chunks == ["IHDR", "IDAT", "IEND"])
+  #expect(Array(png[24...28]) == [8, 2, 0, 0, 0])
   try png.write(to: file)
   defer { try? FileManager.default.removeItem(at: file) }
   let decoded = try RGB(file)
