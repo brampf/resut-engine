@@ -2569,3 +2569,9 @@ Swift and draft sources, and installed clonefile, MPSCommandBuffer and
 MPSGraphExecutable headers. Local work used cached assets read-only,
 Swift CPU tests, offline Metal compilation and an offline Rust draft build.
 Review fixes await GPU execution and the teacher decision.
+
+SW1-impl-1 continued at `706675f` with the second review and coordinator
+cold-start observations. Used Engine sources, Apple SDK interfaces and
+read-only pinned assets for fresh-clone CPU scans and tokenizer timings.
+Checked release SwiftPM, CPU tests and available exact fixtures. External
+pitcher noise, GPU timings and the teacher decision remain open.

@@ -124,7 +124,7 @@ extension Pipeline {
       let scratchBuffer = try gpu.buffer(pixels * 128 * 2)
       let bBuffer = try gpu.buffer(pixels * 128 * 2)
       var state = try Tensor(aBuffer, [1, h, width, 512])
-      try submit("vae_decode") { cb in
+      try submit { cb in
         let shape = [1, h, width, 32]
         let latent: Tensor
         if packed {
@@ -151,7 +151,7 @@ extension Pipeline {
         let rows = state.shape[1]
         let cols = state.shape[2]
         let shape = [1, rows, cols, channels]
-        try submit("vae_decode") { cb in
+        try submit { cb in
           let tmp = try Tensor(scratchBuffer, shape)
           var alt = try Tensor(bBuffer, shape)
           for i in 0..<3 {

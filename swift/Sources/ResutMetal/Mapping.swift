@@ -1,0 +1,50 @@
+import Foundation
+import Metal
+import os
+
+// Immutable, read-only mapping. Both Metal and each outstanding read-ahead
+// job retain it, so a hint cannot race munmap even on a failed load.
+public final class Mapping: @unchecked Sendable {
+  let base: UnsafeMutableRawPointer
+  let length: Int
+  public init(_ fd: Int32, size: Int) throws {
+    let page = Int(getpagesize())
+    guard size > 0, size <= Int.max - page else { throw Failure("invalid mapping size") }
+    length = (size + page - 1) / page * page
+    guard let p = mmap(nil, length, PROT_READ, MAP_PRIVATE, fd, 0), p != MAP_FAILED else {
+      throw Failure("cannot map weights")
+    }
+    base = p
+  }
+  deinit { munmap(base, length) }
+  public func buffer(_ device: MTLDevice) throws -> MTLBuffer {
+    guard length <= device.maxBufferLength,
+      let b = device.makeBuffer(
+        bytesNoCopy: base, length: length, options: .storageModeShared,
+        deallocator: { [self] _, _ in withExtendedLifetime(self) {} })
+    else { throw Failure("Metal refused mapped weights") }
+    return b
+  }
+}
+
+public final class ReadAhead {
+  private let queue = DispatchQueue(label: "Klein read ahead", qos: .utility)
+  private let stopped = OSAllocatedUnfairLock(initialState: false)
+  public init() {}
+  public func start(_ file: Mapping) {
+    queue.async { [stopped] in
+      let chunk = 16 << 20
+      DispatchQueue.concurrentPerform(iterations: 4) { lane in
+        for offset in stride(from: lane * chunk, to: file.length, by: 4 * chunk) {
+          if stopped.withLock({ $0 }) { return }
+          _ = madvise(file.base + offset, min(chunk, file.length - offset), MADV_WILLNEED)
+        }
+      }
+    }
+  }
+  public func cancel() {
+    stopped.withLock { $0 = true }
+    queue.sync {}
+  }
+  deinit { cancel() }
+}

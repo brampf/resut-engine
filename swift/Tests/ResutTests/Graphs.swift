@@ -6,7 +6,7 @@ import Testing
 @testable import ResutModels
 
 @Test func graphShapes() throws {
-  let snapshot = try Snapshot(URL(fileURLWithPath: "."))
+  let snapshot = try Snapshot(fixtureRoot)
   func graph(_ prefix: String) -> Graph {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {

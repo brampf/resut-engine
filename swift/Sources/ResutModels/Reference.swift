@@ -42,7 +42,8 @@ struct Fixtures: Decodable {
   let cases: [String: Case], teacher_forced: [String: Teacher]
   static func load() throws -> Fixtures {
     try JSONDecoder().decode(
-      Self.self, from: Data(contentsOf: fixtureRoot.appendingPathComponent("flux2-klein-4b.json")))
+      Self.self,
+      from: uniqueJSON(Data(contentsOf: fixtureRoot.appendingPathComponent("flux2-klein-4b.json"))))
   }
 }
 
@@ -72,7 +73,7 @@ struct References {
         "2f35b67b566b322ca77f7de223eabfa32f5a5b91fe4adbae117e205bc2481264",
       ].contains(digest(data))
     else { throw Failure("unapproved G3a manifest") }
-    let m = try JSONDecoder().decode(Manifest.self, from: data)
+    let m = try JSONDecoder().decode(Manifest.self, from: uniqueJSON(data))
     func load(_ path: String) throws -> SafeFile {
       let url = root.appendingPathComponent(path)
       guard let file = m.files[path] else { throw Failure("unknown reference") }

@@ -43,6 +43,7 @@ public final class Block {
     _ cb: Submission, _ args: [String: Tensor], _ destinations: [Tensor],
     weight: (String) throws -> Tensor
   ) throws {
+    let begin = milliseconds()
     let data = try inputs.map { key in
       let t = try args[key] ?? weight(key)
       guard t.shape == shapes[key], t.type == inputTypes[key] else {
@@ -54,6 +55,12 @@ public final class Block {
       throw Failure("graph outputs \(results) disagree with buffers \(destinations.map{$0.shape})")
     }
     let out = try outputs.map { try destinations[$0].feed() }
-    _ = executable.encode(to: cb, inputs: data, results: out, executionDescriptor: cb.descriptor())
+    let descriptor = cb.descriptor()
+    let previousAcquisition = cb.acquisitionMS
+    let ready = milliseconds()
+    cb.feedsMS += ready - begin
+    _ = executable.encode(to: cb, inputs: data, results: out, executionDescriptor: descriptor)
+    // commitAndContinue also acquires a root. Count that interval only once.
+    cb.graphMS += milliseconds() - ready - (cb.acquisitionMS - previousAcquisition)
   }
 }

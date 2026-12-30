@@ -35,6 +35,7 @@ func timeFeatures(_ model: UInt16) -> Data {
 // while the device and validated weights survive.
 final class KleinModel {
   let gpu: Runtime, snapshot: Snapshot
+  let readAhead = ReadAhead()
   private var weights = [String: Weights]()
   private(set) var mappedBytes = 0
   init(_ snapshot: Snapshot) throws {
@@ -44,14 +45,25 @@ final class KleinModel {
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
     if let w = weights[component] { return w }
-    let w = try Weights(gpu, snapshot, component)
+    let w = try Weights(gpu, snapshot, component, readAhead)
     weights[component] = w
     mappedBytes += w.mapped
     return w
   }
 }
 
+func gpuMilliseconds(_ intervals: [ClosedRange<Double>]) -> Double {
+  var end = 0.0
+  var total = 0.0
+  for r in intervals.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+    total += max(0, r.upperBound - max(end, r.lowerBound))
+    end = max(end, r.upperBound)
+  }
+  return total * 1000
+}
+
 final class Pipeline {
+  private var intervals = [ClosedRange<Double>]()
   private let model: KleinModel
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }
@@ -68,7 +80,15 @@ final class Pipeline {
     try self.init(KleinModel(snapshot), geometry)
   }
   @discardableResult
-  func prepare(_ component: String) throws -> Weights { try model.prepare(component) }
+  func prepare(_ component: String) throws -> Weights {
+    let begin = milliseconds()
+    defer {
+      if component == "transformer" {
+        timings["denoiser_weights_ms", default: 0] += milliseconds() - begin
+      }
+    }
+    return try model.prepare(component)
+  }
   func rotary(text: Bool) throws -> (Tensor, Tensor) {
     let type: MPSDataType = text ? .bFloat16 : .float32
     if let cached = phaseCache[text] { return cached }
@@ -87,19 +107,30 @@ final class Pipeline {
   }
   func stage<T>(_ name: String, _ component: String, _ run: (Weights) throws -> T) throws -> T {
     let start = milliseconds()
-    return try autoreleasepool {
-      let w = try prepare(component)
-      let value = try run(w)
-      maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
-      timings[name + "_wall_ms", default: 0] += milliseconds() - start
-      return value
+    intervals.removeAll(keepingCapacity: true)
+    defer {
+      let wall = milliseconds() - start
+      timings[name + "_wall_ms", default: 0] += wall
+      timings[name + "_gpu_ms", default: 0] += min(wall, gpuMilliseconds(intervals))
+    }
+    do {
+      try Task.checkCancellation()
+      return try autoreleasepool {
+        let w = try prepare(component)
+        let value = try run(w)
+        maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
+        return value
+      }
+    } catch {
+      model.readAhead.cancel()
+      throw error
     }
   }
   func submit(
-    _ name: String, whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
+    whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
-    let elapsed = try gpu.submit(whileRunning: whileRunning, body)
-    timings[name + "_gpu_ms", default: 0] += elapsed
+    let spans = try gpu.submit(whileRunning: whileRunning, body)
+    intervals += spans
   }
   func block(_ id: String, _ w: Weights, _ prefix: String, _ build: (Graph) throws -> [Node]) throws
     -> Block
@@ -140,7 +171,7 @@ final class Pipeline {
       let ids = try gpu.tensor([512], .uInt32, bytes(tokens.ids.map(UInt32.init)))
       let output = try gpu.tensor([512, 7680], .bFloat16)
       let pair = try (0..<2).map { _ in try gpu.tensor([512, 2560], type) }
-      try submit("text_encoder", whileRunning: whileRunning) { cb in
+      try submit(whileRunning: whileRunning) { cb in
         try gpu.dispatch(
           cb, "embedding32",
           [w.get("model.embed_tokens.weight"), ids, pair[0]], [2560],
@@ -173,10 +204,12 @@ final class Pipeline {
     try stage("denoiser", "transformer") { w in
       let geo = geometry
       let n = geo.n + 512
+      let prepareStart = milliseconds()
       let start = try block("start", w, "") { try $0.start(geo.n) }
       let dual = try block("dual", w, "transformer_blocks.0.") { try $0.dual(n) }
       let joint = try block("joint", w, "single_transformer_blocks.0.attn.") { try $0.joint(n) }
       let last = try block("last", w, "") { try $0.last(geo.n) }
+      timings["denoiser_graph_prepare_ms", default: 0] += milliseconds() - prepareStart
       let (c, s) = try rotary(text: false)
       let mods = try gpu.tensor([17, 3072], .float32)
       var args = ["mods": mods, "cos": c, "sin": s]
@@ -192,12 +225,12 @@ final class Pipeline {
       var pending: Submission?
       var previousEnd: Double?
       func drain(_ cb: Submission) throws {
-        let duration = try cb.drain()
-        timings["denoiser_gpu_ms", default: 0] += duration
-        if let previousEnd {
-          timings["denoiser_gap_ms", default: 0] += max(0, cb.startTime - previousEnd) * 1000
+        let spans = try cb.drain()
+        intervals += spans
+        if let previousEnd, let first = spans.map(\.lowerBound).min() {
+          timings["denoiser_gap_ms", default: 0] += max(0, first - previousEnd) * 1000
         }
-        previousEnd = cb.endTime
+        previousEnd = max(previousEnd ?? 0, spans.map(\.upperBound).max() ?? 0)
       }
       func evaluate(_ p: Prediction, _ dst: Tensor, update: (Submission) throws -> Void = { _ in })
         throws
@@ -218,7 +251,12 @@ final class Pipeline {
           try last.encode(cb, ["x": states[1], "mods": mods], [dst], weight: w.get)
           try update(cb)
         }
-        timings["denoiser_encode_ms", default: 0] += milliseconds() - begin
+        let elapsed = milliseconds() - begin
+        timings["denoiser_command_buffer_ms", default: 0] += next.acquisitionMS
+        timings["denoiser_feeds_ms", default: 0] += next.feedsMS
+        timings["denoiser_mpsgraph_encode_ms", default: 0] += next.graphMS
+        timings["denoiser_other_encode_ms", default: 0] +=
+          elapsed - next.acquisitionMS - next.feedsMS - next.graphMS
         // At most one successor queues behind a running evaluation. The
         // single tracked queue orders reuse of states, mods and samples.
         let prior = pending

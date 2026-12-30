@@ -70,7 +70,7 @@ struct Tokenizer {
     nfc: Bool
   static func pair(_ a: Int64, _ b: Int64) -> UInt64 { UInt64(a) << 32 | UInt64(b) }
   init(data: Data) throws {
-    let c = try JSONDecoder().decode(Config.self, from: data)
+    let c = try JSONDecoder().decode(Config.self, from: uniqueJSON(data))
     let parts = c.pre_tokenizer.pretokenizers
     guard parts.count == 2, parts[0].type == "Split", parts[0].behavior == "Isolated",
       parts[0].invert == false, let regex = parts[0].pattern?["Regex"],

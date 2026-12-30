@@ -215,8 +215,15 @@ Job one includes initialization. Each job tokenizes the prompt and regenerates
 the BF16 sample, reporting `initial_noise_sha256`. Noise preparation overlaps
 text execution and counts toward both input and text wall times. Later jobs
 reuse the tokenizer configuration, validated buffers, phases and graphs.
-The denoiser includes Euler. GPU milliseconds sum underlying command-buffer
-durations. `denoiser_encode_ms` measures CPU encoding and
+Job one starts read-ahead for text and transformer weights before tokenizer
+setup (`tokenizer_setup_ms`). Their initial preparation counts toward inputs.
+The denoiser includes Euler. Stage GPU time measures the union of underlying
+command-buffer intervals, bounded by stage wall time. Earlier sums counted
+overlapping intervals twice. Neither measure directly describes GPU utilization.
+The CPU breakdown replaces `denoiser_encode_ms` with `denoiser_weights_ms`
+(including early preparation), `denoiser_graph_prepare_ms`,
+`denoiser_command_buffer_ms`, `denoiser_feeds_ms`,
+`denoiser_mpsgraph_encode_ms` and `denoiser_other_encode_ms`.
 `denoiser_gap_ms` sums positive GPU gaps between successive evaluations.
 File-backed bytes count all retained mapped shards. Metal allocated bytes
 and resident size are end-of-job samples,
@@ -511,13 +518,40 @@ Reference Mac, GPU tier, on the review corrections applied to `5d5cd39`:
   `denoiser_02` in pitcher. Bars unchanged, decision with the user. Against the FP32
   witness, Swift remains closer than Rust in 74 of 75 metrics.
 - Warm wall time, tokens and noise included: 512² 2.32–2.39 s (three jobs), 1024² 8.14 s
-  (one job), 2560×1440 38.44 s (one job). Peak footprint 2.27, 3.91 and 10.53 GiB (the
-  last from a first job). Footprint excludes file-backed weights. Preliminary, not the
-  SW2 comparison.
-- Private clones do not share the page cache with the original files. Each process
-  therefore reads all weights again: about 970,000 page faults against 96,000 for the
-  previous build with a warm cache, and roughly 1 s more on the first text encoding.
+  (one job), 2560×1440 38.44 s (one job). Warm peaks were 2.27, 3.91 and 11.44 GiB respectively.
+  The first 2560×1440 job peaked at 10.53 GiB. Preliminary, pending SW2.
+- A 1024² process recorded about 970,000 page faults with private clones versus
+  96,000 with earlier direct mapping. The first 512² denoiser took 3899 ms with
+  receipts and 2238 ms after hashing in-process. This suggests a cost for
+  faulting in clone pages. Neither observation establishes physical disk reads
+  or how much cached data the original and clone share.
 - Unexplained: in one series the first 1024² and 2560×1440 jobs spent about 10 s more
   outside the GPU (20.6 s and 51.4 s in total). Repeats took 11.2–11.7 s and 43.7 s. A size
   never used before took 11.6 s, then 11.8 s in a new process, so per-size compilation
   does not explain it. SW2 must watch for it.
+
+#### Second review corrections on 706675f (CPU tier)
+
+Fresh anonymous clones, elapsed milliseconds through a serial one-byte scan
+per page. Two hinted runs bracketed one demand run. Checksums matched.
+
+| Component | Demand | Four parallel MADV_WILLNEED readers including scan |
+|---|---:|---:|
+| Text, both shards | 4809 | 752–755 |
+| Transformer | 6381 | 778–788 |
+| VAE | 143 | 17.7–17.9 |
+
+Four readers hint interleaved 16 MiB ranges within one file at a time.
+An initial transformer trial including the scan took 0.72 s with these hints,
+1.57 s with F_RDADVISE and 3.75 s touching pages in parallel. No private
+weight copy is needed. Measured footprint growth with live mappings differed
+from demand by at most 0.18 MiB per component. GPU peak remains unmeasured.
+Tokenizer loading and table construction took 197–200 ms, pear tokenization
+under 0.1 ms and 512² noise with digest about 5 ms. Setup now overlaps the
+hints. Target for the first verified 512² job is 4–4.5 s, against 6.2 s
+before read-ahead and 5.2 s for Rust. CPU scans cannot predict GPU timings
+directly. The extra 10 s remains unexplained pending the new breakdown.
+
+Read-ahead verified on the GPU: a fresh process with verified files needs 4.18 s for its
+first 512² image (previously 6.21 s), against 5.23–5.27 s for Rust. Warm jobs take 2.17 s
+against 2.64–2.73 s. The image is unchanged. Preliminary, one Swift cold run.

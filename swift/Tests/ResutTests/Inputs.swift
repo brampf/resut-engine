@@ -212,15 +212,28 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 
 @Test func receiptIdentity() throws {
   let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  let receipts = try Receipts(dir)
+  let cache = dir.appendingPathComponent("cache")
+  try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: dir) }
-  let url = dir.appendingPathComponent("source")
+  let privateDir = dir.appendingPathComponent("private")
+  let receipts = try Receipts(privateDir, snapshot: cache)
+  let url = cache.appendingPathComponent("source")
   let data = Data("model".utf8)
   let pin = Asset(path: "source", bytes: data.count, sha256: digest(data))
   try data.write(to: url)
   #expect(try !receipts.authenticate(IsolatedFile(url), pin))
-  #expect(try Receipts(dir).authenticate(IsolatedFile(url), pin))
+  #expect(
+    try Receipts(privateDir, snapshot: cache).authenticate(IsolatedFile(url), pin)
+      == IsolatedFile(url).canReuse)
+  let fallback = try IsolatedFile(url, buffered: true)
+  #expect(try !receipts.authenticate(fallback, pin))
   try Data("other".utf8).write(to: url)
+  // Simulate an unchanged identity by planting the exact matching record.
+  let changed = try IsolatedFile(url, buffered: true)
+  let marker = privateDir.appendingPathComponent("klein-" + pin.sha256 + ".receipt")
+  try Data(("v1 " + pin.sha256 + " " + changed.identity).utf8).write(to: marker)
+  #expect(throws: Failure.self) { try receipts.authenticate(changed, pin) }
+  try Data("third".utf8).write(to: url)
   #expect(throws: Failure.self) { try receipts.authenticate(IsolatedFile(url), pin) }
   try Data("wrong".utf8).write(to: url, options: .atomic)
   #expect(throws: Failure.self) { try receipts.authenticate(IsolatedFile(url), pin) }
@@ -250,4 +263,61 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(throws: Failure.self) {
     try checkObservation("vae_decode", [1, 256, 320, 3], .float32, meta)
   }
+}
+
+@Test func refuseCacheReceipts() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let cache = root.appendingPathComponent("hub")
+  let snapshot = cache.appendingPathComponent("models--klein/snapshots/pin")
+  try fm.createDirectory(
+    at: snapshot, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  let link = root.appendingPathComponent("link")
+  try fm.createSymbolicLink(at: link, withDestinationURL: cache)
+  for dir in [
+    root, cache, snapshot, snapshot.appendingPathComponent("fake"),
+    link.appendingPathComponent("forged"),
+  ] {
+    #expect(throws: Failure.self) { try Receipts(dir, snapshot: snapshot) }
+  }
+  let outside = root.appendingPathComponent("outside")
+  try fm.createDirectory(at: outside, withIntermediateDirectories: false)
+  let pin = snapshot.deletingLastPathComponent().appendingPathComponent("alias")
+  try fm.createSymbolicLink(at: pin, withDestinationURL: outside)
+  #expect(throws: Failure.self) {
+    try Receipts(cache.appendingPathComponent("forged"), snapshot: pin)
+  }
+  #expect(!fm.fileExists(atPath: cache.appendingPathComponent("forged").path))
+}
+
+@Test func duplicateMembers() throws {
+  for json in [
+    #"{"a":1,"a":2}"#, #"{"a":[{"x":0,"\u0078":1}]}"#, #"{"parameters":{"steps":1,"steps":4}}"#,
+  ] {
+    #expect(throws: Failure.self) { try uniqueJSON(Data(json.utf8)) }
+  }
+  let valid = Data(#"{"a":[{"x":"\":{","a":0},{"x":1}]}"#.utf8)
+  #expect(try uniqueJSON(valid) == valid)
+}
+
+@Test func overlappingGPUIntervals() {
+  #expect(gpuMilliseconds([]) == 0)
+  #expect(gpuMilliseconds([3...6, 1...4, 2...3, 3...6, 7...8, 8...9]) == 7000)
+}
+
+@Test func readAheadTeardown() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  try Data(repeating: 0, count: 1 << 20).write(to: url)
+  let handle = try FileHandle(forReadingFrom: url)
+  weak var observer: Mapping?
+  let hints = ReadAhead()
+  do {
+    let mapping = try Mapping(handle.fileDescriptor, size: 1 << 20)
+    observer = mapping
+    hints.start(mapping)
+  }
+  hints.cancel()
+  #expect(observer == nil)
 }

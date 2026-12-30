@@ -35,7 +35,7 @@ private final class WideGraph: Graph {
 }
 
 @Test func teacherGraphTypes() throws {
-  let snapshot = try Snapshot(URL(fileURLWithPath: "."))
+  let snapshot = try Snapshot(fixtureRoot)
   func graph(_ prefix: String) -> WideGraph {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {

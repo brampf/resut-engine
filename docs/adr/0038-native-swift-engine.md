@@ -10,7 +10,12 @@ the incorrect MPP convolution. Core ML and Core AI have no established
 file-backed BF16 path for this checkpoint.
 
 Authenticate the tokenizer and four shards against the pinned asset catalog.
-Use private verification receipts tied to file identity. Map unlinked
+Reuse private verification receipts only for isolated clones of local APFS
+files with matching identity. Keep the receipt directory disjoint from the
+resolved snapshot and model cache. Forgery by the owner of the private
+receipt directory is outside the threat model. Always hash owned bytes
+and other filesystems. Retry a ctime-only change once with fresh isolation
+and a full digest. Map unlinked
 read-only clones of text and transformer shards, with checked reads into
 owned buffers when cloning is unavailable. Bind byte offsets
 through shared no-copy Metal buffers and MPSNDArray. Check aliasing and

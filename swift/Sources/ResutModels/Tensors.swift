@@ -42,29 +42,12 @@ struct SafeFile {
   }
   static func parse(_ header: Data, size: Int, expected: [String: Spec]?) throws -> [String: Entry]
   {
-    // Foundation merges duplicate JSON keys. Count member separators outside
-    // strings and compare with the parsed objects to reject ambiguous headers.
-    var quoted = false
-    var escaped = false
-    var members = 0
-    for b in header {
-      if escaped {
-        escaped = false
-        continue
-      }
-      if quoted && b == 92 {
-        escaped = true
-        continue
-      }
-      if b == 34 { quoted.toggle() } else if !quoted && b == 58 { members += 1 }
-    }
-    guard var json = try JSONSerialization.jsonObject(with: header) as? [String: Any] else {
+    guard var json = try JSONSerialization.jsonObject(with: uniqueJSON(header)) as? [String: Any]
+    else {
       throw Failure("invalid tensor object")
     }
-    members -= json.count
     if let metadata = json.removeValue(forKey: "__metadata__") {
-      guard let m = metadata as? [String: String] else { throw Failure("invalid metadata") }
-      members -= m.count
+      guard metadata is [String: String] else { throw Failure("invalid metadata") }
     }
     func ints(_ value: Any?) throws -> [Int] {
       guard let a = value as? [NSNumber] else { throw Failure("expected integer array") }
@@ -80,7 +63,6 @@ struct SafeFile {
     for (key, value) in json {
       guard let row = value as? [String: Any], row.count == 3, let dtype = row["dtype"] as? String
       else { throw Failure("invalid tensor \(key)") }
-      members -= row.count
       let spec = try Spec(dtype: dtype, shape: ints(row["shape"]))
       let span = try ints(row["data_offsets"])
       let length = try spec.byteCount()
@@ -89,7 +71,7 @@ struct SafeFile {
       else { throw Failure("invalid range or unexpected shape/dtype for \(key)") }
       table[key] = Entry(spec: spec, offset: base + span[0], length: length)
     }
-    guard members == 0, !table.isEmpty, expected == nil || table.count == expected?.count else {
+    guard !table.isEmpty, expected == nil || table.count == expected?.count else {
       throw Failure("duplicate or missing tensors")
     }
     var cursor = base
@@ -115,9 +97,9 @@ struct Snapshot {
   init(_ url: URL, receipts location: URL = URL(fileURLWithPath: "build/swift-receipts")) throws {
     struct Manifest: Decodable { let assets: [Asset] }
     assets = try JSONDecoder().decode(
-      Manifest.self, from: Data(contentsOf: URL(fileURLWithPath: Self.manifest))
+      Manifest.self, from: uniqueJSON(Data(contentsOf: URL(fileURLWithPath: Self.manifest)))
     ).assets
-    receipts = try Receipts(location)
+    receipts = try Receipts(location, snapshot: url)
     root = url
     let table = try String(
       contentsOfFile: "docs/specs/flux2-klein-4b-tensor-roles.tsv", encoding: .utf8)
@@ -160,10 +142,11 @@ struct Snapshot {
 struct Weights {
   var tensors = [String: Tensor]()
   var mapped = 0
-  init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String) throws {
+  init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String, _ readAhead: ReadAhead) throws
+  {
 
     for file in try snapshot.files(component) {
-      let buffer = try file.file.buffer(runtime)
+      let buffer = try file.file.buffer(runtime, readAhead: readAhead)
       if component != "vae" && file.file.clone != nil {
         mapped += file.size
       }

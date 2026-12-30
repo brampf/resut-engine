@@ -54,12 +54,17 @@ public struct Tensor {
 // MPSGraph may commit several roots during a single encode. Retain each
 // until its handlers finish, including when a later encode throws.
 public final class Submission: MPSCommandBuffer {
+  public fileprivate(set) var acquisitionMS = 0.0
+  public internal(set) var graphMS = 0.0
+  public internal(set) var feedsMS = 0.0
   private var roots = [MTLCommandBuffer]()
   private let errors = Mutex<Error?>(nil)
   private let callbacks = DispatchGroup()
   public override func commitAndContinue() {
     roots.append(rootCommandBuffer)
+    let begin = milliseconds()
     super.commitAndContinue()
+    acquisitionMS += milliseconds() - begin
   }
   func descriptor() -> MPSGraphExecutableExecutionDescriptor {
     let d = MPSGraphExecutableExecutionDescriptor()
@@ -74,9 +79,7 @@ public final class Submission: MPSCommandBuffer {
     roots.append(rootCommandBuffer)
     commit()
   }
-  public var startTime: Double { roots.first?.gpuStartTime ?? 0 }
-  public var endTime: Double { roots.last?.gpuEndTime ?? 0 }
-  public func drain() throws -> Double {
+  public func drain() throws -> [ClosedRange<Double>] {
     for b in roots { b.waitUntilCompleted() }
     for b in roots where b.status != .completed {
       throw b.error ?? Failure("Metal submission failed")
@@ -85,7 +88,12 @@ public final class Submission: MPSCommandBuffer {
       throw Failure("missing graph completion after Metal drain")
     }
     if let error = errors.withLock({ $0 }) { throw error }
-    return roots.reduce(0) { $0 + ($1.gpuEndTime - $1.gpuStartTime) * 1000 }
+    return try roots.map { b in
+      guard b.gpuStartTime >= 0, b.gpuEndTime >= b.gpuStartTime else {
+        throw Failure("invalid GPU timestamps")
+      }
+      return b.gpuStartTime...b.gpuEndTime
+    }
   }
 }
 
@@ -124,29 +132,14 @@ public final class Runtime {
     }
     return try Tensor(b, shape, type)
   }
-  public func map(_ fd: Int32, size: Int) throws -> MTLBuffer {
-    let page = Int(getpagesize())
-    guard size > 0, size <= Int.max - page else { throw Failure("invalid mapping size") }
-    let length = (size + page - 1) / page * page
-    guard length <= device.maxBufferLength,
-      let ptr = mmap(nil, length, PROT_READ, MAP_PRIVATE, fd, 0), ptr != MAP_FAILED
-    else { throw Failure("cannot map weights") }
-    guard
-      let b = device.makeBuffer(
-        bytesNoCopy: ptr, length: length, options: .storageModeShared,
-        deallocator: { p, n in munmap(p, n) })
-    else {
-      munmap(ptr, length)
-      throw Failure("Metal refused mapped weights")
-    }
-    return b
-  }
   public func enqueue(_ encode: (Submission) throws -> Void) throws -> Submission {
     try autoreleasepool {
+      let begin = milliseconds()
       guard let first = queue.makeCommandBuffer() else {
         throw Failure("cannot create command buffer")
       }
       let cb = Submission(commandBuffer: first)
+      cb.acquisitionMS = milliseconds() - begin
       let result = Result { try encode(cb) }
       cb.finishEncoding()
       if case .failure(let error) = result {
@@ -158,7 +151,7 @@ public final class Runtime {
   }
   public func submit(
     whileRunning: () throws -> Void = {}, _ encode: (Submission) throws -> Void
-  ) throws -> Double {
+  ) throws -> [ClosedRange<Double>] {
     let cb = try enqueue(encode)
     let preparation = Result { try whileRunning() }
     let elapsed = try cb.drain()

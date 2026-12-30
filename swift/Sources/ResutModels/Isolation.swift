@@ -10,11 +10,12 @@ struct IsolatedFile {
   private let owned: Data?
   let size: Int
   let identity: String
+  let canReuse: Bool
   init(_ url: URL, expectedSize: Int? = nil, buffered: Bool = false) throws {
     let source = try FileHandle(forReadingFrom: url)
     let fd = source.fileDescriptor
     defer { try? source.close() }
-    func stamp() throws -> (Int, String) {
+    func stamp() throws -> (size: Int, stable: String, change: String) {
       var s = stat()
       guard fstat(fd, &s) == 0, (s.st_mode & S_IFMT) == S_IFREG,
         s.st_size > 0, s.st_size < Int.max - 65536,
@@ -25,20 +26,35 @@ struct IsolatedFile {
       let b = s.st_birthtimespec
       return (
         Int(s.st_size),
-        "\(s.st_dev):\(s.st_ino):\(s.st_gen):\(s.st_size):\(b.tv_sec):\(b.tv_nsec):\(m.tv_sec):\(m.tv_nsec):\(c.tv_sec):\(c.tv_nsec)"
+        "\(s.st_dev):\(s.st_ino):\(s.st_gen):\(s.st_size):\(b.tv_sec):\(b.tv_nsec):\(m.tv_sec):\(m.tv_nsec)",
+        "\(c.tv_sec):\(c.tv_nsec)"
       )
     }
-    (size, identity) = try stamp()
-    clone = try buffered ? nil : Self.isolate(fd)
-    if let clone {
-      guard try clone.seekToEnd() == UInt64(size) else { throw Failure("short clone") }
-      owned = nil
-    } else {
-      owned = try Self.read(fd, 0, size)
+    var before = try stamp()
+    var volume = statfs()
+    let local = fstatfs(fd, &volume) == 0 && volume.f_flags & UInt32(MNT_LOCAL) != 0
+    let apfs = withUnsafeBytes(of: volume.f_fstypename) {
+      $0.prefix(5).elementsEqual("apfs\0".utf8)
     }
-    guard try stamp().1 == identity else {
-      throw Failure("file changed while isolating " + url.lastPathComponent)
+    for attempt in 0...1 {
+      let copy = try buffered ? nil : Self.isolate(fd)
+      let data = try copy == nil ? Self.read(fd, 0, before.size) : nil
+      let after = try stamp()
+      guard before.stable == after.stable else { break }
+      if before.change != after.change {
+        // A metadata-only change gets one fresh isolation, never a receipt hit.
+        before = after
+        continue
+      }
+      if let copy, try copy.seekToEnd() != UInt64(before.size) { throw Failure("short clone") }
+      clone = copy
+      owned = data
+      size = before.size
+      identity = before.stable + ":" + before.change
+      canReuse = attempt == 0 && copy != nil && local && apfs
+      return
     }
+    throw Failure("file changed while isolating " + url.lastPathComponent)
   }
 
   private static func isolate(_ fd: Int32) throws -> FileHandle? {
@@ -91,8 +107,12 @@ struct IsolatedFile {
     }
     return h.finalize().map { String(format: "%02x", $0) }.joined()
   }
-  func buffer(_ gpu: Runtime) throws -> MTLBuffer {
-    if let clone { return try gpu.map(clone.fileDescriptor, size: size) }
+  func buffer(_ gpu: Runtime, readAhead: ReadAhead? = nil) throws -> MTLBuffer {
+    if let clone {
+      let file = try Mapping(clone.fileDescriptor, size: size)
+      readAhead?.start(file)
+      return try file.buffer(gpu.device)
+    }
     guard let owned else { throw Failure("missing backing") }
     let b = try gpu.buffer(size)
     owned.copyBytes(to: b.contents().assumingMemoryBound(to: UInt8.self), count: size)
@@ -109,11 +129,42 @@ struct Asset: Decodable {
 // identity on both sides of isolation. Never cache a pathname alone.
 struct Receipts {
   private let directory: FileHandle
-  init(_ url: URL) throws {
-    if mkdir(url.path, 0o700) != 0 && errno != EEXIST {
+  init(_ url: URL, snapshot: URL) throws {
+    // Resolve the existing parent too, since the receipt directory may be new.
+    func canonical(_ path: URL) throws -> URL {
+      guard let resolved = realpath(path.path, nil) else {
+        throw Failure("cannot resolve directory")
+      }
+      defer { free(resolved) }
+      return URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+    }
+    let leaf = url.lastPathComponent
+    guard !["", "/", ".", ".."].contains(leaf) else { throw Failure("invalid receipt directory") }
+    let parent = try canonical(url.deletingLastPathComponent())
+    let target = parent.appendingPathComponent(leaf, isDirectory: true)
+    let a = target.pathComponents.map { $0.lowercased() }
+    func exclude(_ cache: URL) throws {
+      let b = cache.pathComponents.map { $0.lowercased() }
+      guard !a.starts(with: b), !b.starts(with: a) else {
+        throw Failure("receipts must be outside the model cache")
+      }
+    }
+    let resolved = try canonical(snapshot)
+    try exclude(resolved)
+    // A snapshot entry itself may be a symlink out of the hub.
+    for entry in [snapshot, resolved]
+    where entry.deletingLastPathComponent().lastPathComponent == "snapshots" {
+      let model = entry.deletingLastPathComponent().deletingLastPathComponent()
+      try exclude(canonical(model))
+      if model.lastPathComponent.hasPrefix("models--") {
+        try exclude(canonical(model.deletingLastPathComponent()))
+      }
+    }
+    let path = target.path
+    if mkdir(path, 0o700) != 0 && errno != EEXIST {
       throw Failure("cannot create receipt directory")
     }
-    let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
     guard fd >= 0 else { throw Failure("cannot open receipt directory") }
     directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var s = stat()
@@ -123,10 +174,15 @@ struct Receipts {
   }
   @discardableResult
   func authenticate(_ file: IsolatedFile, _ asset: Asset) throws -> Bool {
+    defer { withExtendedLifetime(directory) {} }
     let dir = directory.fileDescriptor
     let key = asset.sha256
     guard file.size == asset.bytes, key.count == 64, key.allSatisfy({ $0.isHexDigit }) else {
       throw Failure("invalid asset")
+    }
+    guard file.canReuse else {
+      guard try file.hash() == key else { throw Failure("wrong SHA-256 for " + asset.path) }
+      return false
     }
     let name = "klein-" + key + ".receipt"
     let record = Data(("v1 " + key + " " + file.identity).utf8)

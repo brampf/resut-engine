@@ -8,7 +8,7 @@ struct Request: Decodable {
       "profile", "parameters",
     ]
     let params: Set<String> = ["steps", "guidance", "precision", "scheduler", "optimizations"]
-    guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+    guard let obj = try JSONSerialization.jsonObject(with: uniqueJSON(data)) as? [String: Any],
       Set(obj.keys) == keys, let options = obj["parameters"] as? [String: Any],
       Set(options.keys).isSubset(of: params),
       options["optimizations"] == nil
@@ -50,19 +50,22 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let schedule = try Schedule(geo, steps)
   let snapshot = try Snapshot(root, receipts: receipts)
   let p = try Pipeline(snapshot, geo)
+  try p.prepare("text_encoder")
+  try p.prepare("transformer")
+  let parseStart = milliseconds()
   let tokenizer = try snapshot.tokenizer()
+  p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
   let rng = try Noise()
   for i in 0..<jobs {
     try autoreleasepool {
       let start = i == 0 ? cold : milliseconds()
-      p.timings = [:]
+      if i > 0 { p.timings = [:] }
       p.maxMetal = 0
       let tokens = tokenizer.encode(request.prompt)
       var noise: Tensor?
       var noiseHash = ""
       p.timings["inputs_wall_ms"] = milliseconds() - start
       let conditioning = try p.text(tokens) {
-        try p.prepare("transformer")
         _ = try p.rotary(text: false)
         let begin = milliseconds()
         let data = bytes(rng.samples(seed: seed, count: geo.n * 128))
