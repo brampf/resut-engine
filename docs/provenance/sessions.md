@@ -2606,3 +2606,59 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 - **Boundary** Used prepared native inputs, synthetic shards and an empty
   Hub. No research corpus, third-party target source, real weights or GPU
   tests. No accidental exposure observed. No research handoff.
+
+### T2 sensitivity follow-up, 2026-12-30
+
+- **Role and scope** Same researcher / specifier context, based on the
+  committed reference candidate `a312e9f`. Prepared a separate
+  initial-noise diagnostic. Claude owns the GPU variants. The original
+  oracle and completed reference evidence were opened read-only and
+  remain unchanged.
+- **Inputs and verification** Read the original oracle, the installed
+  Diffusers 0.43.0 latent preparation entry point, reference captures
+  and receipts, decode-control artifacts, private timing and review
+  records, and Claude's Engine findings supplied by the user. Rehashed
+  all 76 reference manifest entries, compared repeat and decoder control
+  output bytes, checked the full proposal arithmetic and reviewed the
+  reference images. The locked miniature passed seed-zero byte parity
+  and the nonzero capture check. All planned input draws passed the
+  deterministic one-ULP bound. Original manifest SHA-256
+  `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
+- **Follow-up handoff SHA-256**
+  - `tools/oracle/qwen_turbo_sensitivity.py` (research execution only)
+    `d912bd2a191bb6e6b788a392802f933e12448122686393d2158c8fc2a339b9f6`
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `c94178abaa260365d48428d8ceb6e9ddca35781d9de837b66cc19b67adc3e79b`
+- **Exposure and disposition** No additional product code, client
+  inputs, login, downloads or GPU execution in this context. No
+  accidental exposure. The Engine findings remain reviewer input.
+  Sensitivity measurements, their interpretation and any qualification
+  decision remain pending.
+
+### T2 native denoiser replay follow-up, 2026-12-30
+
+- **Role and scope** Same researcher / specifier context on
+  `r/t2-turbo-reference`, based on `290d021`. Recorded the finished
+  noise sensitivity results and prepared fixed-input native replay.
+  Claude owns GPU execution and supplied the Engine observations.
+- **Inputs and verification** Read the eight sensitivity receipts and
+  regenerated their summary. Checked recorded hashes of the variant
+  images and tensors and recomputed exceedances against the original
+  proposal. Read the original oracle, the pinned native BF16 trajectory
+  and run records, the native timing reports, the Diffusers 0.43.0
+  pipeline and transformer cache interfaces, and the reported Engine
+  comparisons. Verified the pinned original manifest and oracle
+  digests. The locked miniature reproduced velocity bytes at indices
+  0, 1 and 2. A locked CPU comparison of synthetic native-shape
+  velocities exercised all 15 pairs with an external Engine-format
+  export and localized the injected token. Runbook shell syntax passed.
+- **Follow-up handoff SHA-256**
+  - `tools/oracle/qwen_turbo_step.py` (research execution only)
+    `202c6cd34256080cce9fcb2453f71b63c49777d6762dd2ddc850151b68326be8`
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `142be53b1cb0598113d59d11a5f91d2bde6788e6fe8723f9e2b8afb3f72a57ee`
+- **Exposure and disposition** No additional product code, client
+  inputs, login, downloads or GPU execution in this context. No
+  accidental exposure. The existing oracle scripts and artifacts
+  remain unchanged. Native replay and the diagnosis of the Engine
+  deviation remain pending.

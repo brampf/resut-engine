@@ -1,6 +1,7 @@
 # T2 · Qwen-Image-2.1-Turbo independent reference
 
-GPU captures and numerical qualification are pending. The user approved closing
+GPU reference captures are complete. Engine numerical qualification is pending.
+The user approved closing
 the gap left by [T1](T1-qwen-turbo.md) on 2026-12-30. This handoff covers
 MOD-004, RUN-007, NFR-002 and AT-02 for the Turbo checkpoint. Use the
 [Turbo spec delta](../specs/qwen-image-2.1-turbo.md) and the
@@ -32,9 +33,9 @@ the actual schedule against independent FP32 arithmetic and never
 substitutes the spec's grid for the publisher's. The spec's BF16 Euler
 rounding describes the MPS qualification target. The miniature CPU
 scheduler rounds the scalar to BF16 before the product, as in Q1.
-Whether the eight Turbo MPS updates follow Q1's MPS product rounding
-remains to be checked on the actual captures. The comparison and summary
-report element mismatch counts for that contract at each step.
+All eight Turbo MPS updates matched the Q1 MPS product-rounding
+contract in the completed captures. The comparison and summary report
+element mismatch counts for that contract at each step.
 
 **The publisher's CUDA example decodes in BF16.** It loads the whole
 pipeline in BF16 and the decode path casts the latents to the VAE dtype
@@ -147,7 +148,7 @@ test ! -e "$OUT"
 mkdir -p "$LOG"
 t2_run() {
   lockf -k "${RESUT_GPU_LOCK:?set the shared GPU lock}" /usr/bin/time -l \
-    "$P" -u "$Q" --model turbo "$1" --case "$2" --out "$OUT" "${@:3}" \
+    env MallocLargeCache=0 "$P" -u "$Q" --model turbo "$1" --case "$2" --out "$OUT" "${@:3}" \
     >"$LOG/$2-$1${3:+-decode}.log" 2>&1
 }
 t2_compare() {
@@ -238,7 +239,9 @@ t2_compare native
 If a native trajectory succeeded and only decode failed, inspect the
 guard report and confirm `trajectory.json` and `trajectory.safetensors`
 are present with no `run.json`. After investigating memory pressure,
-retry only the failed pass with its own lock and log. It rechecks the
+retry only the failed pass with its own lock and log. The helper sets
+`MallocLargeCache=0` before starting the process so its decoder inherits
+it. Use the same setting for fresh captures. It rechecks the
 environment and trajectory hash, then starts a fresh CPU decode using
 the saved final sample. Keep the original failure log and leave the
 guards as configured. If the trajectory failed, preserve that attempt
@@ -308,17 +311,292 @@ and any Turbo tolerance freeze require a separate decision.
 
 ## GPU results
 
+Claude ran the pinned oracle on the reference Mac. The smoke gate passed.
+Pear and boat followed their prompts in both precisions. The early Engine
+pear also followed the prompt. Its measured run took 5.12 s and the
+daemon's reported peak physical footprint was 14.3 GiB. Its PNG SHA-256
+was `d42cf1eec8b30c1f752a3dc17be3d59febe6cc3c37ee4c490f87bd6e65f0e483`.
+
+Both 1024² pitcher images show the blue pitcher and three lemons, with
+small background differences. Repairs reproduced the requested scene
+except that the cat lies beside the left stool instead of beneath it.
+At native 2048², both precisions show two lemons instead of three.
+
+### Timing, footprint and native recovery
+
+Wall times and peak physical footprints are from the trajectory and
+decode workers' `time -l` reports. The timings exclude driver startup,
+hash checks and time waiting for the lock. Each cell gives
+trajectory / decode.
+
+| Case | BF16 time (s) | BF16 peak (GiB) | FP32 time (s) | FP32 peak (GiB) | Repeat time (s) | Repeat peak (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pear | 18.25 / 5.98 | 18.67 / 2.49 | 33.65 / 5.94 | 7.75 / 2.49 | 17.47 / 6.29 | 18.67 / 2.49 |
+| boat | 20.41 / 6.16 | 18.71 / 2.73 | 36.28 / 6.25 | 7.75 / 2.73 | 20.15 / 6.27 | 18.71 / 2.73 |
+| pitcher | 154.86 / 24.28 | 20.22 / 14.20 | 242.53 / 23.43 | 8.29 / 14.20 | 155.38 / 24.45 | 20.21 / 14.20 |
+| repairs | 157.92 / 24.82 | 20.21 / 14.20 | 245.91 / 23.59 | 8.26 / 14.20 | 157.25 / 25.12 | 20.22 / 14.20 |
+| native | 1053.94 / 93.08 | 24.29 / 34.83 | 1427.16 / 132.41 | 15.09 / 26.39 | | |
+
+The native FP32 trajectory ran once. Its first decode and the first
+decode-only retry exited at the 44 GiB RSS guard after 57.00 s and
+57.34 s. Their measured peak physical footprints were 44.04 and 44.52
+GiB, distinct from the RSS used by the guard. With macOS
+`MallocLargeCache=0`, a control decode of the saved native BF16
+trajectory took 121.42 s and peaked at 26.39 GiB. The completed tensor
+file and PNG were byte-identical to the original BF16 decode. The
+subsequent attempt decoded the saved FP32 trajectory in 132.41 s at
+26.39 GiB, as shown in the table. The script, precision and memory
+guards were identical across attempts. Native repeat was skipped for
+the reason in the runbook.
+
+### Determinism and distances
+
+All four smaller repeat trajectories, completed tensor files and PNGs
+matched the primary bytes. All 380 repeat distances were zero.
+Independent host replay found zero Euler element mismatches at every
+step of every completed case and precision, including the four repeats.
+
+The tables report BF16-to-FP32 distances before applying the 1.25
+proposal multiplier. The evidence records all five metrics for every
+one of the 19 stages in each case.
+
+| Case | Text cosine distance | Denoiser 00 | Denoiser 07 | Euler 07 | RGBA decode | Final RGB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pear | 0.00369865 | 4.43268e-5 | 0.000224971 | 0.000122564 | 0.000147379 | 4.19151e-5 |
+| boat | 0.00362533 | 3.12931e-5 | 0.00100706 | 0.000901138 | 0.00113701 | 0.000367978 |
+| pitcher | 0.00327986 | 5.66471e-5 | 0.0103576 | 0.0119709 | 0.00580262 | 0.00263994 |
+| repairs | 0.000793662 | 4.95101e-5 | 0.0043769 | 0.00336452 | 0.00582852 | 0.00447460 |
+| native | 0.00327986 | 0.000143995 | 0.00140774 | 0.00134264 | 0.00217400 | 0.00124431 |
+
+| Case | RGB max absolute | RGB RMSE | RGB max channel-relative L₂ | RGB P99 channel-relative L₂ |
+| --- | ---: | ---: | ---: | ---: |
+| pear | 0.393455 | 0.00773061 | 0.0119166 | 0.0118597 |
+| boat | 0.534707 | 0.0166046 | 0.0332473 | 0.0332030 |
+| pitcher | 0.778686 | 0.0429096 | 0.0942807 | 0.0937657 |
+| repairs | 0.885977 | 0.0471976 | 0.0990677 | 0.0990190 |
+| native | 0.742365 | 0.0266013 | 0.0631745 | 0.0628728 |
+
+### Evidence identity
+
+The read-only evidence is under `artifacts/t2-run-1/qwen-image-2.1-turbo/`.
+All 76 manifest entries were rehashed and all 475 proposal values
+matched exactly 1.25 times their corresponding measured distances.
+
+| File | SHA-256 |
+| --- | --- |
+| `manifest.json` | `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730` |
+| `measurements.json` | `325fafd73586a36756296214a68ac19bc6d12d2132ed890bad6efbc598071bc4` |
+| `proposal.json` | `438ac66991a4e7c06d42b58ecca1d73ad2eb8c709f3dbf1613cdc6686616a54a` |
+| `fixtures.json` | `951253bd0d79bf45bc3310836ee06e136aaaa78c280ae61e7ab15f6a1a7e5360` |
+| `bf16/native/trajectory.safetensors` | `34e178b28d973fef509bf6e50604d42e2bb6adde9be7398217f9167b72f590ff` |
+| `bf16/native/tensors.safetensors` | `6cd68f58a3aed424d833f770f118cb398411646bf8be9afad49c04c5a8d791fb` |
+| `bf16/native/image.png` | `e51a488de6a83268d3d0065c084262325624eabc60e753bc51cf807a881cf447` |
+
+## Initial-noise sensitivity diagnostic
+
+Claude reported that the Engine's isolated denoiser cosine distances
+to BF16 were about 4e-6 to 5e-5, isolated Euler updates were bit-exact,
+and the isolated decoder cosine distance was about 1e-12. Against the
+FP32 witness, Claude reported 98 of 380 free-run metric exceedances
+(pear 42, boat 8, pitcher 3, repairs 45). In the Engine repairs image
+the bicycle in the doorway faces the opposite direction from both
+reference precisions. These Engine measurements are review findings.
+The reference artifacts independently establish the BF16 and FP32
+baselines.
+
+Use the [separate diagnostic](../../tools/oracle/qwen_turbo_sensitivity.py)
+with the pinned oracle from `a312e9f`. It keeps the original BF16
+pipeline, schedule, dtype and latent layout. After the ordinary seeded
+draw, a CPU generator selects an independent shift of −1, 0 or +1 for
+each element. A shift moves to the adjacent representable BF16 value
+in the chosen numerical direction. Seed zero leaves the entire draw
+intact. The diagnostic validates the reference hashes, uses the original
+worker guards, and sets `MallocLargeCache=0` for its decode workers.
+It checks the captured draw against the intended one and independently
+verifies its maximum ULP distance using the BF16 bit patterns.
+The locked CPU miniature reproduced the original trajectory, completed
+tensors and PNG byte for byte at seed zero. It also checked a nonzero
+variant through decode and all 95 comparisons. A separate input check
+confirmed that all eight planned draws regenerate within the one-ULP bound.
+
+Each finished variant writes a PNG, tensor captures and `result.json`
+under `artifacts/t2-sensitivity/<case>/seed-<seed>/`. The report includes
+noise RMSE and cosine distance to the original draw, both distances for
+each of the 95 stage metrics, their ratios to the unperturbed BF16-to-FP32
+distance, and the number of variant-to-FP32 distances strictly above the
+original proposal. A zero denominator yields a JSON null ratio. The
+summary prints completed rows and creates no limits.
+
+Run from the root using the prepared Q1 environment. Use a fresh
+private log directory and run each variant separately. Pear comes
+first. Inspect the first perturbed images and the stage reports before
+running repairs.
+
+```sh
+P=build/oracle-q1/env/bin/python
+S=tools/oracle/qwen_turbo_sensitivity.py
+LOG="${T2_SENSITIVITY_LOG:?set a private research log directory}"
+mkdir -p "$LOG"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" self-test
+t2_variant() {
+  lockf -k "${RESUT_GPU_LOCK:?}" "$P" -u "$S" run --case "$1" --seed "$2" >"$LOG/$1-$2.log" 2>&1
+}
+t2_variant pear 1
+t2_variant pear 2
+t2_variant pear 3
+t2_variant pear 4
+t2_variant repairs 1
+t2_variant repairs 2
+t2_variant repairs 3
+t2_variant repairs 4
+"$P" "$S" summarize
+```
+
+The measured original BF16 driver commands took 41.43 s for pear and
+198.55 s for repairs. Allow 45–75 s per pear variant and 3.5–5 min per
+repairs variant, roughly 17–25 minutes total excluding lock waits.
+These are estimates including the extra evidence checks. Reserve 0.5 GiB
+for variants and logs. Review the separate worker footprint reports.
+
+### Measured sensitivity results
+
+All eight variants completed. The maximum initial-noise displacement
+was one BF16 ULP in every variant. Each count was recomputed from
+the individual FP32 distances and the original proposal. The PNG and
+tensor hashes match each variant receipt.
+
+| Case | Seed | Noise cosine distance | Noise RMSE | RGB cosine to BF16 | RGB cosine to FP32 | Above proposal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pear | 1 | 1.09430e-5 | 0.00463632 | 1.90296e-5 | 6.12853e-5 | 47/95 |
+| pear | 2 | 1.07820e-5 | 0.00460205 | 3.26102e-5 | 4.82952e-5 | 36/95 |
+| pear | 3 | 1.10635e-5 | 0.00466280 | 1.43447e-5 | 4.72190e-5 | 34/95 |
+| pear | 4 | 1.10390e-5 | 0.00465654 | 1.79711e-5 | 8.40255e-5 | 62/95 |
+| repairs | 1 | 1.10194e-5 | 0.00466690 | 0.00223775 | 0.00302820 | 13/95 |
+| repairs | 2 | 1.10411e-5 | 0.00467170 | 0.00159662 | 0.00269642 | 9/95 |
+| repairs | 3 | 1.10656e-5 | 0.00467674 | 0.00306508 | 0.00222658 | 11/95 |
+| repairs | 4 | 1.10873e-5 | 0.00468137 | 0.00261942 | 0.00239137 | 10/95 |
+
+The pinned reference exceeded its own proposed 1.25× free-run
+ceilings after a one-ULP initial-noise change in every tested variant.
+These ceilings were derived for identical input noise. Claude inspected
+all four repairs variants and found that the bicycle kept its reference
+direction. None reproduced the flip or the extent of the Engine's
+repairs deviation, which exceeded 45 of 95 metrics. The cause of the
+Engine difference remains open.
+
+## Native denoiser step replay
+
+Claude reported that the Engine's isolated native prediction at step
+index 1 differs from the BF16 reference by cosine distance
+`1.534e-3` and maximum absolute error `3.21`. Claude reported cosine
+distances of about `5e-6` to `2e-5` at other native steps and
+`3e-5` to `5e-5` at step 1 in the smaller cases. These are review
+findings. The archived free-run native BF16-to-FP32 denoiser cosine
+distance is `1.160913e-3` at step 1 and `8.660835e-4` at step 2.
+In the free runs the denoiser inputs can already differ. The replay
+compares evaluations of one recorded input and its nearest BF16 variants.
+
+The [step replay](../../tools/oracle/qwen_turbo_step.py) reads the pinned
+BF16 native trajectory under its verified manifest. It rebuilds the
+conditioned prefix cache with the recorded step-zero input at the
+chosen precision, using the original transformer's extract path.
+It then runs the requested step in cached mode, with the original
+query slicing and CPU rotary arithmetic. It does not encode the
+prompt again, advance Euler or decode an image. Each run starts with
+a fresh prefix cache. For the zero-based steps 1 and 2, run:
+
+- **BF16 control.** The saved velocity must match the recorded BF16
+  velocity bit for bit. If this fails, investigate replay fidelity
+  before interpreting the other variants.
+- **BF16 seeds 1–3.** Move only the selected step's recorded latent by
+  one BF16 ULP at most per element. The prefix prefill, conditioning,
+  time, slot mask and geometry use the original recorded values.
+- **FP32 on the BF16 input.** Widen the original weights and each
+  recorded BF16 floating-point input exactly, including the rounded
+  model time and conditioning. Rebuild the prefix in FP32 and retain
+  FP32 output. This supplies a higher-precision target for the fixed
+  BF16 inputs.
+
+The locked CPU miniature reproduced recorded velocity bytes at
+indices 0, 1 and 2. It also checked the perturbed and FP32 replay paths
+and verified the ranking and elimination on a synthetic localized
+error. A native-shape synthetic Engine export exercised all 15 pair
+comparisons and located the injected token at row 1, column 1.
+Native MPS equality remains to be demonstrated.
+
+Each variant writes `velocity.safetensors` and a receipt under
+`artifacts/t2-step/step-<index>/<variant>/`. The output file has
+one tensor named `velocity`. The compare command covers all pairs.
+Optionally pass an external safetensors file with exactly one finite
+BF16 tensor named `velocity`, shape `[1,16384,64]`. Each comparison
+gives the five metrics with the denominator taken from the named
+target. It ranks image tokens by their sum of squared channel errors
+and reports the shares in the top 1, 10, 100 and 1000 tokens. The
+ordered list gives their zero-based 128×128 latent rows and columns.
+The five metrics are recomputed after removing each listed prefix
+of ranked tokens from both tensors.
+
+### Native replay commands
+
+Run from the root with the prepared Q1 environment. Use the same
+reference stack and a fresh private log directory. Review the
+unperturbed replay and worker footprints before continuing per step.
+
+```sh
+P=build/oracle-q1/env/bin/python
+S=tools/oracle/qwen_turbo_step.py
+LOG="${T2_STEP_LOG:?set a private research log directory}"
+mkdir -p "$LOG"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" self-test
+t2_step() {
+  lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l "$P" -u "$S" replay \
+    --step "$1" --variant "$2" >"$LOG/step-$1-$2.log" 2>&1
+}
+t2_step 1 bf16
+t2_step 1 seed-1
+t2_step 1 seed-2
+t2_step 1 seed-3
+t2_step 1 fp32
+t2_step 2 bf16
+t2_step 2 seed-1
+t2_step 2 seed-2
+t2_step 2 seed-3
+t2_step 2 fp32
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 1 >"$LOG/step-1-compare.json"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 2 >"$LOG/step-2-compare.json"
+```
+
+With matching Engine exports, include them in separate reports:
+
+```sh
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 1 --engine "${T2_ENGINE_STEP1:?}" >"$LOG/step-1-engine.json"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 2 --engine "${T2_ENGINE_STEP2:?}" >"$LOG/step-2-engine.json"
+```
+
+The original native logs took 271.23 s in BF16 and 364.57 s in FP32
+through their first two forwards, including text and model setup.
+Each replay runs two forwards and rechecks the snapshot. Allow
+4.5–6.5 minutes per BF16 variant and 6–8 minutes per FP32 variant,
+roughly **50–70 minutes** total, excluding lock waits. Allow up to
+a minute per comparison and 40 MiB for all velocities and receipts.
+The original native trajectory footprints were 24.29 GiB BF16 and
+15.09 GiB FP32. Audit the replay footprint separately with the
+original 32 GiB allocator cap, 44 GiB peak RSS guard and 48 GiB stage
+sample cap. Require the measured worker physical footprint below
+48 GiB.
+
+### Native step 1 results
+
 Pending.
 
-### Smoke and Engine visual cross-check
+### Native step 2 control results
 
-### Per-case timings, footprint and restart
+Pending.
 
-### Repeat determinism and Euler replay
+### Engine velocity comparison
 
-### Numerical distances and evidence hashes
-
-Trained-weight execution, MPS causal control and rounding, visual
-quality, native memory feasibility and the resulting Turbo ceilings
-remain unverified. Any Engine trajectory qualification follows
-independent review and the user decision on tolerances.
+Pending. Compare the selected step with the step 2 control, then
+check whether the Engine's distance and spatial error concentration
+fall within the tested reference variation. These trials test one
+perturbation family. Their outcome alone cannot establish or rule
+out an Engine defect.
