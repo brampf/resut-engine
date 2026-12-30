@@ -50,7 +50,7 @@ pub(super) fn joint(
     w.linear(&scaled(&x, &scale)?, "proj_out")
 }
 
-fn plan(g: Geometry, retained: usize) -> u64 {
+pub(super) fn plan(g: Geometry, retained: usize) -> u64 {
     // Conservatively charge both full weight copies even though widen_bf16
     // releases each source after conversion. Double the BF16 working space.
     let profile = service::PROFILE;
@@ -270,8 +270,7 @@ fn step_zero_gpu() -> Result<()> {
     assert!(cache.is_some());
     let p = Pipeline::load(crate::Variant::Base, cache, &store)?;
     with_device(Device::gpu(), || {
-        let (input, output) = fp32_products::identity_product(Dtype::Float32);
-        assert_eq!(input, output);
+        check_fp32_products();
         allocator::configure_default_budget();
         memory::reset_peak_memory()?;
         inputs.run(&p)?;
@@ -280,4 +279,9 @@ fn step_zero_gpu() -> Result<()> {
         assert!(peak <= bytes);
         Ok(())
     })
+}
+
+pub(super) fn check_fp32_products() {
+    let (input, output) = fp32_products::identity_product(Dtype::Float32);
+    assert_eq!(input, output);
 }

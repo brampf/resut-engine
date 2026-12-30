@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add pinned Qwen-Image-2.1-Turbo reference replay with an FP32 trajectory
+  gate and an isolated BF16 gate for all eight denoising steps. Record
+  BF16 free-run and visual comparisons separately from the numerical gates.
+  [T2 replay](docs/validation/T2-qwen-turbo-qualification.md)
+
 - Skip the terminal zero-length Euler step in Z-Image-Turbo. The default
   schedule still has nine steps. Progress and timing cover eight evaluations.
 - Recover from delayed APFS ctime updates during Hugging Face weight
