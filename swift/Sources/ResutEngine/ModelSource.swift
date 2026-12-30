@@ -6,20 +6,44 @@ import ResutContracts
 package struct ModelFiles {
   package let catalog: Catalog
   package let converted: Bool
-  package let isolate: (String) throws -> IsolatedFile
-  package init() throws {
-    let store = try ModelStore(root: nil, readOnly: true, operation: Operation())
+  private let open: (String, AllocateWeights?) throws -> IsolatedFile
+  let identity: Data
+  var allowBuffer = true
+  package func isolate(_ path: String, _ allocate: AllocateWeights?) throws -> IsolatedFile {
+    guard !allowBuffer, allocate != nil else { return try open(path, allocate) }
+    return try open(
+      path,
+      { _ in
+        throw failure(
+          .resource_refused, "buffered weights exceed the memory budget", "unified_memory")
+      })
+  }
+  var buffered: Bool
+  init(_ store: ModelStore, _ response: IpcResponse, _ snapshot: VerifiedSnapshot?, identity: Data)
+    throws
+  {
+    self.identity = identity
     catalog = store.catalog
-    if let entry = try store.privateEntry(Dir.root(store.root)),
+    if let snapshot {
+      converted = false
+      var temp = stat()
+      let local = stat(FileManager.default.temporaryDirectory.path, &temp) == 0
+      buffered =
+        !local
+        || snapshot.files.values.contains {
+          !$0.0.localAPFS || (try? $0.0.metadata().st_dev) != temp.st_dev
+        }
+      open = { try snapshot.isolate($0, allocate: $1) }
+    } else if let entry = try store.privateEntry(Dir.root(store.root)),
       let name = try entry.slots().first(where: { $0.1 == .bf16 })?.0
     {
-      let response = try store.run("inspect")
+      buffered = true
       guard let conversion = response.reply.manifest?.conversion else {
         throw Failure("missing BF16 manifest")
       }
       let runtime = try entry.child("original") == nil ? "runtime" : "original"
       converted = true
-      isolate = { path in
+      open = { path, allocate in
         let config = path == "tokenizer/tokenizer.json"
         let relative = (config ? runtime : name) + "/" + path
         let hash =
@@ -27,14 +51,80 @@ package struct ModelFiles {
           ? store.catalog.assets.first { $0.path == path }?.sha256
           : conversion.files.first { $0.path == relative }?.sha256
         guard let hash else { throw Failure("missing asset") }
-        let isolated = try IsolatedFile(entry.file(relative), path)
+        let isolated = try IsolatedFile(entry.file(relative), path, allocate: allocate)
         guard try isolated.hash() == hash else { throw corrupt(path, "SHA-256 mismatch") }
         return isolated
       }
     } else {
-      let snapshot = try store.shared()
-      converted = false
-      isolate = { try snapshot.isolate($0) }
+      throw Failure("missing verified model source")
     }
+  }
+}
+
+extension Plan {
+  static func klein(_ width: Int, _ height: Int, budget: Int, buffered: Bool = false) throws -> Plan
+  {
+    // Active BF16 coefficients plus packed file headers. Charge file-backed pages too.
+    let weights = buffered ? 15_964_212_614 : 14_078_577_094
+    // The aligned VAE tensors coexist briefly with their source shard.
+    let workspace = (2 << 30) + width * height * 3072 + (buffered ? 168_120_878 : 0)
+    let peak = weights + workspace
+    guard peak <= budget else {
+      var e = StructuredError(
+        .resource_refused,
+        "estimated peak \(peak) bytes with requested model alone (resident weights \(weights), activations \(workspace), allocator cache 0) exceeds budget \(budget); retaining the other model would require \(peak) bytes (additional resident weights 0); reduce image size or review the daemon memory budget"
+      )
+      e.context.resource = "unified_memory"
+      e.context.limit = budget
+      throw e
+    }
+    return Plan(
+      resident_bytes: weights, activation_bytes: workspace, peak_bytes: peak,
+      headroom_bytes: budget - peak)
+  }
+}
+
+package struct ModelProfile: Sendable {
+  let discovery: ModelCapability, cursor: String
+  var catalog: Catalog
+  let validate: @Sendable (GenerationRequest) throws -> EffectiveSettings
+  let plan: @Sendable (Int, Int, String, Int, Bool) throws -> Plan
+  let make: @Sendable (ModelFiles) throws -> any Generator
+
+  package static func klein(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator)
+    throws -> Self
+  {
+    try Self(
+      discovery: Capabilities.klein, cursor: pipeline, catalog: Catalog(),
+      validate: EffectiveSettings.klein,
+      plan: { w, h, _, budget, buffered in try Plan.klein(w, h, budget: budget, buffered: buffered)
+      },
+      make: factory)
+  }
+}
+
+// Mutable inventory is accessed only under the service condition.
+final class Slot {
+  let profile: ModelProfile
+  var inventory: IpcResponse
+  var cacheError: StructuredError?
+  var identity: Data?
+  var buffered = false
+  // Protected by the verification lock, including the filesystem probes.
+  var cloneCheck: (identity: Data, buffered: Bool)?
+  init(_ profile: ModelProfile) throws {
+    self.profile = profile
+    let m = try profile.catalog.manifest()
+    inventory = IpcResponse(ModelSummary(m), m)
+  }
+  func admission(_ request: GenerationRequest, _ budget: Int) throws -> Plan {
+    if let cacheError { throw cacheError }
+    guard identity != nil, inventory.reply.model?.state == .available else {
+      throw StructuredError(
+        .unavailable,
+        "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. Run resut model download "
+          + request.model + " --precision bf16", field: "/parameters/precision")
+    }
+    return try profile.plan(request.width, request.height, request.prompt, budget, buffered)
   }
 }

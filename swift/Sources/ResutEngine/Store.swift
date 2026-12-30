@@ -9,10 +9,11 @@ package enum Removal: Equatable {
 package struct ModelStore {
   let root: String, data: String, hub: String, runtime: String, op: Operation
   var catalog: Catalog
+  var verifiedSource: ((Data, VerifiedSnapshot?) -> Void)?
   var snapshot: String { hub + "/" + repository + "/snapshots/" + pin }
   package init(
     root override: String?, readOnly: Bool, operation: Operation,
-    environment env: [String: String] = ProcessInfo.processInfo.environment
+    environment env: [String: String] = ProcessInfo.processInfo.environment, catalog: Catalog? = nil
   ) throws {
     let home = env["HOME"] ?? ""
     if override == nil, env["RESUT_MODEL_STORE_ROOT"] == nil, env["RESUT_DATA_ROOT"] == nil,
@@ -49,7 +50,7 @@ package struct ModelStore {
         .unsafe_path,
         "Engine data and model roots must be separate from the shared Hugging Face cache")
     }
-    catalog = try Catalog()
+    self.catalog = try catalog ?? Catalog()
     op = operation
   }
   func shared(_ rehash: Bool = false, receiptOnly: Bool = false) throws -> VerifiedSnapshot {
@@ -125,10 +126,14 @@ package struct ModelStore {
     }
     var manifest = try catalog.manifest()
     var summary = ModelSummary(manifest)
-    if let entry { try inspect(entry, &summary, &manifest, rehash: rehash, verified: verified) }
+    if let entry {
+      try inspect(
+        entry, &summary, &manifest, rehash: rehash, verified: verified, receiptOnly: receiptOnly)
+    }
     if !(summary.installed_precisions ?? []).contains(where: { $0.precision == .bf16 }) {
       do {
-        _ = try shared(rehash, receiptOnly: receiptOnly)
+        let verified = try shared(rehash, receiptOnly: receiptOnly)
+        verifiedSource?(verified.fingerprintData, verified)
         summary.install(.bf16, bytes: catalog.assets.reduce(0) { $0 + $1.bytes }, shared: true)
         if reading || action == "convert" { manifest = try catalog.manifest() }
       } catch let e as StructuredError {
@@ -201,7 +206,7 @@ extension Dir {
 extension ModelStore {
   func inspect(
     _ entry: Dir, _ summary: inout ModelSummary, _ manifest: inout ModelManifest, rehash: Bool,
-    verified: [String: Data]
+    verified: [String: Data], receiptOnly: Bool = false
   ) throws {
     let expected = manifest
     let original = try entry.child("original") != nil
@@ -276,7 +281,11 @@ extension ModelStore {
     let receipt = Receipt(data, root, shared: false)
     for _ in 0..<2 {
       let before = try stamp()
-      if !rehash, entry.handle.localAPFS, receipt?.matches(before) == true { return }
+      if !rehash, entry.handle.localAPFS, receipt?.matches(before) == true {
+        if bf != nil { verifiedSource?(before, nil) }
+        return
+      }
+      if receiptOnly { throw failure(.not_found, "no matching verification receipt") }
       try receipt?.invalidate()
       for (path, a) in checks {
         let f = try entry.file(path)
@@ -297,6 +306,7 @@ extension ModelStore {
         try a.check(op.hash(f, a))
       }
       if try stamp() == before {
+        if bf != nil { verifiedSource?(before, nil) }
         receipt?.record(before)
         return
       }

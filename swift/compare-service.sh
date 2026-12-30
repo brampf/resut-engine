@@ -59,12 +59,64 @@ if [ "$gpu" != 1 ]; then
   run "$r" stop --json
   exit
 fi
+# Sample this daemon only. The endpoint and history lock are unique to this run.
+pid=$(lsof -t "$d/data/jobs.lock")
+case "$pid" in ''|*[!0-9]*) exit 1;; esac
+xcrun clang -fmodules-cache-path="$d/modules" -x c -o "$d/usage" - <<'C'
+#include <libproc.h>
+#include <stdio.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+  struct rusage_info_v4 usage;
+  if (argc != 3 || proc_pid_rusage(atoi(argv[1]), RUSAGE_INFO_V4, (rusage_info_t *)&usage)) return 1;
+  printf("{\"geometry\":\"%s\",\"phys_footprint_bytes\":%llu}\n",argv[2],(unsigned long long)usage.ri_phys_footprint);
+}
+C
+cancel_at() {
+  run "$s" generate --request "$1" --events jsonl >"$d/progress" &
+  client=$!
+  for tick in $(jot 1200); do
+    if jq -er "select($2) | .job_id" "$d/progress" >"$d/seen" 2>/dev/null; then break; fi
+    kill -0 "$client" 2>/dev/null || break
+    sleep 0.02
+  done
+  test -s "$d/seen"
+  run "$s" job cancel "$(head -1 "$d/seen")" >"$d/cancel"
+  jq -e '.reply.job.state=="cancelling"' "$d/cancel" >/dev/null
+  code=0
+  wait "$client" || code=$?
+  test "$code" = 6
+  jq -es "map(select(.event.type==\"progress\")) | last | $2" "$d/progress" >/dev/null
+  jq -es '.[-1].event.result.outcome.state=="cancelled"' "$d/progress" >/dev/null
+}
+cancel_at "$d/request" '.event.stage=="model_load"'
 run "$s" generate --request "$d/request" >"$d/result"
+"$d/usage" "$pid" 512x512
+jq '.width=768' "$d/request" >"$d/wide"
+run "$s" generate --request "$d/wide" >"$d/wideresult"
+"$d/usage" "$pid" 768x512
 first=$(jq -er '.job_id' "$d/result")
 id=$(jq -er '.outcome.outputs[0].id' "$d/result")
 run "$r" generate --request "$d/request" --events jsonl >"$d/events"
 jq -es --arg id "$id" '.[0].event.type=="queued" and map(.sequence)==[range(length)] and
   .[-1].event.result.outcome.outputs[0].id==$id' "$d/events" >/dev/null
+"$d/usage" "$pid" 512x512
+# Force publication to fail without modifying any weights. Restore the object
+# before checking that the next request loads a fresh adapter.
+inside "$d/data/objects"
+mv "$d/data/objects/$id.png" "$d/saved"
+: >"$d/data/objects/$id.png"
+code=0
+run "$s" generate --request "$d/request" >"$d/failed" || code=$?
+mv "$d/saved" "$d/data/objects/$id.png"
+test "$code" = 7
+jq -e '.outcome.error.code=="resource_refused"' "$d/failed" >/dev/null
+run "$s" generate --request "$d/request" --events jsonl >"$d/reload"
+jq -es --arg id "$id" 'any(.event.stage=="model_load") and .[-1].event.result.outcome.outputs[0].id==$id' "$d/reload" >/dev/null
+# The final denoiser progress event immediately precedes VAE decoding.
+jq '.width=1536 | .height=1024 | .parameters.steps=1' "$d/request" >"$d/decode"
+cancel_at "$d/decode" '.event.stage=="denoiser" and .event.progress.completed==1'
+jq -es 'all(.event.stage!="png")' "$d/progress" >/dev/null
 run "$r" artifact inspect "$id" --json >"$d/artifact"
 run "$s" artifact export "$id" --directory "$d" >"$d/export"
 test "$(shasum -a 256 "$d/$id.png" | cut -d" " -f1)" = "$id"

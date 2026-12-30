@@ -6,28 +6,11 @@ import SQLite3
 func nowMS() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
 struct Plan: Codable, Sendable {
   let resident_bytes: Int, activation_bytes: Int, peak_bytes: Int, headroom_bytes: Int
-  static func klein(_ width: Int, _ height: Int, budget: Int) throws -> Plan {
-    // Active BF16 coefficients plus packed file headers. Charge file-backed pages too.
-    let weights = 14_078_577_094
-    let workspace = (2 << 30) + width * height * 3072
-    let peak = weights + workspace
-    guard peak <= budget else {
-      var e = StructuredError(
-        .resource_refused,
-        "estimated peak \(peak) bytes with requested model alone (resident weights \(weights), activations \(workspace), allocator cache 0) exceeds budget \(budget); retaining the other model would require \(peak) bytes (additional resident weights 0); reduce image size or review the daemon memory budget"
-      )
-      e.context.resource = "unified_memory"
-      e.context.limit = budget
-      throw e
-    }
-    return Plan(
-      resident_bytes: weights, activation_bytes: workspace, peak_bytes: peak,
-      headroom_bytes: budget - peak)
-  }
+
 }
 struct Record: Codable, Sendable {
   var snapshot: JobSnapshot, sequence: Int = 0, accepted_at: Int = nowMS(), completed_at: Int? = nil
-  let plan: Plan
+  var plan: Plan
   var id: String { snapshot.job_id }
   var artifact: Artifact? { snapshot.outcome?.outputs?.first }
   mutating func finish(_ outcome: JobOutcome) throws {
@@ -100,7 +83,7 @@ final class History {
     }
     for name in try FileManager.default.contentsOfDirectory(atPath: path + "/objects") {
       if name == ".pending-png" {
-        unlinkat(objects.fd, name, 0)
+        try objects.unlink(name)
       } else if name.hasSuffix(".png") {
         try removeOrphan(String(name.dropLast(4)))
       }
@@ -150,14 +133,16 @@ final class History {
     guard r.sequence >= 0, r.sequence < Int.max - 2 else { throw Failure("invalid job sequence") }
     return r
   }
-  func save(_ r: Record, insert: Bool = false) throws {
+  func save(_ r: Record, insert: Bool = false, otherBytes: Int? = nil) throws {
     let json = String(decoding: try JSONEncoder().encode(r), as: UTF8.self)
     if insert {
       try sql("INSERT INTO jobs(id,record) VALUES(?,?)", [r.id, json])
       return
     }
-    let decision =
-      r.snapshot.state == .running ? #"{"decision":"no_other_model","other_weights_bytes":0}"# : nil
+    let decision = otherBytes.map { bytes in
+      let policy = bytes == 0 ? "no_other_model" : "unload_other"
+      return #"{"decision":"\#(policy)","other_weights_bytes":\#(bytes)}"#
+    }
     try sql(
       "UPDATE jobs SET record=?,completed=?,artifact=?,bytes=?,residency_plan=coalesce(?,residency_plan) WHERE id=?",
       [
@@ -213,10 +198,14 @@ final class History {
       return a
     }
     let f = try objects.serviceFile(temp, O_CREAT | O_EXCL | O_WRONLY)
-    defer { unlinkat(objects.fd, temp, 0) }
-    try f.write(contentsOf: png)
-    try f.synchronize()
-    try objects.publish(temp, to: objects, as: name)
+    do {
+      try f.write(contentsOf: png)
+      try f.synchronize()
+      try objects.publish(temp, to: objects, as: name)
+    } catch {
+      try objects.unlink(temp)
+      throw error
+    }
     return a
   }
   private func validHash(_ id: String) -> Bool {
@@ -224,15 +213,17 @@ final class History {
   }
   private func removeOrphan(_ id: String) throws {
     if validHash(id), try sql("SELECT 1 FROM jobs WHERE artifact=? LIMIT 1", [id]).isEmpty {
-      unlinkat(objects.fd, id + ".png", 0)
+      try objects.unlink(id + ".png")
     }
   }
   private func prune(_ reserve: Int) throws {
     func delete(_ raw: String) throws {
       let row = try decode(raw)
-      try sql("DELETE FROM jobs WHERE id=? AND completed IS NOT NULL", [row.id])
-      guard sqlite3_changes(db) == 1 else { throw Failure("inconsistent job index") }
-      if let a = row.artifact { try removeOrphan(a.id) }
+      try transaction {
+        try sql("DELETE FROM jobs WHERE id=? AND completed IS NOT NULL", [row.id])
+        guard sqlite3_changes(db) == 1 else { throw Failure("inconsistent job index") }
+        if let a = row.artifact { try removeOrphan(a.id) }
+      }
     }
     let cutoff = String(nowMS() - 2_592_000_000)
     while let row = try sql(

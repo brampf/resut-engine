@@ -7,7 +7,7 @@ guard CommandLine.arguments.dropFirst().first == "--serve-local" else {
   exit(1)
 }
 umask(0o077)
-do { try serveLocal { KleinGenerator() } } catch {
+do { try serveLocal([.klein { KleinGenerator($0) }]) } catch {
   FileHandle.standardError.write(Data("resutd: \(error)\n".utf8))
   exit(1)
 }

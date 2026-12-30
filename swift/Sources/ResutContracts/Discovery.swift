@@ -24,9 +24,9 @@ extension DaemonStatus {
 }
 
 extension Capabilities {
-  package static func offline() throws -> Self {
+  package static var klein: ModelCapability {
     let size = DimensionLimit(min: 256, max: 2560, multiple_of: 16)
-    let klein = ModelCapability(
+    return ModelCapability(
       model: GenerationRequest.klein,
       revision: GenerationRequest.pin, state: .absent,
       tasks: [.text_to_image], profiles: [.reference], precision: [.bf16],
@@ -35,6 +35,8 @@ extension Capabilities {
       admissible_max_square: 0, cache_bytes: 0, guidance: .init(min: 1, max: 1),
       installed_precisions: [], max_image_area: 4_194_304,
       original_bytes: 0, partial_bytes: 0, store_bytes: 0)
+  }
+  package static func offline() throws -> Self {
     return try Self(
       discovery_revision: 1, engine: .current(),
       interfaces: .init(cli: [1], ipc: [1], evidence_bundle: [1, 2], mcp_tools: []),

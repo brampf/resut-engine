@@ -70,17 +70,22 @@ extension FileHandle {
   }
 }
 package final class Cancellation: Sendable {
+  package init() {}
   private let flag = Atomic(false)
   package func cancel() { flag.store(true, ordering: .relaxed) }
   var requested: Bool { flag.load(ordering: .relaxed) }
 }
 package final class Operation {
-  package let cancellation = Cancellation()
+  package let cancellation: Cancellation
   package var report: ((ModelOperationEvent) throws -> Void)?
   private var last = -Double.infinity
   private let clock: () -> Double
   private var deadline: Double
-  package init(clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+  package init(
+    cancellation: Cancellation = Cancellation(),
+    clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }
+  ) {
+    self.cancellation = cancellation
     self.clock = clock
     deadline = clock() + 1800
   }

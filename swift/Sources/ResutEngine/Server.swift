@@ -1,5 +1,24 @@
 import Foundation
 import ResutContracts
+import Synchronization
+
+final class Handlers: Sendable {
+  private let group = DispatchGroup()
+  private let live = Mutex<[Int32: Channel]>([:])
+  func enter(_ channel: Channel) {
+    group.enter()
+    live.withLock { $0[channel.fd] = channel }
+  }
+  func leave(_ channel: Channel) {
+    live.withLock { $0[channel.fd] = nil }
+    group.leave()
+  }
+  func drain(seconds: Double = 5) {
+    if group.wait(timeout: .now() + seconds) == .timedOut {
+      live.withLock { for fd in $0.keys { shutdown(fd, SHUT_RDWR) } }
+    }
+  }
+}
 
 private func decode<T: Contract>(_ type: T.Type, _ data: Data) throws -> T {
   do { return try Wire.decode(type, data) } catch let e as StructuredError { throw e } catch {
@@ -10,25 +29,35 @@ private func decode<T: Contract>(_ type: T.Type, _ data: Data) throws -> T {
 }
 extension Service {
   func handle(_ channel: Channel, until end: Double, reject: Bool = false) {
+    var writing = false
     do {
-      let client = try decode(ClientHello.self, channel.read(limit: 65536, until: end))
+      guard let helloData = try? channel.read(limit: 65536, until: end) else { return }
+      let client = try decode(ClientHello.self, helloData)
       guard !reject else {
         throw StructuredError(
           .resource_refused, "daemon connection limit reached; close a watcher and retry")
       }
       let hello = ServerHello(client, capabilities())
+      writing = true
       try channel.send(hello, until: end)
+      writing = false
       if hello.selected_ipc == nil { return }
-      let request = try decode(IpcRequest.self, channel.read(limit: 65536, until: uptime() + 5))
-      try execute(request.command, closed: { channel.closed }) { try channel.send($0) }
+      guard let data = try? channel.read(limit: 65536, until: uptime() + 5) else { return }
+      let request = try decode(IpcRequest.self, data)
+      try execute(request.command, closed: { channel.closed }) {
+        writing = true
+        try channel.send($0)
+      }
     } catch {
+      guard !writing else { return }
       let error =
         error as? StructuredError ?? StructuredError(.execution_failed, String(describing: error))
       try? channel.send(IpcResponse(error))
     }
   }
-  func serve(_ listener: Int32, make: @escaping @Sendable () throws -> any Generator) throws {
-    let connections = DispatchGroup()
+  func serve(_ listener: Int32) throws {
+    let connections = Handlers()
+    let workerDone = DispatchGroup()
     let slots = DispatchSemaphore(value: config.caps.limits.concurrent_connections)
     let overflow = DispatchSemaphore(value: 1)
     let signals = [SIGINT, SIGTERM].map { sig in
@@ -38,14 +67,15 @@ extension Service {
       s.resume()
       return s
     }
-    connections.enter()
+    workerDone.enter()
     Thread.detachNewThread { [self] in
-      worker(make: make)
-      connections.leave()
+      worker()
+      workerDone.leave()
     }
     defer {
       shutdown()
-      connections.wait()
+      workerDone.wait()
+      connections.drain()
       for s in signals { s.cancel() }
     }
     while !stopped {
@@ -64,11 +94,11 @@ extension Service {
       }
       let reject = slots.wait(timeout: .now()) != .success
       if reject && overflow.wait(timeout: .now()) != .success { continue }
-      connections.enter()
+      connections.enter(channel)
       Thread.detachNewThread { [self] in
         defer {
           (reject ? overflow : slots).signal()
-          connections.leave()
+          connections.leave(channel)
         }
         autoreleasepool { handle(channel, until: deadline, reject: reject) }
       }
@@ -76,12 +106,12 @@ extension Service {
     if failed { throw Failure("job worker failed") }
   }
 }
-package func serveLocal(_ make: @escaping @Sendable () throws -> any Generator) throws {
+package func serveLocal(_ profiles: [ModelProfile]) throws {
   let endpoint = try Endpoint()
   let config = try ServiceConfig(ProcessInfo.processInfo.environment, Capabilities.offline())
   _ = try config.store()  // Validate root separation before creating the endpoint.
   try endpoint.listen { fd in
-    let service = try Service(config, endpoint.data)
-    try service.serve(fd, make: make)
+    let service = try Service(config, endpoint.data, profiles: profiles)
+    try service.serve(fd)
   }
 }

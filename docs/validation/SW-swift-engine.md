@@ -247,6 +247,12 @@ guards private changes with the stopped endpoint lock.
 
 Admission charges 14,078,577,094 bytes for active Klein coefficients and
 packed headers, including mapped weights that do not appear in footprint.
+The first full verification of a new source probes anonymous cloning on the
+weight descriptors. Buffered loading reserves all 15,964,212,614 shard bytes
+plus 168,120,878 bytes for the transient VAE alignment copy. Private
+conversions use that conservative bound too. Buffered reads and hashing
+use the final shared Metal allocation. An unexpected clone failure cannot
+allocate buffered weights beyond the admitted budget.
 Add 2 GiB plus 3,072 bytes per output pixel for workspace including allocator
 overhead. This gives 2.75, 5 and 12.55 GiB of workspace at 512², 1024² and
 2560×1440. Margins over SW2 warm peaks are 0.47, 1.08 and 1.09 GiB
@@ -262,7 +268,17 @@ Hub snapshot, the script holds the GPU lock, exercises both CLIs against
 both daemons, reopens the same database in each direction and compares
 Swift pixels with `resut-dev`. The coordinator verified both service runs
 on the 3c commit, including shared history and identical Swift pixels.
-The revised script also checks refusal of private mutations while live.
+The coordinator also checked refusal of private mutations while live.
+The post-review script samples physical footprint at 512×512, 768×512
+and 512×512 in one Swift daemon, cancels at load and decode and checks
+reload after a failed publication. These additions await a host run.
+
+The daemon looks up discovery, catalog, validation, prompt and size
+allowances and the adapter factory by model ID. Only Klein is registered.
+One worker owns one resident adapter. Dispatch verifies the source again
+and unloads a stale adapter before running a queued job. Hello checks
+receipts without hashing. Shutdown drains accepted jobs, allows handlers
+five more seconds and interrupts their remaining socket operations.
 
 ## Sharing the Mac
 

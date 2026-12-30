@@ -18,7 +18,7 @@ struct Asset: Decodable, Sendable {
     }
   }
 }
-package struct Catalog {
+package struct Catalog: Sendable {
   let assets: [Asset]
   package private(set) var active = Set<String>()
   package private(set) var roles = [String: [String: Spec]]()
@@ -208,9 +208,12 @@ package struct VerifiedSnapshot {
     self.files = files
     self.fingerprintData = fingerprintData
   }
-  package func isolate(_ path: String, buffered: Bool = false) throws -> IsolatedFile {
+  package func isolate(_ path: String, buffered: Bool = false, allocate: AllocateWeights? = nil)
+    throws -> IsolatedFile
+  {
     guard let (source, a, id) = files[path] else { throw Failure("missing pin " + path) }
-    let copy = try IsolatedFile(source, path, expectedSize: a.bytes, buffered: buffered)
+    let copy = try IsolatedFile(
+      source, path, expectedSize: a.bytes, buffered: buffered, allocate: allocate)
     if copy.identity != id || !copy.canReuse { try a.check(copy.hash()) }
     return copy
   }

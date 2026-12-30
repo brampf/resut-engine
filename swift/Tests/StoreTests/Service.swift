@@ -1,9 +1,24 @@
 import Foundation
 import ResutContracts
+import Synchronization
 import Testing
 
 @testable import ResutEngine
 
+extension Service {
+  fileprivate convenience init(
+    _ config: ServiceConfig, _ t: Sandbox, installed: Bool = true,
+    started: DispatchSemaphore = .init(value: 0), gate: DispatchSemaphore? = nil
+  ) throws {
+    var profile = try ModelProfile.klein { _ in Fake(started, gate) }
+    profile.catalog = Catalog(testAssets: [asset])
+    if installed {
+      try t.dir(t.store().snapshot).file(asset.path, O_CREAT | O_RDWR | O_TRUNC).write(
+        contentsOf: bytes)
+    }
+    try self.init(config, t.root, profiles: [profile])
+  }
+}
 private func config(_ t: Sandbox) throws -> ServiceConfig {
   let data = try Data(contentsOf: URL(fileURLWithPath: "schemas/fixtures/capabilities.json"))
   struct Example: Decodable { let instance: Capabilities }
@@ -32,13 +47,29 @@ private func run(_ s: Service, _ command: Command) throws -> [Reply] {
 }
 private final class Fake: Generator {
   let started: DispatchSemaphore
-  init(_ started: DispatchSemaphore) { self.started = started }
+  let gate: DispatchSemaphore?
+  init(_ started: DispatchSemaphore, _ gate: DispatchSemaphore? = nil) {
+    self.started = started
+    self.gate = gate
+  }
   func load(checkpoint: () throws -> Void) throws { try checkpoint() }
-  func generate(_ r: GenerationRequest, checkpoint: (ResutContracts.Event?) throws -> Void) throws
+  func generate(
+    _ prompt: String, _ settings: EffectiveSettings,
+    checkpoint: (ResutContracts.Event?) throws -> Void
+  ) throws
     -> Data
   {
-    if r.prompt == "fail" { throw Failure("injected") }
-    if r.prompt == "hold" {
+    if prompt == "validated" && settings.steps != 7 { throw Failure("lost validated settings") }
+    if prompt == "fail" { throw Failure("injected") }
+    if prompt == "gate" {
+      started.signal()
+      guard gate?.wait(timeout: .now() + 5) == .success else { throw Failure("gate timeout") }
+    }
+    if prompt == "burst" {
+      for n in 1...25 { try checkpoint(.init("denoiser", n, 25)) }
+      started.signal()
+    }
+    if prompt == "hold" {
       started.signal()
       for _ in 0..<500 {
         usleep(10000)
@@ -52,11 +83,11 @@ private final class Fake: Generator {
 @Test func daemonQueue() throws {
   let t = Sandbox()
   defer { t.clean() }
-  let s = try Service(config(t), t.root, simulated: true)
   let started = DispatchSemaphore(value: 0)
+  let s = try Service(config(t), t, started: started)
   let done = DispatchSemaphore(value: 0)
   Thread.detachNewThread {
-    s.worker { Fake(started) }
+    s.worker()
     done.signal()
   }
   defer {
@@ -112,7 +143,7 @@ private final class Fake: Generator {
   cfg.caps.limits.queue_timeout_ms = 1
   let id: String
   do {
-    let service = try Service(cfg, t.root, simulated: true)
+    let service = try Service(cfg, t)
     id = try #require(run(service, generation()).first?.submission?.job_id)
     #expect(throws: (any Error).self) { try History(t.root) }
     let d = try t.dir(t.root + "/objects")
@@ -121,7 +152,7 @@ private final class Fake: Generator {
     }
     withExtendedLifetime(service) {}
   }
-  let s = try Service(cfg, t.root, simulated: true)
+  let s = try Service(cfg, t)
   #expect(try FileManager.default.contentsOfDirectory(atPath: t.root + "/objects") == ["keep.png"])
   var status = Command(.job_status)
   status.job_id = id
@@ -135,7 +166,7 @@ private final class Fake: Generator {
 @Test func socketFrames() throws {
   let t = Sandbox()
   defer { t.clean() }
-  let s = try Service(config(t), t.root, simulated: true)
+  let s = try Service(config(t), t)
   var old = ClientHello.current
   old.ipc.min = 2
   old.ipc.max = 2
@@ -149,14 +180,17 @@ private final class Fake: Generator {
   let client = try Client(a)
   #expect(try client.call(Command(.status)).reply.status?.state == .ready)
   try files[1].write(contentsOf: Data([0, 1, 0, 1]))
-  #expect(throws: StructuredError.self) { try a.read(limit: 65536, until: uptime() + 1) }
+  do {
+    _ = try a.read(limit: 65536, until: uptime() + 1)
+    Issue.record("oversized frame accepted")
+  } catch let e as StructuredError { #expect(e.code == .size_limit_exceeded) }
 }
 
 @Test func absentCacheAndEndpointPermissions() throws {
   let t = Sandbox()
   defer { t.clean() }
   let cfg = try config(t)
-  let s = try Service(cfg, t.root)
+  let s = try Service(cfg, t, installed: false)
   var list = Command(.model_list)
   list.page = Page(25, after: nil)
   #expect(try run(s, list).first?.models?.first?.state == .absent)
@@ -179,9 +213,9 @@ private final class Fake: Generator {
   defer { t.clean() }
   var cfg = try config(t)
   cfg.caps.limits.job_timeout_ms = 25
-  let s = try Service(cfg, t.root, simulated: true)
   let started = DispatchSemaphore(value: 0)
-  Thread.detachNewThread { s.worker { Fake(started) } }
+  let s = try Service(cfg, t, started: started)
+  Thread.detachNewThread { s.worker() }
   defer { s.shutdown() }
   let job = try #require(run(s, generation(.detach, "hold")).first?.submission?.job_id)
   var wait = Command(.job_wait)
@@ -195,11 +229,11 @@ private final class Fake: Generator {
 @Test func streamOverSocketPair() throws {
   let t = Sandbox()
   defer { t.clean() }
-  let s = try Service(config(t), t.root, simulated: true)
+  let s = try Service(config(t), t)
   let done = DispatchGroup()
   done.enter()
   Thread.detachNewThread {
-    s.worker { Fake(DispatchSemaphore(value: 0)) }
+    s.worker()
     done.leave()
   }
   defer {
@@ -221,14 +255,18 @@ private final class Fake: Generator {
   }
   let client = try Client(connection())
   try client.request(generation(.events))
+  var terminal = 0
   for seq in 0..<20 {
     let e = try #require(client.receive(timeout: 2, events: true).reply.event)
     #expect(e.sequence == seq)
     if let result = e.event.result {
+      terminal += 1
       #expect(result.outcome.state == .succeeded)
       break
     }
   }
+  #expect(terminal == 1)
+  try expectEOF(client.socket)
   let denied = try connection(reject: true)
   #expect(throws: StructuredError.self) { try Client(denied) }
   let malformed = try connection()
@@ -247,10 +285,10 @@ private final class Fake: Generator {
     pressure: {
       pressure.wait(timeout: .now()) == .success ? "pressure" : nil
     })
-  let s = try Service(cfg, t.root, simulated: true)
+  let s = try Service(cfg, t)
   let done = DispatchSemaphore(value: 0)
   Thread.detachNewThread {
-    s.worker { Fake(DispatchSemaphore(value: 0)) }
+    s.worker()
     done.signal()
   }
   defer {
@@ -264,4 +302,389 @@ private final class Fake: Generator {
   for _ in 0..<100 where s.capabilities().models.first?.state != .available { usleep(10000) }
   #expect(s.capabilities().models.first?.state == .available)
   #expect(try run(s, job).contains { $0.event?.event.stage == "model_load" })
+}
+
+private func expectEOF(_ channel: Channel) throws {
+  var p = pollfd(fd: channel.fd, events: Int16(POLLIN), revents: 0)
+  try #require(poll(&p, 1, 2000) > 0)
+  var byte: UInt8 = 0
+  #expect(recv(channel.fd, &byte, 1, 0) == 0)
+}
+
+private func pair() throws -> (Channel, Channel) {
+  var f = [Int32](repeating: 0, count: 2)
+  try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &f) == 0)
+  return try (
+    Channel(FileHandle(fileDescriptor: f[0], closeOnDealloc: true)),
+    Channel(FileHandle(fileDescriptor: f[1], closeOnDealloc: true))
+  )
+}
+@Test func boundedDrainAndBrokenFrames() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  let (a, b) = try pair()
+  let handlers = Handlers()
+  handlers.enter(b)
+  Thread.detachNewThread {
+    s.handle(b, until: uptime() + 10)
+    handlers.leave(b)
+  }
+  let start = uptime()
+  handlers.drain(seconds: 0.03)
+  try expectEOF(a)
+  #expect(uptime() - start < 1)
+  let (x, y) = try pair()
+  try x.file.write(contentsOf: Data([0, 0, 0, 2, 123]))
+  shutdown(x.fd, SHUT_WR)
+  s.handle(y, until: uptime() + 1)
+  shutdown(y.fd, SHUT_WR)
+  try expectEOF(x)
+  let (c, d) = try pair()
+  try d.send(ServerHello(.current, s.capabilities()))
+  let client = try Client(c)
+  try d.file.write(contentsOf: Data([0, 0, 0, 2, 123, 125]))
+  do {
+    _ = try client.receive(events: true)
+    Issue.record("invalid event accepted")
+  } catch let e as StructuredError { #expect(e.code == .incompatible_version) }
+}
+@Test func activeAndQueuedDrain() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let started = DispatchSemaphore(value: 0)
+  let gate = DispatchSemaphore(value: 0)
+  let s = try Service(config(t), t, started: started, gate: gate)
+  Thread.detachNewThread { s.worker() }
+  defer {
+    gate.signal()
+    s.shutdown()
+  }
+  let a = try #require(run(s, generation(.detach, "gate")).first?.submission?.job_id)
+  try #require(started.wait(timeout: .now() + 2) == .success)
+  let b = try #require(run(s, generation()).first?.submission?.job_id)
+  let done = DispatchSemaphore(value: 0)
+  Thread.detachNewThread {
+    #expect((try? run(s, Command(.stop)).first?.status?.state) == .stopping)
+    done.signal()
+  }
+  for _ in 0..<100 where try run(s, Command(.status)).first?.status?.state == .ready {
+    usleep(10000)
+  }
+  #expect(try run(s, Command(.status)).first?.status?.state == .draining)
+  #expect(throws: StructuredError.self) { try run(s, generation()) }
+  #expect(done.wait(timeout: .now()) == .timedOut)
+  gate.signal()
+  try #require(done.wait(timeout: .now() + 3) == .success)
+  var status = Command(.job_status)
+  for id in [a, b] {
+    status.job_id = id
+    #expect(try run(s, status).first?.job?.state == .succeeded)
+  }
+}
+@Test func slowWatcherDisconnects() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let sent = DispatchSemaphore(value: 0)
+  let s = try Service(config(t), t, started: sent)
+  var events = 0
+  try s.execute(generation(.events, "burst")) { _ in
+    events += 1
+    if events == 1 {
+      Thread.detachNewThread { s.worker() }
+      try #require(sent.wait(timeout: .now() + 3) == .success)
+    }
+  }
+  #expect(events == 1)
+  _ = try run(s, Command(.stop))
+  var list = Command(.job_list)
+  list.page = Page(1, after: nil)
+  #expect(try run(s, list).first?.jobs?.first?.state == .succeeded)
+}
+@Test func pressureWaitersBackOff() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let calls = Mutex(0)
+  let until = uptime() + 0.35
+  let cfg = try ServiceConfig(
+    t.env, config(t).caps,
+    pressure: {
+      calls.withLock { $0 += 1 }
+      return uptime() < until ? "pressure" : nil
+    })
+  let s = try Service(cfg, t)
+  DispatchQueue.concurrentPerform(iterations: 3) { _ in _ = try? run(s, generation()) }
+  #expect(calls.withLock { $0 } <= 18)
+}
+@Test func sharedMutationIsNotDaemon() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  #expect(Client.startupTimeout.code.exitCode == 4)
+  let ep = try Endpoint(t.env)
+  let lock = try t.dir(ep.runtime).serviceFile("daemon.lock", O_RDWR | O_CREAT)
+  try #require(flock(lock.fileDescriptor, LOCK_SH | LOCK_NB) == 0)
+  #expect(try !ep.held())
+  try #require(flock(lock.fileDescriptor, LOCK_EX | LOCK_NB) == 0)
+  #expect(try ep.held())
+  withExtendedLifetime(lock) {}
+  try FileManager.default.createSymbolicLink(atPath: t.root, withDestinationPath: ep.runtime)
+  do {
+    _ = try ep.dataDirectory()
+    Issue.record("allowed symlink")
+  } catch let e as StructuredError { #expect(e.code == .permission_denied) }
+}
+@Test func exportStageReplacement() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let root = try t.dir(t.root)
+  let stage = try root.ensure("stage")
+  try #require(renameat(root.fd, "stage", root.fd, "moved") == 0)
+  _ = try root.ensure("stage")
+  removeStage(stage, from: root, name: "stage")
+  #expect(try root.child("stage") != nil)
+  removeStage(stage, from: root, name: "moved")
+  #expect(try root.child("moved") == nil)
+}
+@Test func publishBeforeCommitRecovery() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let req = try #require(generation().request)
+  let settings = try EffectiveSettings.klein(req)
+  var r = try Record(
+    snapshot: JobSnapshot(
+      config(t).caps.engine, "job-" + String(repeating: "0", count: 32), req, settings),
+    plan: Plan.klein(512, 512, budget: Int.max))
+  let name: String
+  do {
+    let h = try History(t.root)
+    r.snapshot.state = .running
+    try h.save(r, insert: true)
+    let png = try Fake(.init(value: 0)).generate(req.prompt, settings) { _ in }
+    name = try h.publish(png, req).id + ".png"
+    #expect(try h.objects.serviceFile(name).metadata().st_size == bytes.count)
+  }
+  let next = try History(t.root)
+  #expect(try next.get(r.id).snapshot.state == .interrupted)
+  #expect(throws: (any Error).self) { try next.objects.file(name) }
+}
+@Test func cleanupFailureKeepsCharge() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.root + "/objects")
+  for name in [".pending-png", String(repeating: "a", count: 64) + ".png"] {
+    _ = try dir.ensure(name)
+    #expect(throws: (any Error).self) { try History(t.root) }
+    try dir.discard(name)
+  }
+  let h = try History(t.root)
+  let req = try #require(generation().request)
+  let settings = try EffectiveSettings.klein(req)
+  var r = try Record(
+    snapshot: JobSnapshot(
+      config(t).caps.engine, "job-" + String(repeating: "1", count: 32), req, settings),
+    plan: Plan.klein(512, 512, budget: Int.max))
+  try h.save(r, insert: true)
+  let a = try h.publish(bytes, req)
+  try r.finish(JobOutcome(a, settings))
+  r.completed_at = 1
+  try h.save(r)
+  try dir.unlink(a.id + ".png")
+  _ = try dir.ensure(a.id + ".png")
+  #expect(throws: (any Error).self) { try h.publish(Data([1]), req) }
+  #expect(try h.get(r.id).artifact?.id == a.id)
+}
+@Test func bufferedAdmissionAndHash() throws {
+  final class Storage: WeightStorage {
+    let pointer = UnsafeMutableRawPointer.allocate(byteCount: bytes.count, alignment: 16)
+    deinit { pointer.deallocate() }
+  }
+  let t = Sandbox()
+  defer { t.clean() }
+  let file = try t.dir(t.root).file("asset", O_RDWR | O_CREAT)
+  try file.write(contentsOf: bytes)
+  let backing = Storage()
+  let f = try IsolatedFile(
+    file, "asset", buffered: true,
+    allocate: { n in
+      #expect(n == bytes.count)
+      return backing
+    })
+  #expect(f.owned == nil && f.clone == nil)
+  #expect(try f.hash() == asset.sha256)
+  backing.pointer.storeBytes(of: UInt8(0), as: UInt8.self)
+  #expect(try f.hash() != asset.sha256)
+  let normal = try Plan.klein(512, 512, budget: Int.max)
+  #expect(throws: StructuredError.self) {
+    try Plan.klein(512, 512, budget: normal.peak_bytes, buffered: true)
+  }
+  let buffered = try Plan.klein(512, 512, budget: Int.max, buffered: true)
+  #expect(
+    try buffered.resident_bytes
+      == Catalog().assets.filter { $0.path.hasSuffix(".safetensors") }.reduce(0) { $0 + $1.bytes })
+}
+
+@Test func dispatchRefreshesVerifiedSource() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.store().snapshot)
+  let started = DispatchSemaphore(value: 0)
+  let gate = DispatchSemaphore(value: 0)
+  let loads = Mutex(0)
+  var profile = try ModelProfile.klein { files in
+    let digest = try files.isolate(asset.path, nil).hash()
+    #expect(digest == asset.sha256)
+    loads.withLock { $0 += 1 }
+    return Fake(started, gate)
+  }
+  profile.catalog = Catalog(testAssets: [asset])
+  let s = try Service(config(t), t.root, profiles: [profile])
+  Thread.detachNewThread { s.worker() }
+  defer {
+    gate.signal()
+    s.shutdown()
+  }
+  func install() throws { try dir.file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes) }
+  try install()
+  for remove in [false, true] {
+    _ = try run(s, generation(.detach, "gate"))
+    try #require(started.wait(timeout: .now() + 2) == .success)
+    var wait = Command(.job_wait)
+    wait.events = false
+    wait.job_id = try #require(run(s, generation()).first?.submission?.job_id)
+    try dir.unlink(asset.path)
+    if !remove { try install() }
+    gate.signal()
+    let outcome = try #require(run(s, wait).last?.result?.outcome)
+    if remove {
+      #expect(outcome.error?.code == .integrity_failed)
+    } else {
+      #expect(outcome.state == .succeeded)
+      #expect(loads.withLock { $0 } == 2)
+    }
+  }
+  try install()
+  #expect(try run(s, generation(.wait)).last?.result?.outcome.state == .succeeded)
+  #expect(loads.withLock { $0 } == 3)
+  try dir.unlink(asset.path)
+  #expect(s.capabilities().models.first?.state != .resident)
+  _ = try run(s, Command(.stop))
+}
+
+@Test func corruptPublicationAndExportErrors() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  Thread.detachNewThread { s.worker() }
+  defer { s.shutdown() }
+  var cmd = Command(.artifact_export)
+  cmd.directory = t.base.path
+  func reject(_ id: String, _ code: ErrorCode) throws {
+    cmd.artifact_id = id
+    do {
+      _ = try run(s, cmd)
+      Issue.record("exported invalid artifact")
+    } catch let e as StructuredError {
+      #expect(e.code == code)
+      #expect(e.context.resource == id)
+    }
+  }
+  try reject(String(repeating: "0", count: 64), .not_found)
+  let id = try #require(run(s, generation(.wait)).first?.result?.outcome.outputs?.first?.id)
+  let dir = try t.dir(t.root + "/objects")
+  try dir.file(id + ".png", O_RDWR).truncate(atOffset: 0)
+  try reject(id, .integrity_failed)
+  let outcome = try #require(run(s, generation(.wait)).first?.result?.outcome)
+  #expect(outcome.error?.code == .resource_refused)
+  #expect(outcome.exitCode == 7)
+  try dir.unlink(id + ".png")
+  #expect(try run(s, generation(.events)).contains { $0.event?.event.stage == "model_load" })
+  _ = try run(s, Command(.stop))
+}
+
+@Test func inheritedExportACL() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.root)
+  let destination = t.root + "/destination"
+  _ = try dir.ensure("destination")
+  let chmod = Process()
+  chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+  chmod.arguments = [
+    "+a", "everyone allow list,search,add_file,delete_child,directory_inherit", destination,
+  ]
+  chmod.environment = [:]
+  try chmod.run()
+  chmod.waitUntilExit()
+  try #require(chmod.terminationStatus == 0)
+  let file = try dir.file("source", O_RDWR | O_CREAT)
+  try file.write(contentsOf: bytes)
+  try file.seek(toOffset: 0)
+  let req = try #require(generation().request)
+  do {
+    _ = try exportPNG(Artifact(asset.sha256, bytes.count, req), file, destination)
+    Issue.record("exported through inherited ACL")
+  } catch let e as StructuredError {
+    #expect(e.code == .permission_denied)
+    #expect(e.context.resource == "export_staging_not_private")
+    #expect(e.context.field == "/command/directory")
+  }
+  #expect(try FileManager.default.contentsOfDirectory(atPath: destination).isEmpty)
+}
+
+@Test func shutdownStopsVerification() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let service = try Service(config(t), t)
+  service.shutdown()
+  var list = Command(.model_list)
+  list.page = Page(1, after: nil)
+  do {
+    _ = try run(service, list)
+    Issue.record("verified model during shutdown")
+  } catch let e as StructuredError { #expect(e.code == .cancelled) }
+  #expect(!FileManager.default.fileExists(atPath: t.root + "/model-verification"))
+}
+
+@Test func writeTimeoutDoesNotRetry() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let s = try Service(config(t), t)
+  let (client, server) = try pair()
+  try client.send(ClientHello.current)
+  // Block the hello write. Retrying with a fresh error frame costs another five seconds.
+  try Data(count: 4096).withUnsafeBytes { bytes in
+    while send(server.fd, bytes.baseAddress, bytes.count, 0) > 0 {}
+    try #require(errno == EWOULDBLOCK)
+  }
+  let start = uptime()
+  s.handle(server, until: start + 0.15)
+  #expect(uptime() - start < 1)
+  withExtendedLifetime(client) {}
+}
+
+@Test func registeredPromptAdmission() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  try t.dir(t.store().snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  let profile = ModelProfile(
+    discovery: Capabilities.klein, cursor: pipeline, catalog: Catalog(testAssets: [asset]),
+    validate: { request in
+      var settings = try EffectiveSettings.klein(request)
+      settings.steps = 7
+      return settings
+    },
+    plan: { w, h, prompt, budget, buffered in
+      if prompt == "large" { throw failure(.resource_refused, "prompt workspace") }
+      return try Plan.klein(w, h, budget: budget, buffered: buffered)
+    }, make: { _ in Fake(.init(value: 0)) })
+  let s = try Service(config(t), t.root, profiles: [profile])
+  do {
+    _ = try run(s, generation(.detach, "large"))
+    Issue.record("ignored prompt allowance")
+  } catch let e as StructuredError { #expect(e.code == .resource_refused) }
+  Thread.detachNewThread { s.worker() }
+  defer { s.shutdown() }
+  let result = try #require(run(s, generation(.wait, "validated")).first?.result)
+  #expect(result.outcome.effective_settings?.steps == 7)
+  _ = try run(s, Command(.stop))
 }

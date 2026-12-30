@@ -75,7 +75,8 @@ func offsetBinding() throws {
   if let path = snapshotPath {
     let snapshot = try Snapshot(URL(fileURLWithPath: path))
     for component in ["text_encoder", "transformer"] {
-      for file in try snapshot.files(component) {
+      for file in try snapshot.files(component, allocate: { MetalStorage(try runtime.buffer($0)) })
+      {
         try autoreleasepool {
           let mapped = try file.file.buffer(runtime)
           let entries = file.entries.values.filter { $0.length >= 64 }.sorted {
@@ -180,7 +181,10 @@ func isolatedMetalBuffers() throws {
   let data = bytes(Array(repeating: bf(2), count: 16384))
   for buffered in [false, true] {
     try data.write(to: url)
-    let buffer = try IsolatedFile(url, buffered: buffered).buffer(r)
+    let file = try IsolatedFile(
+      url, buffered: buffered, allocate: { MetalStorage(try r.buffer($0)) })
+    let buffer = try file.buffer(r)
+    if buffered { #expect(buffer.contents() == file.storage?.pointer) }
     let x = try Tensor(buffer, [16384])
     let y = try r.tensor(x.shape, .bFloat16, data)
     let handle = try FileHandle(forWritingTo: url)

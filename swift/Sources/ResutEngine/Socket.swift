@@ -87,7 +87,10 @@ struct Channel: Sendable {
 extension Dir {
   // Unlike imported weights, service files must be writable and private.
   func serviceFile(_ path: String, _ flags: Int32 = O_RDONLY) throws -> FileHandle {
-    let h = try file(path, flags)
+    let h: FileHandle
+    do { h = try file(path, flags) } catch let e as StructuredError where e.code == .unsafe_path {
+      throw denied
+    }
     guard try h.metadata().st_mode & 0o7777 == 0o600 else { throw denied }
     return h
   }
@@ -113,6 +116,12 @@ struct Endpoint: Sendable {
       throw transport(
         "runtime socket path does not fit sockaddr_un; use a shorter absolute runtime root")
     }
+  }
+  func dataDirectory() throws -> Dir {
+    do {
+      guard let dir = try Dir.root(data, create: true) else { throw denied }
+      return dir
+    } catch { throw denied }
   }
   func directory(_ create: Bool) throws -> Dir? {
     do { return try Dir.root(runtime, create: create) } catch { throw denied }
@@ -167,7 +176,9 @@ struct Endpoint: Sendable {
   func held() throws -> Bool {
     guard let dir = try directory(false) else { return false }
     let f = try dir.serviceFile("daemon.lock", O_CREAT | O_RDWR)
-    return flock(f.fileDescriptor, LOCK_EX | LOCK_NB) != 0
+    if flock(f.fileDescriptor, LOCK_SH | LOCK_NB) == 0 { return false }
+    guard errno == EWOULDBLOCK else { throw systemError() }
+    return true
   }
   func listen(_ run: (Int32) throws -> Void) throws {
     guard let dir = try directory(true) else { throw denied }

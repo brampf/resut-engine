@@ -11,15 +11,33 @@ func verifiedPNG(_ a: Artifact, _ file: FileHandle) throws -> Data {
   }
   return data
 }
+func removeStage(_ stage: Dir, from parent: Dir, name: String) {
+  var current = stat()
+  guard let opened = try? stage.handle.metadata(),
+    fstatat(parent.fd, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+    current.st_dev == opened.st_dev, current.st_ino == opened.st_ino
+  else { return }
+  unlinkat(parent.fd, name, AT_REMOVEDIR)
+}
 func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcResponse {
   func problem(_ code: ErrorCode, _ key: String, _ reason: String) -> StructuredError {
     failure(code, reason, "export_" + key, field: "/command/directory")
+  }
+  func io(_ code: Int32 = errno) -> StructuredError {
+    if [EPERM, EACCES, EROFS].contains(code) {
+      return problem(
+        .permission_denied, "destination_not_writable",
+        "cannot access or write the export destination")
+    }
+    return problem(
+      .execution_failed, "destination_io",
+      "export destination I/O failed: " + String(cString: strerror(code)))
   }
   guard path.hasPrefix("/") else {
     throw problem(.unsafe_path, "destination_invalid", "invalid export destination")
   }
   let root = open("/", O_DIRECTORY | O_CLOEXEC)
-  guard root >= 0 else { throw Failure("cannot open root") }
+  guard root >= 0 else { throw io() }
   var d = Dir(handle: FileHandle(fileDescriptor: root, closeOnDealloc: true))
   for part in path.split(separator: "/").map(String.init) {
     guard part != ".", part != ".." else {
@@ -37,19 +55,18 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
           .unsafe_path, "destination_invalid",
           "export destination path contains an oversized component")
       }
-      throw problem(
-        .permission_denied, "destination_not_writable",
-        "cannot access or write the export destination")
+      throw io()
     }
     if s.st_mode & S_IFMT == S_IFLNK {
       throw problem(
         .unsafe_path, "destination_symlink", "export destination path contains a symlink")
     }
-    guard let next = try? d.child(part, secure: false) else {
+    guard s.st_mode & S_IFMT == S_IFDIR else {
       throw problem(
         .unsafe_path, "destination_not_directory",
         "export destination path contains a non-directory component")
     }
+    guard let next = try? d.child(part, secure: false) else { throw io() }
     d = next
   }
   guard try d.handle.metadata().st_uid == geteuid() else {
@@ -57,22 +74,28 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
       .permission_denied, "destination_not_owned",
       "export destination directory must be owned by the calling user")
   }
-  let bytes = try verifiedPNG(a, file)
+  let bytes: Data
+  do { bytes = try verifiedPNG(a, file) } catch {
+    throw failure(.integrity_failed, "cannot verify the source artifact length and SHA-256", a.id)
+  }
   let name = a.sha256 + ".png"
   let temp = ".resut-export-" + UUID().uuidString.lowercased()
   guard mkdirat(d.fd, temp, 0o700) == 0 else {
-    throw problem(
-      .permission_denied, "destination_not_writable",
-      "cannot access or write the export destination")
+    throw io()
   }
-  defer { unlinkat(d.fd, temp, AT_REMOVEDIR) }
-  guard let stage = try d.child(temp) else { throw Failure("missing export stage") }
+  guard let stage = try d.child(temp, secure: false) else { throw io() }
+  defer { removeStage(stage, from: d, name: temp) }
+  let metadata = try stage.handle.metadata()
+  guard metadata.st_uid == geteuid(), metadata.st_mode & 0o7777 == 0o700 else {
+    throw problem(
+      .permission_denied, "staging_not_private", "cannot create a private export staging directory")
+  }
   if let acl = acl_get_fd_np(stage.fd, ACL_TYPE_EXTENDED) {
     acl_free(UnsafeMutableRawPointer(acl))
     throw problem(
-      .unsafe_path, "staging_not_private", "cannot create a private export staging directory")
+      .permission_denied, "staging_not_private", "cannot create a private export staging directory")
   }
-  guard errno == ENOENT || errno == ENOTSUP else { throw Failure("cannot check export ACL") }
+  guard errno == ENOENT || errno == ENOTSUP else { throw io() }
   let f = try stage.file("png", O_RDWR | O_CREAT | O_EXCL)
   defer { unlinkat(stage.fd, "png", 0) }
   try f.write(contentsOf: bytes)
@@ -83,9 +106,9 @@ func exportPNG(_ a: Artifact, _ file: FileHandle, _ path: String) throws -> IpcR
     if errno == EEXIST {
       throw problem(.invalid_input, "target_exists", "export target already exists")
     }
-    throw problem(.execution_failed, "destination_io", "export destination I/O failed")
+    throw io()
   }
-  guard fsync(d.fd) == 0 else { throw Failure("cannot sync export directory") }
+  guard fsync(d.fd) == 0 else { throw io() }
   var r = IpcResponse(.artifact_export)
   r.reply.artifact = a
   r.reply.path = name

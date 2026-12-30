@@ -1,7 +1,7 @@
 import Foundation
 import ResutContracts
 
-package struct Spec: Equatable {
+package struct Spec: Equatable, Sendable {
   package init(dtype: String, shape: [Int]) {
     self.dtype = dtype
     self.shape = shape

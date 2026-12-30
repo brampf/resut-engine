@@ -31,7 +31,9 @@ package struct Client {
   }
   package func receive(timeout: Double = 30, events: Bool = false) throws -> IpcResponse {
     let data = try socket.read(limit: events ? 65536 : 1 << 20, until: uptime() + timeout)
-    let response = try Wire.decode(IpcResponse.self, data)
+    guard let response = try? Wire.decode(IpcResponse.self, data) else {
+      throw StructuredError(.incompatible_version, "invalid daemon response")
+    }
     if let error = response.reply.error { throw error }
     return response
   }
@@ -69,8 +71,8 @@ package struct Client {
     }
     guard action == "start" else { return try .stopped() }
     _ = try ModelStore(root: nil, readOnly: true, operation: Operation())
-    guard let root = try Dir.root(endpoint.data, create: true),
-      let binary = Bundle.main.executableURL
+    let root = try endpoint.dataDirectory()
+    guard let binary = Bundle.main.executableURL
     else { throw stoppedError }
     let child = Process()
     child.executableURL = binary.deletingLastPathComponent().appendingPathComponent("resutd")
@@ -90,8 +92,8 @@ package struct Client {
       }
       usleep(25000)
     }
-    throw StructuredError(
-      .deadline_exceeded, "daemon startup deadline exceeded; see daemon.log in the Engine data root"
-    )
+    throw startupTimeout
   }
+  static let startupTimeout = StructuredError(
+    .unavailable, "daemon startup deadline exceeded; see daemon.log in the Engine data root")
 }

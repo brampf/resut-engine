@@ -2,16 +2,16 @@ import Foundation
 import ResutEngine
 import ResutMetal
 
+import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.Event
-import struct ResutContracts.GenerationRequest
 
 package final class KleinGenerator: Generator {
   private var model: KleinModel?
   private var tokenizer: Tokenizer?
   private var pipeline: Pipeline?
-  package init() {}
+  private let snapshot: Snapshot
+  package init(_ files: ModelFiles) { snapshot = Snapshot(files) }
   package func load(checkpoint: () throws -> Void) throws {
-    let snapshot = Snapshot(try ModelFiles())
     try checkpoint()
     let model = try KleinModel(snapshot)
     for key in ["text_encoder", "transformer"] {
@@ -21,17 +21,21 @@ package final class KleinGenerator: Generator {
     tokenizer = try snapshot.tokenizer()
     self.model = model
   }
-  package func generate(_ request: GenerationRequest, checkpoint: (Event?) throws -> Void) throws
+  package func generate(
+    _ prompt: String, _ settings: EffectiveSettings, checkpoint: (Event?) throws -> Void
+  ) throws
     -> Data
   {
     guard let model, let tokenizer else { throw Failure("missing Klein model") }
-    let (geo, seed, steps) = try request.validate()
+    let geo = try Geometry(settings.width, settings.height)
+    let steps = settings.steps
+    guard let seed = UInt64(settings.seed, radix: 16) else { throw Failure("invalid seed") }
     if pipeline?.geometry.width != geo.width || pipeline?.geometry.height != geo.height {
       pipeline = Pipeline(model, geo)
     }
     guard let p = pipeline else { throw Failure("missing Klein pipeline") }
     p.timings = [:]
-    let tokens = tokenizer.encode(request.prompt)
+    let tokens = tokenizer.encode(prompt)
     let schedule = try Schedule(geo, steps)
     try checkpoint(nil)
     var noise: Tensor?

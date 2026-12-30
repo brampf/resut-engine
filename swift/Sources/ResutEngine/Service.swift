@@ -4,7 +4,9 @@ import ResutContracts
 // Only the worker creates and calls the adapter. Dropping it releases residency.
 package protocol Generator: AnyObject {
   func load(checkpoint: () throws -> Void) throws
-  func generate(_ request: GenerationRequest, checkpoint: (Event?) throws -> Void) throws -> Data
+  func generate(
+    _ prompt: String, _ settings: EffectiveSettings, checkpoint: (Event?) throws -> Void
+  ) throws -> Data
 }
 struct ServiceConfig: Sendable {
   let env: [String: String], budget: Int
@@ -27,8 +29,9 @@ struct ServiceConfig: Sendable {
     caps.limits.waiting_jobs = try setting("RESUT_WAITING_JOBS", 16, 16)
     caps.limits.concurrent_connections = try setting("RESUT_CONNECTIONS", 32, 32)
   }
-  func store() throws -> ModelStore {
-    try ModelStore(root: nil, readOnly: true, operation: Operation(), environment: env)
+  func store(_ operation: Operation = Operation(), catalog: Catalog? = nil) throws -> ModelStore {
+    try ModelStore(
+      root: nil, readOnly: true, operation: operation, environment: env, catalog: catalog)
   }
 }
 func memoryPressure() -> String? {
@@ -41,7 +44,7 @@ func memoryPressure() -> String? {
 }
 
 private struct Waiting {
-  let id: String, accepted: Double
+  let id: String, model: String, accepted: Double
 }
 // The condition serializes mutable state and SQLite. A separate lock serializes verification.
 final class Service: @unchecked Sendable {
@@ -50,88 +53,133 @@ final class Service: @unchecked Sendable {
   private let verification = NSLock()
   private let history: History
   private let lease: FileHandle?
-  private var inventory: IpcResponse
-  private var cacheError: StructuredError?
+  private let registry: [String: Slot], ordered: [Slot]
+  private let stopping = Cancellation()
+  private var loaded: String?, loadedIdentity: Data?
   private var phase = DaemonState.ready, stop = false, fatal = false
   private var active: String?, resident = ModelState.available
   private var queue = [Waiting]()
   private var streams = [String: [UUID: [JobEvent]]]()
   private var reclaim = false
-  private let simulated: Bool
-  init(_ config: ServiceConfig, _ path: String, simulated: Bool = false) throws {
+  init(_ config: ServiceConfig, _ path: String, profiles: [ModelProfile]) throws {
     self.config = config
-    self.simulated = simulated
     let store = try config.store()
     history = try History(path)
     lease = try Dir.root(store.root, create: true)?.lock(store.op, shared: true)
-    let m = try store.catalog.manifest()
-    var info = ModelSummary(m)
-    if simulated { info.install(.bf16, bytes: 14_078_577_094, shared: true) }
-    inventory = IpcResponse(info, m)
-    refresh(receiptOnly: true)
+    ordered = try profiles.map(Slot.init)
+    registry = Dictionary(
+      ordered.map { ($0.profile.discovery.model, $0) }, uniquingKeysWith: { first, _ in first })
+    guard registry.count == profiles.count else { throw Failure("duplicate model registration") }
   }
-  private func refresh(receiptOnly: Bool = false) {
-    if simulated { return }
-    verification.lock()
+  @discardableResult private func refresh(
+    _ slot: Slot, receiptOnly: Bool = false, dispatch: Bool = false
+  ) -> ModelFiles? {
+    while !verification.try() {
+      if receiptOnly || (!dispatch && stopping.requested) { return nil }
+      usleep(10000)
+    }
     defer { verification.unlock() }
     do {
-      let r = try config.store().run("inspect", receiptOnly: receiptOnly)
+      let op = Operation(cancellation: dispatch ? Cancellation() : stopping)
+      try op.check()
+      var store = try config.store(op, catalog: slot.profile.catalog)
+      var identity: Data?
+      var snapshot: VerifiedSnapshot?
+      store.verifiedSource = {
+        identity = $0
+        snapshot = $1
+      }
+      let response = try store.run("inspect", receiptOnly: receiptOnly)
+      store.verifiedSource = nil
+      var files = try identity.map { try ModelFiles(store, response, snapshot, identity: $0) }
+      // Probe the actual descriptor and clone destination once per new source.
+      // Hello uses metadata only. A surprise fallback still checks budget at allocation.
+      if let snapshot, files?.buffered == false {
+        if let prior = slot.cloneCheck, prior.identity == identity {
+          files?.buffered = prior.buffered
+        } else if !receiptOnly {
+          let buffered = try slot.profile.catalog.roles.keys.contains { path in
+            try op.check()
+            guard let source = snapshot.files[path]?.0 else { throw Failure("missing shard") }
+            return try !IsolatedFile.canClone(source)
+          }
+          slot.cloneCheck = (snapshot.fingerprintData, buffered)
+          files?.buffered = buffered
+        }
+      }
       changed.withLock {
-        inventory = r
-        cacheError = nil
-        if r.reply.model?.state != .available {
+        slot.inventory = response
+        slot.cacheError = nil
+        slot.identity = identity
+        slot.buffered = files?.buffered ?? false
+        if loaded == slot.profile.discovery.model && identity != loadedIdentity {
           reclaim = true
           changed.broadcast()
         }
       }
+      return files
     } catch {
+      if !dispatch && stopping.requested { return nil }
       let e = storeError(error)
       changed.withLock {
-        cacheError = e
-        reclaim = true
-        changed.broadcast()
+        slot.cacheError = e
+        slot.identity = nil
+        if loaded == slot.profile.discovery.model {
+          reclaim = true
+          changed.broadcast()
+        }
       }
+      return nil
     }
   }
-  private func summary() -> ModelSummary? {
-    guard var m = inventory.reply.model else { return nil }
-    if cacheError != nil {
+  private func summary(_ slot: Slot) -> ModelSummary? {
+    guard var m = slot.inventory.reply.model else { return nil }
+    let id = slot.profile.discovery.model
+    let resident = loaded == id && loadedIdentity == slot.identity ? self.resident : .available
+    if slot.cacheError != nil {
       m.state = .error
       m.installed_precisions = []
       m.cache_bytes = 0
     } else if let i = m.installed_precisions?.firstIndex(where: { $0.precision == .bf16 }) {
       m.state = resident
       m.installed_precisions?[i].state = resident
-      m.referenced = active != nil || !queue.isEmpty
+      m.referenced = (active != nil && loaded == id) || queue.contains { $0.model == id }
     }
     return m
   }
   func capabilities() -> Capabilities {
-    changed.withLock {
+    for slot in ordered { refresh(slot, receiptOnly: true) }
+    return changed.withLock {
       var caps = config.caps
-      guard let m = summary() else { return caps }
-      guard var c = caps.models.first else { return caps }
-      c.state = m.state
-      c.license = m.license
-      c.store_bytes = m.store_bytes
-      c.original_bytes = m.original_bytes
-      c.partial_bytes = m.partial_bytes
-      c.cache_bytes = m.cache_bytes
-      c.installed_precisions = m.installed_precisions
-      if let i = m.installed_precisions?.firstIndex(where: { $0.precision == .bf16 }) {
-        let max =
-          stride(from: 2048, through: 256, by: -16).first {
-            (try? Plan.klein($0, $0, budget: config.budget)) != nil
-          } ?? 0
-        c.admissible_max_square = max
-        c.installed_precisions?[i].admissible_max_square = max
+      caps.models = ordered.map { slot in
+        var c = slot.profile.discovery
+        guard let m = summary(slot) else { return c }
+        c.state = m.state
+        c.license = m.license
+        c.store_bytes = m.store_bytes
+        c.original_bytes = m.original_bytes
+        c.partial_bytes = m.partial_bytes
+        c.cache_bytes = m.cache_bytes
+        c.installed_precisions = m.installed_precisions
+        if let i = m.installed_precisions?.firstIndex(where: { $0.precision == .bf16 }) {
+          let max =
+            stride(
+              from: min(c.width.max, c.height.max), through: c.width.min, by: -c.width.multiple_of
+            ).first {
+              $0 * $0 <= (c.max_image_area ?? Int.max)
+                && (try? slot.profile.plan($0, $0, "", config.budget, slot.buffered)) != nil
+            } ?? 0
+          c.admissible_max_square = max
+          c.installed_precisions?[i].admissible_max_square = max
+        }
+        return c
       }
-      caps.models[0] = c
       return caps
     }
   }
   func shutdown() {
     changed.withLock {
+      stopping.cancel()
       stop = true
       if phase == .ready { phase = .draining }
       changed.broadcast()
@@ -145,14 +193,20 @@ final class Service: @unchecked Sendable {
   private func emit(_ r: Record, _ event: Event, offset: Int = 0) {
     guard let watchers = streams[r.id]?.keys else { return }
     let message = JobEvent(r.id, r.sequence + offset, nowMS(), event)
-    for token in watchers { streams[r.id]?[token]?.append(message) }
+    for token in watchers {
+      if streams[r.id]?[token]?.count == 16 {
+        streams[r.id]?[token] = nil
+      } else {
+        streams[r.id]?[token]?.append(message)
+      }
+    }
     changed.broadcast()
   }
-  private func transition(_ r: inout Record, _ to: JobState) throws {
+  private func transition(_ r: inout Record, _ to: JobState, otherBytes: Int? = nil) throws {
     let old = r.snapshot.state
     r.sequence += 1
     r.snapshot.state = to
-    try history.save(r)
+    try history.save(r, otherBytes: otherBytes)
     emit(r, Event(old, to))
   }
   private func finish(_ r: inout Record, _ outcome: JobOutcome) throws {
@@ -185,7 +239,7 @@ final class Service: @unchecked Sendable {
       return try deliver(JobEvent(r.id, r.sequence, nowMS(), r.snapshot.result(outcome)))
     }
     if events && r.snapshot.state == .queued { try deliver(JobEvent(r.id, 0, nowMS(), .queued)) }
-    while !fatal && !closed() {
+    while !fatal && streams[r.id]?[token] != nil && !closed() {
       if let next = streams[r.id]?[token]?.first {
         streams[r.id]?[token]?.removeFirst()
         if events || next.event.type == .result { try deliver(next) }
@@ -197,13 +251,19 @@ final class Service: @unchecked Sendable {
   }
   private func awaitPressure(check: () throws -> Void = {}) throws {
     let end = uptime() + 2
-    while let reason = config.pressure() {
-      try check()
-      reclaim = true
-      changed.broadcast()
-      guard uptime() < end else { throw StructuredError(.resource_refused, reason) }
-      _ = changed.wait(until: Date(timeIntervalSinceNow: 0.1))
-    }
+    guard var reason = config.pressure() else { return }
+    reclaim = true
+    changed.broadcast()
+    repeat {
+      let next = min(end, uptime() + 0.1)
+      while uptime() < next {
+        try check()
+        _ = changed.wait(until: Date(timeIntervalSinceNow: next - uptime()))
+      }
+      guard let current = config.pressure() else { return }
+      reason = current
+    } while uptime() < end
+    throw StructuredError(.resource_refused, reason)
   }
   func execute(_ c: Command, closed: () -> Bool = { false }, send: (IpcResponse) throws -> Void)
     throws
@@ -211,7 +271,13 @@ final class Service: @unchecked Sendable {
     if [.model_list, .model_inspect].contains(c.op)
       || (c.op == .generate && changed.withLock({ phase == .ready }))
     {
-      refresh()
+      for slot in ordered
+      where c.op == .model_list || slot.profile.discovery.model == (c.model ?? c.request?.model) {
+        refresh(slot)
+        if stopping.requested && c.op != .generate {
+          throw failure(.cancelled, "model operation cancelled")
+        }
+      }
     }
     changed.lock()
     defer { changed.unlock() }
@@ -220,6 +286,7 @@ final class Service: @unchecked Sendable {
     case .status: response = status()
     case .hardware: response = try .hardware()
     case .stop:
+      stopping.cancel()
       stop = true
       phase = phase == .stopping ? .stopping : .draining
       changed.broadcast()
@@ -237,24 +304,29 @@ final class Service: @unchecked Sendable {
       }
       response = status()
     case .model_list:
-      guard let page = c.page, (1...100).contains(page.limit),
-        page.cursor == nil || page.cursor == pipeline
+      let start =
+        c.page?.cursor.flatMap { cursor in
+          ordered.firstIndex { $0.profile.cursor == cursor }.map { $0 + 1 }
+        } ?? 0
+      guard let page = c.page, (1...100).contains(page.limit), page.cursor == nil || start > 0
       else {
         throw StructuredError(
           .invalid_input,
           "model list requires a limit from 1 to 100 and a cursor issued by the daemon")
       }
+      let slice = ordered.dropFirst(start).prefix(page.limit)
       response = IpcResponse(
-        models: page.cursor == nil ? [summary()].compactMap { $0 } : [], cursor: nil)
+        models: slice.compactMap(summary),
+        cursor: start + slice.count < ordered.count ? slice.last?.profile.cursor : nil)
     case .model_inspect:
-      guard c.model == modelID, c.revision == pin else {
+      guard let slot = registry[c.model ?? ""], c.revision == slot.profile.discovery.revision else {
         throw StructuredError(
           .unsupported_capability,
           "model and revision are not a pinned bundle; see resut capabilities")
       }
-      if let cacheError { throw cacheError }
-      response = inventory
-      response.reply.model = summary()
+      if let error = slot.cacheError { throw error }
+      response = slot.inventory
+      response.reply.model = summary(slot)
     case .generate:
       guard phase == .ready else {
         throw failure(
@@ -263,15 +335,13 @@ final class Service: @unchecked Sendable {
       guard let req = c.request, let delivery = c.delivery else {
         throw Failure("missing generation request")
       }
-      let settings = try EffectiveSettings.klein(req)
-      if let cacheError { throw cacheError }
-      guard inventory.reply.model?.state == .available else {
+      guard let slot = registry[req.model] else {
         throw StructuredError(
-          .unavailable,
-          "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. Run resut model download "
-            + modelID + " --precision bf16", field: "/parameters/precision")
+          .unsupported_capability,
+          "model and revision are not a pinned bundle; see resut capabilities", field: "/model")
       }
-      let plan = try Plan.klein(req.width, req.height, budget: config.budget)
+      let settings = try slot.profile.validate(req)
+      let plan = try slot.admission(req, config.budget)
       try awaitPressure()
       guard phase == .ready else {
         throw failure(
@@ -289,7 +359,7 @@ final class Service: @unchecked Sendable {
       let id = "job-" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
       let record = Record(snapshot: JobSnapshot(config.caps.engine, id, req, settings), plan: plan)
       try history.save(record, insert: true)
-      queue.append(Waiting(id: id, accepted: uptime()))
+      queue.append(Waiting(id: id, model: req.model, accepted: uptime()))
       changed.broadcast()
       if delivery != .detach {
         return try watch(record, events: delivery == .events, closed: closed, send: send)
@@ -313,14 +383,20 @@ final class Service: @unchecked Sendable {
       }
       response = IpcResponse(r.snapshot)
     case .artifact_export, .artifact_inspect:
-      let (a, f) = try history.artifact(c.artifact_id ?? "")
-      changed.unlock()
-      defer { changed.lock() }
-      if let path = c.directory { return try send(exportPNG(a, f, path)) }
-      _ = try verifiedPNG(a, f)
-      var r = IpcResponse(.artifact)
-      r.reply.artifact = a
-      return try send(r)
+      let id = c.artifact_id ?? ""
+      do {
+        let (a, f) = try history.artifact(id)
+        changed.unlock()
+        defer { changed.lock() }
+        if let path = c.directory { return try send(exportPNG(a, f, path)) }
+        _ = try verifiedPNG(a, f)
+        var r = IpcResponse(.artifact)
+        r.reply.artifact = a
+        return try send(r)
+      } catch var error as StructuredError {
+        if c.directory != nil && error.context.resource == nil { error.context.resource = id }
+        throw error
+      }
     default:
       throw StructuredError(
         .unsupported_capability, "operation is unavailable in this daemon build")
@@ -369,8 +445,9 @@ final class Service: @unchecked Sendable {
       }
     }
   }
-  func worker(make: () throws -> any Generator) {
+  func worker() {
     var adapter: (any Generator)?
+    var residentBytes = 0
     changed.lock()
     defer {
       phase = .stopping
@@ -388,15 +465,62 @@ final class Service: @unchecked Sendable {
             changed.unlock()
             adapter = nil
             changed.lock()
+            loaded = nil
+            residentBytes = 0
             resident = .available
           }
           _ = changed.wait(until: Date(timeIntervalSinceNow: 0.1))
           continue
         }
+        let next = queue[0]
+        guard let slot = registry[next.model] else { throw Failure("unknown queued model") }
+        changed.unlock()
+        var files = refresh(slot, dispatch: true)
+        changed.lock()
+        try expireLocked()
+        guard queue.first?.id == next.id else { continue }
+        if files?.identity != slot.identity { continue }
         let id = queue.removeFirst().id
         var record = try history.get(id)
+        let otherBytes = loaded == next.model ? 0 : residentBytes
+        if adapter != nil && (reclaim || loaded != next.model || loadedIdentity != slot.identity) {
+          resident = .unloading
+          changed.unlock()
+          adapter = nil
+          changed.lock()
+          loaded = nil
+          residentBytes = 0
+          reclaim = false
+          resident = .available
+          record = try history.get(id)
+          if record.snapshot.state == .cancelled { continue }
+        }
+        do {
+          let req = record.snapshot.request
+          record.plan = try slot.admission(req, config.budget)
+          if let source = files {
+            guard source.identity == slot.identity else {
+              throw Failure("model changed at dispatch")
+            }
+            files?.allowBuffer =
+              (try? slot.profile.plan(req.width, req.height, req.prompt, config.budget, true))
+              != nil
+          }
+          reclaim = false
+        } catch {
+          let e = storeError(error)
+          try fail(
+            &record, e.code == .resource_refused ? .resource_refused : .integrity_failed, e.message)
+          continue
+        }
+        guard let settings = record.snapshot.effective_settings else {
+          throw Failure("missing settings")
+        }
         active = id
-        try transition(&record, .running)
+        loaded = next.model
+        loadedIdentity = slot.identity
+        residentBytes = record.plan.resident_bytes
+        try transition(&record, .running, otherBytes: otherBytes)
         let deadline = uptime() + Double(config.caps.limits.job_timeout_ms) / 1000
         if adapter == nil { resident = .loading }
         changed.unlock()
@@ -405,13 +529,15 @@ final class Service: @unchecked Sendable {
             func check(_ event: Event? = nil) throws { try checkpoint(id, deadline, event) }
             if adapter == nil {
               try check(Event("model_load"))
-              let loaded = try make()
+              guard let files else { throw Failure("missing model files") }
+              let loaded = try slot.profile.make(files)
               try loaded.load { try check() }
               adapter = loaded
             }
             try check(Event("text_encoder"))
             guard let adapter else { throw Failure("model not loaded") }
-            let png = try adapter.generate(record.snapshot.request, checkpoint: check)
+            let png = try adapter.generate(
+              record.snapshot.request.prompt, settings, checkpoint: check)
             try check()
             return png
           }
@@ -423,16 +549,13 @@ final class Service: @unchecked Sendable {
         } else {
           switch result {
           case .success(let png):
-            guard let settings = record.snapshot.effective_settings else {
-              throw Failure("missing settings")
-            }
             let outcome: JobOutcome
             do {
               outcome = try JobOutcome(history.publish(png, record.snapshot.request), settings)
             } catch {
               let e = error as? StructuredError
               var problem = StructuredError(
-                e?.code == .integrity_failed ? .integrity_failed : .resource_refused,
+                .resource_refused,
                 e?.message ?? String(describing: error))
               problem.context.job_id = id
               outcome = JobOutcome(problem)
@@ -457,6 +580,8 @@ final class Service: @unchecked Sendable {
           changed.unlock()
           adapter = nil
           changed.lock()
+          loaded = nil
+          residentBytes = 0
           resident = .available
         }
         changed.broadcast()

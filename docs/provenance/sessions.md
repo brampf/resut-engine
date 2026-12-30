@@ -2611,3 +2611,10 @@ Engine store and daemon sources, system APIs, synthetic fixtures and
 the Rust 0.5.0 CLI. Offline interoperability used the pinned Hub as a
 read-only source and temporary stores for all mutations. No third-party
 inference source, research corpus, GPU or public download was used.
+
+SW3c review fixes on `b0fd22c` used the independent service review,
+Engine Rust registration, admission, job and export code, Swift sources,
+system SDK, local fixtures and the Rust 0.5.0 CLI. Tests used temporary
+stores, socket pairs and a synthetic generator. Exact input checks read
+the pinned snapshot with temporary receipts. No third-party inference
+source, research corpus, GPU or public download was used.

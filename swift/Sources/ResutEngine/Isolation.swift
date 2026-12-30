@@ -6,17 +6,29 @@ typealias Failure = WireError
 
 // Only an unlinked clone may be mapped. On volumes without cloning, finish
 // reading into owned memory before parsing, hashing or exposing any bytes.
+package protocol WeightStorage: AnyObject {
+  var pointer: UnsafeMutableRawPointer { get }
+}
+package typealias AllocateWeights = (Int) throws -> any WeightStorage
 package struct IsolatedFile {
+  package let storage: (any WeightStorage)?
   package let clone: FileHandle?
   package let owned: Data?
   package let size: Int
   let identity: Data
   let canReuse: Bool
-  package init(_ url: URL, expectedSize: Int? = nil, buffered: Bool = false) throws {
+  package init(
+    _ url: URL, expectedSize: Int? = nil, buffered: Bool = false, allocate: AllocateWeights? = nil
+  ) throws {
     let source = try FileHandle(forReadingFrom: url)
-    try self.init(source, url.lastPathComponent, expectedSize: expectedSize, buffered: buffered)
+    try self.init(
+      source, url.lastPathComponent, expectedSize: expectedSize, buffered: buffered,
+      allocate: allocate)
   }
-  init(_ source: FileHandle, _ label: String, expectedSize: Int? = nil, buffered: Bool = false)
+  init(
+    _ source: FileHandle, _ label: String, expectedSize: Int? = nil, buffered: Bool = false,
+    allocate: AllocateWeights? = nil
+  )
     throws
   {
     let fd = source.fileDescriptor
@@ -40,7 +52,9 @@ package struct IsolatedFile {
     var before = try stamp()
     for attempt in 0...1 {
       let copy = try buffered ? nil : Self.isolate(fd)
-      let data = try copy == nil ? Self.read(fd, 0, before.size) : nil
+      let buffer = try copy == nil ? allocate?(before.size) : nil
+      if let buffer { try Self.readInto(fd, 0, before.size, buffer.pointer) }
+      let data = try copy == nil && buffer == nil ? Self.read(fd, 0, before.size) : nil
       let after = try stamp()
       guard before.stable == after.stable else { break }
       if before.change != after.change {
@@ -50,6 +64,7 @@ package struct IsolatedFile {
       }
       if let copy, try copy.seekToEnd() != UInt64(before.size) { throw Failure("short clone") }
       clone = copy
+      storage = buffer
       owned = data
       size = before.size
       identity = before.id
@@ -59,6 +74,9 @@ package struct IsolatedFile {
     throw Failure("file changed while isolating " + label)
   }
 
+  static func canClone(_ file: FileHandle) throws -> Bool {
+    try withExtendedLifetime(file) { try isolate(file.fileDescriptor) != nil }
+  }
   private static func isolate(_ fd: Int32) throws -> FileHandle? {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     guard mkdir(folder.path, 0o700) == 0 else {
@@ -86,21 +104,27 @@ package struct IsolatedFile {
     var data = Data(count: count)
     try data.withUnsafeMutableBytes { raw in
       guard let p = raw.baseAddress else { throw Failure("empty read") }
-      var i = 0
-      while i < count {
-        let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
-        if n < 0 && errno == EINTR { continue }
-        if n < 0 { throw storeIO("read file") }
-        guard n > 0 else { throw Failure("short file read") }
-        i += n
-      }
+      try readInto(fd, start, count, p)
     }
     return data
+  }
+  private static func readInto(
+    _ fd: Int32, _ start: Int, _ count: Int, _ p: UnsafeMutableRawPointer
+  ) throws {
+    var i = 0
+    while i < count {
+      let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
+      if n < 0 && errno == EINTR { continue }
+      if n < 0 { throw storeIO("read file") }
+      guard n > 0 else { throw Failure("short file read") }
+      i += n
+    }
   }
   package func read(_ start: Int, _ count: Int) throws -> Data {
     guard start >= 0, count > 0, start <= size, count <= size - start else {
       throw Failure("invalid file range")
     }
+    if let storage { return Data(bytes: storage.pointer + start, count: count) }
     if let owned { return owned.subdata(in: start..<(start + count)) }
     guard let clone else { throw Failure("missing backing") }
     return try Self.read(clone.fileDescriptor, start, count)
@@ -109,7 +133,12 @@ package struct IsolatedFile {
     var h = SHA256()
     for i in stride(from: 0, to: size, by: 8 << 20) {
       try progress(i)
-      h.update(data: try read(i, min(size - i, 8 << 20)))
+      let count = min(size - i, 8 << 20)
+      if let storage {
+        h.update(bufferPointer: UnsafeRawBufferPointer(start: storage.pointer + i, count: count))
+      } else {
+        h.update(data: try read(i, count))
+      }
     }
     try progress(size)
     return hex(h.finalize())

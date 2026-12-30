@@ -97,7 +97,9 @@ func run(_ args: [String]) throws {
         try output(event)
         if let result = event.event.result { exit(result.outcome.exitCode) }
       }
-    } catch let e as StructuredError where streaming {
+    } catch  where streaming {
+      let e =
+        error as? StructuredError ?? StructuredError(.execution_failed, String(describing: error))
       FileHandle.standardError.write(Data((e.message + "\n").utf8))
       exit(e.code.exitCode)
     }
