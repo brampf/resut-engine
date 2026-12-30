@@ -50,6 +50,10 @@ func run(_ args: [String]) throws {
     print(usage)
     return
   }
+  if args.first == "model" {
+    try modelCommand(Array(args.dropFirst()))
+    return
+  }
   let words = args.filter { $0 != "--json" }
   guard args.count - words.count <= 1 else { throw invalid("duplicate --json") }
   switch words {

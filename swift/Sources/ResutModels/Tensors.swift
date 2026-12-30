@@ -1,134 +1,21 @@
 import Foundation
 import MetalPerformanceShadersGraph
+import ResutEngine
 import ResutMetal
 
-struct Spec: Equatable {
-  let dtype: String, shape: [Int]
-  func byteCount() throws -> Int {
-    var size: Int
-    switch dtype {
-    case "F32": size = 4
-    case "BF16": size = 2
-    case "I64": size = 8
-    case "BOOL": size = 1
-    default: throw Failure("unsupported dtype \(dtype)")
-    }
-    for n in shape {
-      guard n > 0, n <= Int.max / size else { throw Failure("invalid tensor extent") }
-      size *= n
-    }
-    return size
-  }
-}
-struct Entry {
-  let spec: Spec, offset: Int, length: Int
-}
-struct SafeFile {
-  let file: IsolatedFile, size: Int, entries: [String: Entry]
-  init(_ url: URL, expected: [String: Spec]? = nil) throws {
-    try self.init(IsolatedFile(url), expected: expected)
-  }
-  init(_ source: IsolatedFile, expected: [String: Spec]? = nil) throws {
-    file = source
-    size = source.size
-    let prefix = try source.read(0, 8)
-    let n = prefix.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
-    guard n > 1, n <= 1 << 20, n <= size - 8 else {
-      throw Failure("invalid safetensors header length")
-    }
-    let header = try source.read(8, Int(n))
-    guard header.first == 123 else { throw Failure("invalid safetensors header") }
-    entries = try Self.parse(header, size: size, expected: expected)
-  }
-  static func parse(_ header: Data, size: Int, expected: [String: Spec]?) throws -> [String: Entry]
-  {
-    guard var json = try JSONSerialization.jsonObject(with: uniqueJSON(header)) as? [String: Any]
-    else {
-      throw Failure("invalid tensor object")
-    }
-    if let metadata = json.removeValue(forKey: "__metadata__") {
-      guard metadata is [String: String] else { throw Failure("invalid metadata") }
-    }
-    func ints(_ value: Any?) throws -> [Int] {
-      guard let a = value as? [NSNumber] else { throw Failure("expected integer array") }
-      return try a.map { number in
-        guard ["q", "i", "s", "l"].contains(String(cString: number.objCType)),
-          let n = Int(number.stringValue), n >= 0
-        else { throw Failure("invalid tensor integer") }
-        return n
-      }
-    }
-    let base = 8 + header.count
-    var table = [String: Entry]()
-    for (key, value) in json {
-      guard let row = value as? [String: Any], row.count == 3, let dtype = row["dtype"] as? String
-      else { throw Failure("invalid tensor \(key)") }
-      let spec = try Spec(dtype: dtype, shape: ints(row["shape"]))
-      let span = try ints(row["data_offsets"])
-      let length = try spec.byteCount()
-      guard span.count == 2, span[1] <= size - base, span[1] - span[0] == length,
-        expected == nil || expected?[key] == spec
-      else { throw Failure("invalid range or unexpected shape/dtype for \(key)") }
-      table[key] = Entry(spec: spec, offset: base + span[0], length: length)
-    }
-    guard !table.isEmpty, expected == nil || table.count == expected?.count else {
-      throw Failure("duplicate or missing tensors")
-    }
-    var cursor = base
-    for item in table.values.sorted(by: { $0.offset < $1.offset }) {
-      guard item.offset == cursor else { throw Failure("overlapping or gapped tensors") }
-      cursor += item.length
-    }
-    guard cursor == size else { throw Failure("trailing tensor bytes") }
-    return table
-  }
-  func read(_ name: String) throws -> Data {
-    guard let e = entries[name] else { throw Failure("missing tensor \(name)") }
-    return try file.read(e.offset, e.length)
-  }
-}
 struct Snapshot {
   let root: URL
-  private(set) var active = Set<String>()
-  var roles = [String: [String: Spec]]()
-  private let receipts: Receipts
-  private let assets: [Asset]
+  let catalog: Catalog
+  let source: VerifiedSnapshot
+  var active: Set<String> { catalog.active }
+  var roles: [String: [String: Spec]] { catalog.roles }
   static let manifest = "crates/model-store/src/flux-assets.json"
   init(_ url: URL, receipts location: URL = URL(fileURLWithPath: "build/swift-receipts")) throws {
-    struct Manifest: Decodable { let assets: [Asset] }
-    assets = try JSONDecoder().decode(
-      Manifest.self, from: uniqueJSON(Data(contentsOf: URL(fileURLWithPath: Self.manifest)))
-    ).assets
-    receipts = try Receipts(location, snapshot: url)
     root = url
-    let table = try String(
-      contentsOfFile: "docs/specs/flux2-klein-4b-tensor-roles.tsv", encoding: .utf8)
-    for line in table.split(separator: "\n").dropFirst() {
-      let p = line.split(separator: "\t").map(String.init)
-      guard p.count == 6 else { throw Failure("invalid tensor role") }
-      if p[4] == "alternate" { continue }
-      if p[4] == "active" { active.insert(p[1]) }
-      let shape: [Int] =
-        try p[3] == "scalar"
-        ? []
-        : p[3].components(separatedBy: "×").map { item in
-          guard let n = Int(item) else { throw Failure("invalid role shape") }
-          return n
-        }
-      guard
-        roles[p[0], default: [:]].updateValue(Spec(dtype: p[2], shape: shape), forKey: p[1]) == nil
-      else { throw Failure("duplicate tensor role") }
-    }
-    guard roles.count == 4 else { throw Failure("missing snapshot roles") }
+    catalog = try Catalog()
+    source = try VerifiedSnapshot(url, receipts: location, catalog: catalog)
   }
-  private func asset(_ path: String) throws -> IsolatedFile {
-    guard let pin = assets.first(where: { $0.path == path }) else {
-      throw Failure("missing pin " + path)
-    }
-    let file = try IsolatedFile(root.appendingPathComponent(path), expectedSize: pin.bytes)
-    try receipts.authenticate(file, pin)
-    return file
-  }
+  private func asset(_ path: String) throws -> IsolatedFile { try source.isolate(path) }
   func tokenizer() throws -> Tokenizer {
     let file = try asset("tokenizer/tokenizer.json")
     return try Tokenizer(data: file.read(0, file.size))

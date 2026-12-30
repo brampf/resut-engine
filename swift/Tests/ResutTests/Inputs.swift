@@ -2,6 +2,8 @@ import Foundation
 import ResutMetal
 import Testing
 
+import struct ResutEngine.Receipts
+
 @testable import ResutModels
 
 @Test func serviceNoise() throws {
@@ -25,12 +27,16 @@ import Testing
   }
   #expect(try parse(valid)["x"]?.length == 4)
   for bad in ["[true]", "[-2]", "[2.0]", "[9223372036854775807]", "[1,2]"] {
-    #expect(throws: Failure.self) { try parse(valid.replacingOccurrences(of: "[2]", with: bad)) }
+    #expect(throws: (any Error).self) {
+      try parse(valid.replacingOccurrences(of: "[2]", with: bad))
+    }
   }
   for bad in ["[1,5]", "[4,0]", "[0,3]", "[0,4,0]"] {
-    #expect(throws: Failure.self) { try parse(valid.replacingOccurrences(of: "[0,4]", with: bad)) }
+    #expect(throws: (any Error).self) {
+      try parse(valid.replacingOccurrences(of: "[0,4]", with: bad))
+    }
   }
-  #expect(throws: Failure.self) {
+  #expect(throws: (any Error).self) {
     try parse(valid.replacingOccurrences(of: "\"dtype\":", with: "\"dtype\":\"F32\",\"dtype\":"))
   }
 }
@@ -141,16 +147,16 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(try file.read("b") == payload.suffix(4))
   for bad in ["[3,7]", "[5,9]"] {
     try write(header.replacingOccurrences(of: "[4,8]", with: bad), payload + Data([0]))
-    #expect(throws: Failure.self) { try SafeFile(url) }
+    #expect(throws: (any Error).self) { try SafeFile(url) }
   }
   for data in [Data(), bytes([UInt64.max]), payload.prefix(3)] {
     try data.write(to: url, options: .atomic)
-    #expect(throws: Failure.self) { try SafeFile(url) }
+    #expect(throws: (any Error).self) { try SafeFile(url) }
   }
   try write(header, payload.dropLast())
-  #expect(throws: Failure.self) { try SafeFile(url) }
+  #expect(throws: (any Error).self) { try SafeFile(url) }
   try write(header.replacingOccurrences(of: "BF16", with: "F16"), payload)
-  #expect(throws: Failure.self) { try SafeFile(url) }
+  #expect(throws: (any Error).self) { try SafeFile(url) }
 }
 
 @Test func qwenRotaryWitness() {
@@ -210,35 +216,6 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   }
 }
 
-@Test func receiptIdentity() throws {
-  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  let cache = dir.appendingPathComponent("cache")
-  try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-  defer { try? FileManager.default.removeItem(at: dir) }
-  let privateDir = dir.appendingPathComponent("private")
-  let receipts = try Receipts(privateDir, snapshot: cache)
-  let url = cache.appendingPathComponent("source")
-  let data = Data("model".utf8)
-  let pin = Asset(path: "source", bytes: data.count, sha256: digest(data))
-  try data.write(to: url)
-  #expect(try !receipts.authenticate(IsolatedFile(url), pin))
-  #expect(
-    try Receipts(privateDir, snapshot: cache).authenticate(IsolatedFile(url), pin)
-      == IsolatedFile(url).canReuse)
-  let fallback = try IsolatedFile(url, buffered: true)
-  #expect(try !receipts.authenticate(fallback, pin))
-  try Data("other".utf8).write(to: url)
-  // Simulate an unchanged identity by planting the exact matching record.
-  let changed = try IsolatedFile(url, buffered: true)
-  let marker = privateDir.appendingPathComponent("klein-" + pin.sha256 + ".receipt")
-  try Data(("v1 " + pin.sha256 + " " + changed.identity).utf8).write(to: marker)
-  #expect(throws: Failure.self) { try receipts.authenticate(changed, pin) }
-  try Data("third".utf8).write(to: url)
-  #expect(throws: Failure.self) { try receipts.authenticate(IsolatedFile(url), pin) }
-  try Data("wrong".utf8).write(to: url, options: .atomic)
-  #expect(throws: Failure.self) { try receipts.authenticate(IsolatedFile(url), pin) }
-}
-
 @Test func rejectUnsupportedRequests() throws {
   let data = try Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/g5c/pear.json"))
   let base = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -282,13 +259,13 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
     root, cache, snapshot, snapshot.appendingPathComponent("fake"),
     link.appendingPathComponent("forged"),
   ] {
-    #expect(throws: Failure.self) { try Receipts(dir, snapshot: snapshot) }
+    #expect(throws: (any Error).self) { try Receipts(dir, snapshot: snapshot) }
   }
   let outside = root.appendingPathComponent("outside")
   try fm.createDirectory(at: outside, withIntermediateDirectories: false)
   let pin = snapshot.deletingLastPathComponent().appendingPathComponent("alias")
   try fm.createSymbolicLink(at: pin, withDestinationURL: outside)
-  #expect(throws: Failure.self) {
+  #expect(throws: (any Error).self) {
     try Receipts(cache.appendingPathComponent("forged"), snapshot: pin)
   }
   let current = cache.appendingPathComponent("models--klein/current")
@@ -296,7 +273,7 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   let entry = root.appendingPathComponent("entry")
   try fm.createSymbolicLink(at: entry, withDestinationURL: current)
   for alias in [current, entry] {
-    #expect(throws: Failure.self) {
+    #expect(throws: (any Error).self) {
       try Receipts(cache.appendingPathComponent("forged"), snapshot: alias)
     }
     _ = try Receipts(root.appendingPathComponent("private"), snapshot: alias)

@@ -1,0 +1,232 @@
+import CryptoKit
+import Foundation
+import ResutContracts
+import Synchronization
+
+func failure(_ code: ErrorCode, _ message: String, _ resource: String? = nil, field: String? = nil)
+  -> StructuredError
+{
+  var e = StructuredError(code, message, field: field)
+  e.retryable = code == .unavailable || code == .deadline_exceeded
+  e.context.resource = resource
+  return e
+}
+func corrupt(_ path: String, _ reason: String) -> StructuredError {
+  failure(.integrity_failed, path + ": " + reason, field: path)
+}
+func hex(_ hash: SHA256.Digest) -> String { hash.map { String(format: "%02x", $0) }.joined() }
+func fingerprint(_ s: stat) -> Data {
+  let m = s.st_mtimespec
+  let c = s.st_ctimespec
+  let values: [UInt64] = [
+    UInt64(UInt32(bitPattern: s.st_dev)), s.st_ino, UInt64(s.st_size),
+    UInt64(truncatingIfNeeded: m.tv_sec), UInt64(m.tv_nsec), UInt64(truncatingIfNeeded: c.tv_sec),
+    UInt64(c.tv_nsec), UInt64(s.st_mode),
+  ]
+  return values.withUnsafeBytes { Data($0) }
+}
+extension FileHandle {
+  func metadata() throws -> stat {
+    var s = stat()
+    guard fstat(fileDescriptor, &s) == 0 else {
+      throw failure(.execution_failed, "cannot stat file")
+    }
+    return s
+  }
+  var localAPFS: Bool {
+    var s = statfs()
+    return fstatfs(fileDescriptor, &s) == 0 && s.f_flags & UInt32(MNT_LOCAL) != 0
+      && withUnsafeBytes(of: s.f_fstypename) { $0.prefix(5).elementsEqual("apfs\0".utf8) }
+  }
+}
+package final class Cancellation: Sendable {
+  private let flag = Atomic(false)
+  package func cancel() { flag.store(true, ordering: .relaxed) }
+  var requested: Bool { flag.load(ordering: .relaxed) }
+}
+package final class Operation {
+  package let cancellation = Cancellation()
+  package var report: ((ModelOperationEvent) throws -> Void)?
+  private var last = -Double.infinity
+  private let deadline = ProcessInfo.processInfo.systemUptime + 1800
+  package init() {}
+  func check() throws {
+    if ProcessInfo.processInfo.systemUptime >= deadline {
+      throw failure(.deadline_exceeded, "model operation exceeded 30 minutes")
+    }
+    if cancellation.requested { throw failure(.cancelled, "model operation cancelled") }
+  }
+  func progress(_ phase: ModelOperationPhase, _ asset: Asset, _ done: Int) throws {
+    try check()
+    let now = ProcessInfo.processInfo.systemUptime
+    if let report, now - last >= 0.2 {
+      try report(.init(phase, asset.path, done, asset.bytes))
+      last = now
+    }
+  }
+  // The descriptor stays open from verification through publication or isolation.
+  func hash(
+    _ input: FileHandle, _ asset: Asset, _ phase: ModelOperationPhase = .rehash,
+    copy: FileHandle? = nil
+  ) throws -> String {
+    try input.seek(toOffset: 0)
+    var h = SHA256()
+    var n = 0
+    try progress(phase, asset, 0)
+    while n < asset.bytes {
+      guard let data = try input.read(upToCount: min(4 << 20, asset.bytes - n)), !data.isEmpty
+      else { throw corrupt(asset.path, "short read") }
+      h.update(data: data)
+      try copy?.write(contentsOf: data)
+      n += data.count
+      try progress(phase, asset, n)
+    }
+    return hex(h.finalize())
+  }
+}
+
+private let unsafe = failure(
+  .unsafe_path, "store directories must be owned by the effective user with mode 0700")
+private let noFollow = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+// All descendants are opened relative to held directory descriptors. The
+// only symlinks interpreted are exact Hub spellings checked by SnapshotFiles.
+struct Dir {
+  let handle: FileHandle
+  var fd: Int32 { handle.fileDescriptor }
+  static func root(_ path: String, create: Bool = false, privateRoot: Bool = true) throws -> Dir? {
+    guard validPath(path), !path.split(separator: "/").contains("..") else {
+      throw failure(.unsafe_path, "expected an absolute UTF-8 path without parent traversal")
+    }
+    let f = open("/", O_DIRECTORY | O_CLOEXEC)
+    guard f >= 0 else { throw unsafe }
+    var d = Dir(handle: FileHandle(fileDescriptor: f, closeOnDealloc: true))
+    for part in path.split(separator: "/") where part != "." {
+      guard let next = try d.child(String(part), create: create, secure: false) else { return nil }
+      d = next
+    }
+    if privateRoot { try d.requirePrivate() }
+    return d
+  }
+  func requirePrivate() throws {
+    let s = try handle.metadata()
+    guard s.st_uid == geteuid(), s.st_mode & 0o7777 == 0o700 else { throw unsafe }
+  }
+  func child(_ name: String, create: Bool = false, secure: Bool = true) throws -> Dir? {
+    guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw unsafe }
+    var f = openat(fd, name, O_DIRECTORY | noFollow)
+    if f < 0 && errno == ENOENT && create {
+      guard mkdirat(fd, name, 0o700) == 0 || errno == EEXIST else { throw unsafe }
+      f = openat(fd, name, O_DIRECTORY | noFollow)
+    }
+    if f < 0 && errno == ENOENT && !create { return nil }
+    guard f >= 0 else { throw unsafe }
+    let child = Dir(handle: FileHandle(fileDescriptor: f, closeOnDealloc: true))
+    if secure { try child.requirePrivate() }
+    return child
+  }
+  func ensure(_ name: String, secure: Bool = true) throws -> Dir {
+    guard let child = try child(name, create: true, secure: secure) else { throw unsafe }
+    return child
+  }
+  func parent(_ path: String, create: Bool = false, secure: Bool = true) throws -> (Dir, String) {
+    var parts = path.components(separatedBy: "/")
+    var d = self
+    let name = parts.removeLast()
+    guard !name.isEmpty, name != ".", name != ".." else { throw unsafe }
+    for part in parts {
+      guard let next = try d.child(part, create: create, secure: secure) else {
+        throw corrupt(path, "required file is missing")
+      }
+      d = next
+    }
+    return (d, name)
+  }
+  func file(_ path: String, _ flags: Int32 = O_RDONLY, secure: Bool = true) throws -> FileHandle {
+    let (d, name) = try parent(path, create: flags & O_CREAT != 0, secure: secure)
+    defer { withExtendedLifetime(d) {} }
+    let f = openat(d.fd, name, flags | noFollow, 0o600)
+    guard f >= 0 else {
+      throw corrupt(
+        path,
+        errno == ENOENT
+          ? "required file is missing" : "expected a regular file without symbolic links")
+    }
+    let h = FileHandle(fileDescriptor: f, closeOnDealloc: true)
+    let s = try h.metadata()
+    guard s.st_mode & S_IFMT == S_IFREG,
+      !secure
+        || (s.st_uid == geteuid() && s.st_nlink == 1
+          && [0o400, 0o600].contains(s.st_mode & 0o7777))
+    else { throw unsafe }
+    return h
+  }
+  func lock(_ op: Operation, _ name: String = "store.lock", shared: Bool = false, hub: Bool = false)
+    throws -> FileHandle
+  {
+    while true {
+      try op.check()
+      let h = try file(
+        name, (shared && name == "store.lock" ? O_RDONLY : O_RDWR) | O_CREAT, secure: !hub)
+      while flock(h.fileDescriptor, (shared ? LOCK_SH : LOCK_EX) | LOCK_NB) != 0 {
+        if errno == EINTR { continue }
+        guard errno == EWOULDBLOCK else { throw failure(.execution_failed, "cannot acquire lock") }
+        if name == "daemon.lock" {
+          throw failure(
+            .unavailable, "stop the daemon before changing the model store", "daemon_running")
+        }
+        try op.check()
+        if !shared && !hub && flock(h.fileDescriptor, LOCK_SH | LOCK_NB) == 0 {
+          throw failure(
+            .unavailable,
+            "model store is leased for reading; stop the daemon or retry after inspection",
+            "store_in_use")
+        }
+        usleep(50000)
+      }
+      let held = try h.metadata()
+      var current = stat()
+      if fstatat(fd, name, &current, AT_SYMLINK_NOFOLLOW) == 0, held.st_dev == current.st_dev,
+        held.st_ino == current.st_ino
+      {
+        return h
+      }
+      try op.check()
+    }
+  }
+  func publish(_ name: String, to target: Dir, as final: String) throws {
+    guard renameatx_np(fd, name, target.fd, final, UInt32(RENAME_EXCL)) == 0 else {
+      throw corrupt(final, "cannot publish without replacement")
+    }
+    guard fsync(target.fd) == 0 else { throw failure(.execution_failed, "cannot sync directory") }
+  }
+  func discard(_ name: String) throws {
+    guard let dir = try child(name) else { return }
+    _ = try dir.walk(removing: true)
+    guard unlinkat(fd, name, AT_REMOVEDIR) == 0 else { throw unsafe }
+  }
+  func walk(removing: Bool = false) throws -> Int {
+    guard let stream = fdopendir(openat(fd, ".", O_DIRECTORY | O_CLOEXEC)) else { throw unsafe }
+    defer { closedir(stream) }
+    var bytes = 0
+    while let ent = readdir(stream) {
+      guard
+        let name = withUnsafeBytes(
+          of: ent.pointee.d_name, { String(bytes: $0.prefix { $0 != 0 }, encoding: .utf8) })
+      else { throw unsafe }
+      if name == "." || name == ".." || (!removing && name == "store.lock") { continue }
+      var s = stat()
+      guard fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) == 0 else {
+        if errno == ENOENT { continue }
+        throw unsafe
+      }
+      if s.st_mode & S_IFMT == S_IFDIR {
+        if removing { try discard(name) } else { bytes += try child(name)?.walk() ?? 0 }
+      } else if removing {
+        guard unlinkat(fd, name, 0) == 0 else { throw unsafe }
+      } else if s.st_mode & S_IFMT == S_IFREG {
+        bytes += Int(s.st_size)
+      }
+    }
+    return bytes
+  }
+}

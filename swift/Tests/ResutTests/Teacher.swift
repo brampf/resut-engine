@@ -2,6 +2,8 @@ import Foundation
 import MetalPerformanceShadersGraph
 import Testing
 
+import struct ResutEngine.Catalog
+
 @testable import ResutMetal
 @testable import ResutModels
 
@@ -35,7 +37,7 @@ private final class WideGraph: Graph {
 }
 
 @Test func teacherGraphTypes() throws {
-  let snapshot = try Snapshot(fixtureRoot)
+  let snapshot = try Catalog()
   func graph(_ prefix: String) -> WideGraph {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {

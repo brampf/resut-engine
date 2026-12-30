@@ -148,11 +148,11 @@ looks fundamental, stop and give the decision owner the numbers.
 Baseline `4e4aa29`, [CLI and IPC](../adr/0001-local-ipc-and-cli.md),
 [paths](../adr/0002-paths-and-permissions.md), [limits](../adr/0003-runtime-limits.md)
 and [schemas](../../schemas/README.md). SW3 serves Klein. The remaining
-adapters follow in SW4–6. On 2026-12-30, `git log 4e4aa29..main` ended at
-`4438be3`. Its 13 commits add T2 Turbo qualification, evidence, replay
-tests and diagnostics. The Cargo version there is still 0.5.0. No new CLI,
-schema or service interface appeared in that range. Recheck before switching
-clients to account for the ongoing 0.5.1 work. No merge here.
+adapters follow in SW4–6. On 2026-12-30, `git log 4e4aa29..main` reached
+`932c76b` (0.5.1). T2 Turbo qualification, evidence, replay tests and
+diagnostics landed through `4438be3`. The release commits after that
+change version metadata, licenses and documentation. No CLI, schema or
+store interface changed in this range. No merge here.
 
 | Slice | CLI | Daemon and wire behaviour |
 |---|---|---|
@@ -175,7 +175,7 @@ connection and deadline defaults.
 | Slice | Files and environment |
 |---|---|
 | 3a | `resut`, `resut.build-info` and `Resut_ResutContracts.bundle/{v1,v2}` from the shared schemas. The helper records Git commit and dirty state, Swift compiler and Cargo.lock SHA-256. Rust embeds `RESUT_BUILD_COMMIT`, `RESUT_BUILD_DIRTY`, `RESUT_BUILD_TARGET`, `RESUT_BUILD_COMPILER`, `RESUT_BUILD_LOCK`, `RESUT_BUILD_PROFILE`, `RESUT_BUILD_FLAGS` at build time. Development identity is Minimal until 3d. |
-| 3b | Data root D is `RESUT_DATA_ROOT` or `$HOME/Library/Application Support/de.brampf.resut.engine`. Store S is `--store-root`, `RESUT_MODEL_STORE_ROOT` or D. S contains `store.lock`, `downloads/PIPELINE/{store.lock,files/INDEX}` and `models/PIPELINE/REVISION/` with `manifest.json`, `original/`, `runtime/`, `converted{,-bf16,-q8,-q4}/` and their manifests and catalog payloads. Recover `pending-import`, `pending-conversion`, `pending-remove`. D holds `model-verification/v1-[hub-]PIPELINE-STORE_SHA256` fingerprint receipts. Developer spike receipts are separate. |
+| 3b | Data root D is `RESUT_DATA_ROOT` or `$HOME/Library/Application Support/de.brampf.resut.engine`. Store S is `--store-root`, `RESUT_MODEL_STORE_ROOT` or D. S contains `store.lock`, `downloads/PIPELINE/{store.lock,files/INDEX}` and `models/PIPELINE/REVISION/` with `manifest.json`, `original/`, `runtime/`, `converted{,-bf16,-q8,-q4}/` and their manifests and catalog payloads. Recover `pending-import`, `pending-conversion`, `pending-remove`. D holds `model-verification/v1-[hub-]PIPELINE-STORE_SHA256` fingerprint receipts. The developer receipt option selects a private data root for this same format. |
 | 3b | Hub H is `HF_HUB_CACHE`, `$HF_HOME/hub` or `$HOME/.cache/huggingface/hub`. Preserve `models--OWNER--NAME/{snapshots/PIN/PATH,blobs/BLOB}`, `blobs/PREFIX/XET`, `.locks/REPO/BLOB.lock`, `BLOB.resutenginev1.incomplete`. Exact per-file names, sizes and hashes are in the [asset catalogs](../../crates/model-store/src/). Isolated `.load-*` clones are unlinked. Only explicit downloads use the network. |
 | 3c | `RESUT_RUNTIME_ROOT` or the per-user Darwin temporary directory plus `de.brampf.resut.engine` holds `s` and `daemon.lock`. D contains `daemon.log`, `jobs.lock`, `jobs.sqlite3` revision 1 including nullable residency plans and SQLite journals, `objects/.pending-png` and `objects/SHA256.png`. Export through `.resut-export-*/png` to `SHA256.png`. `RESUT_CONNECTIONS`, `RESUT_WAITING_JOBS`, `RESUT_MEMORY_BUDGET_BYTES` control admission. Rust ships `mlx.metallib` locally. Swift uses the Metal and model bundles. |
 | 3d | Runtime `measurement.lock`. `RESUT_TELEMETRY`, `RESUT_PROFILING`, `RESUT_DIAGNOSTICS`, `RESUT_TRACE_EVERY`, `RESUT_TRACE_CAPACITY`. MCP reads authorized `ID/job.json`, `bundle.json` and manifest-relative artifacts. |
@@ -196,6 +196,34 @@ their validity labels. The CLI matched Rust byte for byte in 41 cases.
 Version, stopped status and stop matched after excluding build-specific
 fields. Exact checks passed for pear and boat (10 each) and the nine tracked
 pitcher stages. Pitcher's external noise capture was unavailable here.
+
+### 3b · Klein store
+
+`ResutEngine` has no Metal dependency. Discovery, explicit download and
+inference share the pinned catalog and the Rust snapshot fingerprint over
+all 18 files. On a hit, inference still isolates the descriptors it uses
+and hashes owned buffers. A complete Hub snapshot requires no import.
+Explicit private import and BF16 conversion remain available. Removal
+never deletes Hub links or blobs. U8 and U4 are inventory and removal only.
+The model-operation JSONL result can include the complete manifest and
+uses the 1 MiB response limit. Job events retain their 64 KiB limit.
+
+The CPU suite checks receipt invalidation, recovery, scoped removal, leases
+and URLSession transfers with an in-process protocol. For the socket test
+run `RESUT_LOOPBACK_TESTS=1 sh swift/build.sh test --filter loopbackTransfers`
+on a host that allows a loopback listener. It uses only a synthetic cache.
+No public download is part of verification.
+
+With `RESUT_SNAPSHOT` set to the pinned Hub snapshot, `sh swift/compare-cli.sh`
+also checks the read-only cache and receipt reuse in both directions. Set
+`RESUT_STORE_INTEROP=1` for concurrent offline Rust and Swift publishers
+in a temporary Hub and both directions of private import, conversion,
+original removal and reinspection. This needs APFS cloning and room for
+a private conversion. The full exercise passed against Rust 0.5.0, including
+identical converted manifests and payload digests. The list comparison
+selects Klein because the other four Rust pipelines are outside this slice.
+Download plans omit volatile free space from comparison. The socket test
+still needs a run outside the implementation sandbox.
 
 ## Sharing the Mac
 

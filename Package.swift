@@ -7,17 +7,27 @@ let package = Package(
     .target(
       name: "ResutContracts", path: "swift/Sources/ResutContracts",
       resources: [.copy("../../../schemas/v1"), .copy("../../../schemas/v2")]),
-    .executableTarget(name: "resut", dependencies: ["ResutContracts"], path: "swift/Sources/resut"),
+    .target(
+      name: "ResutEngine", dependencies: ["ResutContracts"], path: "swift/Sources/ResutEngine",
+      resources: [
+        .copy("../../../crates/model-store/src/flux-assets.json"),
+        .copy("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
+      ]),
+    .testTarget(
+      name: "StoreTests", dependencies: ["ResutEngine", "ResutContracts"],
+      path: "swift/Tests/StoreTests"),
+    .executableTarget(
+      name: "resut", dependencies: ["ResutContracts", "ResutEngine"], path: "swift/Sources/resut"),
     .testTarget(
       name: "ContractTests", dependencies: ["ResutContracts"], path: "swift/Tests/ContractTests"),
     .target(name: "ResutMetal", path: "swift/Sources/ResutMetal", resources: [.copy("Ops.metal")]),
     .target(
-      name: "ResutModels", dependencies: ["ResutMetal", "ResutContracts"],
+      name: "ResutModels", dependencies: ["ResutMetal", "ResutContracts", "ResutEngine"],
       path: "swift/Sources/ResutModels",
       resources: [.copy("Normal.bin")]),
     .executableTarget(
       name: "resut-dev", dependencies: ["ResutModels"], path: "swift/Sources/resut-dev"),
     .testTarget(
-      name: "ResutTests", dependencies: ["ResutModels", "ResutMetal"],
+      name: "ResutTests", dependencies: ["ResutModels", "ResutMetal", "ResutEngine"],
       path: "swift/Tests/ResutTests"),
   ])

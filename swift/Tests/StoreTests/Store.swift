@@ -1,0 +1,160 @@
+import CryptoKit
+import Foundation
+import ResutContracts
+import Testing
+
+@testable import ResutEngine
+
+struct Sandbox {
+  let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
+    "build/" + UUID().uuidString)
+  var root: String { base.path + "/data" }
+  var hub: String { base.path + "/hub" }
+  var env: [String: String] {
+    ["RESUT_DATA_ROOT": root, "RESUT_RUNTIME_ROOT": base.path + "/r", "HF_HUB_CACHE": hub]
+  }
+  func store(_ op: ResutEngine.Operation = ResutEngine.Operation()) throws -> ModelStore {
+    try ModelStore(root: nil, readOnly: false, operation: op, environment: env)
+  }
+  func clean() { try? FileManager.default.removeItem(at: base) }
+  func dir(_ path: String) throws -> Dir { try #require(try Dir.root(path, create: true)) }
+}
+let bytes = Data("synthetic file".utf8)
+let asset = Asset(
+  path: "config/test", bytes: bytes.count, sha256: hex(SHA256.hash(data: bytes)), blob: "deadbeef",
+  role: .tokenizer, xet: nil)
+
+@Test func isolatedReceipt() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.hub)
+  let f = try dir.file(asset.path, O_RDWR | O_CREAT)
+  try f.write(contentsOf: bytes)
+  let catalog = Catalog(testAssets: [asset])
+  func verified() throws -> VerifiedSnapshot {
+    try VerifiedSnapshot(t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), false)
+  }
+  let snapshot = try verified()
+  #expect(try snapshot.isolate(asset.path).hash() == asset.sha256)
+  let other = Data(repeating: 32, count: bytes.count)
+  try f.seek(toOffset: 0)
+  try f.write(contentsOf: other)
+  #expect(throws: StructuredError.self) { try verified() }
+  // Simulate a receipt hit despite changed bytes. Owned memory is always hashed.
+  var h = SHA256()
+  h.update(data: Data((pin + asset.path + asset.sha256).utf8))
+  h.update(data: fingerprint(try f.metadata()))
+  try #require(Receipt(t.root, t.hub, shared: true)).record(Data(h.finalize()))
+  #expect(throws: StructuredError.self) { try verified().isolate(asset.path, buffered: true) }
+}
+@Test func scopedRemoval() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let d = try t.dir(t.root)
+  let cache = try t.dir(t.hub)
+  let file = try cache.file("outside", O_CREAT | O_RDWR)
+  try file.write(contentsOf: bytes)
+  let p = try d.ensure("models").ensure(pipeline)
+  let entry = try p.ensure(pin)
+  let other = try p.ensure("unrelated")
+  let slot = try entry.ensure("converted-q4")
+  #expect(symlinkat(t.hub, slot.fd, "nested") == 0)
+  #expect(linkat(cache.fd, "outside", slot.fd, "hard", 0) == 0)
+  #expect(symlinkat(t.hub, entry.fd, "converted-q8") == 0)
+  let store = try t.store()
+  #expect(throws: StructuredError.self) { try store.run("remove", removal: .precision(.u8)) }
+  _ = try store.run("remove")
+  #expect(try cache.file("outside").readToEnd() == bytes)
+  #expect(try p.child(pin) == nil)
+  #expect(try p.child("unrelated")?.fd != nil)
+  #expect(try other.walk() == 0)
+  #expect(symlinkat(t.hub, p.fd, pin) == 0)
+  #expect(throws: StructuredError.self) { try store.run("remove") }
+  #expect(try cache.file("outside").readToEnd() == bytes)
+}
+@Test func recoverPartial() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let root = try t.dir(t.root)
+  let stage = try root.ensure("downloads").ensure(pipeline)
+  let files = try stage.ensure("files")
+  let f = try files.file("0", O_CREAT | O_WRONLY)
+  try f.write(contentsOf: bytes)
+  let store = try t.store()
+  guard case .plan(let plan) = try store.acquire(defaulted: true, planOnly: true, offline: false)
+  else {
+    Issue.record("expected plan")
+    return
+  }
+  #expect(plan.staged_bytes == bytes.count)
+  #expect(plan.transfer_bytes + plan.staged_bytes == 15_980_131_745)
+  _ = try store.run("remove", removal: .partial)
+  #expect(try stage.child("files") == nil)
+  #expect(try stage.file("store.lock").metadata().st_size == 0)
+}
+
+@Test func publishAndRecover() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var store = try t.store()
+  store.catalog = Catalog(testAssets: [asset])
+  let files = try t.dir(t.root).ensure("downloads").ensure(pipeline).ensure("files")
+  let staged = try files.file("0", O_CREAT | O_RDWR)
+  try staged.write(contentsOf: bytes)
+  let repo = try t.dir(t.hub).ensure(repository)
+  let blobs = try repo.ensure("blobs")
+  let abandoned = asset.blob + ".resutenginev1.incomplete"
+  try blobs.file(abandoned, O_CREAT | O_WRONLY).write(contentsOf: Data([0]))
+  try blobs.file("other.incomplete", O_CREAT | O_WRONLY).write(contentsOf: bytes)
+  try store.publishAssets(offline: true)
+  #expect(throws: StructuredError.self) { try blobs.file(abandoned) }
+  #expect(try blobs.file("other.incomplete").readToEnd() == bytes)
+  let source = try SnapshotFiles(store.snapshot)
+  #expect(try source.open(asset).readToEnd() == bytes)
+  let (parent, leaf) = try source.snapshot.parent(asset.path, secure: false)
+  // Restart between blob publication and creating the snapshot link.
+  #expect(unlinkat(parent.fd, leaf, 0) == 0)
+  try store.publishAssets(offline: true)
+  #expect(try source.open(asset).readToEnd() == bytes)
+  _ = try store.run("remove")
+  #expect(try source.open(asset).readToEnd() == bytes)
+  #expect(unlinkat(parent.fd, leaf, 0) == 0)
+  #expect(symlinkat(asset.link + "other.incomplete", parent.fd, leaf) == 0)
+  #expect(throws: StructuredError.self) { try store.publishAssets(offline: true) }
+  #expect(SnapshotFiles.link(parent, leaf) == asset.link + "other.incomplete")
+  #expect(try blobs.file(asset.blob).readToEnd() == bytes)
+}
+@Test func retiredInventoryAndGuard() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let store = try t.store()
+  let entry = try t.dir(t.root).ensure("models").ensure(pipeline).ensure(pin)
+  try entry.write(store.catalog.manifest())
+  for slot in ["converted-q4", "converted-q8"] {
+    try entry.ensure(slot).file("payload", O_CREAT | O_WRONLY).write(contentsOf: bytes)
+  }
+  let m = try store.run("inspect").reply.model
+  #expect(m?.state == .error)
+  #expect(m?.installed_precisions?.map(\.precision) == [.u8, .u4])
+  let lock = try t.dir(store.runtime).lock(store.op, "daemon.lock")
+  #expect(throws: StructuredError.self) { try store.run("remove") }
+  try lock.close()
+  let remaining = try store.run("remove", removal: .precision(.u8)).reply.model
+  #expect(remaining?.installed_precisions?.map(\.precision) == [.u4])
+  #expect(remaining?.store_bytes == bytes.count)
+}
+
+@Test func sharedLeaseBlocksMutation() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let store = try t.store()
+  let reader = try t.dir(t.root).lock(store.op, shared: true)
+  defer { withExtendedLifetime(reader) {} }
+  do {
+    _ = try store.run("remove")
+    Issue.record("removed leased model")
+  } catch let e as StructuredError {
+    #expect(e.code == .unavailable)
+    #expect(e.context.resource == "store_in_use")
+  }
+}

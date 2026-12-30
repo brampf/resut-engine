@@ -2592,3 +2592,10 @@ MCP and store sources, Swift package, ADRs, published schemas and fixtures.
 Compared the local Rust baseline CLI as a black box. Inspected main through
 `4438be3` for service changes without merging. No external inference source
 or research materials were used.
+
+SW3b implementation at `64cbe9d` used Engine store, CLI, contracts and
+daemon sources, the pinned Klein catalog and tensor roles, Apple system
+APIs and the local Rust 0.5.0 binaries. Read the cached snapshot for CPU
+verification and used isolated test roots for all writes. Checked release
+changes on main through `932c76b` without merging. No third-party inference
+source, research corpus or external download was used.

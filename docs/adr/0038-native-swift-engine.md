@@ -9,7 +9,11 @@ and decoder operations where fusion bounds the live working set. Exclude
 the incorrect MPP convolution. Core ML and Core AI have no established
 file-backed BF16 path for this checkpoint.
 
-Authenticate the tokenizer and four shards against the pinned asset catalog.
+From SW3b, authenticate all 18 files against the pinned asset catalog.
+Store and inference use the same Rust-compatible snapshot receipt under
+`model-verification`. The developer option selects its private data root.
+Ignore the old per-file spike receipts. Isolate only the tokenizer and
+four shards needed by inference.
 Reuse private verification receipts only for isolated clones of local APFS
 files with matching identity. Keep the receipt directory disjoint from the
 resolved snapshot and model cache. Forgery by the owner of the private

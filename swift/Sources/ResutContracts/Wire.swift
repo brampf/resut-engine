@@ -57,8 +57,7 @@ package enum Wire {
   static func limit(_ name: String) -> Int {
     switch name {
     case "v1/evidence-bundle", "v2/evidence-bundle": 16 << 20
-    case "v1/client-hello", "v1/ipc-request", "v1/generation-request", "v1/job-event",
-      "v1/model-operation-event":
+    case "v1/client-hello", "v1/ipc-request", "v1/generation-request", "v1/job-event":
       65536
     default: 1 << 20
     }
