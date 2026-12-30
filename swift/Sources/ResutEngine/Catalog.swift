@@ -190,10 +190,11 @@ package struct VerifiedSnapshot {
     if receiptOnly { throw failure(.not_found, "no matching verification receipt") }
     try receipt?.invalidate()
     for _ in 0..<2 {
-      for asset in catalog.assets {
-        guard let (file, _, _) = first.files[asset.path] else { throw Failure("missing pin") }
-        try asset.check(op.hash(file, asset))
-      }
+      try op.verify(
+        catalog.assets.map { asset in
+          guard let (file, _, _) = first.files[asset.path] else { throw Failure("missing pin") }
+          return (file, asset)
+        })
       let after = try open()
       if after.fingerprintData == first.fingerprintData {
         receipt?.record(first.fingerprintData)

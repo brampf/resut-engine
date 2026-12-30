@@ -106,10 +106,37 @@ package final class Operation {
     try check()
     let now = clock()
     if let report, now - last >= 0.2 {
-      try report(.init(phase, asset.path, done, asset.bytes))
+      try autoreleasepool { try report(.init(phase, asset.path, done, asset.bytes)) }
       last = now
     }
   }
+  // Keep progress callbacks ordered. For bulk verification, start the largest
+  // shards first and report the first failure in catalog order.
+  func verify(_ inputs: [(FileHandle, Asset)]) throws {
+    try check()
+    guard report == nil, inputs.count > 1, inputs.contains(where: { $0.1.bytes >= 64 << 20 }) else {
+      for (file, asset) in inputs { try asset.check(hash(file, asset)) }
+      return
+    }
+    let order = inputs.indices.sorted { inputs[$0].1.bytes > inputs[$1].1.bytes }
+    let width = min(3, order.count)
+    let first = Mutex<(Int, any Error)?>(nil)
+    let until = uptime() + (deadline - clock())
+    DispatchQueue.concurrentPerform(iterations: width) { [cancellation] lane in
+      let worker = Operation(cancellation: cancellation)
+      worker.deadline = until
+      for i in stride(from: lane, to: order.count, by: width) {
+        let index = order[i]
+        let (file, asset) = inputs[index]
+        do { try asset.check(worker.hash(file, asset)) } catch {
+          first.withLock { if index < ($0?.0 ?? Int.max) { $0 = (index, error) } }
+        }
+      }
+    }
+    if let error = first.withLock({ $0?.1 }) { throw error }
+    try check()
+  }
+
   // The descriptor stays open from verification through publication or isolation.
   func hash(
     _ input: FileHandle, _ asset: Asset, _ phase: ModelOperationPhase = .rehash,
@@ -118,20 +145,17 @@ package final class Operation {
     guard try input.metadata().st_size == asset.bytes else {
       throw corrupt(asset.path, "size mismatch")
     }
-    try input.seek(toOffset: 0)
     var h = SHA256()
     var n = 0
     try progress(phase, asset, 0)
-    while n < asset.bytes {
-      guard let data = try input.read(upToCount: min(4 << 20, asset.bytes - n)), !data.isEmpty
-      else { throw corrupt(asset.path, "short read") }
-      h.update(data: data)
-      try copy?.write(contentsOf: data)
-      n += data.count
+    try ChunkReader(input).chunks(0..<asset.bytes) { bytes in
+      h.update(bufferPointer: bytes)
+      try copy?.writeAll(bytes)
+      n += bytes.count
       try progress(phase, asset, n)
     }
-    guard try input.read(upToCount: 1)?.isEmpty != false else {
-      throw corrupt(asset.path, "unexpected trailing data")
+    guard try input.metadata().st_size == asset.bytes else {
+      throw corrupt(asset.path, "size changed")
     }
     return hex(h.finalize())
   }
@@ -300,5 +324,73 @@ struct Dir {
     }
     if removing { try sync() }
     return bytes
+  }
+}
+
+// One scratch allocation per reader, reused across all projected tensor ranges.
+// In-memory isolates are consumed directly, including shared Metal storage.
+final class ChunkReader {
+  private static let capacity = 4 << 20
+  private let file: FileHandle?
+  private let memory: IsolatedFile?
+  private let scratch: UnsafeMutableRawPointer?
+
+  init(_ file: FileHandle) {
+    self.file = file
+    memory = nil
+    scratch = .allocate(byteCount: Self.capacity, alignment: 64)
+  }
+  init(_ source: IsolatedFile) {
+    file = source.clone
+    memory = source
+    scratch = file == nil ? nil : .allocate(byteCount: Self.capacity, alignment: 64)
+  }
+  deinit { scratch?.deallocate() }
+
+  static func readInto(
+    _ fd: Int32, _ start: Int, _ count: Int, _ p: UnsafeMutableRawPointer
+  ) throws {
+    var i = 0
+    while i < count {
+      let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
+      if n < 0 && errno == EINTR { continue }
+      if n < 0 { throw storeIO("read file") }
+      guard n > 0 else { throw failure(.integrity_failed, "short file read") }
+      i += n
+    }
+  }
+
+  func chunks(_ range: Range<Int>, _ consume: (UnsafeRawBufferPointer) throws -> Void) throws {
+    defer { withExtendedLifetime(self) {} }
+    guard range.lowerBound >= 0, range.upperBound <= (memory?.size ?? Int.max) else {
+      throw Failure("invalid file range")
+    }
+    for start in stride(from: range.lowerBound, to: range.upperBound, by: Self.capacity) {
+      let count = min(Self.capacity, range.upperBound - start)
+      if let file, let scratch {
+        try Self.readInto(file.fileDescriptor, start, count, scratch)
+        try consume(.init(start: scratch, count: count))
+      } else if let storage = memory?.storage {
+        try consume(.init(start: storage.pointer + start, count: count))
+      } else if let owned = memory?.owned {
+        try owned.withUnsafeBytes { try consume(.init(rebasing: $0[start..<(start + count)])) }
+      } else {
+        throw Failure("missing backing")
+      }
+    }
+  }
+}
+
+extension FileHandle {
+  func writeAll(_ bytes: UnsafeRawBufferPointer) throws {
+    defer { withExtendedLifetime(self) {} }
+    guard let base = bytes.baseAddress else { return }
+    var i = 0
+    while i < bytes.count {
+      let n = Darwin.write(fileDescriptor, base + i, bytes.count - i)
+      if n < 0 && errno == EINTR { continue }
+      guard n > 0 else { throw storeIO("write file", n == 0 ? EIO : errno) }
+      i += n
+    }
   }
 }

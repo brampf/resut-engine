@@ -78,22 +78,22 @@ extension Service {
       connections.drain()
       for s in signals { s.cancel() }
     }
-    while !stopped {
+    func acceptOne() throws {
       try expire()
       var p = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
       let n = poll(&p, 1, 25)
-      if n == 0 || (n < 0 && errno == EINTR) { continue }
+      if n == 0 || (n < 0 && errno == EINTR) { return }
       guard n > 0 else { throw Failure("listener poll failed") }
       let fd = accept(listener, nil, nil)
-      if fd < 0 && [EINTR, EAGAIN, ECONNABORTED].contains(errno) { continue }
+      if fd < 0 && [EINTR, EAGAIN, ECONNABORTED].contains(errno) { return }
       guard fd >= 0 else { throw Failure("accept failed") }
       _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
       let deadline = uptime() + 5
       guard let channel = try? Channel(FileHandle(fileDescriptor: fd, closeOnDealloc: true)) else {
-        continue
+        return
       }
       let reject = slots.wait(timeout: .now()) != .success
-      if reject && overflow.wait(timeout: .now()) != .success { continue }
+      if reject && overflow.wait(timeout: .now()) != .success { return }
       connections.enter(channel)
       Thread.detachNewThread { [self] in
         defer {
@@ -103,6 +103,7 @@ extension Service {
         autoreleasepool { handle(channel, until: deadline, reject: reject) }
       }
     }
+    while !stopped { try autoreleasepool(invoking: acceptOne) }
     if failed { throw Failure("job worker failed") }
   }
 }

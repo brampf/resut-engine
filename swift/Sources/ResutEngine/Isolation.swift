@@ -53,7 +53,7 @@ package struct IsolatedFile {
     for attempt in 0...1 {
       let copy = try buffered ? nil : Self.isolate(fd)
       let buffer = try copy == nil ? allocate?(before.size) : nil
-      if let buffer { try Self.readInto(fd, 0, before.size, buffer.pointer) }
+      if let buffer { try ChunkReader.readInto(fd, 0, before.size, buffer.pointer) }
       let data = try copy == nil && buffer == nil ? Self.read(fd, 0, before.size) : nil
       let after = try stamp()
       guard before.stable == after.stable else { break }
@@ -104,21 +104,9 @@ package struct IsolatedFile {
     var data = Data(count: count)
     try data.withUnsafeMutableBytes { raw in
       guard let p = raw.baseAddress else { throw Failure("empty read") }
-      try readInto(fd, start, count, p)
+      try ChunkReader.readInto(fd, start, count, p)
     }
     return data
-  }
-  private static func readInto(
-    _ fd: Int32, _ start: Int, _ count: Int, _ p: UnsafeMutableRawPointer
-  ) throws {
-    var i = 0
-    while i < count {
-      let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
-      if n < 0 && errno == EINTR { continue }
-      if n < 0 { throw storeIO("read file") }
-      guard n > 0 else { throw Failure("short file read") }
-      i += n
-    }
   }
   package func read(_ start: Int, _ count: Int) throws -> Data {
     guard start >= 0, count > 0, start <= size, count <= size - start else {
@@ -131,14 +119,11 @@ package struct IsolatedFile {
   }
   package func hash(progress: (Int) throws -> Void = { _ in }) throws -> String {
     var h = SHA256()
-    for i in stride(from: 0, to: size, by: 8 << 20) {
-      try progress(i)
-      let count = min(size - i, 8 << 20)
-      if let storage {
-        h.update(bufferPointer: UnsafeRawBufferPointer(start: storage.pointer + i, count: count))
-      } else {
-        h.update(data: try read(i, count))
-      }
+    var offset = 0
+    try ChunkReader(self).chunks(0..<size) { bytes in
+      try progress(offset)
+      h.update(bufferPointer: bytes)
+      offset += bytes.count
     }
     try progress(size)
     return hex(h.finalize())

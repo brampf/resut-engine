@@ -2618,3 +2618,9 @@ system SDK, local fixtures and the Rust 0.5.0 CLI. Tests used temporary
 stores, socket pairs and a synthetic generator. Exact input checks read
 the pinned snapshot with temporary receipts. No third-party inference
 source, research corpus, GPU or public download was used.
+
+SW3c verification memory follow-up on `e7bcea7` used Engine Swift code,
+system APIs, synthetic files and read-only pinned assets. The CPU timing
+compared serial and three-reader hashing. Store interoperability used
+temporary roots. No GPU, third-party inference source, research corpus or
+public download was used.

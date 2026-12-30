@@ -66,7 +66,7 @@ extension ModelStore {
         throw corrupt("manifest.json", "original manifest does not match the pinned asset catalog")
       }
       if try entry.child("original") != nil {
-        for (a, f) in zip(catalog.assets, inputs) { try a.check(op.hash(f, a)) }
+        try op.verify(Array(zip(inputs, catalog.assets)))
       } else {
         try entry.stage("pending-import", "original", op, fill)
         try entry.discard("runtime")
@@ -146,17 +146,16 @@ func project(_ source: SafeFile, _ active: Set<String>, _ output: FileHandle, _ 
   var header = Data(("{" + rows.sorted().joined(separator: ",") + "}").utf8)
   header.append(Data(repeating: 32, count: (64 - (8 + header.count) % 64) % 64))
   var hash = SHA256()
-  func emit(_ bytes: Data) throws {
+  func emit(_ bytes: UnsafeRawBufferPointer) throws {
     try op.check()
-    hash.update(data: bytes)
-    try output.write(contentsOf: bytes)
+    hash.update(bufferPointer: bytes)
+    try output.writeAll(bytes)
   }
-  try emit(withUnsafeBytes(of: UInt64(header.count).littleEndian) { Data($0) })
-  try emit(header)
+  try withUnsafeBytes(of: UInt64(header.count).littleEndian, emit)
+  try header.withUnsafeBytes(emit)
+  let reader = ChunkReader(source.file)
   for (_, t) in entries {
-    for i in stride(from: 0, to: t.length, by: 4 << 20) {
-      try emit(source.file.read(t.offset + i, min(4 << 20, t.length - i)))
-    }
+    try reader.chunks(t.offset..<(t.offset + t.length), emit)
   }
   return (8 + header.count + n, hex(hash.finalize()))
 }

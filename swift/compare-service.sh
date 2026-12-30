@@ -69,9 +69,17 @@ xcrun clang -fmodules-cache-path="$d/modules" -x c -o "$d/usage" - <<'C'
 int main(int argc, char **argv) {
   struct rusage_info_v4 usage;
   if (argc != 3 || proc_pid_rusage(atoi(argv[1]), RUSAGE_INFO_V4, (rusage_info_t *)&usage)) return 1;
-  printf("{\"geometry\":\"%s\",\"phys_footprint_bytes\":%llu}\n",argv[2],(unsigned long long)usage.ri_phys_footprint);
+  printf("{\"geometry\":\"%s\",\"phys_footprint_bytes\":%llu,\"peak_footprint_bytes\":%llu}\n",
+         argv[2], (unsigned long long)usage.ri_phys_footprint,
+         (unsigned long long)usage.ri_lifetime_max_phys_footprint);
 }
 C
+# Fresh data root, after model list and before loading. Verification alone
+# must fit the 512² workspace allowance, without the resident weight charge.
+limit=$((2 * 1024 * 1024 * 1024 + 3072 * 512 * 512))
+"$d/usage" "$pid" first_verification >"$d/verification"
+cat "$d/verification"
+jq -e --argjson limit "$limit" '.peak_footprint_bytes < $limit' "$d/verification" >/dev/null
 cancel_at() {
   run "$s" generate --request "$1" --events jsonl >"$d/progress" &
   client=$!

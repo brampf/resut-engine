@@ -207,3 +207,62 @@ private func shard(_ t: Sandbox) throws -> (ModelStore, Asset, Data) {
     Issue.record("followed symlink")
   } catch let e as StructuredError { #expect(e.code == .unsafe_path && e.code.exitCode == 2) }
 }
+
+// A process lifetime peak cannot be isolated from concurrent tests in the same process.
+@Test func boundedVerificationFootprint() async throws {
+  let result = try await #require(processExitsWith: .success, observing: [\.standardOutputContent])
+  {
+    func peak() throws -> UInt64 {
+      var usage = rusage_info_v4()
+      let status = withUnsafeMutablePointer(to: &usage) {
+        proc_pid_rusage(
+          getpid(), RUSAGE_INFO_V4,
+          UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self))
+      }
+      guard status == 0 else { throw Failure("cannot measure process footprint") }
+      return usage.ri_lifetime_max_phys_footprint
+    }
+    let t = Sandbox()
+    defer { t.clean() }
+    let file = Asset(
+      path: "sparse", bytes: 256 << 20,
+      sha256: "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+      blob: "unused", role: .tokenizer, xet: nil)
+    try t.dir(t.hub).file(file.path, O_RDWR | O_CREAT).truncate(atOffset: UInt64(file.bytes))
+    let start = try peak()
+    _ = try autoreleasepool {
+      try VerifiedSnapshot(
+        t.hub, t.root, t.hub, Catalog(testAssets: [file]), ResutEngine.Operation(), true)
+    }
+    print(try peak() - start)
+  }
+  let growth = try #require(
+    UInt64(
+      String(decoding: result.standardOutputContent, as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)))
+  print("verification peak growth in bytes", growth)
+  #expect(growth < 64 << 20)
+}
+
+@Test func parallelVerificationFailure() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.hub)
+  let large = Asset(
+    path: "large", bytes: 64 << 20, sha256: asset.sha256, blob: "unused", role: .tokenizer, xet: nil
+  )
+  try dir.file(large.path, O_RDWR | O_CREAT).truncate(atOffset: UInt64(large.bytes))
+  try dir.file(asset.path, O_RDWR | O_CREAT).write(contentsOf: bytes)
+  let catalog = Catalog(testAssets: [asset, large])
+  do {
+    _ = try VerifiedSnapshot(t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), true)
+    Issue.record("accepted mismatched shard")
+  } catch let e as StructuredError {
+    #expect(e.code == .integrity_failed)
+    #expect(e.context.field == large.path)
+  }
+  #expect(throws: StructuredError.self) {
+    try VerifiedSnapshot(
+      t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), false, receiptOnly: true)
+  }
+}

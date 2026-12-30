@@ -271,7 +271,20 @@ on the 3c commit, including shared history and identical Swift pixels.
 The coordinator also checked refusal of private mutations while live.
 The post-review script samples physical footprint at 512×512, 768×512
 and 512×512 in one Swift daemon, cancels at load and decode and checks
-reload after a failed publication. These additions await a host run.
+reload after a failed publication. The coordinator verified these checks.
+Across 18 size changes the daemon stayed between 2.4 and 2.8 GB.
+
+First verification previously drove the daemon's lifetime peak to 18.48 GB
+versus 2.42 GB with a receipt. In a separate CPU process, verifying a
+256 MiB sparse file grew the peak by 269,811,904 bytes before the fix and
+4,374,528 bytes with the reusable reader. The regression limit is 64 MiB.
+Hashing the pinned cache took 5.10 and 4.94 seconds serially, 2.59 seconds
+in both three-reader runs. Bulk verification uses up to three 4 MiB buffers.
+Operations emitting progress remain serial. A full Swift CLI rehash took
+2.72 seconds. In a separate rehash the last sampled lifetime peak was
+16,941,512 bytes (50 ms polling interval). Before loading the adapter,
+the host script now checks the lifetime peak against the 512² workspace
+allowance of 2.75 GiB. This daemon measurement awaits a host run.
 
 The daemon looks up discovery, catalog, validation, prompt and size
 allowances and the adapter factory by model ID. Only Klein is registered.

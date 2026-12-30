@@ -233,7 +233,7 @@ final class Service: @unchecked Sendable {
     func deliver(_ message: JobEvent) throws {
       changed.unlock()
       defer { changed.lock() }
-      try send(IpcResponse(message, events: events))
+      try autoreleasepool { try send(IpcResponse(message, events: events)) }
     }
     if let outcome = r.snapshot.outcome {
       return try deliver(JobEvent(r.id, r.sequence, nowMS(), r.snapshot.result(outcome)))
@@ -245,7 +245,7 @@ final class Service: @unchecked Sendable {
         if events || next.event.type == .result { try deliver(next) }
         if next.event.type == .result { return }
       } else {
-        _ = changed.wait(until: Date(timeIntervalSinceNow: 0.25))
+        autoreleasepool { _ = changed.wait(until: Date(timeIntervalSinceNow: 0.25)) }
       }
     }
   }
@@ -455,7 +455,7 @@ final class Service: @unchecked Sendable {
       changed.unlock()
     }
     do {
-      while true {
+      func advance() throws {
         try expireLocked()
         if queue.isEmpty {
           if stop { return }
@@ -470,7 +470,7 @@ final class Service: @unchecked Sendable {
             resident = .available
           }
           _ = changed.wait(until: Date(timeIntervalSinceNow: 0.1))
-          continue
+          return
         }
         let next = queue[0]
         guard let slot = registry[next.model] else { throw Failure("unknown queued model") }
@@ -478,8 +478,8 @@ final class Service: @unchecked Sendable {
         var files = refresh(slot, dispatch: true)
         changed.lock()
         try expireLocked()
-        guard queue.first?.id == next.id else { continue }
-        if files?.identity != slot.identity { continue }
+        guard queue.first?.id == next.id else { return }
+        if files?.identity != slot.identity { return }
         let id = queue.removeFirst().id
         var record = try history.get(id)
         let otherBytes = loaded == next.model ? 0 : residentBytes
@@ -493,7 +493,7 @@ final class Service: @unchecked Sendable {
           reclaim = false
           resident = .available
           record = try history.get(id)
-          if record.snapshot.state == .cancelled { continue }
+          if record.snapshot.state == .cancelled { return }
         }
         do {
           let req = record.snapshot.request
@@ -511,7 +511,7 @@ final class Service: @unchecked Sendable {
           let e = storeError(error)
           try fail(
             &record, e.code == .resource_refused ? .resource_refused : .integrity_failed, e.message)
-          continue
+          return
         }
         guard let settings = record.snapshot.effective_settings else {
           throw Failure("missing settings")
@@ -586,6 +586,7 @@ final class Service: @unchecked Sendable {
         }
         changed.broadcast()
       }
+      while !stop || !queue.isEmpty { try autoreleasepool(invoking: advance) }
     } catch {
       fatal = true
       FileHandle.standardError.write(Data(("job worker: " + String(describing: error) + "\n").utf8))

@@ -58,7 +58,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
       guard data.count <= asset.bytes - offset - count else {
         throw corrupt(asset.path, "download exceeded pinned size")
       }
-      try output.write(contentsOf: data)
+      try data.withUnsafeBytes(output.writeAll)
       count += data.count
     } catch {
       self.error = error
@@ -128,7 +128,9 @@ extension Operation {
       }
       try progress(.download, a, n)
       let attempt = Transfer(out, a, n)
-      try transferring { try attempt.run(url, self, testPort: testPort, transport: transport) }
+      try transferring {
+        try autoreleasepool { try attempt.run(url, self, testPort: testPort, transport: transport) }
+      }
       try out.synchronize()
       let end = Int(try out.metadata().st_size)
       if end == a.bytes {

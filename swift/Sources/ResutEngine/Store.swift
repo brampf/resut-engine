@@ -287,6 +287,7 @@ extension ModelStore {
       }
       if receiptOnly { throw failure(.not_found, "no matching verification receipt") }
       try receipt?.invalidate()
+      var inputs = [(FileHandle, Asset)]()
       for (path, a) in checks {
         let f = try entry.file(path)
         if let id = verified[path], try fingerprint(f.metadata()) == id { continue }
@@ -303,8 +304,9 @@ extension ModelStore {
             }
           } catch { throw corrupt(path, "invalid converted tensor header") }
         }
-        try a.check(op.hash(f, a))
+        inputs.append((f, a))
       }
+      try op.verify(inputs)
       if try stamp() == before {
         if bf != nil { verifiedSource?(before, nil) }
         receipt?.record(before)

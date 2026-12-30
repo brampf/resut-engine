@@ -228,7 +228,7 @@ final class History {
     let cutoff = String(nowMS() - 2_592_000_000)
     while let row = try sql(
       "SELECT record FROM jobs WHERE completed<? ORDER BY completed,admission LIMIT 1", [cutoff]
-    ).first { try delete(row) }
+    ).first { try autoreleasepool { try delete(row) } }
     while let size = try sql(
       "SELECT coalesce(sum(bytes),0) FROM (SELECT max(bytes) AS bytes FROM jobs WHERE artifact IS NOT NULL GROUP BY artifact)"
     ).first.flatMap(Int.init), size > (10 << 30) - reserve {
@@ -237,7 +237,7 @@ final class History {
           "SELECT record FROM jobs WHERE artifact IS NOT NULL ORDER BY completed,admission LIMIT 1"
         ).first
       else { throw Failure("managed storage budget is exhausted") }
-      try delete(row)
+      try autoreleasepool { try delete(row) }
     }
   }
 }
