@@ -1,8 +1,8 @@
 # T2 · Qwen-Image-2.1-Turbo independent reference
 
 GPU reference captures are complete. The user approved the Turbo-only
-acceptance rule on 2026-12-30. Review replays of the enforced gates are
-pending. [Engine qualification](T2-qwen-turbo-qualification.md)
+acceptance rule on 2026-12-30. The enforced gates passed
+in review for all five cases. [Engine qualification](T2-qwen-turbo-qualification.md)
 The user approved closing
 the gap left by [T1](T1-qwen-turbo.md) on 2026-12-30. This handoff covers
 MOD-004, RUN-007, NFR-002 and AT-02 for the Turbo checkpoint. Use the

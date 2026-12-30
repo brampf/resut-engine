@@ -339,10 +339,29 @@ against a 45,977,629,560-byte plan. Wall time was 643.79 seconds.
 | repairs | 0.0104 |
 | native | 0.0029 |
 
-These are results from the earlier GPU runs. Gate A uses the blockwise
+The first GPU runs and the review replay gave the same ratios. Gate A uses the blockwise
 path for all five cases, including native. The CPU miniature matches
 the full-weight FP32 path bit for bit through the eight denoiser and
 Euler boundaries. The FP32 prefix fits within the doubled text
 allowance and is released with the transformer before decoder loading.
-The native plan is 42.82 GiB under the 48 GiB ceiling. Review replays
-of the enforced gates are pending.
+The native plan is 42.82 GiB under the 48 GiB ceiling.
+
+### Review replay of the enforced gates
+
+Claude replayed both gates on candidate `728cc89` on the reference Mac.
+
+| Case | Gate A | Gate B | Capped exceptions | BF16 free run above historical proposal |
+| --- | --- | --- | ---: | ---: |
+| pear | 95 of 95 | 90 of 90 | 0 | 42 of 95 |
+| boat | 95 of 95 | 90 of 90 | 0 | 8 of 95 |
+| pitcher | 95 of 95 | 90 of 90 | 0 | 3 of 95 |
+| repairs | 95 of 95 | 90 of 90 | 0 | 45 of 95 |
+| native | 95 of 95 | 90 of 90 | 4 | 30 of 95 |
+
+The exceptions are the four native `denoiser_01` values listed in the
+decision, at exactly their caps. The four smaller cases repeated bit
+for bit. In the visual review all five BF16 images match the original's
+content and composition, except that the bicycle in repairs faces the
+other way. Both show two lemons at native size where the prompt asks
+for three. The CPU tier passed formatting, Clippy and 178 workspace
+tests with no failures.

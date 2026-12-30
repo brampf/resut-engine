@@ -9,7 +9,7 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**T2 Qwen-Image-2.1-Turbo numerical qualification — review.**
+**T2 Qwen-Image-2.1-Turbo numerical qualification — done, 2026-12-30.**
 The user approved the Turbo-only rule on 2026-12-30 after reviewing
 the results. The FP32 trajectory and isolated BF16 gates use the
 pinned T2 evidence and capped native step-1 exception. All five
@@ -19,8 +19,8 @@ remains report-only. The arithmetic source of the native BF16
 offset remains open.
 [T2 decision, results and replay commands](docs/validation/T2-qwen-turbo-qualification.md)
 
-**Next T2 action** Review the enforced gates on the reference GPU for
-all five cases and inspect the BF16 images and repeat verdicts.
+Both gates passed for all five cases in review on `728cc89`, with the
+four capped exceptions. Repeats were bit-identical.
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
 CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0
