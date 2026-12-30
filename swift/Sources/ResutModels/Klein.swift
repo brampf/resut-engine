@@ -28,6 +28,9 @@ package final class ImageGenerator: Generator {
   ) throws
     -> Data
   {
+    #if Telemetry
+      var started = milliseconds()
+    #endif
     guard let model, let tokenizer else { throw Failure("missing image model") }
     let geo = try Geometry(settings.width, settings.height)
     let steps = settings.steps - (snapshot.z ? 1 : 0)
@@ -41,9 +44,8 @@ package final class ImageGenerator: Generator {
       pipeline = Pipeline(model, geo)
     }
     guard let p = pipeline else { throw Failure("missing image pipeline") }
-    p.timings = [:]
     #if Telemetry
-      var started = milliseconds()
+      p.timings = [:]
       func boundary(_ name: String, _ key: String? = nil) {
         trace?.stage(
           name, milliseconds() - started, deviceMS: key.flatMap { p.timings[$0 + "_gpu_ms"] })
@@ -112,11 +114,18 @@ package final class ImageGenerator: Generator {
     #if Diagnostics
       sample("vae", decoded)
     #endif
+    #if Telemetry
+      started = milliseconds()
+    #endif
+    let rgb = try RGB(geo, pixels(floats(decoded.data(), "BF16")))
+    #if Telemetry
+      boundary("pixels")
+    #endif
     try checkpoint(Event("png"))
     #if Telemetry
       started = milliseconds()
       defer { boundary("png") }
     #endif
-    return try RGB(geo, pixels(floats(decoded.data(), "BF16"))).png()
+    return try rgb.png()
   }
 }

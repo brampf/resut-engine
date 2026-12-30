@@ -215,7 +215,7 @@ Distinguish functional state, safety checks and optimization-required bookkeepin
 |---|---|---|---|
 | Minimal | off | off | off |
 | Standard | on | off | off |
-| Observable | on | off | off |
+| Observable | on | on | off |
 | Research | on | on | on |
 
 Feature names are proposed. Use Cargo optional dependencies and conditional compilation. Profiling/diagnostics may require telemetry. Build supported variants via separate package invocations/isolated target directories where necessary to prevent workspace feature unification. Variants built from one Git commit share the engine SemVer and carry different embedded build identities, never misleadingly identical binaries.

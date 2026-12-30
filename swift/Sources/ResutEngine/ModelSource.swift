@@ -104,13 +104,16 @@ package struct ModelProfile: Sendable {
   {
     let b = BundleSpec.z
     let catalog = try Catalog(b)
-    // Provisional. Charge every source page, including clean FP32 mappings.
+    // Clean source pages stream through four disjoint windows. On the buffered
+    // fallback the source and BF16 destination must fit together during text.
     let bytes = catalog.assets.reduce(0) { $0 + $1.bytes }
+    let cast =
+      catalog.assets.filter { $0.path.hasPrefix("transformer/") }.reduce(0) { $0 + $1.bytes } / 2
     return Self(
       discovery: b.capability, cursor: b.pipeline, catalog: catalog,
       validate: { try EffectiveSettings.reference($0, b) },
-      plan: { w, h, _, budget, _ in
-        try Plan.fit(bytes, (2 << 30) + w * h * 4096, budget)
+      plan: { w, h, _, budget, buffered in
+        try Plan.fit(bytes, (2 << 30) + max(w * h * 4096, buffered ? cast : 0), budget)
       }, make: factory)
   }
   package static func klein(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator)
@@ -131,7 +134,7 @@ final class Slot {
   let initial: IpcResponse
   var inventory: IpcResponse
   var cacheError: StructuredError?
-  var identity: Data?
+  var identity: Data?, privateIdentity: Data?
   var buffered = false
   var counter: ModelProfile.Counter?
   var loadedIdentity: Data?

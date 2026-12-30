@@ -222,3 +222,11 @@ let asset = Asset(
     ])
   #expect(try result.file.read(0, result.size).range(of: Data("F32->BF16".utf8)) != nil)
 }
+
+@Test func zBufferedCastPeak() throws {
+  let profile = try ModelProfile.z { _ in throw Failure("unexpected load") }
+  let mapped = try profile.plan(512, 512, "", Int.max, false)
+  let owned = try profile.plan(512, 512, "", Int.max, true)
+  #expect(owned.peak_bytes > mapped.resident_bytes + (11 << 30))
+  #expect(throws: StructuredError.self) { try profile.plan(512, 512, "", mapped.peak_bytes, true) }
+}

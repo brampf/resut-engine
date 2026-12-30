@@ -174,7 +174,9 @@ extension Pipeline {
             try conv(cb, w, "decoder.conv_out", tmp, rgb)
             state = rgb
           }
-          maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
+          #if Telemetry
+            maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
+          #endif
         }
       }
       return state

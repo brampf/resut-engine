@@ -18,12 +18,6 @@ generate() {
 }
 case "$1" in
   smoke) generate 256 256 1 smoke ;;
-  spike)
-    for mode in graph load; do
-      export RESUT_Z_WEIGHTS=$mode
-      generate 512 512 2 "$mode"
-    done
-    run compare "$out/graph.png" "$out/load.png" ;;
   stages)
     : "${RESUT_REFERENCE:?set the G3a artifact root}"
     export RESUT_TEACHER_MODEL=z-image-turbo RESUT_SNAPSHOT="$z"
@@ -38,5 +32,5 @@ case "$1" in
     done ;;
   512|1024) generate "$1" "$1" 3 "$1" ;;
   2560) generate 2560 1440 2 qhd ;;
-  *) echo 'expected smoke, spike, noise, exact, stages, trajectory, 512, 1024 or 2560' >&2; exit 2 ;;
+  *) echo 'expected smoke, noise, exact, stages, trajectory, 512, 1024 or 2560' >&2; exit 2 ;;
 esac

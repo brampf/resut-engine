@@ -252,14 +252,26 @@ private func shard(_ t: Sandbox) throws -> (ModelStore, Asset, Data) {
     path: "large", bytes: 64 << 20, sha256: asset.sha256, blob: "unused", role: .tokenizer, xet: nil
   )
   try dir.file(large.path, O_RDWR | O_CREAT).truncate(atOffset: UInt64(large.bytes))
-  try dir.file(asset.path, O_RDWR | O_CREAT).write(contentsOf: bytes)
-  let catalog = Catalog(testAssets: [asset, large])
+  try dir.file(asset.path, O_RDWR | O_CREAT).write(
+    contentsOf: Data(repeating: 1, count: bytes.count))
+  let catalog = Catalog(testAssets: [large, asset])
+  let a = DispatchSemaphore(value: 0)
+  let b = DispatchSemaphore(value: 0)
+  let entered = DispatchSemaphore(value: 0)
   do {
-    _ = try VerifiedSnapshot(t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), true)
+    try ResutEngine.Operation.$verifying.withValue({ path in
+      entered.signal()
+      let first = path == large.path
+      (first ? a : b).signal()
+      #expect((first ? b : a).wait(timeout: .now() + 2) == .success)
+    }) {
+      _ = try VerifiedSnapshot(t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), true)
+    }
     Issue.record("accepted mismatched shard")
   } catch let e as StructuredError {
     #expect(e.code == .integrity_failed)
     #expect(e.context.field == large.path)
+    for _ in 0..<2 { #expect(entered.wait(timeout: .now()) == .success) }
   }
   #expect(throws: StructuredError.self) {
     try VerifiedSnapshot(

@@ -171,8 +171,7 @@ private struct Schema {
         guard let sub = props[key] ?? extra else { throw bad }
         let null =
           output
-          && (["active_job", "next_cursor", "manifest"].contains(key)
-            || (name == "Observation" && key == "value"))
+          && ["active_job", "next_cursor", "manifest"].contains(key)
         guard let value = fields[key] ?? (null ? NSNull() : nil) else {
           if required.contains(key) { throw WireError("missing field `\(key)`") }
           continue

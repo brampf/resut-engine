@@ -34,8 +34,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let (geo, seed, steps) = try request.validate()
   let bundle = BundleSpec.all.first { $0.model == request.model }
   let snapshot = try Snapshot(
-    root, receipts: receipts, bundle: bundle,
-    narrow: ProcessInfo.processInfo.environment["RESUT_Z_WEIGHTS"] == "load")
+    root, receipts: receipts, bundle: bundle)
   let schedule = try Schedule(geo, steps, z: snapshot.z)
   let p = try Pipeline(snapshot, geo)
   try p.prepare("text_encoder")

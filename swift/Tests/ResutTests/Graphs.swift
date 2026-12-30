@@ -7,6 +7,22 @@ import struct ResutEngine.Catalog
 @testable import ResutMetal
 @testable import ResutModels
 
+@Test func optionalDeviceIntervals() {
+  var reads = 0
+  let valid = deviceIntervals([1.0]) { a in
+    reads += 1
+    return (a, a + 1)
+  }
+  #if Telemetry
+    #expect(reads == 1 && valid == [1.0...2.0])
+  #else
+    #expect(reads == 0 && valid.isEmpty)
+  #endif
+  for end in [0.0, Double.nan, Double.infinity, 0.5] {
+    #expect(deviceIntervals([2.0, end]) { (1.0, $0) }.isEmpty)
+  }
+}
+
 @Test func graphShapes() throws {
   let snapshot = try Catalog()
   func graph(_ prefix: String) -> Graph {
@@ -218,8 +234,10 @@ func cancelBetweenEvaluations() throws {
     Issue.record("cancellation was ignored")
   } catch is CancellationError {}
   #expect(checkpoints == 2)
-  #expect((p.timings["denoiser_gpu_ms"] ?? 0) > 0)
-  #expect(p.timings["denoiser_gap_ms"] == nil)
+  #if Telemetry
+    #expect((p.timings["denoiser_gpu_ms"] ?? 0) > 0)
+    #expect(p.timings["denoiser_gap_ms"] == nil)
+  #endif
   let other = Pipeline(model, try Geometry(304, 432))
   let key = snapshot.z ? "all_x_embedder.2-1.weight" : "x_embedder.weight"
   let a = try p.prepare("transformer").get(key)

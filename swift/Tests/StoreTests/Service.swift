@@ -46,6 +46,8 @@ private func run(_ s: Service, _ command: Command) throws -> [Reply] {
   return replies
 }
 private final class Fake: Generator {
+  var onRelease: (() -> Void)?
+  deinit { onRelease?() }
   let started: DispatchSemaphore
   let gate: DispatchSemaphore?
   init(_ started: DispatchSemaphore, _ gate: DispatchSemaphore? = nil) {
@@ -767,11 +769,12 @@ private func pair() throws -> (Channel, Channel) {
   s.verification.lock()
   defer { s.verification.unlock() }
   let done = DispatchSemaphore(value: 0)
+  let blocked = DispatchSemaphore(value: 0)
   Thread.detachNewThread {
-    s.worker()
+    Service.$verificationBlocked.withValue({ blocked.signal() }) { s.worker() }
     done.signal()
   }
-  usleep(100000)
+  try #require(blocked.wait(timeout: .now() + 2) == .success)
   _ = try run(s, cancel)
   s.shutdown()
   #expect(done.wait(timeout: .now() + 1) == .success)
@@ -860,6 +863,7 @@ private func pair() throws -> (Channel, Channel) {
       command.holder = "check"
       command.ttl_seconds = 1
     }
+    let start = uptime()
     try client.hold(command) { status in
       if measurement {
         #expect(status.measurement_lease?.holder == "check")
@@ -869,6 +873,7 @@ private func pair() throws -> (Channel, Channel) {
       }
     }
     #expect(done.wait(timeout: .now() + 2) == .success)
+    if measurement { #expect((0.9...2.5).contains(uptime() - start)) }
     let after = try #require(run(s, Command(.status)).first?.status)
     #expect(!after.maintenance_locked && after.measurement_lease == nil)
   }
@@ -889,13 +894,22 @@ private func pair() throws -> (Channel, Channel) {
     env["RESUT_TRACE_CAPACITY"] = "1"
     let s = try Service(ServiceConfig(env, caps, pressure: { nil }), t)
     let done = DispatchSemaphore(value: 0)
+    let blocked = DispatchSemaphore(value: 0)
+    var cancel = Command(.job_cancel)
+    cancel.job_id = try #require(run(s, generation()).first?.submission?.job_id)
+    s.verification.lock()
     Thread.detachNewThread {
-      s.worker()
+      Service.$verificationBlocked.withValue({ blocked.signal() }) { s.worker() }
       done.signal()
     }
     defer {
       s.shutdown()
       #expect(done.wait(timeout: .now() + 5) == .success)
+    }
+    do {
+      defer { s.verification.unlock() }
+      try #require(blocked.wait(timeout: .now() + 2) == .success)
+      _ = try run(s, cancel)
     }
     for n in 0..<3 {
       let result = try #require(run(s, generation(.wait)).last?.result)
@@ -928,6 +942,7 @@ private func pair() throws -> (Channel, Channel) {
     let config = try ServiceConfig(["RESUT_DIAGNOSTICS": "1"], caps)
     let trace = try #require(config.sampling.sample(&i, uptime()))
     trace.stage("denoising_step_01", 1, deviceMS: 0.9)
+    trace.stage("vae", 1)
     #if Diagnostics
       #expect(variant == .research)
       trace.tensor("denoising", [1, 2], true, [0, 1], step: 1, last: false)
@@ -939,6 +954,11 @@ private func pair() throws -> (Channel, Channel) {
     #endif
     let rows = try trace.finish(Plan.klein(512, 512, budget: Int.max), 0, true, 1)
     #if Profiling
+      #expect(
+        rows.contains {
+          $0.metric == "stage_device_duration_ns" && $0.stage == "vae"
+            && $0.observation.availability == .unavailable
+        })
       #expect(
         rows.contains {
           $0.metric == "stage_device_duration_ns" && $0.observation.method?.clock == .device
@@ -965,4 +985,73 @@ private func pair() throws -> (Channel, Channel) {
   #else
     #expect(variant == .minimal)
   #endif
+}
+
+@Test func unloadingKeepsQueueVisible() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.store().snapshot)
+  func install() throws { try dir.file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes) }
+  try install()
+  let started = DispatchSemaphore(value: 0)
+  let finish = DispatchSemaphore(value: 0)
+  let unloading = DispatchSemaphore(value: 0)
+  let release = DispatchSemaphore(value: 0)
+  let done = DispatchSemaphore(value: 0)
+  var profile = try ModelProfile.klein { _ in
+    let adapter = Fake(started, finish)
+    adapter.onRelease = {
+      unloading.signal()
+      _ = release.wait(timeout: .now() + 5)
+    }
+    return adapter
+  }
+  profile.catalog = Catalog(testAssets: [asset])
+  let s = try Service(config(t), t.root, profiles: [profile])
+  Thread.detachNewThread {
+    s.worker()
+    done.signal()
+  }
+  defer {
+    finish.signal()
+    release.signal()
+    s.shutdown()
+    #expect(done.wait(timeout: .now() + 3) == .success)
+  }
+  _ = try run(s, generation(.detach, "gate"))
+  try #require(started.wait(timeout: .now() + 2) == .success)
+  var cancel = Command(.job_cancel)
+  cancel.job_id = try #require(run(s, generation()).first?.submission?.job_id)
+  try dir.unlink(asset.path)
+  try install()
+  finish.signal()
+  try #require(unloading.wait(timeout: .now() + 3) == .success)
+  #expect(throws: StructuredError.self) { try run(s, .init(.maintenance_lock)) }
+  _ = try run(s, cancel)
+  #expect(try run(s, .init(.maintenance_lock)).first?.status?.maintenance_locked == true)
+}
+
+@Test func privateOriginalAndSharedResidency() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var store = try t.store()
+  store.catalog = Catalog(testAssets: [asset])
+  try t.dir(t.hub).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  _ = try store.run("import", source: t.hub)
+  let s = try Service(config(t), t)
+  let job = try generation(.events)
+  let done = DispatchSemaphore(value: 0)
+  Thread.detachNewThread {
+    s.worker()
+    done.signal()
+  }
+  defer {
+    s.shutdown()
+    #expect(done.wait(timeout: .now() + 3) == .success)
+  }
+  #expect(try run(s, job).contains { $0.event?.event.stage == "model_load" })
+  let receipt = try #require(Receipt(t.root, store.root, shared: false))
+  try receipt.invalidate()
+  #expect(s.capabilities().models.first?.state == .resident)
+  #expect(try !run(s, job).contains { $0.event?.event.stage == "model_load" })
 }

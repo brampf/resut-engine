@@ -5,7 +5,6 @@ typealias Node = MPSGraphTensor
 class Graph {
   let g = MPSGraph()
   var feeds = [String: Node]()
-  var mappedFloat = Set<String>()
   let shapes: [String: [Int]]
   init(_ shapes: [String: [Int]]) {
     self.shapes = shapes
@@ -18,7 +17,7 @@ class Graph {
   }
   func weight(_ name: String) throws -> Node {
     guard let shape = shapes[name] else { throw Failure("missing graph weight \(name)") }
-    return mappedFloat.contains(name) ? cast(input(name, shape, .float32)) : input(name, shape)
+    return input(name, shape)
   }
   func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node {
     return a.dataType == dst ? a : g.cast(a, to: dst, name: nil)
@@ -51,6 +50,11 @@ class Graph {
     return g.matrixMultiplication(
       primary: cast(x, .float32), secondary: perm(w, [1, 0]), name: nil)
   }
+  func affine(_ x: Node, _ key: String) throws -> Node {
+    try add(project32(x, key), cast(weight(key + ".bias"), .float32))
+  }
+  func rotaryInput(_ x: Node) -> Node { cast(x) }
+  func prediction(_ x: Node) -> Node { cast(x) }
   func silu(_ a: Node) -> Node {
     let f = cast(a, .float32)
     return cast(mul(f, g.sigmoid(with: f, name: nil)))

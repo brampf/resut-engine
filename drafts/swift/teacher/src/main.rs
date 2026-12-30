@@ -67,6 +67,68 @@ fn positions(x: &Array) -> Result<Vec<[i32; 4]>> {
         .map(|&[a, b, c, d]| Ok([a.try_into()?, b.try_into()?, c.try_into()?, d.try_into()?]))
         .collect()
 }
+fn load(
+    private: &Path,
+    component: &str,
+    assets: &[u8],
+    roles: &str,
+    z: bool,
+    fp: bool,
+    original: bool,
+) -> Result<ops::Weights> {
+    let root = env::var("RESUT_SNAPSHOT")?;
+    let pins: Value = serde_json::from_slice(assets)?;
+    let files: Vec<_> = pins["assets"]
+        .as_array()
+        .ok_or("missing assets")?
+        .iter()
+        .filter_map(|a| a["path"].as_str())
+        .filter(|p| p.starts_with(component) && p.ends_with(".safetensors"))
+        .collect();
+    let files = files.as_slice();
+    for &file in files {
+        let path = isolate(private, file, &Path::new(&root).join(file))?;
+        let pin = pins["assets"]
+            .as_array()
+            .and_then(|a| a.iter().find(|p| p["path"] == file))
+            .ok_or("missing asset")?;
+        if hash(&path)? != pin["sha256"] {
+            return Err(invalid("wrong snapshot asset"));
+        }
+    }
+    let narrow = z && component == "transformer/";
+    let w = ops::Weights::load(
+        private,
+        files,
+        roles,
+        if narrow {
+            Dtype::Float32
+        } else {
+            Dtype::Bfloat16
+        },
+    )?;
+    if narrow && original {
+        return Ok(w);
+    }
+    let w = if narrow {
+        let mut tensors = std::collections::HashMap::new();
+        for line in roles.lines().skip(1) {
+            let col: Vec<_> = line.split('\t').collect();
+            if col[0].starts_with(component) && col[4] == "active" {
+                let value = w.get(col[1])?.as_dtype(Dtype::Bfloat16)?;
+                value.eval()?;
+                tensors.insert(col[1].to_owned(), value);
+            }
+        }
+        drop(w);
+        ops::Weights::from_named_arrays(tensors)
+    } else {
+        w
+    };
+    if fp { w.widen_bf16(|| Ok(())) } else { Ok(w) }
+}
+#[cfg(not(test))]
+mod trajectory;
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [case, stage, mode] = args.as_slice() else {
@@ -75,6 +137,7 @@ fn run() -> Result<()> {
     let fp = match mode.as_str() {
         "rust" => false,
         "mlx32" => true,
+        "rounded" | "original" if stage == "trajectory" => true,
         _ => return Err(invalid("unknown precision")),
     };
     let z = env::var("RESUT_TEACHER_MODEL").as_deref() == Ok("z-image-turbo");
@@ -114,6 +177,27 @@ fn run() -> Result<()> {
         return Err(invalid("wrong capture digest"));
     }
     let tensors = with_device(Device::cpu(), || Array::load_safetensors(path))?;
+    #[cfg(not(test))]
+    if z && stage == "trajectory" {
+        let dir = Path::new("build/sw4/control").join(case).join(mode);
+        fs::create_dir_all(&dir)?;
+        return trajectory::run(
+            &dir,
+            |k| tensors.get(k).ok_or_else(|| invalid(k)),
+            |component| {
+                load(
+                    private.path(),
+                    component,
+                    assets,
+                    roles,
+                    true,
+                    fp,
+                    mode == "original",
+                )
+            },
+            fp,
+        );
+    }
     let input = |key: &str| -> Result<&Array> {
         let name = fixtures["teacher_forced"][stage]["inputs"][key]
             .as_str()
@@ -153,58 +237,12 @@ fn run() -> Result<()> {
             ops::euler(&x, &v, delta)?
         }
     } else {
-        let root = env::var("RESUT_SNAPSHOT")?;
-        let pins: Value = serde_json::from_slice(assets)?;
         let component = match stage.as_str() {
             "text_encoder" => "text_encoder/",
             "vae_decode" => "vae/",
             _ => "transformer/",
         };
-        let files: Vec<_> = pins["assets"]
-            .as_array()
-            .ok_or("missing assets")?
-            .iter()
-            .filter_map(|a| a["path"].as_str())
-            .filter(|p| p.starts_with(component) && p.ends_with(".safetensors"))
-            .collect();
-        let files = files.as_slice();
-        for &file in files {
-            let path = isolate(private.path(), file, &Path::new(&root).join(file))?;
-            let pin = pins["assets"]
-                .as_array()
-                .and_then(|a| a.iter().find(|p| p["path"] == file))
-                .ok_or("missing asset")?;
-            if hash(&path)? != pin["sha256"] {
-                return Err(invalid("wrong snapshot asset"));
-            }
-        }
-        let narrow = z && component == "transformer/";
-        let w = ops::Weights::load(
-            private.path(),
-            files,
-            roles,
-            if narrow {
-                Dtype::Float32
-            } else {
-                Dtype::Bfloat16
-            },
-        )?;
-        let w = if narrow {
-            let mut tensors = std::collections::HashMap::new();
-            for line in roles.lines().skip(1) {
-                let col: Vec<_> = line.split('\t').collect();
-                if col[0].starts_with(component) && col[4] == "active" {
-                    let value = w.get(col[1])?.as_dtype(Dtype::Bfloat16)?;
-                    value.eval()?;
-                    tensors.insert(col[1].to_owned(), value);
-                }
-            }
-            drop(w);
-            ops::Weights::from_named_arrays(tensors)
-        } else {
-            w
-        };
-        let w = if fp { w.widen_bf16(|| Ok(()))? } else { w };
+        let w = load(private.path(), component, assets, roles, z, fp, false)?;
         macro_rules! predict {
             ($m:ident) => {
                 $m::predict(

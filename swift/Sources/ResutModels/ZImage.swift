@@ -10,9 +10,6 @@ extension Geometry {
 private func aligned(_ n: Int) -> Int { (n + 31) & ~31 }
 
 extension Graph {
-  func affine(_ x: Node, _ key: String) throws -> Node {
-    try add(project32(x, key), cast(weight(key + ".bias"), .float32))
-  }
   func zNorm(_ x: Node, _ key: String) throws -> Node {
     try mul(
       normalized(x, axes: [-1], center: false, epsilon: 1e-5),
@@ -49,7 +46,7 @@ extension Graph {
     func project(_ k: String) throws -> Node {
       let v = try heads(linear(h, "attention.to_" + k), n, 30)
       if k == "v" { return v }
-      return try rotate(cast(zNorm(v, "attention.norm_" + k)), n, 30)
+      return try rotate(rotaryInput(zNorm(v, "attention.norm_" + k)), n, 30)
     }
     let a = try attend(project("q"), project("k"), project("v"), n, 30)
     let y = try residual(x, zNorm(linear(a, "attention.to_out.0"), "attention_norm2"), gate(1))
@@ -65,7 +62,8 @@ extension Graph {
     let y = mul(normalized(x, axes: [1], center: true), add(scale, scalar(1)))
     let patches = try affine(y, prefix + "linear")
     return [
-      cast(shape(perm(shape(patches, [geo.h, geo.w, 2, 2, 16]), [4, 0, 2, 1, 3]), geo.frame))
+      prediction(
+        shape(perm(shape(patches, [geo.h, geo.w, 2, 2, 16]), [4, 0, 2, 1, 3]), geo.frame))
     ]
   }
 }
@@ -80,9 +78,9 @@ func zPhases(_ geo: Geometry, _ length: Int) -> ([Float], [Float]) {
     let pos = i >= m ? [i - m + 1, 0, 0] : i < geo.n ? [l + 1, i / geo.w, i % geo.w] : [0, 0, 0]
     for (p, axis) in zip(pos, frequencies) {
       for f in axis {
-        let a = Double(p) * f
-        c.append(Float(cos(a)))
-        s.append(Float(sin(a)))
+        let a = Float(Double(p) * f)
+        c.append(cosf(a))
+        s.append(sinf(a))
       }
     }
   }

@@ -61,6 +61,7 @@ final class Service: @unchecked Sendable {
   let config: ServiceConfig
   private let changed = NSCondition()
   let verification = NSLock()
+  @TaskLocal static var verificationBlocked: (@Sendable () -> Void)?
   private let history: History
   private let lease: FileHandle?
   private struct Lifecycle {
@@ -97,6 +98,7 @@ final class Service: @unchecked Sendable {
   ) -> ModelFiles? {
     let token = dispatch ?? stopping
     while !verification.try() {
+      Self.verificationBlocked?()
       if receiptOnly || token.requested { return nil }
       usleep(10000)
     }
@@ -105,7 +107,11 @@ final class Service: @unchecked Sendable {
       let op = Operation(cancellation: token)
       try op.check()
       var store = try config.store(op, catalog: slot.profile.catalog)
-      store.previous = changed.withLock { slot.identity }
+      (store.previous, store.previousPrivate) = changed.withLock {
+        (slot.identity, slot.privateIdentity)
+      }
+      var privateIdentity: Data?
+      store.verifiedPrivate = { privateIdentity = $0 }
       var identity: Data?
       var snapshot: VerifiedSnapshot?
       store.verifiedSource = {
@@ -139,6 +145,7 @@ final class Service: @unchecked Sendable {
         slot.counter = counter
         slot.inventory = response
         slot.cacheError = nil
+        slot.privateIdentity = privateIdentity
         slot.identity = identity
         slot.buffered = files?.buffered ?? false
         if slot.stale {
@@ -156,6 +163,7 @@ final class Service: @unchecked Sendable {
           slot.inventory = slot.initial
         }
         slot.cacheError = miss ? nil : e
+        slot.privateIdentity = nil
         slot.identity = nil
         if slot.stale {
           changed.broadcast()
@@ -586,16 +594,18 @@ final class Service: @unchecked Sendable {
         guard let slot = registry[next.model] else { throw Failure("unknown queued model") }
         changed.unlock()
         #if Telemetry
-          let trace = config.sampling.sample(&nextSample, next.accepted)
-        #else
-          let trace: Trace? = nil
+          let verifyStart = uptime()
+          var unloadSeconds = 0.0
         #endif
         var files = refresh(slot, dispatch: next.cancellation)
+        #if Telemetry
+          let verificationSeconds = uptime() - verifyStart
+        #endif
         changed.lock()
         try expireLocked()
         guard queue.first?.id == next.id else { return }
         if files?.identity != slot.identity { return }
-        let id = queue.removeFirst().id
+        let id = next.id
         var record = try history.get(id)
         var otherBytes = 0
         var own = 0
@@ -603,8 +613,8 @@ final class Service: @unchecked Sendable {
           let all = reclaim
           reclaim = false
           unload(ordered.filter { $0.residentBytes > 0 && (all || $0.stale) })
-          record = try history.get(id)
-          if record.snapshot.state == .cancelled { return }
+          try expireLocked()
+          guard queue.first?.id == id, files?.identity == slot.identity else { return }
         }
         do {
           let req = record.snapshot.request
@@ -617,10 +627,10 @@ final class Service: @unchecked Sendable {
             #endif
             unload(selection.victims)
             #if Telemetry
-              trace?.duration("model_unload", uptime() - start)
+              unloadSeconds = uptime() - start
             #endif
-            record = try history.get(id)
-            if record.snapshot.state == .cancelled { return }
+            try expireLocked()
+            guard queue.first?.id == id, files?.identity == slot.identity else { return }
           }
           record.plan = selection.plan
           if let source = files {
@@ -633,6 +643,8 @@ final class Service: @unchecked Sendable {
           }
           reclaim = false
         } catch {
+          guard queue.first?.id == id else { throw error }
+          queue.removeFirst()
           let e = storeError(error)
           try fail(
             &record, e.code == .resource_refused ? .resource_refused : .integrity_failed, e.message)
@@ -641,11 +653,18 @@ final class Service: @unchecked Sendable {
         guard let settings = record.snapshot.effective_settings else {
           throw Failure("missing settings")
         }
+        queue.removeFirst()
         active = id
         loaded = next.model
         slot.loadedIdentity = slot.identity
         slot.residentBytes = own
         try transition(&record, .running, otherBytes: otherBytes)
+        #if Telemetry
+          let trace = config.sampling.sample(&nextSample, next.accepted)
+          if unloadSeconds > 0 { trace?.duration("model_unload", unloadSeconds) }
+        #else
+          let trace: Trace? = nil
+        #endif
         let deadline = uptime() + Double(config.caps.limits.job_timeout_ms) / 1000
         let cold = slot.adapter == nil
         if cold { slot.state = .loading }
@@ -664,7 +683,7 @@ final class Service: @unchecked Sendable {
               slot.adapter = loaded
               #if Telemetry
                 loads += 1
-                trace?.duration("model_load", uptime() - start)
+                trace?.duration("model_load", verificationSeconds + uptime() - start)
               #endif
             }
             try check(Event("text_encoder"))

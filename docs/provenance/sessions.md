@@ -2639,3 +2639,8 @@ frozen tolerances, pinned cache files, existing BF16 noise calibration and
 Apple SDK. Used the Rust control as a black box. Its CPU random call required
 Metal here. No GPU execution, third-party inference source, research corpus
 or downloads.
+
+SW4 trajectory follow-up, 2026-12-30. Same implementation role. Compared
+G3a capture inputs, measured BF16 versus FP32 and checked Apple scalar and
+Accelerate logarithms against the coordinator's Rust noise dump. Used the
+prior SW4 inputs, host results and R2 findings. No GPU execution or downloads.

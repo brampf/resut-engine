@@ -112,6 +112,7 @@ package final class Operation {
   }
   // Keep progress callbacks ordered. For bulk verification, start the largest
   // shards first and report the first failure in catalog order.
+  @TaskLocal static var verifying: (@Sendable (String) -> Void)?
   func verify(_ inputs: [(FileHandle, Asset)]) throws {
     try check()
     guard report == nil, inputs.count > 1, inputs.contains(where: { $0.1.bytes >= 64 << 20 }) else {
@@ -122,12 +123,14 @@ package final class Operation {
     let width = min(3, order.count)
     let first = Mutex<(Int, any Error)?>(nil)
     let until = uptime() + (deadline - clock())
+    let observe = Self.verifying
     DispatchQueue.concurrentPerform(iterations: width) { [cancellation] lane in
       let worker = Operation(cancellation: cancellation)
       worker.deadline = until
       for i in stride(from: lane, to: order.count, by: width) {
         let index = order[i]
         let (file, asset) = inputs[index]
+        observe?(asset.path)
         do { try asset.check(worker.hash(file, asset)) } catch {
           first.withLock { if index < ($0?.0 ?? Int.max) { $0 = (index, error) } }
         }

@@ -38,6 +38,7 @@ final class ResidentModel {
   let readAhead = ReadAhead()
   private var weights = [String: Weights]()
   private(set) var mappedBytes = 0
+  deinit { for w in weights.values { w.wait() } }
   init(_ snapshot: Snapshot) throws {
     self.snapshot = snapshot
     gpu = try Runtime()
@@ -63,9 +64,12 @@ func gpuMilliseconds(_ intervals: [ClosedRange<Double>]) -> Double {
 }
 
 final class Pipeline {
-  private var intervals = [ClosedRange<Double>]()
+  #if Telemetry
+    private var timestampsAvailable = true
+    private var intervals = [ClosedRange<Double>]()
+  #endif
   #if Profiling
-    private(set) var lastDeviceMS = 0.0
+    private(set) var lastDeviceMS: Double?
   #endif
   let model: ResidentModel
   var z: Bool { model.snapshot.z }
@@ -87,12 +91,14 @@ final class Pipeline {
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
-    let begin = milliseconds()
-    defer {
-      if component == "transformer" {
-        timings["denoiser_weights_ms", default: 0] += milliseconds() - begin
+    #if Telemetry
+      let begin = milliseconds()
+      defer {
+        if component == "transformer" {
+          timings["denoiser_weights_ms", default: 0] += milliseconds() - begin
+        }
       }
-    }
+    #endif
     return try model.prepare(component)
   }
   func rotary(text: Bool) throws -> (Tensor, Tensor) {
@@ -112,19 +118,29 @@ final class Pipeline {
     return pair
   }
   func stage<T>(_ name: String, _ component: String, _ run: (Weights) throws -> T) throws -> T {
-    let start = milliseconds()
-    intervals.removeAll(keepingCapacity: true)
-    defer {
-      let wall = milliseconds() - start
-      timings[name + "_wall_ms", default: 0] += wall
-      timings[name + "_gpu_ms", default: 0] += min(wall, gpuMilliseconds(intervals))
-    }
+    #if Telemetry
+      let start = milliseconds()
+      timestampsAvailable = true
+      intervals.removeAll(keepingCapacity: true)
+      defer {
+        let wall = milliseconds() - start
+        timings[name + "_wall_ms", default: 0] += wall
+        if timestampsAvailable && !intervals.isEmpty {
+          timings[name + "_gpu_ms", default: 0] += min(wall, gpuMilliseconds(intervals))
+        } else {
+          timings[name + "_gpu_ms"] = nil
+        }
+      }
+    #endif
     do {
       try Task.checkCancellation()
       return try autoreleasepool {
         let w = try prepare(component)
+        w.wait()
         let value = try run(w)
-        maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
+        #if Telemetry
+          maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
+        #endif
         return value
       }
     } catch {
@@ -135,25 +151,29 @@ final class Pipeline {
   func submit(
     whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
-    let spans = try gpu.submit(whileRunning: whileRunning, body)
-    #if Profiling
-      lastDeviceMS = gpuMilliseconds(spans)
+    #if Telemetry
+      let spans = try gpu.submit(whileRunning: whileRunning, body)
+    #else
+      _ = try gpu.submit(whileRunning: whileRunning, body)
     #endif
-    intervals += spans
+    #if Profiling
+      lastDeviceMS = spans.isEmpty ? nil : gpuMilliseconds(spans)
+    #endif
+    #if Telemetry
+      if spans.isEmpty { timestampsAvailable = false }
+      intervals += spans
+    #endif
   }
   func block(_ id: String, _ w: Weights, _ prefix: String, _ build: (Graph) throws -> [Node]) throws
     -> Block
   {
     if let b = blocks[id] { return b }
     var shapes = [String: [Int]]()
-    var mapped = Set<String>()
     for (key, t) in w.tensors where key.hasPrefix(prefix) {
       let name = String(key.dropFirst(prefix.count))
       shapes[name] = t.shape
-      if t.type == .float32 { mapped.insert(name) }
     }
     let graph = graphFactory(shapes)
-    graph.mappedFloat = mapped
     let targets = try build(graph)
     let b = try Block(gpu, graph.g, graph.feeds, targets)
     blocks[id] = b
@@ -240,12 +260,16 @@ final class Pipeline {
     return try stage("denoiser", "transformer") { w in
       let geo = geometry
       let n = geo.n + 512
-      let prepareStart = milliseconds()
+      #if Telemetry
+        let prepareStart = milliseconds()
+      #endif
       let start = try block("start", w, "") { try $0.start(geo.n) }
       let dual = try block("dual", w, "transformer_blocks.0.") { try $0.dual(n) }
       let joint = try block("joint", w, "single_transformer_blocks.0.attn.") { try $0.joint(n) }
       let last = try block("last", w, "") { try $0.last(geo.n) }
-      timings["denoiser_graph_prepare_ms", default: 0] += milliseconds() - prepareStart
+      #if Telemetry
+        timings["denoiser_graph_prepare_ms", default: 0] += milliseconds() - prepareStart
+      #endif
       let (c, s) = try rotary(text: false)
       let mods = try gpu.tensor([17, 3072], .float32)
       var args = ["mods": mods, "cos": c, "sin": s]
@@ -259,16 +283,23 @@ final class Pipeline {
       var current = noise
       var observed = [String: Tensor]()
       var pending: Submission?
-      var previousEnd: Double?
+      #if Telemetry
+        var previousEnd: Double?
+      #endif
       @discardableResult func drain(_ cb: Submission) throws -> Double? {
-        let spans = try cb.drain()
-        intervals += spans
-        if let previousEnd, let first = spans.map(\.lowerBound).min() {
-          timings["denoiser_gap_ms", default: 0] += max(0, first - previousEnd) * 1000
-        }
-        previousEnd = max(previousEnd ?? 0, spans.map(\.upperBound).max() ?? 0)
+        #if !Telemetry
+          _ = try cb.drain()
+        #else
+          let spans = try cb.drain()
+          if spans.isEmpty { timestampsAvailable = false }
+          intervals += spans
+          if let previousEnd, let first = spans.map(\.lowerBound).min() {
+            timings["denoiser_gap_ms", default: 0] += max(0, first - previousEnd) * 1000
+          }
+          previousEnd = max(previousEnd ?? 0, spans.map(\.upperBound).max() ?? 0)
+        #endif
         #if Profiling
-          return gpuMilliseconds(spans)
+          return spans.isEmpty ? nil : gpuMilliseconds(spans)
         #else
           return nil
         #endif
@@ -277,7 +308,9 @@ final class Pipeline {
         throws
       {
         try checkpoint()
-        let begin = milliseconds()
+        #if Telemetry
+          let begin = milliseconds()
+        #endif
         let next = try gpu.enqueue { cb in
           let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(p.time))
           try start.encode(
@@ -292,12 +325,14 @@ final class Pipeline {
           try last.encode(cb, ["x": states[1], "mods": mods], [dst], weight: w.get)
           try update(cb)
         }
-        let elapsed = milliseconds() - begin
-        timings["denoiser_command_buffer_ms", default: 0] += next.acquisitionMS
-        timings["denoiser_feeds_ms", default: 0] += next.feedsMS
-        timings["denoiser_mpsgraph_encode_ms", default: 0] += next.graphMS
-        timings["denoiser_other_encode_ms", default: 0] +=
-          elapsed - next.acquisitionMS - next.feedsMS - next.graphMS
+        #if Telemetry
+          let elapsed = milliseconds() - begin
+          timings["denoiser_command_buffer_ms", default: 0] += next.acquisitionMS
+          timings["denoiser_feeds_ms", default: 0] += next.feedsMS
+          timings["denoiser_mpsgraph_encode_ms", default: 0] += next.graphMS
+          timings["denoiser_other_encode_ms", default: 0] +=
+            elapsed - next.acquisitionMS - next.feedsMS - next.graphMS
+        #endif
         // At most one successor queues behind a running evaluation. The
         // single tracked queue orders reuse of states, mods and samples.
         let prior = pending

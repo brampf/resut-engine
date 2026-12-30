@@ -54,17 +54,23 @@ public struct Tensor {
 // MPSGraph may commit several roots during a single encode. Retain each
 // until its handlers finish, including when a later encode throws.
 public final class Submission: MPSCommandBuffer {
-  public fileprivate(set) var acquisitionMS = 0.0
-  public internal(set) var graphMS = 0.0
-  public internal(set) var feedsMS = 0.0
+  #if Telemetry
+    public fileprivate(set) var acquisitionMS = 0.0
+    public internal(set) var graphMS = 0.0
+    public internal(set) var feedsMS = 0.0
+  #endif
   private var roots = [MTLCommandBuffer]()
   private let errors = Mutex<Error?>(nil)
   private let callbacks = DispatchGroup()
   public override func commitAndContinue() {
     roots.append(rootCommandBuffer)
-    let begin = milliseconds()
+    #if Telemetry
+      let begin = milliseconds()
+    #endif
     super.commitAndContinue()
-    acquisitionMS += milliseconds() - begin
+    #if Telemetry
+      acquisitionMS += milliseconds() - begin
+    #endif
   }
   func descriptor() -> MPSGraphExecutableExecutionDescriptor {
     let d = MPSGraphExecutableExecutionDescriptor()
@@ -88,13 +94,23 @@ public final class Submission: MPSCommandBuffer {
       throw Failure("missing graph completion after Metal drain")
     }
     if let error = errors.withLock({ $0 }) { throw error }
-    return try roots.map { b in
-      guard b.gpuStartTime >= 0, b.gpuEndTime >= b.gpuStartTime else {
-        throw Failure("invalid GPU timestamps")
-      }
-      return b.gpuStartTime...b.gpuEndTime
-    }
+    return deviceIntervals(roots) { ($0.gpuStartTime, $0.gpuEndTime) }
   }
+}
+
+// Timestamps are optional, even on a successfully completed command buffer.
+func deviceIntervals<T>(_ roots: [T], _ read: (T) -> (Double, Double)) -> [ClosedRange<Double>] {
+  #if Telemetry
+    var result = [ClosedRange<Double>]()
+    for root in roots {
+      let (a, b) = read(root)
+      guard a > 0, b > a, b.isFinite else { return [] }
+      result.append(a...b)
+    }
+    return result
+  #else
+    return []
+  #endif
 }
 
 public final class Runtime {
@@ -134,12 +150,16 @@ public final class Runtime {
   }
   public func enqueue(_ encode: (Submission) throws -> Void) throws -> Submission {
     try autoreleasepool {
-      let begin = milliseconds()
+      #if Telemetry
+        let begin = milliseconds()
+      #endif
       guard let first = queue.makeCommandBuffer() else {
         throw Failure("cannot create command buffer")
       }
       let cb = Submission(commandBuffer: first)
-      cb.acquisitionMS = milliseconds() - begin
+      #if Telemetry
+        cb.acquisitionMS = milliseconds() - begin
+      #endif
       let result = Result { try encode(cb) }
       cb.finishEncoding()
       if case .failure(let error) = result {

@@ -13,7 +13,8 @@ package struct ModelStore {
   var pin: String { catalog.bundle.pin }
   var repository: String { catalog.bundle.repository }
   var catalog: Catalog
-  var previous: Data?
+  var previous: Data?, previousPrivate: Data?
+  var verifiedPrivate: ((Data) -> Void)?
   var verifiedSource: ((Data, VerifiedSnapshot?) -> Void)?
   var snapshot: String { hub + "/" + repository + "/snapshots/" + pin }
   package init(
@@ -287,8 +288,10 @@ extension ModelStore {
     let receipt = Receipt(data, root, shared: false, pipeline: pipeline)
     for _ in 0..<2 {
       let before = try stamp()
-      if !rehash, previous == before || (entry.handle.localAPFS && receipt?.matches(before) == true)
+      if !rehash,
+        previousPrivate == before || (entry.handle.localAPFS && receipt?.matches(before) == true)
       {
+        verifiedPrivate?(before)
         if bf != nil { verifiedSource?(before, nil) }
         return
       }
@@ -318,6 +321,7 @@ extension ModelStore {
       }
       try op.verify(inputs)
       if try stamp() == before {
+        verifiedPrivate?(before)
         if bf != nil { verifiedSource?(before, nil) }
         receipt?.record(before)
         return

@@ -17,8 +17,8 @@ suite with GPU opt-in unset and the MLX Metal backend disabled. The Metal
 matrix builds the four [variants](0017-observability-builds.md) using the
 release profile. Each job verifies the CLI's clean commit, features,
 variant, architecture, build profile and binary digest. Each checks for
-the daemon and its Metal library, with MCP present in Observable and
-Research only. The physical GPU and model tiers remain on the reference Mac.
+the daemon and its Metal library, with MCP required only in Rust Observable and
+Research builds. The physical GPU and model tiers remain on the reference Mac.
 
 Use the [native setup](../validation/engine-development.md#development-checks)
 from ADR 0005 and the pinned Rust version, Cargo lockfile and hash-verified

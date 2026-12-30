@@ -15,8 +15,8 @@ private final class WideGraph: Graph {
   }
   override func weight(_ name: String) throws -> Node {
     guard let shape = shapes[name] else { throw Failure("missing weight " + name) }
-    let w = super.input(name, shape, mappedFloat.contains(name) ? .float32 : .bFloat16)
-    return super.cast(super.cast(w, .bFloat16), .float32)
+    let w = super.input(name, shape, .bFloat16)
+    return super.cast(w, .float32)
   }
   override func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node {
     super.cast(a, .float32)
@@ -71,6 +71,7 @@ private final class Witness {
   init(_ p: Pipeline, _ component: String) throws {
     gpu = p.gpu
     w = try p.prepare(component)
+    w.wait()
   }
   func run(
     _ id: String, _ prefix: String, _ args: [String: Tensor], _ build: (WideGraph) throws -> [Node]
@@ -412,14 +413,13 @@ func teacherEvidence() throws {
         }
       }
       let g = wide ? WideGraph(shapes) : Graph(shapes)
-      g.mappedFloat = Set(shapes.keys)
       return g
     }
     let start = graph("")
     let outputs = try start.zStart(geo, 23)
     #expect(outputs.map { $0.shape?.map(\.intValue) } == [[544, 3840], [32, 3840], [1, 256]])
     #expect(outputs.allSatisfy { $0.dataType == .float32 })
-    #expect(start.feeds["cap_pad_token"]?.dataType == .float32)
+    #expect(start.feeds["cap_pad_token"]?.dataType == .bFloat16)
     for (name, n) in [("context_refiner", 32), ("noise_refiner", 544), ("layers", 576)] {
       let layer = graph(name + ".0.")
       let state = try layer.zLayer(n, name != "context_refiner")
@@ -445,6 +445,8 @@ func teacherEvidence() throws {
     let (c, s) = zPhases(geo, 23)
     #expect(c.count == (geo.n + 32) * 64)
     #expect(c[0] == Float(cos(33.0)))
+    let angle = Float(33 * pow(256.0, -1.0 / 16))
+    #expect(c[1] == cosf(angle) && s[1] == sinf(angle))
     #expect(s[geo.n * 64] == Float(sin(1.0)))
   }
 }

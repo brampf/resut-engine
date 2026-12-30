@@ -72,11 +72,13 @@ import struct ResutContracts.Measurement
             Measurement(
               "operation_elapsed_ns", "metal_host_eval", .nanoseconds, (ms * 1e6).rounded(),
               stage: name, aggregation: .duration, clock: .host_monotonic))
-          if let deviceMS {
+          if name != "pixels" {
             push(
               Measurement(
-                "stage_device_duration_ns", "metal", .nanoseconds, (deviceMS * 1e6).rounded(),
-                stage: name, aggregation: .duration, clock: .device))
+                "stage_device_duration_ns", "metal", .nanoseconds,
+                deviceMS.map { ($0 * 1e6).rounded() },
+                stage: name, aggregation: .duration, clock: .device,
+                reason: deviceMS == nil ? "Metal completion timestamps unavailable." : nil))
           }
         }
       #endif
@@ -141,6 +143,7 @@ import struct ResutContracts.Measurement
       }
     #endif
     func finish(_ plan: Plan, _ other: Int, _ cold: Bool, _ loads: Int) -> [Measurement] {
+      let published = uptime()
       var rows = [Measurement]()
       if sampling.telemetry {
         push(
@@ -210,7 +213,7 @@ import struct ResutContracts.Measurement
             "tensor_reference_delta", "resut_pipeline", .ratio, nil,
             reason: "The daemon has no comparison reference."))
       }
-      duration("run", uptime() - start)
+      duration("run", published - start)
       if failures > 0 { Self.log.warning("Host measurement unavailable") }
       rows += events
       rows.append(

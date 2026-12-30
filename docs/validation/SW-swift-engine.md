@@ -393,10 +393,11 @@ can charge a verified tokenizer's prompt cost and use a worst case for discovery
 The worker retains another current model only if the combined estimate fits half
 of physical memory or the explicit budget. Queued work protects its model. The
 **provisional** Z-Image estimate charges all 32,848,305,533 source bytes plus
-2 GiB and 4096 bytes per output pixel. Measure it again after selecting a loading
-strategy. The default maps the three FP32 transformer shards and narrows weights
-in the graph. The developer spike also tries one owned BF16 buffer, cast at load.
-Neither inference path writes converted weights. Explicit private store conversion
+2 GiB and 4096 bytes per output pixel. For buffered inputs the variable
+allowance is at least half the transformer source size to cover simultaneous
+source and destination storage. The selected loader rounds the FP32 transformer
+once into an owned BF16 buffer. Four workers cast disjoint ranges while the
+tokenizer and text encoder run. Inference writes no converted weights. Explicit private store conversion
 uses Rust's revision 2 with per-tensor cast metadata.
 
 The residual stream, small projections, modulation and Euler state use FP32.
@@ -411,15 +412,35 @@ CPU checks passed for all three cases, 33 Z-Image and 30 Klein exact comparisons
 including Z-Image's boolean mask, decoder input and velocity sign. The release
 suite ran with the pinned Z-Image snapshot. The Rust control built offline and
 the Metal source compiled offline. Both engines read each other's Hub receipts.
-Seeded service noise needs a separate black-box check. The FP32 inverse-erf
-approximation differed at three BF16 transition probes in a CPU experiment.
-The recorded-noise gates do not establish service noise identity.
+Host results before the parallel cast and rotary correction, 2026-12-30.
+The smoke image was clean. At 512², casting at load took 4.62 s warm and
+21.3 GB Metal versus 6.44 s and 34.3 GB for graph casts, with identical pixels.
+Rust took 6.2–6.3 s (22.8 GB footprint, 22.1 GB MLX peak). All 30 teacher
+pairs passed. The trajectory gate remains open on all three cases.
 
-Run `sh swift/z-image.sh smoke` and inspect `build/sw4/smoke.png` before the
-longer runs. Use `spike` for loading, `stages` for all teacher pairs and three
-full verifications, then `noise` and the timing commands `512`, `1024`, `2560`.
-The GPU service comparison records both model switches. GPU results, visual
-review and admission calibration remain open.
+G3a pear denoiser_00 BF16 versus FP32 has RMSE 0.0369545 and cosine
+distance 0.000211481. Equal uncorrelated errors predict RMSE and small-angle
+cosine ratios of √2/1.25 and 2/1.25. Observed RMSE ratios at this step are
+1.137, 0.806 and 0.732 for pear, boat and pitcher. The pear match alone
+cannot establish independence. The spec rounds the rotary angle before
+trigonometry. Swift now does this too.
+
+Run `sh swift/z-sweep.sh build`, then `step pear` and `step boat`. For each case
+run `rust`, `rounded`, `original` and `full` with the case as second argument.
+The full runs compare core and the two lowest geometric mean first-prediction
+cosine distances to G3a FP32 across pear and boat. Under `build/sw4/control`,
+`weight_only` compares identical local FP32 trajectories with rounded versus
+original transformer weights. Arithmetic errors use the rounded FP32 control
+as origin. These are trajectory differences, including upstream drift.
+`local_fp32` measures the original-weight control against G3a. Correlations
+are centered Pearson coefficients, omitted for zero variance. Timing includes
+separate solver submissions in this diagnostic. Confirm the selected arithmetic
+with `sh swift/z-image.sh stages` and product timings before acceptance.
+
+Noise, seed 42, 32,768 FP32 samples against the Rust black box. Scalar logf
+and double log rounded to Float each differed in 427 entries (maximum
+4.77e−7). Accelerate vvlogf differed in 1,246 (maximum 7.16e−7). Keep logf.
+Recorded-noise gates do not establish service noise identity.
 
 ## Sharing the Mac
 
