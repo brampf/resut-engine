@@ -2575,3 +2575,9 @@ cold-start observations. Used Engine sources, Apple SDK interfaces and
 read-only pinned assets for fresh-clone CPU scans and tokenizer timings.
 Checked release SwiftPM, CPU tests and available exact fixtures. External
 pitcher noise, GPU timings and the teacher decision remain open.
+
+SW1-impl-1 continued at `1d9815f` with the owner’s retrospective teacher
+decision, coordinator GPU results, local teacher records, Engine Euler
+implementation, reference fixtures and existing witness tools. The old
+reports omit mean absolute error and the saved Swift32 tensors. The new
+24-pair evidence requires a separate GPU run.

@@ -188,7 +188,6 @@ func teacherEvidence() throws {
   let f = try #require(fixtures.cases[name])
   let spec = try #require(fixtures.teacher_forced[stage])
   let meta = try #require(f.stages[stage])
-  let axis = try #require(meta.channel_axis)
   let root = URL(fileURLWithPath: try #require(env["RESUT_REFERENCE"]))
   let ref = try References(root, f)
   let snapshot = try Snapshot(URL(fileURLWithPath: try #require(env["RESUT_SNAPSHOT"])))
@@ -207,6 +206,25 @@ func teacherEvidence() throws {
     let tokens = try Tokens(ids: ints("input_ids"), mask: ints("attention_mask"))
     core = try p.text(tokens)
     fp = try Witness(p, "text_encoder").text(tokens)
+  case "scheduler_00", "scheduler_02", "scheduler_03":
+    let i = try #require(spec.step_index)
+    let schedule = try Schedule(geo, f.steps)
+    try #require(schedule.times.indices.contains(i))
+    try #require(try input("sigmas") == bytes(schedule.sigmas))
+    try #require(try input("timesteps") == bytes(schedule.times))
+    try #require(try input("time") == bytes([schedule.times[i]]))
+    let delta = schedule.sigmas[i + 1] - schedule.sigmas[i]
+    let shape = [geo.n, 128]
+    let x = try p.gpu.tensor(shape, .bFloat16, input("sample"))
+    let v = try p.gpu.tensor(shape, .bFloat16, input("velocity"))
+    core = try p.gpu.tensor(shape, .bFloat16)
+    _ = try p.gpu.submit {
+      try p.gpu.dispatch($0, "euler", [x, v, core], [delta.bitPattern], count: core.count)
+    }
+    let sample = try floats(x.data(), "BF16")
+    let velocity = try floats(v.data(), "BF16")
+    let result = zip(sample, velocity).map { $0 + $1 * delta }
+    fp = try p.gpu.tensor(shape, .float32, bytes(result))
   case "vae_decode":
     let data = try input("latent")
     let plane = geo.n * 4
@@ -240,39 +258,79 @@ func teacherEvidence() throws {
     let a = try floats(t.data(), t.type == .float32 ? "F32" : "BF16")
     return stage == "vae_decode" ? nchw(a) : a
   }
-  let dir = URL(fileURLWithPath: "build/teacher/\(name)/\(stage)")
-  func dump(_ key: String) throws -> [Float] {
-    let data = try Data(contentsOf: dir.appendingPathComponent(key + ".f32"))
-    let record = try JSONDecoder().decode(
-      [String: String].self, from: Data(contentsOf: dir.appendingPathComponent(key + ".json")))
-    let manifest = try Data(contentsOf: URL(fileURLWithPath: Snapshot.manifest))
-    let run = try #require(env["RESUT_TEACHER_RUN"])
-    guard !run.isEmpty, data.count == fp.length,
-      record == [
-        "case": name, "stage": stage, "mode": key, "capture": f.reference_tensor_file_sha256,
-        "snapshot": digest(manifest), "run": run, "data": digest(data),
-      ]
-    else { throw Failure("stale or invalid teacher dump " + key) }
-    return try floats(data, "F32")
-  }
+  let evidence = try TeacherEvidence(name, stage, f)
+  let run = try #require(env["RESUT_TEACHER_RUN"])
+  let data = try bytes(read(fp))
+  try data.write(to: evidence.dir.appendingPathComponent("swift32.f32"), options: .atomic)
+  try JSONEncoder().encode(evidence.receipt("swift32", data, run)).write(
+    to: evidence.dir.appendingPathComponent("swift32.json"), options: .atomic)
   let bars = try Bars()
-  func distance(_ a: [Float], _ b: [Float]) throws -> [String: Double] {
-    try metrics(a, b, shape: meta.shape, axis: axis, floor: bars.floor)
-  }
-  let swift32 = try read(fp)
-  let mlx32 = try dump("mlx32")
-  let reference = try floats(ref.data(stage), "BF16")
-  let rust = try dump("rust")
-  let swift = try read(core)
-  let candidates = ["reference": reference, "rust": rust, "swift": swift]
-  let report: [String: Any] = try [
-    "case": name, "stage": stage, "capture_sha256": f.reference_tensor_file_sha256,
-    "swift32": candidates.mapValues { try distance($0, swift32) },
-    "mlx32": candidates.mapValues { try distance($0, mlx32) },
-    "swift32_vs_mlx32": distance(swift32, mlx32),
-    "teacher": ["rust": distance(rust, reference), "swift": distance(swift, reference)],
-    "bar": #require(bars.values["teacher_forced.flux2-klein-4b." + stage]),
-  ]
+  let result = try evidence.evaluate(
+    read(core), floats(ref.data(stage), "BF16"), meta, bars.floor, run: run)
+  var report = result.fields
+  report["case"] = name
+  report["stage"] = stage
+  report["capture_sha256"] = f.reference_tensor_file_sha256
+  report["pass"] = result.pass
+  let bar = try #require(bars.values["teacher_forced.flux2-klein-4b." + stage])
+  report["bar"] = bar
   try JSONSerialization.data(withJSONObject: report, options: .sortedKeys).write(
-    to: dir.appendingPathComponent("metrics.json"), options: .atomic)
+    to: evidence.dir.appendingPathComponent("metrics.json"), options: .atomic)
+  #expect(result.pass)
+}
+
+@Test func teacherCriterion() throws {
+  let rust = try metrics([1, 2], [2, 4], shape: [1, 2], axis: 1, floor: 1e-8, mean: true)
+  #expect(rust["mean_absolute"] == 1.5)
+  #expect(try teacherPass(rust, rust))
+  for key in [
+    "rmse", "mean_absolute", "cosine_distance", "max_absolute",
+    "max_channel_relative_l2", "p99_channel_relative_l2",
+  ] {
+    var swift = rust
+    swift[key, default: 0] += 1
+    #expect(
+      try teacherPass(swift, rust) == !["rmse", "mean_absolute", "cosine_distance"].contains(key))
+    swift[key] = .infinity
+    #expect(throws: Failure.self) { try teacherPass(swift, rust) }
+    swift[key] = nil
+    #expect(throws: Failure.self) { try teacherPass(rust, swift) }
+  }
+}
+
+@Test func teacherEvidenceIntegrity() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let f = try #require(Fixtures.load().cases["pear"])
+  let meta = try #require(f.stages["scheduler_00"])
+  let e = try TeacherEvidence("pear", "scheduler_00", f, root: root)
+  try fm.createDirectory(at: e.dir, withIntermediateDirectories: true)
+  let run = UUID().uuidString
+  let swift = [Float](repeating: 1, count: e.length / 4)
+  let rust = [Float](repeating: 2, count: swift.count)
+  func write(_ key: String, _ values: [Float], change: String? = nil) throws {
+    let data = bytes(values)
+    var record = e.receipt(key, data, run)
+    if let change { record[change] = UUID().uuidString }
+    try data.write(to: e.dir.appendingPathComponent(key + ".f32"))
+    try JSONEncoder().encode(record).write(to: e.dir.appendingPathComponent(key + ".json"))
+  }
+  try write("rust", rust)
+  try write("mlx32", swift)
+  #expect(throws: (any Error).self) { try e.load() }
+  for field in ["snapshot", "capture", "fixture", "run", "data"] {
+    try write("swift32", swift, change: field)
+    #expect(throws: Failure.self) { try e.load() }
+  }
+  try write("swift32", [.nan] + swift.dropFirst())
+  #expect(throws: Failure.self) { try e.load() }
+  try write("swift32", Array(swift.dropLast()))
+  #expect(throws: Failure.self) { try e.load() }
+  try write("swift32", rust)
+  #expect(try !e.evaluate(swift, rust, meta, 1e-8).pass)
+  try write("swift32", swift)
+  #expect(try e.evaluate(swift, rust, meta, 1e-8).pass)
+  try write("mlx32", rust)
+  #expect(try !e.evaluate(swift, rust, meta, 1e-8).pass)
 }

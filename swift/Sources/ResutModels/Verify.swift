@@ -131,7 +131,24 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
       else { throw Failure("missing frozen metrics") }
       let target =
         try floats(ref.data(key, witness: !forced), forced ? "BF16" : "F32")
-      let value = try metrics(make(), target, shape: meta.shape, axis: axis, floor: bars.floor)
+      let observed = try make()
+      let value = try metrics(observed, target, shape: meta.shape, axis: axis, floor: bars.floor)
+      if forced {
+        // Zero bars have no finite ratio for a nonzero error.
+        var ratios = [String: Any]()
+        for (k, limit) in bar {
+          guard let v = value[k] else { throw Failure("missing teacher metric") }
+          ratios[k] = limit > 0 ? v / limit : (v == 0 ? 0 as Any : NSNull())
+        }
+        let legacy: [String: Any] = ["value": value, "bar": bar, "ratio": ratios]
+        do {
+          let result = try TeacherEvidence(name, key, f).evaluate(
+            observed, target, meta, bars.floor)
+          return (legacy.merging(result.fields) { _, new in new }, result.pass)
+        } catch {
+          return (legacy.merging(["error": String(describing: error)]) { _, new in new }, false)
+        }
+      }
       let pass = value.allSatisfy { k, v in bar[k].map { v <= $0 } ?? false }
       return (["value": value, "bar": bar], pass)
     }

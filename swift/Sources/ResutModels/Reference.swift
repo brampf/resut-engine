@@ -149,7 +149,8 @@ struct Bars {
   }
 }
 
-func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double) throws -> [String:
+func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double, mean: Bool = false)
+  throws -> [String:
   Double]
 {
   guard shape.indices.contains(axis), a.count == b.count, a.count == shape.reduce(1, *), !a.isEmpty
@@ -158,6 +159,7 @@ func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double)
   let channels = shape[axis]
   var e = Array(repeating: 0.0, count: channels)
   var n = e
+  var absolute = 0.0
   var peak = 0.0
   var xy = 0.0
   var xx = 0.0
@@ -168,6 +170,7 @@ func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double)
     let y = Double(b[i])
     let d = abs(x - y)
     let j = i / stride % channels
+    absolute += d
     peak = max(peak, d)
     xy += x * y
     xx += x * x
@@ -185,7 +188,9 @@ func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double)
   let l = Int(p)
   let h = Int(p.rounded(.up))
   let q = relative[l] + (p - Double(l)) * (relative[h] - relative[l])
-  return Dictionary(
+  var result = Dictionary(
     uniqueKeysWithValues: zip(
       metricNames, [peak, sqrt(total / Double(a.count)), cosine, relative[channels - 1], q]))
+  if mean { result["mean_absolute"] = absolute / Double(a.count) }
+  return result
 }

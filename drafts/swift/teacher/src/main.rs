@@ -58,9 +58,8 @@ fn run() -> Result<()> {
         "mlx32" => true,
         _ => return Err(invalid("unknown precision")),
     };
-    let fixtures: Value = serde_json::from_slice(include_bytes!(
-        "../../../../tests/fixtures/reference/flux2-klein-4b.json"
-    ))?;
+    let spec = include_bytes!("../../../../tests/fixtures/reference/flux2-klein-4b.json");
+    let fixtures: Value = serde_json::from_slice(spec)?;
     let f = &fixtures["cases"][case];
     let path = Path::new(&env::var("RESUT_REFERENCE")?).join(
         f["reference_tensor_file"]
@@ -87,66 +86,88 @@ fn run() -> Result<()> {
         }
         Ok(if fp { x.as_dtype(dtype)? } else { x.clone() })
     };
-    let files: &[&str] = match stage.as_str() {
-        "text_encoder" => &[
-            "text_encoder/model-00001-of-00002.safetensors",
-            "text_encoder/model-00002-of-00002.safetensors",
-        ],
-        "vae_decode" => &["vae/diffusion_pytorch_model.safetensors"],
-        "denoiser_00" | "denoiser_02" | "denoiser_03" => {
-            &["transformer/diffusion_pytorch_model.safetensors"]
+    let y = if matches!(
+        stage.as_str(),
+        "scheduler_00" | "scheduler_02" | "scheduler_03"
+    ) {
+        let i = fixtures["teacher_forced"][stage]["step_index"]
+            .as_u64()
+            .ok_or("missing step")? as usize;
+        let sigmas = input("sigmas")?.contiguous()?;
+        let pair = sigmas
+            .as_slice::<f32>()
+            .get(i..=i + 1)
+            .ok_or("missing sigmas")?;
+        let delta = pair[1] - pair[0];
+        let x = real("sample")?;
+        let v = real("velocity")?;
+        if fp {
+            x.add(v.multiply(Array::from_f32(delta))?)?
+        } else {
+            ops::euler(&x, &v, delta)?
         }
-        _ => return Err(invalid("unknown stage")),
-    };
-    let root = env::var("RESUT_SNAPSHOT")?;
-    let pins: Value = serde_json::from_slice(ASSETS)?;
-    for &file in files {
-        let path = Path::new(&root).join(file);
-        sources.push((path.clone(), stamp(&path)?));
-        let pin = pins["assets"]
-            .as_array()
-            .and_then(|a| a.iter().find(|p| p["path"] == file))
-            .ok_or("missing asset")?;
-        if hash(&path)? != pin["sha256"] {
-            return Err(invalid("wrong snapshot asset"));
-        }
-    }
-    let w = ops::Weights::load(
-        Path::new(&root),
-        files,
-        include_str!("../../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
-        Dtype::Bfloat16,
-    )?;
-    let w = if fp { w.widen_bf16(|| Ok(()))? } else { w };
-    macro_rules! predict {
-        ($m:ident) => {
-            $m::predict(
-                &w,
-                $m::DenoiserInput {
-                    latent: &real("hidden_states")?,
-                    conditioning: &real("encoder_hidden_states")?,
-                    time: &real("model_time")?,
-                    image_positions: &positions(input("img_ids")?)?,
-                    text_positions: &positions(input("txt_ids")?)?,
-                },
-            )?
+    } else {
+        let files: &[&str] = match stage.as_str() {
+            "text_encoder" => &[
+                "text_encoder/model-00001-of-00002.safetensors",
+                "text_encoder/model-00002-of-00002.safetensors",
+            ],
+            "vae_decode" => &["vae/diffusion_pytorch_model.safetensors"],
+            "denoiser_00" | "denoiser_02" | "denoiser_03" => {
+                &["transformer/diffusion_pytorch_model.safetensors"]
+            }
+            _ => return Err(invalid("unknown stage")),
         };
-    }
-    let y = match stage.as_str() {
-        "text_encoder" => {
-            let ids = integers(input("input_ids")?)?
-                .into_iter()
-                .map(u32::try_from)
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mask: Vec<_> = integers(input("attention_mask")?)?
-                .into_iter()
-                .map(|v| v == 1)
-                .collect();
-            mlx_rs::ops::concatenate(&qwen3::encode(&w, &ids, &mask, &[8, 17, 26])?, -1)?
+        let root = env::var("RESUT_SNAPSHOT")?;
+        let pins: Value = serde_json::from_slice(ASSETS)?;
+        for &file in files {
+            let path = Path::new(&root).join(file);
+            sources.push((path.clone(), stamp(&path)?));
+            let pin = pins["assets"]
+                .as_array()
+                .and_then(|a| a.iter().find(|p| p["path"] == file))
+                .ok_or("missing asset")?;
+            if hash(&path)? != pin["sha256"] {
+                return Err(invalid("wrong snapshot asset"));
+            }
         }
-        "vae_decode" => vae::decode(&w, &real("latent")?, Some("post_quant_conv"))?,
-        _ if fp => predict!(wide),
-        _ => predict!(denoiser),
+        let w = ops::Weights::load(
+            Path::new(&root),
+            files,
+            include_str!("../../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
+            Dtype::Bfloat16,
+        )?;
+        let w = if fp { w.widen_bf16(|| Ok(()))? } else { w };
+        macro_rules! predict {
+            ($m:ident) => {
+                $m::predict(
+                    &w,
+                    $m::DenoiserInput {
+                        latent: &real("hidden_states")?,
+                        conditioning: &real("encoder_hidden_states")?,
+                        time: &real("model_time")?,
+                        image_positions: &positions(input("img_ids")?)?,
+                        text_positions: &positions(input("txt_ids")?)?,
+                    },
+                )?
+            };
+        }
+        match stage.as_str() {
+            "text_encoder" => {
+                let ids = integers(input("input_ids")?)?
+                    .into_iter()
+                    .map(u32::try_from)
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let mask: Vec<_> = integers(input("attention_mask")?)?
+                    .into_iter()
+                    .map(|v| v == 1)
+                    .collect();
+                mlx_rs::ops::concatenate(&qwen3::encode(&w, &ids, &mask, &[8, 17, 26])?, -1)?
+            }
+            "vae_decode" => vae::decode(&w, &real("latent")?, Some("post_quant_conv"))?,
+            _ if fp => predict!(wide),
+            _ => predict!(denoiser),
+        }
     };
     if y.dtype() != dtype || serde_json::to_value(y.shape())? != f["stages"][stage]["shape"] {
         return Err(invalid("unexpected result shape or dtype"));
@@ -167,7 +188,7 @@ fn run() -> Result<()> {
         .collect();
     let receipt = serde_json::json!({"case":case,"stage":stage,"mode":mode,
         "run":env::var("RESUT_TEACHER_RUN")?, "snapshot":hex(&Sha256::digest(ASSETS)),
-        "capture":capture,"data":hex(&Sha256::digest(&bytes))});
+        "capture":capture,"fixture":hex(&Sha256::digest(spec)),"data":hex(&Sha256::digest(&bytes))});
     fs::write(dir.join(format!("{mode}.f32")), bytes)?;
     fs::write(
         dir.join(format!("{mode}.json")),

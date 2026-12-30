@@ -11,11 +11,12 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 **SW1 Native Swift Engine · FLUX.2 Klein — in-progress, 2026-12-30.**
 [Plan, findings and GPU handoff](docs/validation/SW-swift-engine.md#results).
-The owner selected core after all three trajectories passed. **Teacher
-bars · needs-user.** Text and late denoising still miss frozen limits.
-Review rejected `5d5cd39`. The pre-fix isolation study favors Swift over
-Rust on 74 of 75 metrics. Rerun GPU regressions, the three full cases and
-the isolated FP32 comparisons after the RMS correction. SW1 remains open.
+On 2026-12-30, after seeing the results, the owner approved measuring
+Swift teacher accuracy against both FP32 witnesses. The old bars rewarded
+MLX-like rounding. For each stage and case, Swift must match or beat Rust
+on mean absolute error, RMSE and cosine distance against each witness.
+Other metrics are diagnostic. Exact, trajectory and Rust limits stay fixed.
+Regenerate all 24 pairs and rerun full verification. SW1 remains open.
 [ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**

@@ -30,11 +30,14 @@ products already matched rounded FP64 closely. Retaining modulation
 results avoids an early rounding. Before the Qwen residual RMS gain correction,
 this choice passed the three measured trajectories at 2.9% additional warm 512² denoiser GPU time.
 
-Teacher limits remain **needs-user**. Text and late denoising exceed
-some Rust-calibrated BF16 limits. Before the RMS correction Swift was closer
-to both FP32 witnesses than Rust on 74 of 75 isolated metrics. Rerun the checks.
-The owner decides whether to change the single-stage comparison target.
-SW1 remains open.
+On 2026-12-30, after seeing isolated results, the owner approved a
+Swift-specific teacher criterion. The BF16 limits reward MLX-like rounding
+even when Swift is closer to FP32. For every case and teacher stage,
+Swift must match or beat Rust on mean absolute error, RMSE and cosine
+distance against each of Swift32 and MLX32 on identical recorded inputs.
+Report all other metrics and old BF16 ratios as diagnostics. Missing or
+invalid evidence fails. Exact checks, trajectory bars and Rust limits
+stay unchanged. SW1 remains open.
 
 This decision covers Klein development only. Keep the Rust control,
 public interfaces and frozen quality bars unchanged. Replacement still

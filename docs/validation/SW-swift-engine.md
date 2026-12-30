@@ -34,8 +34,9 @@ The decision owner assigned them for SW and they replace the AGENTS.md roles her
 4. **Same public behaviour.** CLI commands, JSON contracts, schemas (`schemas/`),
    exit codes, IPC endpoint, data layout and job history stay compatible with
    0.5.0. Clients only see another version number.
-5. **Quality first.** The frozen tolerance files apply unchanged. A faster result
-   that misses a bar or visibly damages an image fails.
+5. **Quality first.** Keep the frozen files unchanged. Swift must pass
+   exact checks, the [teacher rule](#swift-teacher-decision) and frozen trajectory
+   bars. Visible image damage fails the gate regardless of speed.
 6. **Small.** One package, few targets, no speculative abstraction. Port what is
    used, not everything that exists. Retired U8/U4 conversion is not ported. Its
    leftover private versions must still be listed and removable.
@@ -106,8 +107,8 @@ Starting points for optimization. Measure each, keep it only if it helps:
 - Tile the decoder only if its peak exceeds the denoiser's, and prove seams are absent.
 
 Checks, in this order: pure tests, exact stages (token IDs, masks, noise, schedule,
-geometry), teacher-forced stages and trajectories within the frozen bars for pear
-and boat, then full images.
+geometry), teacher-forced stages against both FP32 witnesses and trajectories
+within the frozen bars for pear, boat and pitcher, then full images.
 
 ## SW2 · Gate: Swift against Rust
 
@@ -122,7 +123,7 @@ other builds or heavy processes meanwhile. The three request sizes are 512²,
 | Warm job time | Swift median ≤ Rust median at every size (differences within the Rust controls' own spread count as equal) |
 | Cold job time | Swift ≤ Rust at 512², fresh process |
 | Peak physical footprint | Swift ≤ Rust at every size, from `ri_lifetime_max_phys_footprint` |
-| Accuracy | Every frozen bar and every exact stage |
+| Accuracy | Every exact stage, both teacher witnesses and all trajectory bars |
 | Image | Independent look at each pair: no new defect, prompt followed equally |
 
 Footprint alone can flatter file-backed weights, so also report resident size,
@@ -193,6 +194,7 @@ sh swift/build.sh test
 dev=build/swift/product/release/resut-dev
 "$dev" verify --snapshot "$RESUT_SNAPSHOT" --reference "$REFERENCE" --case pear --stage exact
 RESUT_GPU_TESTS=1 sh swift/build.sh test
+# Generate all 24 teacher pairs below before full verification.
 for case_name in pear boat pitcher; do
   lockf -k "$RESUT_GPU_LOCK" "$dev" verify --snapshot "$RESUT_SNAPSHOT" \
     --reference "$REFERENCE" --case "$case_name"
@@ -207,8 +209,9 @@ cached tokenizer, header and mapped-offset tests. The GPU tests also check
 synthetic 8/16/256-byte offsets and Euler rounding. `--stage` accepts
 `exact`, `teacher`, `trajectory`, a fixture stage, or a qualified name such
 as `teacher.denoiser_00`. Pear and boat exact runs use Git noise. Pitcher also
-requires its external G3a noise and promoted witness. Teacher
-targets are BF16 and trajectory witnesses FP32. Every gate reports a JSON
+requires its external G3a noise and promoted witness. Generate the
+[teacher evidence](#swift-teacher-decision) before teacher or full
+verification. Trajectory witnesses remain FP32. Every gate reports a JSON
 line. A missed threshold fails the command after the other comparisons.
 
 Job one includes initialization. Each job tokenizes the prompt and regenerates
@@ -279,16 +282,22 @@ with 2188 ms total wall time. Earlier session reuse gave bit-stable warm
 Peak footprints were 1.15, 3.6 and 10.65 GiB. Explicit residency requests
 only moved the initial wait. Those earlier timings precede core.
 
-#### Teacher bars · needs-user
+#### Swift teacher decision
 
-SW1 remains open. The frozen teacher limits were calibrated at 1.25×
-the Rust Engine's measured distance to the BF16 capture, rounded upward.
-Core misses text on all three cases (cosine up to 1.405×, max absolute
-1.766×) and late denoiser limits (up to 1.481× on pitcher step 02).
-All scheduler errors are zero. The decoder and denoiser step 00 pass.
-The owner must decide how to treat these misses after comparing isolated
-stage accuracy. No gate has been relaxed. Full `verify` reports all
-misses and exits nonzero.
+On 2026-12-30 the decision owner approved this rule **after seeing the
+isolated results**. The old limits measured 1.25× Rust’s distance from the
+BF16 capture, rounded upward. They rewarded matching MLX rounding even
+when Swift was closer to FP32. The study below informed the choice, so it
+is retrospective evidence. SW1 remains open pending verification.
+
+For each of three cases and eight teacher stages, compare Swift and Rust
+to **each** independently computed FP32 output on exactly the recorded
+inputs. Swift must be no farther than Rust in mean absolute error, RMSE
+and cosine distance, separately, with equality allowed. Maximum absolute
+error and both channel errors are diagnostic. No averaging across stages
+or witnesses. The old BF16 values, limits and ratios stay visible in
+`verify` (zero over zero reports zero, positive over zero reports null).
+Rust’s limits, exact checks, trajectory bars and `tolerances.toml` are unchanged.
 
 The draft runs the Engine Qwen, predictor and VAE on the recorded teacher
 inputs, then repeats with `Weights::widen_bf16`. A build-only copy of
@@ -298,25 +307,33 @@ runs promote the recorded floating inputs and checkpoint coefficients
 exactly. Positions and masks are unchanged. Neither takes inputs from
 the FP32 trajectory. The VAE starts at its recorded unpacked latent.
 Each comparison uses the fixture shape and channel axis and frozen norm
-floor. Treat differing witness rankings as unresolved.
+floor. Scheduler comparisons use Rust Euler and Swift Metal Euler, with
+independent FP32 calculations in MLX and Swift on promoted samples and
+velocities using the recorded FP32 sigma difference.
 
 Run from the root with the approved G3a manifest directory in `REFERENCE`.
 Build once, then invoke any case/stage pair separately. Each helper takes
-the GPU lock. The 15 pairs are independent.
+the GPU lock. The 24 pairs are independent. Previous reports lack Swift32
+tensors, scheduler evidence and mean absolute errors. Regenerate all pairs.
 
 ```sh
 export RESUT_REFERENCE="$REFERENCE" RESUT_SNAPSHOT
 sh swift/build.sh test
 sh drafts/swift/teacher/build.sh
 for c in pear boat pitcher; do
-  for s in vae_decode text_encoder denoiser_00 denoiser_02 denoiser_03; do
+  for s in scheduler_00 scheduler_02 scheduler_03 vae_decode text_encoder denoiser_00 denoiser_02 denoiser_03; do
     sh drafts/swift/teacher/run.sh "$c" "$s" || exit 1
   done
 done
 sh drafts/swift/teacher/table.sh > build/teacher/closest.md
 ```
 
-Each `build/teacher/CASE/STAGE/metrics.json` contains all five distances
+The helper and aggregate table exit nonzero on failure. `verify` reads
+Rust, MLX32 and Swift32 tensors under `build/teacher/CASE/STAGE/` and
+recomputes distances with the current Swift output. It requires finite,
+complete tensors and matching receipts for the run, case, stage, precision,
+asset catalog, fixture, capture and tensor bytes. Missing evidence fails.
+Keep tensors outside Git. Each `metrics.json` contains all six distances
 for the recorded BF16 output, Rust and Swift against each FP32 evaluation,
 Swift32 against MLX32, and the original teacher comparisons and limits.
 The table reports closest candidates per metric and FP32 agreement.
@@ -332,8 +349,7 @@ the same counts across the five metrics per stage.
 
 The exception against Rust is pitcher `denoiser_02` maximum absolute
 error (Swift 0.979, Rust 0.824). This is **pre-correction** evidence.
-The owner is considering whether to compare single stages against FP32.
-The existing BF16 gates remain binding and unchanged, **needs-user**.
+These five-metric counts cannot establish the new mean absolute check.
 
 Preliminary core wall times before the fixes were 2188 ms warm at 512²,
 7805–8018 ms warm at 1024² (4.05 GiB) and 37558 ms on the first QHD job
@@ -515,7 +531,7 @@ Reference Mac, GPU tier, on the review corrections applied to `5d5cd39`:
 - 25 tests passed, including the GPU tier. The three unusual sizes completed.
 - Every trajectory bar holds. Worst measured/bar ratio: pear 0.964, pitcher 0.796, boat 0.794.
 - Teacher bars still fail: `text_encoder` and `denoiser_03` in all three cases, plus
-  `denoiser_02` in pitcher. Bars unchanged, decision with the user. Against the FP32
+  `denoiser_02` in pitcher. These are now diagnostic for Swift. Against the FP32
   witness, Swift remains closer than Rust in 74 of 75 metrics.
 - Warm wall time, tokens and noise included: 512² 2.32–2.39 s (three jobs), 1024² 8.14 s
   (one job), 2560×1440 38.44 s (one job). Warm peaks were 2.27, 3.91 and 11.44 GiB respectively.
