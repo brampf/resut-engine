@@ -32,11 +32,13 @@ struct Variant {
       result.remove(.baseline)
       return result
     }
+    let denoiserOnly: Set<Precision> = [.small32, .mod32, .solver32]
     return try entries.map { entry in
       var v = Variant(name: entry)
       if !entry.contains(":") {
-        v.text = try flags(entry)
-        v.denoiser = v.text.subtracting([.rope32, .oldQwen])
+        let settings = try flags(entry)
+        v.text = settings.subtracting(denoiserOnly)
+        v.denoiser = settings.subtracting([.rope32, .oldQwen])
       } else {
         var seen = Set<String>()
         for item in entry.components(separatedBy: "/") {
@@ -46,7 +48,7 @@ struct Variant {
           }
           let settings = try flags(pair[1])
           switch pair[0] {
-          case "text": v.text = settings
+          case "text" where settings.isDisjoint(with: denoiserOnly): v.text = settings
           case "denoiser" where settings.isDisjoint(with: [.rope32, .oldQwen]):
             v.denoiser = settings
           default: throw Failure("bad stage \(item)")
@@ -74,19 +76,28 @@ struct SweepResult {
     }
     if mode == "teacher" { teacher[key] = row } else { trajectory[key] = row }
   }
-  func fields(_ variant: Variant, _ name: String, _ times: [String: Double]) -> [String: Any] {
+  var cosineGeomean: Double {
+    let ratios = trajectory.keys.sorted().compactMap { trajectory[$0]?["cosine_distance"] }
+    guard !ratios.isEmpty, !ratios.contains(0) else { return 0 }
+    return exp(ratios.reduce(0.0) { $0 + log($1) } / Double(ratios.count))
+  }
+  var summary: [String: Any] {
     let ratios = trajectory.values.flatMap { $0.values }
     let misses = ratios.filter { $0 > 1 }.count
+    return [
+      "cosine_geomean_ratio": cosineGeomean, "worst_ratio": ratios.max() ?? 0,
+      "misses": misses, "pass": misses == 0, "trajectory": trajectory,
+    ]
+  }
+  func fields(_ variant: Variant, _ name: String, _ times: [String: Double]) -> [String: Any] {
     var fields: [String: Any] = times
+    fields.merge(summary) { _, value in value }
     fields["case"] = name
     fields["variant"] = variant.name
-    fields["trajectory"] = trajectory
+    fields["bars"] = "frozen"
     fields["teacher"] = teacher.mapValues {
       $0.mapValues { ratio -> Any in ratio.isFinite ? ratio as Any : "infinity" }
     }
-    fields["worst_ratio"] = ratios.max() ?? 0
-    fields["misses"] = misses
-    fields["pass"] = misses == 0
     fields["teacher_misses"] = teacher.values.flatMap { $0.values }.filter { $0 > 1 }.count
     return fields
   }

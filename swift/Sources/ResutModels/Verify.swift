@@ -11,8 +11,8 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
 {
   let fixtures = try Fixtures.load()
   let bars = try Bars()
-  guard ["pear", "boat"].contains(name), let f = fixtures.cases[name] else {
-    throw Failure("expected pear or boat")
+  guard ["pear", "boat", "pitcher"].contains(name), let f = fixtures.cases[name] else {
+    throw Failure("expected pear, boat or pitcher")
   }
   let g = try Geometry(f.inputs.width, f.inputs.height)
   let schedule = try Schedule(g, f.steps)
@@ -72,13 +72,16 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
   }
   let ref = try References(root, f)
   let noiseData = try ref.data("initial_noise")
-  guard noiseData == exact["initial_noise"]?.0,
+  guard digest(noiseData) == f.stages["initial_noise"]?.sha256,
+    name == "pitcher" || noiseData == exact["initial_noise"]?.0,
     try floats(noiseData, "BF16") == floats(ref.data("initial_noise", witness: true), "F32")
   else { throw Failure("reference noise mismatch") }
   let pipeline = try Pipeline(snapshot, g)
   pipeline.roundStageOutputs = true
   let gpu = pipeline.gpu
   let noise = try gpu.tensor([g.n, 128], .bFloat16, noiseData)
+  var diagnostic = SweepResult()
+  var diagnosticBars = [String: [String: Double]]()
   var targets = [String: [Float]]()
   func compare(_ mode: String, _ key: String, _ make: () throws -> [Float]) throws {
     try report(mode, key) {
@@ -90,7 +93,21 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
         try targets[group] ?? floats(ref.data(key, witness: !forced), forced ? "BF16" : "F32")
       if variants != nil { targets[group] = target }
       let value = try metrics(make(), target, shape: meta.shape, axis: axis, floor: bars.floor)
-      if variants != nil { try result.record(mode, key, value, bar) }
+      if variants != nil {
+        try result.record(mode, key, value, bar)
+        if name == "pitcher" && !forced {
+          if diagnosticBars[key] == nil {
+            let captured = try floats(ref.data(key), meta.dtype == "float32" ? "F32" : "BF16")
+            diagnosticBars[key] = try metrics(
+              captured, target, shape: meta.shape, axis: axis, floor: bars.floor
+            ).mapValues { $0 * 1.25 }
+          }
+          guard let limits = diagnosticBars[key], limits.values.allSatisfy({ $0 > 0 }) else {
+            throw Failure("undefined diagnostic baseline for " + key)
+          }
+          try diagnostic.record(mode, key, value, limits)
+        }
+      }
       let pass = value.allSatisfy { k, v in bar[k].map { v <= $0 } ?? false }
       return (["value": value, "bar": bar], pass)
     }
@@ -104,24 +121,8 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
   func tensor(_ key: String, _ arg: String, _ shape: [Int]) throws -> Tensor {
     try gpu.tensor(shape, .bFloat16, input(key, arg))
   }
-  func output(_ x: Tensor) throws -> [Float] { try floats(x.data(), "BF16") }
-  for key in teacher where key.hasPrefix("scheduler_") {
-    try compare("teacher", key) {
-      guard let step = fixtures.teacher_forced[key]?.step_index, step >= 0, step < f.steps,
-        try input(key, "timesteps") == bytes(schedule.times),
-        try input(key, "sigmas") == bytes(schedule.sigmas),
-        try input(key, "time") == bytes([schedule.times[step]])
-      else { throw Failure("wrong teacher schedule") }
-      let x = try tensor(key, "sample", [g.n, 128])
-      let v = try tensor(key, "velocity", [g.n, 128])
-      let y = try gpu.tensor(x.shape)
-      _ = try gpu.submit {
-        try gpu.dispatch(
-          $0, "euler", [x, v, y], [(schedule.sigmas[step + 1] - schedule.sigmas[step]).bitPattern],
-          count: y.count)
-      }
-      return try output(y)
-    }
+  func output(_ x: Tensor) throws -> [Float] {
+    try floats(x.data(), x.type == .float32 ? "F32" : "BF16")
   }
   let tokens = tokenizer.encode(f.inputs.prompt)
   var forced = [Int: Pipeline.Prediction]()
@@ -136,10 +137,33 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
       text: tensor(key, "encoder_hidden_states", [512, 7680]),
       time: time.withUnsafeBytes { $0.loadUnaligned(as: UInt16.self) })
   }
-  let fixedTeacher = result.teacher
   var teacherCache = [Set<Precision>: [String: Tensor]]()
   func evaluate(_ variant: Variant) throws {
-    result = SweepResult(teacher: fixedTeacher)
+    result = SweepResult()
+    let solver = variant.denoiser.contains(.solver32)
+    for key in teacher where key.hasPrefix("scheduler_") {
+      try compare("teacher", key) {
+        guard let step = fixtures.teacher_forced[key]?.step_index, step >= 0, step < f.steps,
+          try input(key, "timesteps") == bytes(schedule.times),
+          try input(key, "sigmas") == bytes(schedule.sigmas),
+          try input(key, "time") == bytes([schedule.times[step]])
+        else { throw Failure("wrong teacher schedule") }
+        let x = try tensor(key, "sample", [g.n, 128])
+        let v = try tensor(key, "velocity", [g.n, 128])
+        let y = try gpu.tensor(x.shape, solver ? .float32 : .bFloat16)
+        let sample = try solver ? gpu.tensor(x.shape, .float32) : x
+        _ = try gpu.submit {
+          if solver { try gpu.dispatch($0, "widenSample", [x, sample], [0], count: x.count) }
+          try gpu.dispatch(
+            $0, solver ? "euler32" : "euler", [sample, v, y],
+            [(schedule.sigmas[step + 1] - schedule.sigmas[step]).bitPattern],
+            count: y.count)
+        }
+        return try output(y)
+      }
+    }
+
+    diagnostic = SweepResult()
     pipeline.timings = [:]
     pipeline.precision = variant.text
     var text: Tensor?
@@ -166,16 +190,17 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
       guard let conditioning = text ?? forced.values.first?.text else {
         throw Failure("missing conditioning")
       }
-      if !forced.isEmpty && teacherCache[variant.denoiser] == nil {
+      let teacherMode = variant.denoiser.subtracting([.solver32])
+      if !forced.isEmpty && teacherCache[teacherMode] == nil {
         let (_, observations) = try pipeline.denoise(
           noise, conditioning, schedule, forced: forced, trajectory: false)
-        teacherCache[variant.denoiser] = observations
+        teacherCache[teacherMode] = observations
         pipeline.timings["teacher_denoiser_gpu_ms"] = pipeline.timings.removeValue(
           forKey: "denoiser_gpu_ms")
         pipeline.timings["teacher_denoiser_wall_ms"] = pipeline.timings.removeValue(
           forKey: "denoiser_wall_ms")
       }
-      let predictions = teacherCache[variant.denoiser] ?? [:]
+      let predictions = teacherCache[teacherMode] ?? [:]
       for key in teacher where key.hasPrefix("denoiser_") {
         try compare("teacher", key) {
           guard let t = predictions["teacher." + key] else { throw Failure("missing prediction") }
@@ -226,7 +251,11 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?, variant
       do {
         try autoreleasepool {
           try evaluate(v)
-          try emit(result.fields(v, name, pipeline.timings))
+          guard result.trajectory.count == trajectory.count, result.teacher.count == teacher.count
+          else { throw Failure("missing sweep stage") }
+          var row = result.fields(v, name, pipeline.timings)
+          if name == "pitcher" { row["diagnostic_1_25x_capture"] = diagnostic.summary }
+          try emit(row)
         }
       } catch {
         errors += 1

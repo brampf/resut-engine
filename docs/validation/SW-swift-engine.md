@@ -292,9 +292,8 @@ lockf -k "$RESUT_GPU_LOCK" "$dev" sweep --snapshot "$RESUT_SNAPSHOT" \
 
 A comma starts another variant, except that a following `denoiser:` can
 complete a `text:` selection in place of the slash. Missing stages use the
-baseline. Unqualified flags apply to both where meaningful. Sweep always
-uses BF16 stage handoffs and the baseline decoder, including with FP32
-internal states. Each row gives all five ratios per stage. `worst_ratio`,
+baseline. Unqualified flags apply to both where meaningful. Sweep uses BF16 text and velocity handoffs. The decoder takes BF16
+features after latent unpacking. Each row gives all five ratios per stage. `worst_ratio`,
 `misses` (metric count) and `pass` cover only the FP32-witness trajectory.
 Teacher ratios and misses are separate. Exact scheduler bars report zero
 on equality and "infinity" on a miss. Verify retains both sets of gates.
@@ -305,7 +304,7 @@ from trajectory GPU times. The probe keeps unrounded `all32` outputs.
 4608 or 14912. Inputs vary signs, exponents and all seven BF16 fraction
 bits. Each path times the full workload (median of three GPU durations
 after warmup). Shapes are M,N,K for linears and B,H,N,D for SDPA. CPU
-FP64 checks cover 8192 output positions per linear and a complete query
+FP64 checks cover up to 8192 output positions per linear and a complete query
 row per head for SDPA, each with full reductions. Report errors against
 FP64, mismatches against directly rounded BF16 and differences from the
 FP32 graph. Text uses a causal mask. The largest FP32 SDPA runs one head
@@ -316,7 +315,49 @@ per graph call to bound possible score storage. Its timing includes those
 one BF16 store for all Qwen linears and both large joint projections.
 Dual, input and final projections remain in graph and can independently
 use FP32 via `denoiser:mpp+linear32`. Splits reuse scratch and command
-buffers. Their cost and end-to-end accuracy remain unverified. No SW2 claim.
+buffers. No SW2 claim.
+
+#### SW1 targeted precision sweep
+
+Round 3 on M5 Pro found 0–9 differences per 8192 sampled large-product
+outputs between BF16 graph or MPP and rounded FP64. BF16 graph SDPA
+differed at about 13% of positions. Online MPP attention matched all
+sampled positions but cost 2.7–3.5 times as much. These data do not
+establish the source of drift on real activations.
+
+For boat / pear the baseline worst trajectory ratios were 1.60 / 1.19.
+Widening all internal arithmetic gave 0.51 / 0.42, with **seven teacher
+metric misses on each case** and a roughly 4.6× boat denoiser GPU cost.
+Holding FP32 denoiser linears fixed and changing only text from `rope32`
+to `rope32+linear32` moved boat from 29 misses to zero. This is evidence
+of conditioning sensitivity. The single-row map bisect in RESULTS was
+for Z-Image. It motivates a separate Klein measurement.
+
+- `precision --small` isolates the two time projections, three modulation
+  widths, context projection, image input and output projections. The latter
+  two run at 256, 320, 1024, 4096 and 14400 image tokens.
+- `small32` widens just those products, keeping BF16 outputs unless another
+  flag requests FP32. `residual32` retains both block streams and adds
+  gated updates in FP32. Large products still consume BF16.
+- `mod32` produces FP32 modulation vectors and keeps normalization, scale,
+  shift and gate arithmetic wide. `qk32` keeps query/key RMS gains and
+  rotation wide until SDPA. Add `attention32` to widen SDPA itself.
+- `solver32` keeps Euler state and latent unpacking in FP32. The teacher
+  scheduler uses the same FP32 update. Any nonzero error against its frozen
+  zero bar is reported as "infinity", including expected rounding departures.
+- `generate --variant NAME` applies one sweep setting to a repeated request.
+  Compare warm 512² stage GPU times with baseline for the 10% denoiser and
+  100 ms text budgets. The default remains baseline.
+
+Rank by `cosine_geomean_ratio` across the nine trajectory stages and inspect
+`worst_ratio` over all 45 metrics. Aim for at most 0.7 on each case. Pitcher
+has nine frozen Klein sections in schema 8 and runs in the Rust model test.
+Its top-level ratios use these same bars. `diagnostic_1_25x_capture` reports
+a second comparison using 1.25 times each captured BF16-run error against
+the FP32 witness, computed in memory. The final image in the BF16 run is
+stored as FP32. For pitcher, validate initial noise against the fixture hash
+and FP32 witness since its bytes are external. Keep pitcher held out until
+candidate selection. No bar or default arithmetic change is implied.
 
 ### SW0 handoff · 2026-12-30
 

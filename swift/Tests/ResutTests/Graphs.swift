@@ -17,16 +17,38 @@ import Testing
     }
     return Graph(shapes, precision)
   }
-  func check(_ outputs: [MPSGraphTensor], _ shapes: [[Int]]) {
+  func check(_ outputs: [MPSGraphTensor], _ shapes: [[Int]], _ types: [MPSDataType]? = nil) {
     #expect(outputs.map { $0.shape?.map(\.intValue) ?? [] } == shapes)
-    #expect(outputs.allSatisfy { $0.dataType == precision.state })
+    #expect(
+      outputs.map(\.dataType) == (types ?? Array(repeating: precision.state, count: outputs.count)))
   }
-  for variant in Precision.allCases {
-    precision = [variant]
-    try check(graph("model.layers.0.").qwen(), [[512, 2560]])
-    try check(graph("").start(320), [[832, 3072], [17, 3072]])
-    try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]])
-    try check(graph("single_transformer_blocks.0.attn.").joint(832), [[832, 3072]])
+  let combinations: [Set<Precision>] = [
+    [.small32, .residual32, .mod32, .solver32, .qk32],
+    [.mod32, .residual32, .qk32, .attention32, .small32, .solver32],
+    [.mod32, .residual32, .rope32, .attention32], [.mod32, .solver32],
+  ]
+  for variant in Precision.allCases.map({ Set([$0]) }) + combinations {
+    precision = variant
+    let stream: MPSDataType =
+      variant.contains(.residual32) || variant.contains(.all32) ? .float32 : .bFloat16
+    let mods: MPSDataType =
+      variant.contains(.mod32) || variant.contains(.all32) ? .float32 : .bFloat16
+    let text = graph("model.layers.0.")
+    try check(text.qwen(), [[512, 2560]], [stream])
+    #expect(text.feeds["x"]?.dataType == stream)
+    #expect(
+      text.feeds["cos"]?.dataType
+        == (variant.contains(.qk32) || variant.contains(.all32) ? .float32 : .bFloat16))
+    #expect(text.feeds["self_attn.q_proj.weight"]?.dataType == .bFloat16)
+    let start = graph("")
+    let wide = variant.contains(.solver32)
+    try check(start.start(320, fpLatent: wide), [[832, 3072], [17, 3072]], [stream, mods])
+    #expect(start.feeds["latent"]?.dataType == (wide ? .float32 : .bFloat16))
+    try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]], [stream])
+    let joint = graph("single_transformer_blocks.0.attn.")
+    try check(joint.joint(832), [[832, 3072]], [stream])
+    #expect(joint.feeds["mods"]?.dataType == mods)
+    #expect(joint.feeds["x"]?.dataType == stream)
     try check(graph("").last(320), [[320, 128]])
   }
   precision = [.mpp, .rope32, .attention32]

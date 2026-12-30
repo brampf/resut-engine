@@ -13,12 +13,17 @@ extension Pipeline {
       return { cb, args, dst, key in try b.encode(cb, args, [dst]) { try w.get(key + $0) } }
     }
     let shape = [n, 3072]
-    let before = try block("modulate", w, prefix) { g in [g.modulate(g.input("x", shape), 12)] }
+    let before = try block("modulate", w, prefix) { g in
+      [g.modulate(g.input("x", shape, g.precision.stream), 12)]
+    }
     let middle = try block("features", w, prefix) { g in
       [try g.jointFeatures(g.input("z", [n, 27648]), n)]
     }
     let after = try block("gate", w, prefix) { g in
-      [g.residual(g.input("x", shape), g.input("update", shape), g.modulation(14))]
+      [
+        g.residual(
+          g.input("x", shape, g.precision.stream), g.input("update", shape), g.modulation(14))
+      ]
     }
     let tmp = try gpu.tensor(shape)
     let z = try gpu.tensor([n, 27648])
@@ -45,21 +50,21 @@ extension Pipeline {
     let shape = [512, 2560]
     let mlp = [512, 9728]
     let norm = try block("textNorm", w, prefix) { g in
-      [try g.rms(g.input("x", shape), "input_layernorm")]
+      [try g.rms(g.input("x", shape, g.precision.stream), "input_layernorm")]
     }
     let attention = try block("textAttention", w, prefix) { [try $0.qwenAttention(nil)] }
     let post = try block("textPost", w, prefix) { g in
-      let y = g.residual(g.input("x", shape), g.input("update", shape))
+      let y = g.residual(g.input("x", shape, g.precision.stream), g.input("update", shape))
       return [y, try g.rms(y, "post_attention_layernorm")]
     }
     let activation = try block("textActivation", w, prefix) { g in
       [g.mul(g.silu(g.input("gate", mlp)), g.input("up", mlp))]
     }
     let residual = try block("textResidual", w, prefix) { g in
-      [g.residual(g.input("y", shape), g.input("update", shape))]
+      [g.residual(g.input("y", shape, g.precision.stream), g.input("update", shape))]
     }
     let tmp = try gpu.tensor(shape)
-    let y = try gpu.tensor(shape)
+    let y = try gpu.tensor(shape, precision.stream)
     let update = try gpu.tensor(shape)
     let q = try gpu.tensor([512, 4096])
     let k = try gpu.tensor([512, 1024])

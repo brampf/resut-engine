@@ -2546,3 +2546,9 @@ results, the same R1 index and G3a fixtures, the Engine's Swift graphs and
 SW0 MPP kernels, and installed Metal tools. The CPU tier checks the R1
 reader, sweep selection and FP64 sample calculations. Kernel execution
 and trajectory results remain with the coordinator.
+
+SW1-impl-1 continued at `14c63a6` with the coordinator's round 3 precision
+and sweep measurements, the Engine's G6b bisect in RESULTS, FLUX model
+test and fixture index, and schema 8 frozen tolerances. Pitcher stage
+metadata and exact inputs were checked locally. Its external tensor files
+and all GPU measurements for the new variants require the coordinator.

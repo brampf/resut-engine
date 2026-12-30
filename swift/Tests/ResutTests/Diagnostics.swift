@@ -90,3 +90,50 @@ func cooperativeProduct() throws {
   }
   #expect(y.data() == bytes(expected))
 }
+
+@Test func heldOutRatios() throws {
+  let fixtures = try Fixtures.load()
+  let pitcher = try #require(fixtures.cases["pitcher"])
+  let bars = try Bars()
+  let keys = pitcher.stages.filter { $0.value.channel_axis != nil }
+  #expect(keys.count == 9)
+  for (key, meta) in keys {
+    #expect(meta.witness_dtype == "float32")
+    #expect(bars.values["flux2-klein-4b.pitcher." + key]?.count == 5)
+    #expect(meta.sha256 != nil)
+  }
+  let unit = Dictionary(uniqueKeysWithValues: metricNames.map { ($0, 1.0) })
+  var result = SweepResult()
+  try result.record("trajectory", "one", unit.mapValues { $0 / 4 }, unit)
+  try result.record("trajectory", "two", unit, unit)
+  try result.record("teacher", "three", unit.mapValues { $0 * 100 }, unit)
+  #expect(abs(result.cosineGeomean - 0.5) < 1e-14)
+  try result.record("trajectory", "zero", unit.mapValues { _ in 0 }, unit)
+  #expect(result.cosineGeomean == 0)
+  let v = try #require(Variant.parse("small32+residual32+mod32+qk32+solver32").first)
+  #expect(v.text == [.residual32, .qk32])
+  #expect(v.denoiser == [.small32, .residual32, .mod32, .qk32, .solver32])
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func solverState() throws {
+  let r = try Runtime()
+  let x = try r.tensor([1, 128], .bFloat16, bytes(Array(repeating: bf(1), count: 128)))
+  let v = try r.tensor(x.shape, .bFloat16, bytes(Array(repeating: bf(0.125), count: 128)))
+  let a = try r.tensor(x.shape, .float32)
+  let b = try r.tensor(x.shape, .float32)
+  let mean = try r.tensor([128], .bFloat16, bytes(Array(repeating: bf(-1), count: 128)))
+  let variance = try r.tensor([128], .bFloat16, bytes(Array(repeating: bf(1), count: 128)))
+  let latent = try r.tensor([1, 2, 2, 32])
+  let step: Float = -1 / 128
+  _ = try r.submit { cb in
+    try r.dispatch(cb, "widenSample", [x, a], [0], count: 128)
+    try r.dispatch(cb, "euler32", [a, v, b], [step.bitPattern], count: 128)
+    try r.dispatch(cb, "euler32", [b, v, a], [step.bitPattern], count: 128)
+    try r.dispatch(cb, "unpack32", [a, mean, variance, latent], [1], count: 128)
+  }
+  let final: Float = 1 + 2 * step * 0.125
+  #expect(a.data() == bytes(Array(repeating: final, count: 128)))
+  #expect(rounded(final) == 1)
+  #expect(latent.data() == bytes(Array(repeating: bf(final * sqrt(Float(1.0001)) - 1), count: 128)))
+}

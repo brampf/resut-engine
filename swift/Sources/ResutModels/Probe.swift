@@ -114,6 +114,7 @@ func probe(snapshot: Snapshot, root: URL, name: String, stage: String, blocks: U
   }
   var completed = 0
   for variant in Precision.allCases {
+    if variant == .solver32 || (text && [.mod32, .small32].contains(variant)) { continue }
     if !text && [.rope32, .oldQwen].contains(variant) { continue }
     if variant == .capturedPhases && (text || blocks == nil) { continue }
     try autoreleasepool {
@@ -124,7 +125,7 @@ func probe(snapshot: Snapshot, root: URL, name: String, stage: String, blocks: U
         "case": name, "stage": stage, "mode": "teacher", "variant": variant.rawValue, "bar": bar,
       ]
       do {
-        let type = variant == .all32 ? "F32" : "BF16"
+        let type = variant == .all32 || (text && variant == .residual32) ? "F32" : "BF16"
         let data = try run().data()
         row["dtype"] = type
         row["sha256"] = digest(data)

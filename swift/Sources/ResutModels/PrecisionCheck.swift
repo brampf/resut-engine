@@ -41,9 +41,9 @@ func productSamples(_ x: UnsafePointer<UInt16>, _ w: UnsafePointer<UInt16>, m: I
   -> [Sample]
 {
   var samples = [Sample]()
-  for i in 0..<8192 {
+  for i in 0..<min(8192, m * n) {
     let row = (i * 7919 + 13) % m
-    let col = (i * 104729 + i / m * 37 + 7) % n
+    let col = m == 1 ? (i * 104729 + 7) % n : (i * 104729 + i / m * 37 + 7) % n
     var sum = 0.0
     for j in 0..<k { sum += Double(wide(x[row * k + j])) * Double(wide(w[col * k + j])) }
     samples.append(Sample(index: row * n + col, reference: sum))
@@ -82,13 +82,15 @@ func attentionSamples(
   return samples
 }
 
-private func measurePrecision(_ gpu: Runtime, _ kind: String, _ size: Int) throws {
+private func measurePrecision(
+  _ gpu: Runtime, _ kind: String, _ size: Int, product: (Int, Int)? = nil
+) throws {
   let attention = kind == "sdpa"
   let causal = size == 512
   let heads = causal ? 32 : 24
   let width = causal ? 2560 : 3072
-  let n = kind == "up" ? (causal ? 9728 : 27648) : width
-  let k = kind == "up" ? width : (causal ? 9728 : 12288)
+  let n = product?.0 ?? (kind == "up" ? (causal ? 9728 : 27648) : width)
+  let k = product?.1 ?? (kind == "up" ? width : (causal ? 9728 : 12288))
   let shape = [1, heads, size, 128]
   var rng = PrecisionRandom()
   func random(_ shape: [Int]) throws -> Tensor {
@@ -195,10 +197,23 @@ private func measurePrecision(_ gpu: Runtime, _ kind: String, _ size: Int) throw
   }
 }
 
-func precisionCheck(size: Int? = nil) throws {
+func precisionCheck(size: Int? = nil, small: Bool = false) throws {
   let sizes = [512, 1536, 4608, 14912]
   if let size, !sizes.contains(size) { throw Failure("expected 512, 1536, 4608 or 14912") }
   let gpu = try Runtime()
+  if size == nil {
+    for (name, m, n, k) in [
+      ("time1", 1, 3072, 256), ("time2", 1, 3072, 3072), ("norm_out", 1, 6144, 3072),
+      ("single_mod", 1, 9216, 3072), ("dual_mod", 1, 18432, 3072), ("context", 512, 3072, 7680),
+    ] {
+      try autoreleasepool { try measurePrecision(gpu, name, m, product: (n, k)) }
+    }
+    for m in [256, 320, 1024, 4096, 14400] {
+      try autoreleasepool { try measurePrecision(gpu, "x_embedder", m, product: (3072, 128)) }
+      try autoreleasepool { try measurePrecision(gpu, "proj_out", m, product: (128, 3072)) }
+    }
+    if small { return }
+  }
   for n in sizes where size == nil || size == n {
     for kind in ["sdpa", "up", "down"] {
       try autoreleasepool { try measurePrecision(gpu, kind, n) }

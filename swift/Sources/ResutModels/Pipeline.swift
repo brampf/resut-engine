@@ -63,7 +63,7 @@ final class Pipeline {
     return w
   }
   func rotary(text: Bool) throws -> (Tensor, Tensor) {
-    let type: MPSDataType = text ? precision.state : .float32
+    let type: MPSDataType = text ? precision.rotary : .float32
     let high = precision.contains(.phases64)
     let reciprocal = text && !precision.contains(.oldQwen)
     let key = "\(text)-\(type.rawValue)-\(high)-\(reciprocal)"
@@ -120,7 +120,7 @@ final class Pipeline {
       tokens.mask.allSatisfy({ $0 == 0 || $0 == 1 })
     else { throw Failure("invalid conditioning") }
     return try stage("text_encoder", "text_encoder") { w in
-      let type = precision.state
+      let type = precision.stream
       let layer = try textLayer(w)
       let outputType: MPSDataType = roundStageOutputs ? .bFloat16 : type
       let join = try block("taps", w, "") { g in
@@ -172,20 +172,32 @@ final class Pipeline {
       let type = precision.state
       let geo = geometry
       let n = geo.n + 512
-      let start = try block("start", w, "") { try $0.start(geo.n) }
+      let solver = trajectory && precision.contains(.solver32)
+      let sampleType: MPSDataType = solver ? .float32 : .bFloat16
+      let start = try block(solver ? "startFP" : "start", w, "") {
+        try $0.start(geo.n, fpLatent: solver)
+      }
       let dual = try block("dual", w, "transformer_blocks.0.") { try $0.dual(n) }
       let joint = try jointLayer(w, n)
       let outputType: MPSDataType = roundStageOutputs ? .bFloat16 : type
       let last = try block("last", w, "") { g in try g.last(geo.n).map { g.cast($0, outputType) } }
       let (c, s) = try capturedPhases ?? rotary(text: false)
-      let mods = try gpu.tensor([17, 3072], type)
+      let mods = try gpu.tensor([17, 3072], precision.mods)
       var args = ["mods": mods, "cos": c, "sin": s]
-      let states = try [gpu.tensor([n, 3072], type), gpu.tensor([n, 3072], type)]
+      let states = try [
+        gpu.tensor([n, 3072], precision.stream), gpu.tensor([n, 3072], precision.stream),
+      ]
       let velocity = try gpu.tensor([geo.n, 128])
-      let samples = try [gpu.tensor([geo.n, 128]), gpu.tensor([geo.n, 128])]
+      let samples = try [
+        gpu.tensor([geo.n, 128], sampleType), gpu.tensor([geo.n, 128], sampleType),
+      ]
       var current = noise
       var observed = [String: Tensor]()
       try submit("denoiser", whileRunning: whileRunning) { cb in
+        if solver {
+          current = try gpu.tensor(noise.shape, .float32)
+          try gpu.dispatch(cb, "widenSample", [noise, current], [0], count: noise.count)
+        }
         func predict(_ p: Prediction, _ dst: Tensor) throws {
           let t = try gpu.tensor([1, 256], type, timeFeatures(p.time, full: type == .float32))
           try start.encode(
@@ -214,9 +226,9 @@ final class Pipeline {
           let v = try capture ? gpu.tensor([geo.n, 128]) : velocity
           try predict(
             Prediction(latent: current, text: conditioning, time: schedule.modelTime(i)), v)
-          let dst = try capture ? gpu.tensor([geo.n, 128]) : samples[i % 2]
+          let dst = try capture ? gpu.tensor([geo.n, 128], sampleType) : samples[i % 2]
           try gpu.dispatch(
-            cb, "euler", [current, v, dst],
+            cb, solver ? "euler32" : "euler", [current, v, dst],
             [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: dst.count)
           if capture {
             observed["denoiser_" + key] = v

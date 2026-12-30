@@ -3,10 +3,15 @@ import ResutMetal
 
 typealias Node = MPSGraphTensor
 enum Precision: String, CaseIterable {
+  case small32, residual32, mod32, qk32, solver32
   case baseline, attention32, linear32, arithmetic32, roundEach, mpp, explicit32, rope32,
     phases64, oldQwen, capturedPhases, all32
 }
 extension Set where Element == Precision {
+  // Working dtype of projections is independent of persistent block state.
+  var stream: MPSDataType { contains(.residual32) ? .float32 : state }
+  var mods: MPSDataType { contains(.mod32) ? .float32 : state }
+  var rotary: MPSDataType { contains(.qk32) ? .float32 : state }
   var state: MPSDataType { contains(.all32) ? .float32 : .bFloat16 }
 }
 
@@ -35,8 +40,11 @@ final class Graph {
   }
   func arithmetic(_ a: Node) -> Node { precision.contains(.arithmetic32) ? cast(a, .float32) : a }
   func residual(_ x: Node, _ update: Node, _ gate: Node? = nil) -> Node {
-    let y = arithmetic(update)
-    return cast(add(arithmetic(x), gate.map { mul(arithmetic($0), y) } ?? y))
+    let type: MPSDataType =
+      precision.contains(.arithmetic32) || gate?.dataType == .float32 ? .float32 : precision.stream
+    let y = cast(update, type)
+    let delta = gate.map { mul(cast($0, type), y) } ?? y
+    return cast(add(cast(x, type), delta), precision.stream)
   }
   func add(_ a: Node, _ b: Node) -> Node {
     if precision.contains(.roundEach) && a.dataType == .bFloat16 {
@@ -65,12 +73,16 @@ final class Graph {
   func scalar(_ value: Double, _ type: MPSDataType = .float32) -> Node {
     g.constant(value, dataType: type)
   }
-  func linear(_ x: Node, _ key: String, bias: Bool = false) throws -> Node {
+  func linear(
+    _ x: Node, _ key: String, bias: Bool = false, small: Bool = false, result: MPSDataType? = nil
+  ) throws -> Node {
     let w = try weight(key + ".weight")
-    let type: MPSDataType = precision.contains(.linear32) ? .float32 : precision.state
+    let type: MPSDataType =
+      precision.contains(.linear32) || (small && precision.contains(.small32)) || result == .float32
+      ? .float32 : precision.state
     let y = cast(
       g.matrixMultiplication(
-        primary: cast(x, type), secondary: perm(cast(w, type), [1, 0]), name: nil))
+        primary: cast(x, type), secondary: perm(cast(w, type), [1, 0]), name: nil), result)
     return try bias ? add(y, weight(key + ".bias")) : y
   }
   func silu(_ a: Node) -> Node {
@@ -83,9 +95,12 @@ final class Graph {
     let v = g.mean(of: mul(x, x), axes: axes, name: nil)
     return mul(x, g.reciprocalSquareRoot(add(v, scalar(1e-6)), name: nil))
   }
-  func rms(_ x: Node, _ name: String) throws -> Node {
+  func rms(_ x: Node, _ name: String, head: Bool = false) throws -> Node {
     let z = normalized(x, axes: [-1], center: false)
     let w = try weight(name + ".weight")
+    if head && precision.contains(.qk32) {
+      return mul(z, cast(w, .float32))
+    }
     return precision.contains(.arithmetic32) ? cast(mul(z, arithmetic(w))) : mul(cast(z), w)
   }
   func heads(_ x: Node, _ n: Int, _ h: Int) -> Node {
@@ -115,20 +130,21 @@ final class Graph {
   }
   func qwenAttention(_ a: Node?) throws -> Node {
     let mask = input("mask", [1, 1, 512, 512])
-    let c = input("cos", [512, 64], precision.state)
-    let s = input("sin", [512, 64], precision.state)
+    let c = input("cos", [512, 64], precision.rotary)
+    let s = input("sin", [512, 64], precision.rotary)
     func project(_ key: String, _ count: Int) throws -> Node {
       let projection =
         try a.map { try linear($0, "self_attn." + key + "_proj") }
         ?? input(key, [512, count * 128])
       let t = heads(projection, 512, count)
       if key == "v" { return t }
-      let z = try rms(t, "self_attn." + key + "_norm")
+      let z = try rms(t, "self_attn." + key + "_norm", head: true)
       func work(_ t: Node) -> Node { precision.contains(.rope32) ? cast(t, .float32) : t }
       let l = slice(work(z), 3, 0, 64)
       let r = slice(work(z), 3, 64, 64)
       return cast(
-        cat([sub(mul(l, work(c)), mul(r, work(s))), add(mul(r, work(c)), mul(l, work(s)))], 3))
+        cat([sub(mul(l, work(c)), mul(r, work(s))), add(mul(r, work(c)), mul(l, work(s)))], 3),
+        precision.rotary)
     }
     func expand(_ t: Node) -> Node {
       let repeated = g.broadcast(shape(t, [8, 1, 512, 128]), shape: [8, 4, 512, 128], name: nil)
@@ -138,35 +154,36 @@ final class Graph {
       project("q", 32), expand(project("k", 8)), expand(project("v", 8)), 512, 32, mask: mask)
   }
   func qwen() throws -> [Node] {
-    let x = input("x", [512, 2560], precision.state)
+    let x = input("x", [512, 2560], precision.stream)
     let attention = try qwenAttention(rms(x, "input_layernorm"))
     let y = try residual(x, linear(attention, "self_attn.o_proj"))
     let f = try rms(y, "post_attention_layernorm")
     let ff = try mul(silu(linear(f, "mlp.gate_proj")), linear(f, "mlp.up_proj"))
     return try [residual(y, linear(ff, "mlp.down_proj"))]
   }
-  func start(_ n: Int) throws -> [Node] {
+  func start(_ n: Int, fpLatent: Bool = false) throws -> [Node] {
     let embed = "time_guidance_embed.timestep_embedder."
     let t = try silu(
       linear(
-        silu(linear(input("time", [1, 256], precision.state), embed + "linear_1")),
-        embed + "linear_2"))
+        silu(linear(input("time", [1, 256], precision.state), embed + "linear_1", small: true)),
+        embed + "linear_2", small: true))
     let mods = try [
       "double_stream_modulation_img", "double_stream_modulation_txt", "single_stream_modulation",
       "norm_out",
-    ].map { try linear(t, $0 + ".linear") }
+    ].map { try linear(t, $0 + ".linear", small: true, result: precision.mods) }
     let x = try cat(
       [
-        linear(cast(input("text", [512, 7680])), "context_embedder"),
-        linear(cast(input("latent", [n, 128])), "x_embedder"),
+        linear(input("text", [512, 7680]), "context_embedder", small: true),
+        linear(
+          input("latent", [n, 128], fpLatent ? .float32 : .bFloat16), "x_embedder", small: true),
       ], 0)
-    return [x, shape(cat(mods, 1), [17, 3072])]
+    return [cast(x, precision.stream), shape(cat(mods, 1), [17, 3072])]
   }
-  func modulation(_ i: Int) -> Node { slice(input("mods", [17, 3072], precision.state), 0, i, 1) }
+  func modulation(_ i: Int) -> Node { slice(input("mods", [17, 3072], precision.mods), 0, i, 1) }
   func modulate(_ a: Node, _ start: Int, final: Bool = false) -> Node {
     let x = cast(
       normalized(a, axes: [1], center: true),
-      precision.contains(.arithmetic32) ? .float32 : precision.state)
+      precision.contains(.arithmetic32) ? .float32 : precision.mods)
     let scale = add(arithmetic(modulation(start + (final ? 0 : 1))), scalar(1, x.dataType))
     return cast(add(mul(x, scale), arithmetic(modulation(start + (final ? 1 : 0)))))
   }
@@ -177,17 +194,22 @@ final class Graph {
     let l = cast(slice(pair, 4, 0, 1), .float32)
     let r = cast(slice(pair, 4, 1, 1), .float32)
     return shape(
-      cat([cast(sub(mul(l, c), mul(r, s))), cast(add(mul(r, c), mul(l, s)))], 4), [1, 24, n, 128])
+      cat(
+        [
+          cast(sub(mul(l, c), mul(r, s)), precision.rotary),
+          cast(add(mul(r, c), mul(l, s)), precision.rotary),
+        ], 4), [1, 24, n, 128])
   }
   func dual(_ n: Int) throws -> [Node] {
-    let x = input("x", [n, 3072], precision.state)
+    let x = input("x", [n, 3072], precision.stream)
     let streams = [slice(x, 0, 0, 512), slice(x, 0, 512, n - 512)]
     let mod = [modulate(streams[0], 6), modulate(streams[1], 0)]
     func project(_ key: String) throws -> Node {
       let parts = try (0...1).map { i in
         let projection = i == 0 ? "add_" + key + "_proj" : "to_" + key
         let h = try heads(linear(mod[i], "attn." + projection), i == 0 ? 512 : n - 512, 24)
-        return try key == "v" ? h : rms(h, "attn.norm_" + (i == 0 ? "added_" : "") + key)
+        return try key == "v"
+          ? h : rms(h, "attn.norm_" + (i == 0 ? "added_" : "") + key, head: true)
       }
       let joined = cat(parts, 2)
       return key == "v" ? joined : rotate(joined, n)
@@ -206,19 +228,20 @@ final class Graph {
     return [cat(output, 0)]
   }
   func joint(_ n: Int) throws -> [Node] {
-    let x = input("x", [n, 3072], precision.state)
+    let x = input("x", [n, 3072], precision.stream)
     let z = try linear(modulate(x, 12), "to_qkv_mlp_proj")
     return try [residual(x, linear(jointFeatures(z, n), "to_out"), modulation(14))]
   }
   func jointFeatures(_ z: Node, _ n: Int) throws -> Node {
     func head(_ i: Int) -> Node { heads(slice(z, 1, i * 3072, 3072), n, 24) }
     let a = try attend(
-      rotate(rms(head(0), "norm_q"), n), rotate(rms(head(1), "norm_k"), n), head(2), n, 24)
+      rotate(rms(head(0), "norm_q", head: true), n), rotate(rms(head(1), "norm_k", head: true), n),
+      head(2), n, 24)
     let f = mul(silu(slice(z, 1, 9216, 9216)), slice(z, 1, 18432, 9216))
     return cat([a, f], 1)
   }
   func last(_ n: Int) throws -> [Node] {
-    let img = slice(input("x", [n + 512, 3072], precision.state), 0, 512, n)
-    return try [linear(modulate(img, 15, final: true), "proj_out")]
+    let img = slice(input("x", [n + 512, 3072], precision.stream), 0, 512, n)
+    return try [linear(modulate(img, 15, final: true), "proj_out", small: true)]
   }
 }
