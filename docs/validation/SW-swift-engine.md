@@ -582,3 +582,30 @@ pairs with the current builds, and `verify` passed for pear, boat and pitcher: 1
 the decision owner. Swift is closer to both witnesses than Rust in every gated metric,
 except that the schedulers are identical in both engines. The only metric where Rust is closer is
 the ungated `max_absolute` of pitcher `denoiser_02`. All 32 tests pass.
+
+### SW2 gate · PASS for FLUX.2 Klein (2026-12-30)
+
+Swift `f394f9f` against Rust `4e4aa29` on the reference Mac, other sessions paused. Per
+size, the order was Rust, Swift, Rust, Swift, Rust, each block a fresh process, one GPU lock per size.
+Median (range) wall seconds. Rust is timed through its CLI, Swift inside its process.
+
+| Size | Rust warm | Swift warm | Change | Warm jobs | Rust first | Swift first | Rust peak | Swift peak |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512² | 2.74 (2.66–2.84) | 2.23 (2.15–2.37) | −19% | 6 / 6 | 5.30 | 4.24 | 9.36 GiB | 2.28 GiB |
+| 1024² | 10.23 (10.09–10.31) | 8.80 (8.57–8.88) | −14% | 3 / 4 | 12.74 | 10.18 | 12.60 GiB | 3.92 GiB |
+| 2560×1440 | 43.63 (43.31–45.93) | 36.94 (36.43–37.88) | −15% | 3 / 4 | 45.15 | 38.65 | 23.55 GiB | 11.46 GiB |
+
+"First" is the first job of a fresh process with verified files: two Rust runs, one Swift
+run. The first job including file verification took 10.62 s and 9.38 s at 512². Process or
+daemon start is excluded for both. Peak is the lifetime physical footprint.
+
+The footprint overstates Swift's advantage, because it leaves out file-backed weights.
+Swift maps 15.80 GB of files. Rust keeps 14.08 GB of weights resident. Including
+weights, the highest Metal allocation sampled by Swift against MLX's own peak is 18.75 / 15.91 GB at
+512², 21.49 / 18.86 GB at 1024² and 28.63 / 30.86 GB at 2560×1440. The counters differ
+in definition. Mapped weights are clean pages that the system can evict without swap.
+
+Accuracy passed as recorded above. The coordinating session looked at all three pairs:
+same composition and detail, prompt followed equally, no new defect (PSNR 37.6, 40.6
+and 39.1 dB). The earlier 10 s anomaly did not recur. The full GPU suite ran separately
+from the CPU tier with no failure.
