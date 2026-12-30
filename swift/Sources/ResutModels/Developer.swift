@@ -34,8 +34,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
   let (geo, seed, steps) = try request.validate()
   let schedule = try Schedule(geo, steps)
   let snapshot = try Snapshot(root)
-  let p = try Pipeline(
-    snapshot, geo, resident: ProcessInfo.processInfo.environment["RESUT_RESIDENCY"] != "0")
+  let p = try Pipeline(snapshot, geo)
   let tokenizer = try Tokenizer(root.appendingPathComponent("tokenizer/tokenizer.json"))
   let rng = try Noise()
   let tokens = tokenizer.encode(request.prompt)
@@ -70,7 +69,6 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
       fields["job"] = i + 1
       fields["png_sha256"] = pngHash
       fields["pixel_sha256"] = pixelHash
-      fields["residency_requested"] = p.resident
       fields["file_backed_bytes"] = p.mappedBytes
       fields["max_sampled_metal_bytes"] = p.maxMetal
       for (key, value) in p.timings { fields[key] = value }
@@ -83,8 +81,16 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
 
 public func developer(_ args: [String]) throws {
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR --out FILE --jobs N | verify --snapshot DIR --reference DIR --case pear|boat [--stage exact|teacher|trajectory|NAME] | probe --snapshot DIR --reference DIR --case pear|boat --stage text_encoder|denoiser_03 [--blocks DIR] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR --out FILE --jobs N | verify --snapshot DIR --reference DIR --case pear|boat [--stage exact|teacher|trajectory|NAME] | probe --snapshot DIR --reference DIR --case pear|boat --stage text_encoder|denoiser_03 [--blocks DIR] | sweep --snapshot DIR --reference DIR --case pear|boat --variants LIST | precision [--size N] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
+  if args == ["precision"] {
+    try precisionCheck()
+    return
+  }
+  if args.count == 3, args[0] == "precision", args[1] == "--size", let n = Int(args[2]) {
+    try precisionCheck(size: n)
+    return
+  }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
     return
@@ -101,6 +107,13 @@ public func developer(_ args: [String]) throws {
       let jobs = Int(flags["--jobs"] ?? ""), jobs > 0
     else { throw Failure(usage) }
     try generate(url(request), url(root), url(out), jobs)
+  case "sweep":
+    guard flags.count == 4, let ref = flags["--reference"], let name = flags["--case"],
+      let list = flags["--variants"]
+    else { throw Failure(usage) }
+    try verify(
+      snapshot: Snapshot(url(root)), root: url(ref), name: name, stage: nil,
+      variants: Variant.parse(list))
   case "probe":
     guard let ref = flags["--reference"], let name = flags["--case"], let stage = flags["--stage"],
       flags.count == (flags["--blocks"] == nil ? 4 : 5)

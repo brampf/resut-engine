@@ -211,8 +211,7 @@ targets are BF16 and trajectory witnesses FP32. Every gate reports a JSON
 line. A missed threshold fails the command after the other comparisons.
 
 Job one includes initialization. Later jobs reuse token IDs, noise, phases,
-validated weight buffers and compiled graphs. Generation requests residency
-for mapped shards unless `RESUT_RESIDENCY=0`. Job one prepares transformer
+validated weight buffers and compiled graphs. Job one prepares transformer
 weights, phases and noise during text execution and VAE weights during
 denoising. Those intervals count toward the enclosing stage wall time.
 The denoiser includes Euler. GPU duration spans first to last command buffer
@@ -254,8 +253,8 @@ Each row compares one variant against the BF16 teacher using all five frozen
 bars. Baseline includes the phase fix. `oldQwen` restores the previous
 formula. Other rows vary SDPA precision, linear precision, RMS/modulation
 and residual arithmetic, explicit BF16 rounding of elementwise operations,
-optimization level, explicit FP32 attention, Qwen rotation, FP64 phase
-construction and mask sentinel. `all32` widens the pinned BF16 inputs and
+explicit FP32 attention, Qwen rotation, FP64 phase construction and MPP
+linear projections. `all32` widens the pinned BF16 inputs and
 weights and retains FP32 block states and outputs. The probe reports misses
 without gating. Use verify for acceptance. Wall times include compilation
 and the first variant also loads weights.
@@ -271,10 +270,53 @@ wall milliseconds and peak process footprint in GiB:
 
 The revised decoder aliases three buffers across resolutions (1280 bytes
 per output pixel in total, excluding graph temporaries, RGB and weights).
-Compare separate generation processes with `RESUT_RESIDENCY=0` and
-`RESUT_RESIDENCY=1` on identical requests. Compare job two for warm time
-and check pixel hashes across jobs and settings. The process lifetime peak
-includes job one. No SW2 claim.
+#### SW1 session reuse and precision diagnostics
+
+The coordinator measured bit-stable generation after caching and overlap.
+Warm 512² and 1024² took 2154 and 7458 ms. First-job QHD took 37211 ms.
+Peak footprints were 1.15, 3.6 and 10.65 GiB. Explicit residency requests
+only shifted the initial wait, so they were removed. The level-zero compiler
+and finite-mask probes were also removed after yielding identical outputs.
+
+Teacher results alone do not pick the production path. On boat, FP32 Qwen
+rotation still exceeded the text cosine bar by 12%. FP32 linears passed
+boat denoiser step 03 but exceeded pear cosine by 6%. The R1 text reader
+now decodes only the text index, avoiding tuple-valued transformer outputs.
+
+```sh
+lockf -k "$RESUT_GPU_LOCK" "$dev" precision --size 1536
+lockf -k "$RESUT_GPU_LOCK" "$dev" sweep --snapshot "$RESUT_SNAPSHOT" \
+  --reference "$REFERENCE" --case boat \
+  --variants 'text:rope32+linear32/denoiser:linear32,rope32+mpp,baseline'
+```
+
+A comma starts another variant, except that a following `denoiser:` can
+complete a `text:` selection in place of the slash. Missing stages use the
+baseline. Unqualified flags apply to both where meaningful. Sweep always
+uses BF16 stage handoffs and the baseline decoder, including with FP32
+internal states. Each row gives all five ratios per stage. `worst_ratio`,
+`misses` (metric count) and `pass` cover only the FP32-witness trajectory.
+Teacher ratios and misses are separate. Exact scheduler bars report zero
+on equality and "infinity" on a miss. Verify retains both sets of gates.
+Teacher predictions are reused per denoiser configuration and excluded
+from trajectory GPU times. The probe keeps unrounded `all32` outputs.
+
+`precision` runs all four sequence lengths or just `--size` 512, 1536,
+4608 or 14912. Inputs vary signs, exponents and all seven BF16 fraction
+bits. Each path times the full workload (median of three GPU durations
+after warmup). Shapes are M,N,K for linears and B,H,N,D for SDPA. CPU
+FP64 checks cover 8192 output positions per linear and a complete query
+row per head for SDPA, each with full reductions. Report errors against
+FP64, mismatches against directly rounded BF16 and differences from the
+FP32 graph. Text uses a causal mask. The largest FP32 SDPA runs one head
+per graph call to bound possible score storage. Its timing includes those
+24 calls. These comparisons cannot establish an internal accumulation order.
+
+`mpp` selects 64×64 two-SIMD-group cooperative FP32 destinations with
+one BF16 store for all Qwen linears and both large joint projections.
+Dual, input and final projections remain in graph and can independently
+use FP32 via `denoiser:mpp+linear32`. Splits reuse scratch and command
+buffers. Their cost and end-to-end accuracy remain unverified. No SW2 claim.
 
 ### SW0 handoff · 2026-12-30
 

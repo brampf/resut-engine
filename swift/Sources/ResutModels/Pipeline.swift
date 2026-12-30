@@ -40,19 +40,16 @@ func timeFeatures(_ model: UInt16, full: Bool = false) -> Data {
 // Precision changes are diagnostic only. Never reuse an executable across variants.
 final class Pipeline {
   let gpu: Runtime, snapshot: Snapshot, geometry: Geometry
-  var precision = Precision.baseline {
-    didSet { if precision != oldValue { blocks.removeAll() } }
-  }
+  var precision = Set<Precision>()
+  var roundStageOutputs = false
   var firstLayer: Tensor?
-  let resident: Bool
   private var phaseCache = [String: (Tensor, Tensor)]()
   private var weights = [String: Weights]()
   var blocks = [String: Block]()
   var timings = [String: Double]()
   private(set) var mappedBytes = 0
   var maxMetal = 0
-  init(_ snapshot: Snapshot, _ geometry: Geometry, resident: Bool = false) throws {
-    self.resident = resident
+  init(_ snapshot: Snapshot, _ geometry: Geometry) throws {
     gpu = try Runtime()
     self.snapshot = snapshot
     self.geometry = geometry
@@ -60,15 +57,15 @@ final class Pipeline {
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
     if let w = weights[component] { return w }
-    let w = try Weights(gpu, snapshot, component, resident: resident)
+    let w = try Weights(gpu, snapshot, component)
     weights[component] = w
     mappedBytes += w.mapped
     return w
   }
   func rotary(text: Bool) throws -> (Tensor, Tensor) {
     let type: MPSDataType = text ? precision.state : .float32
-    let high = precision == .phases64
-    let reciprocal = text && precision != .oldQwen
+    let high = precision.contains(.phases64)
+    let reciprocal = text && !precision.contains(.oldQwen)
     let key = "\(text)-\(type.rawValue)-\(high)-\(reciprocal)"
     if let cached = phaseCache[key] { return cached }
     let positions = text ? (0..<512).map(Int64.init) : geometry.text + geometry.image
@@ -103,6 +100,7 @@ final class Pipeline {
   func block(_ id: String, _ w: Weights, _ prefix: String, _ build: (Graph) throws -> [Node]) throws
     -> Block
   {
+    let id = id + ":" + precision.map(\.rawValue).sorted().joined(separator: "+")
     if let b = blocks[id] { return b }
     var shapes = [String: [Int]]()
     for (key, t) in w.tensors where key.hasPrefix(prefix) {
@@ -110,7 +108,7 @@ final class Pipeline {
     }
     let graph = Graph(shapes, precision)
     let targets = try build(graph)
-    let b = try Block(gpu, graph.g, graph.feeds, targets, level0: precision == .level0)
+    let b = try Block(gpu, graph.g, graph.feeds, targets)
     blocks[id] = b
     return b
   }
@@ -123,21 +121,22 @@ final class Pipeline {
     else { throw Failure("invalid conditioning") }
     return try stage("text_encoder", "text_encoder") { w in
       let type = precision.state
-      let layer = try block("qwen", w, "model.layers.0.") { try $0.qwen() }
+      let layer = try textLayer(w)
+      let outputType: MPSDataType = roundStageOutputs ? .bFloat16 : type
       let join = try block("taps", w, "") { g in
-        [g.cat((0..<3).map { g.input("tap\($0)", [512, 2560], type) }, 1)]
+        [g.cast(g.cat((0..<3).map { g.input("tap\($0)", [512, 2560], type) }, 1), outputType)]
       }
       let (c, s) = try rotary(text: true)
       let mask: [UInt16] = (0..<512 * 512).map {
         $0 % 512 <= $0 / 512 && tokens.mask[$0 % 512] == 1
-          ? 0 : (precision == .finiteMask ? 0xff7f : 0xff80)
+          ? 0 : 0xff80
       }
       var args = try [
         "mask": gpu.tensor([1, 1, 512, 512], .bFloat16, bytes(mask)),
         "cos": c, "sin": s,
       ]
       let ids = try gpu.tensor([512], .uInt32, bytes(tokens.ids.map(UInt32.init)))
-      let output = try gpu.tensor([512, 7680], type)
+      let output = try gpu.tensor([512, 7680], outputType)
       let pair = try (0..<2).map { _ in try gpu.tensor([512, 2560], type) }
       try submit("text_encoder", whileRunning: whileRunning) { cb in
         try gpu.dispatch(
@@ -151,7 +150,7 @@ final class Pipeline {
           let tap = (i + 1) % 9 == 0
           let dst =
             try tap || (captureFirst && i == 0) ? gpu.tensor([512, 2560], type) : pair[(i + 1) % 2]
-          try layer.encode(cb, args, [dst]) { try w.get("model.layers.\(i)." + $0) }
+          try layer(cb, args, dst, "model.layers.\(i).")
           if i == 0 && captureFirst { firstLayer = dst }
           state = dst
           if tap { taps["tap\(i/9)"] = state }
@@ -175,8 +174,9 @@ final class Pipeline {
       let n = geo.n + 512
       let start = try block("start", w, "") { try $0.start(geo.n) }
       let dual = try block("dual", w, "transformer_blocks.0.") { try $0.dual(n) }
-      let joint = try block("joint", w, "single_transformer_blocks.0.attn.") { try $0.joint(n) }
-      let last = try block("last", w, "") { try $0.last(geo.n) }
+      let joint = try jointLayer(w, n)
+      let outputType: MPSDataType = roundStageOutputs ? .bFloat16 : type
+      let last = try block("last", w, "") { g in try g.last(geo.n).map { g.cast($0, outputType) } }
       let (c, s) = try capturedPhases ?? rotary(text: false)
       let mods = try gpu.tensor([17, 3072], type)
       var args = ["mods": mods, "cos": c, "sin": s]
@@ -194,8 +194,11 @@ final class Pipeline {
             args["x"] = states[i % 2]
             let prefix =
               i < 5 ? "transformer_blocks.\(i)." : "single_transformer_blocks.\(i-5).attn."
-            try (i < 5 ? dual : joint).encode(cb, args, [states[(i + 1) % 2]]) {
-              try w.get(prefix + $0)
+            let output = states[(i + 1) % 2]
+            if i < 5 {
+              try dual.encode(cb, args, [output]) { try w.get(prefix + $0) }
+            } else {
+              try joint(cb, args, output, prefix)
             }
           }
           try last.encode(cb, ["x": states[1], "mods": mods], [dst], weight: w.get)
@@ -203,7 +206,7 @@ final class Pipeline {
         for i in schedule.times.indices {
           let key = String(format: "%02d", i)
           if let input = forced[i] {
-            let result = try gpu.tensor([geo.n, 128], type)
+            let result = try gpu.tensor([geo.n, 128], outputType)
             try predict(input, result)
             observed["teacher.denoiser_" + key] = result
           }

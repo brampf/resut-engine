@@ -3,17 +3,19 @@ import ResutMetal
 
 typealias Node = MPSGraphTensor
 enum Precision: String, CaseIterable {
-  case baseline, attention32, linear32, arithmetic32, roundEach, level0, explicit32, rope32,
-    phases64, finiteMask, oldQwen, capturedPhases, all32
-  var state: MPSDataType { self == .all32 ? .float32 : .bFloat16 }
+  case baseline, attention32, linear32, arithmetic32, roundEach, mpp, explicit32, rope32,
+    phases64, oldQwen, capturedPhases, all32
+}
+extension Set where Element == Precision {
+  var state: MPSDataType { contains(.all32) ? .float32 : .bFloat16 }
 }
 
 final class Graph {
-  let precision: Precision
+  let precision: Set<Precision>
   let g = MPSGraph()
   var feeds = [String: Node]()
   let shapes: [String: [Int]]
-  init(_ shapes: [String: [Int]], _ precision: Precision = .baseline) {
+  init(_ shapes: [String: [Int]], _ precision: Set<Precision> = []) {
     self.shapes = shapes
     self.precision = precision
   }
@@ -31,25 +33,25 @@ final class Graph {
     let dst = type ?? precision.state
     return a.dataType == dst ? a : g.cast(a, to: dst, name: nil)
   }
-  func arithmetic(_ a: Node) -> Node { precision == .arithmetic32 ? cast(a, .float32) : a }
+  func arithmetic(_ a: Node) -> Node { precision.contains(.arithmetic32) ? cast(a, .float32) : a }
   func residual(_ x: Node, _ update: Node, _ gate: Node? = nil) -> Node {
     let y = arithmetic(update)
     return cast(add(arithmetic(x), gate.map { mul(arithmetic($0), y) } ?? y))
   }
   func add(_ a: Node, _ b: Node) -> Node {
-    if precision == .roundEach && a.dataType == .bFloat16 {
+    if precision.contains(.roundEach) && a.dataType == .bFloat16 {
       return cast(g.addition(cast(a, .float32), cast(b, .float32), name: nil))
     }
     return g.addition(a, b, name: nil)
   }
   func sub(_ a: Node, _ b: Node) -> Node {
-    if precision == .roundEach && a.dataType == .bFloat16 {
+    if precision.contains(.roundEach) && a.dataType == .bFloat16 {
       return cast(g.subtraction(cast(a, .float32), cast(b, .float32), name: nil))
     }
     return g.subtraction(a, b, name: nil)
   }
   func mul(_ a: Node, _ b: Node) -> Node {
-    if precision == .roundEach && a.dataType == .bFloat16 {
+    if precision.contains(.roundEach) && a.dataType == .bFloat16 {
       return cast(g.multiplication(cast(a, .float32), cast(b, .float32), name: nil))
     }
     return g.multiplication(a, b, name: nil)
@@ -65,7 +67,7 @@ final class Graph {
   }
   func linear(_ x: Node, _ key: String, bias: Bool = false) throws -> Node {
     let w = try weight(key + ".weight")
-    let type: MPSDataType = precision == .linear32 ? .float32 : precision.state
+    let type: MPSDataType = precision.contains(.linear32) ? .float32 : precision.state
     let y = cast(
       g.matrixMultiplication(
         primary: cast(x, type), secondary: perm(cast(w, type), [1, 0]), name: nil))
@@ -84,7 +86,7 @@ final class Graph {
   func rms(_ x: Node, _ name: String) throws -> Node {
     let z = normalized(x, axes: [-1], center: false)
     let w = try weight(name + ".weight")
-    return precision == .arithmetic32 ? cast(mul(z, arithmetic(w))) : mul(cast(z), w)
+    return precision.contains(.arithmetic32) ? cast(mul(z, arithmetic(w))) : mul(cast(z), w)
   }
   func heads(_ x: Node, _ n: Int, _ h: Int) -> Node {
     perm(shape(x, [1, n, h, 128]), [0, 2, 1, 3])
@@ -92,13 +94,13 @@ final class Graph {
   func attend(_ q: Node, _ k: Node, _ v: Node, _ n: Int, _ h: Int, mask: Node? = nil) -> Node {
     let scale = 1 / sqrt(Float(128))
     let type: MPSDataType =
-      [.attention32, .explicit32].contains(precision) ? .float32 : precision.state
+      !precision.isDisjoint(with: [.attention32, .explicit32]) ? .float32 : precision.state
     let query = cast(q, type)
     let key = cast(k, type)
     let value = cast(v, type)
     let bias = mask.map { cast($0, type) }
     let a: Node
-    if precision == .explicit32 {
+    if precision.contains(.explicit32) {
       let scores = g.matrixMultiplication(
         primary: query, secondary: perm(key, [0, 1, 3, 2]), name: nil)
       let scaled = mul(scores, scalar(Double(scale)))
@@ -111,17 +113,18 @@ final class Graph {
     }
     return shape(perm(cast(a), [0, 2, 1, 3]), [n, h * 128])
   }
-  func qwen() throws -> [Node] {
-    let x = input("x", [512, 2560], precision.state)
+  func qwenAttention(_ a: Node?) throws -> Node {
     let mask = input("mask", [1, 1, 512, 512])
     let c = input("cos", [512, 64], precision.state)
     let s = input("sin", [512, 64], precision.state)
-    let a = try rms(x, "input_layernorm")
     func project(_ key: String, _ count: Int) throws -> Node {
-      let t = try heads(linear(a, "self_attn." + key + "_proj"), 512, count)
+      let projection =
+        try a.map { try linear($0, "self_attn." + key + "_proj") }
+        ?? input(key, [512, count * 128])
+      let t = heads(projection, 512, count)
       if key == "v" { return t }
       let z = try rms(t, "self_attn." + key + "_norm")
-      func work(_ t: Node) -> Node { precision == .rope32 ? cast(t, .float32) : t }
+      func work(_ t: Node) -> Node { precision.contains(.rope32) ? cast(t, .float32) : t }
       let l = slice(work(z), 3, 0, 64)
       let r = slice(work(z), 3, 64, 64)
       return cast(
@@ -131,8 +134,12 @@ final class Graph {
       let repeated = g.broadcast(shape(t, [8, 1, 512, 128]), shape: [8, 4, 512, 128], name: nil)
       return shape(repeated, [1, 32, 512, 128])
     }
-    let attention = try attend(
+    return try attend(
       project("q", 32), expand(project("k", 8)), expand(project("v", 8)), 512, 32, mask: mask)
+  }
+  func qwen() throws -> [Node] {
+    let x = input("x", [512, 2560], precision.state)
+    let attention = try qwenAttention(rms(x, "input_layernorm"))
     let y = try residual(x, linear(attention, "self_attn.o_proj"))
     let f = try rms(y, "post_attention_layernorm")
     let ff = try mul(silu(linear(f, "mlp.gate_proj")), linear(f, "mlp.up_proj"))
@@ -159,7 +166,7 @@ final class Graph {
   func modulate(_ a: Node, _ start: Int, final: Bool = false) -> Node {
     let x = cast(
       normalized(a, axes: [1], center: true),
-      precision == .arithmetic32 ? .float32 : precision.state)
+      precision.contains(.arithmetic32) ? .float32 : precision.state)
     let scale = add(arithmetic(modulation(start + (final ? 0 : 1))), scalar(1, x.dataType))
     return cast(add(mul(x, scale), arithmetic(modulation(start + (final ? 1 : 0)))))
   }
@@ -201,11 +208,14 @@ final class Graph {
   func joint(_ n: Int) throws -> [Node] {
     let x = input("x", [n, 3072], precision.state)
     let z = try linear(modulate(x, 12), "to_qkv_mlp_proj")
+    return try [residual(x, linear(jointFeatures(z, n), "to_out"), modulation(14))]
+  }
+  func jointFeatures(_ z: Node, _ n: Int) throws -> Node {
     func head(_ i: Int) -> Node { heads(slice(z, 1, i * 3072, 3072), n, 24) }
     let a = try attend(
       rotate(rms(head(0), "norm_q"), n), rotate(rms(head(1), "norm_k"), n), head(2), n, 24)
     let f = mul(silu(slice(z, 1, 9216, 9216)), slice(z, 1, 18432, 9216))
-    return try [residual(x, linear(cat([a, f], 1), "to_out"), modulation(14))]
+    return cat([a, f], 1)
   }
   func last(_ n: Int) throws -> [Node] {
     let img = slice(input("x", [n + 512, 3072], precision.state), 0, 512, n)

@@ -7,7 +7,7 @@ import Testing
 
 @Test func graphShapes() throws {
   let snapshot = try Snapshot(URL(fileURLWithPath: "."))
-  var precision = Precision.baseline
+  var precision = Set<Precision>()
   func graph(_ prefix: String) -> Graph {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {
@@ -22,14 +22,18 @@ import Testing
     #expect(outputs.allSatisfy { $0.dataType == precision.state })
   }
   for variant in Precision.allCases {
-    precision = variant
+    precision = [variant]
     try check(graph("model.layers.0.").qwen(), [[512, 2560]])
     try check(graph("").start(320), [[832, 3072], [17, 3072]])
     try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]])
     try check(graph("single_transformer_blocks.0.attn.").joint(832), [[832, 3072]])
     try check(graph("").last(320), [[320, 128]])
   }
-  precision = .baseline
+  precision = [.mpp, .rope32, .attention32]
+  try check([graph("model.layers.0.").qwenAttention(nil)], [[512, 4096]])
+  let joint = graph("single_transformer_blocks.0.attn.")
+  try check([joint.jointFeatures(joint.input("z", [832, 27648]), 832)], [[832, 12288]])
+  precision = []
   try check(
     graph("decoder.mid_block.attentions.0.").spatial([1, 32, 40, 512]),
     Array(repeating: [1, 1, 1280, 512], count: 3))

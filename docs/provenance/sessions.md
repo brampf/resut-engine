@@ -2540,3 +2540,9 @@ rows and job measurements, the Engine's R1 validation note and block index
 the same Rust operations and specs, and installed MPSGraph, MPSNDArray
 and Metal residency headers. CPU phase checks used the R1 index hashes.
 No external block captures or GPU execution in this sandbox.
+
+SW1-impl-1 continued at `d13f806` with coordinator probe rows and timing
+results, the same R1 index and G3a fixtures, the Engine's Swift graphs and
+SW0 MPP kernels, and installed Metal tools. The CPU tier checks the R1
+reader, sweep selection and FP64 sample calculations. Kernel execution
+and trajectory results remain with the coordinator.

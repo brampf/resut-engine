@@ -3,19 +3,29 @@ import ResutMetal
 
 // R1 observed the pear text pass and denoiser step 00. Only the former
 // has the same inputs as one of the two teacher calls under investigation.
+struct LayerIndex: Decodable {
+  struct Layer: Decodable { let expected: Output }
+  struct Output: Decodable { let tensor: String, sha256: String, shape: [Int] }
+  let artifact: String, blocks: [String: Layer]
+  static func load() throws -> LayerIndex {
+    struct Index: Decodable {
+      struct Model: Decodable { let components: Components }
+      struct Components: Decodable { let textEncoder: LayerIndex }
+      let models: [String: Model]
+    }
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let index = try decoder.decode(
+      Index.self,
+      from: Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/r1/block-inputs.json")))
+    guard let component = index.models["flux2-klein-4b"]?.components.textEncoder else {
+      throw Failure("missing R1 text index")
+    }
+    return component
+  }
+}
 func layerTargets(_ root: URL) throws -> [Int: [Float]] {
-  struct Index: Decodable {
-    struct Model: Decodable { let components: [String: Component] }
-    struct Component: Decodable { let artifact: String, blocks: [String: Layer] }
-    struct Layer: Decodable { let expected: Output }
-    struct Output: Decodable { let tensor: String, sha256: String, shape: [Int] }
-    let models: [String: Model]
-  }
-  let index = try JSONDecoder().decode(
-    Index.self, from: Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/r1/block-inputs.json")))
-  guard let component = index.models["flux2-klein-4b"]?.components["text_encoder"] else {
-    throw Failure("missing R1 text index")
-  }
+  let component = try LayerIndex.load()
   let file = try SafeFile(root.appendingPathComponent(component.artifact))
   var targets = [Int: [Float]]()
   for i in [0, 8, 17, 26] {
@@ -95,7 +105,7 @@ func probe(snapshot: Snapshot, root: URL, name: String, stage: String, blocks: U
     run = {
       let (_, values) = try p.denoise(
         forced.latent, forced.text, schedule, forced: [3: forced], trajectory: false,
-        capturedPhases: p.precision == .capturedPhases ? rotary : nil)
+        capturedPhases: p.precision.contains(.capturedPhases) ? rotary : nil)
       guard let result = values["teacher." + stage] else {
         throw Failure("missing teacher prediction")
       }
@@ -104,10 +114,11 @@ func probe(snapshot: Snapshot, root: URL, name: String, stage: String, blocks: U
   }
   var completed = 0
   for variant in Precision.allCases {
-    if !text && [.finiteMask, .rope32, .oldQwen].contains(variant) { continue }
+    if !text && [.rope32, .oldQwen].contains(variant) { continue }
     if variant == .capturedPhases && (text || blocks == nil) { continue }
     try autoreleasepool {
-      p.precision = variant
+      p.blocks.removeAll()
+      p.precision = [variant]
       p.timings = [:]
       var row: [String: Any] = [
         "case": name, "stage": stage, "mode": "teacher", "variant": variant.rawValue, "bar": bar,

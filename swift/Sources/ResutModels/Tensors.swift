@@ -140,20 +140,15 @@ struct Snapshot {
     }
   }
 }
-final class Weights {
-  private var residency: MTLResidencySet?
-  deinit { residency?.endResidency() }
+struct Weights {
   var tensors = [String: Tensor]()
   var mapped = 0
-  init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String, resident: Bool) throws {
-    if resident && component != "vae" {
-      residency = try runtime.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
-    }
+  init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String) throws {
+
     for file in try snapshot.files(component) {
       let buffer = try runtime.map(file.file.fileDescriptor, size: file.size)
       if component != "vae" {
         mapped += file.size
-        residency?.addAllocation(buffer)
       }
       for (name, e) in file.entries where e.spec.dtype == "BF16" {
         if component == "vae" && !name.hasPrefix("decoder.") && !name.hasPrefix("bn.")
@@ -171,8 +166,6 @@ final class Weights {
         }
       }
     }
-    residency?.commit()
-    residency?.requestResidency()
   }
   func get(_ key: String) throws -> Tensor {
     guard let t = tensors[key] else { throw Failure("missing weight \(key)") }

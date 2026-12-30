@@ -9,17 +9,15 @@ public final class Block {
   let inputTypes: [String: MPSDataType], outputTypes: [MPSDataType]
   public init(
     _ runtime: Runtime, _ graph: MPSGraph, _ feeds: [String: MPSGraphTensor],
-    _ targets: [MPSGraphTensor], level0: Bool = false
+    _ targets: [MPSGraphTensor]
   ) throws {
     let types = Dictionary(
       uniqueKeysWithValues: feeds.values.map {
         ($0, MPSGraphShapedType(shape: $0.shape, dataType: $0.dataType))
       })
-    let options = level0 ? MPSGraphCompilationDescriptor() : nil
-    options?.optimizationLevel = .level0
     let exe = graph.compile(
       with: MPSGraphDevice(mtlDevice: runtime.device), feeds: types, targetTensors: targets,
-      targetOperations: nil, compilationDescriptor: options)
+      targetOperations: nil, compilationDescriptor: nil)
     guard let order = exe.feedTensors, let out = exe.targetTensors,
       order.count == feeds.count, out.count == targets.count
     else {
