@@ -26,9 +26,11 @@ match `v0.5.0`. These checks ran before the version number changed from
 The sandbox denied the priority adjustment requested through `nice`.
 The checks ran at their inherited priority.
 
-**Next action** Claude reviews the source candidate and runs the
-[final release checks](docs/validation/0.5.1-release-notes.md#final-release-checks).
-Merge, tag and push still require the user's authorization.
+Claude reviewed the candidate without findings. The
+[final release checks](docs/validation/0.5.1-release-notes.md#final-release-checks)
+passed on a clean clone of `6e17158` and on the reference GPU.
+
+**Next action** Merge, tag and push require the user's authorization.
 
 **T2 Qwen-Image-2.1-Turbo numerical qualification — done, 2026-12-30.**
 The user approved the Turbo-only rule on 2026-12-30 after reviewing

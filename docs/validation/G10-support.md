@@ -11,7 +11,7 @@ component. The historical package's OS floor does not establish a source
 build or runtime compatibility floor.
 
 The table covers the public surfaces of Engine 0.5.1. See the
-[release notes](0.5.1-release-notes.md#final-release-checks) for the pending final
+[release notes](0.5.1-release-notes.md#final-release-checks) for the final
 candidate checks.
 A pure-tier result establishes behavior under its test inputs. Physical
 and model results apply to the pinned runs in the named records.

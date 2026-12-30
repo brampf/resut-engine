@@ -61,8 +61,7 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-Use this block once `v0.5.1` is available. If you already have that
-source checkout, skip it.
+If you already have the `v0.5.1` source checkout, skip this block.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
