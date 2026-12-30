@@ -86,28 +86,28 @@ fn buffered(shard: &WeightShard, index: usize) -> Result<Array> {
     let elements = range.shape.iter().map(|&n| n as usize).product();
     with_device(Device::cpu(), || {
         if range.dtype == DType::F32 && !range.cast {
-            let mut values = Vec::with_capacity(elements);
-            shard.read_tensor(index, |bytes| {
-                values.extend(
-                    bytes
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|&b| f32::from_le_bytes(b)),
-                )
-            })?;
+            let values =
+                shard.read_tensor(index, Vec::with_capacity(elements), |values, bytes| {
+                    values.extend(
+                        bytes
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|&b| f32::from_le_bytes(b)),
+                    )
+                })?;
             Ok(Array::from_slice(&values, &range.shape))
         } else if range.dtype == DType::Bf16 || range.cast {
-            let mut values = Vec::with_capacity(elements);
-            shard.read_tensor(index, |bytes| {
-                values.extend(
-                    bytes
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|&b| half::bf16::from_bits(u16::from_le_bytes(b))),
-                )
-            })?;
+            let values =
+                shard.read_tensor(index, Vec::with_capacity(elements), |values, bytes| {
+                    values.extend(
+                        bytes
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|&b| half::bf16::from_bits(u16::from_le_bytes(b))),
+                    )
+                })?;
             Ok(Array::from_slice(&values, &range.shape))
         } else {
             Err(invalid("unexpected active weight type"))

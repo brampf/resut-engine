@@ -2482,3 +2482,13 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   No GPU execution, model access or downloads. No research corpus,
   third-party target implementation or client source was opened.
   [P8 validation](../validation/P8-z-image-terminal-step.md).
+
+## Delayed cache ctime repair · 2026-12-30
+
+- **Role and inputs** Codex implementer and tester on `m/fix-delayed-ctime`
+  from `97fccd1`. Read the user report, repository instructions,
+  requirements MOD-001–007 and AT-06, ADRs 0009, 0031 and 0037, E4 and E5
+  validation, and the Engine's loader, adapters and test fixtures.
+- **Boundary** Used prepared native inputs, synthetic shards and an empty
+  Hub. No research corpus, third-party target source, real weights or GPU
+  tests. No accidental exposure observed. No research handoff.

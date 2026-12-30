@@ -162,7 +162,7 @@ fn snapshot_headers() {
         safetensors::require_size(&file, &asset.path, asset.bytes).unwrap();
         if asset.path.ends_with(".safetensors") {
             let identity = crate::verification::identity(&file.metadata().unwrap());
-            let mode = safetensors::ReadMode::Shared(identity);
+            let mode = safetensors::ReadMode::shared(identity, asset, Deadline::start());
             let shard = safetensors::WeightShard::original(file, asset, mode).unwrap();
             if asset.role != ComponentRole::Vae {
                 assert!(shard.tensors().iter().all(|t| t.start.is_multiple_of(2)));

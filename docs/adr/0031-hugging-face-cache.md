@@ -41,6 +41,9 @@ for Qwen and FLUX 3. Snapshot verification and isolation still apply.
 Isolate every active shard at load when cloning is supported. Clone from
 the verified descriptor into the private store with `fclonefileat`, open
 read-only, unlink and recheck the original identity against the receipt.
+APFS can update the source ctime after a sibling clone closes. If ctime
+alone changed, take one fresh clone and check its catalog SHA-256 with
+stable identities for both descriptors. Refuse any further change.
 The private descriptor owns an independent snapshot. Later changes to the
 shared file, including unlink, chmod or a new hard link, leave even the
 late FLUX 3 FP32 decoder read intact.
@@ -51,10 +54,12 @@ pages. Buffer the other private clones, including the Z-Image cast and
 both BF16 and FP32 VAEs. Never map a shared inode.
 
 Across volumes or without clone support, buffer directly from verified
-open descriptors. Check each shared identity after reading a tensor.
-A short read or changed identity rejects the data before MLX receives it.
-Even a metadata change during denoising can therefore fail a late decoder
-read on this fallback. It requires reliable local identity and timestamps.
+open descriptors. Check the shared identity after parsing the header and
+after each tensor read. A ctime-only mismatch triggers one catalog
+SHA-256 check on that descriptor and one fresh read under the verified
+identity. A short read, failed hash or other identity change rejects
+the data before MLX receives it. This requires reliable local identity
+and timestamps.
 The private root and receipts share the store trust boundary.
 
 Read active ranges in source order. The existing converter rounds Z-Image

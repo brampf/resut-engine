@@ -35,8 +35,7 @@ fn turbo_checkpoint_and_trajectory_smoke() -> Result<()> {
         let name = "post_quant_conv.weight";
         let index = shard.tensors().iter().position(|t| t.name == name).unwrap();
         assert_eq!(shard.tensors()[index].dtype, resut_contracts::DType::Bf16);
-        let mut expected = Vec::new();
-        shard.read_tensor(index, |bytes| {
+        let expected = shard.read_tensor(index, Vec::new(), |expected, bytes| {
             expected.extend(
                 bytes
                     .as_chunks::<2>()
