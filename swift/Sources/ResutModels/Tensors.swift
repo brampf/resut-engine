@@ -2,6 +2,7 @@ import Foundation
 import MetalPerformanceShadersGraph
 import ResutEngine
 import ResutMetal
+import Synchronization
 
 import struct ResutContracts.BundleSpec
 
@@ -45,56 +46,105 @@ struct Snapshot {
     }
   }
 }
-// Source and destination stay alive through the copy. Lanes write disjoint
-// ranges, and inference waits for the entire group before binding any view.
-private struct CastRange: @unchecked Sendable {
-  let src, dst: Tensor
-  func convert(_ first: Int, _ end: Int) {
-    let a = src.pointer.assumingMemoryBound(to: Float.self)
-    let b = dst.pointer.assumingMemoryBound(to: UInt16.self)
-    for i in first..<end {
-      b[i] = bf(a[i])
+// Use the checked buffer allowance when the volume cannot clone the source.
+final class HostWeights: WeightStorage {
+  let pointer: UnsafeMutableRawPointer
+  init(_ n: Int) throws {
+    guard let p = malloc(n) else { throw Failure("cannot allocate buffered weights") }
+    pointer = p
+  }
+  deinit { free(pointer) }
+}
+
+// Each lane owns a contiguous quarter of each validated FP32 payload.
+// The source and destination owners live until all their reads finish.
+final class WeightCast: Sendable {
+  private let ready = DispatchGroup()
+  private let failure = Mutex<Error?>(nil)
+  private struct Transfer: @unchecked Sendable {
+    // Immutable isolated file, exclusively written output slices until wait().
+    let file: IsolatedFile, out: any WeightStorage
+    let start: Int, offset: Int
+    func run(_ lane: Int) throws {
+      let count = (file.size - start) / 4
+      let first = count * lane / 4
+      let end = count * (lane + 1) / 4
+      var dst = out.pointer.advanced(by: offset + first * 2)
+      try ChunkReader(file).chunks((start + first * 4)..<(start + end * 4)) { bytes in
+        let n = bytes.count / 4
+        var i = 0
+        while i + 8 <= n {
+          let x = bytes.loadUnaligned(fromByteOffset: i * 4, as: SIMD8<UInt32>.self)
+          let y = (x &+ 32767 &+ ((x &>> 16) & 1)) &>> 16
+          dst.storeBytes(
+            of: SIMD8<UInt16>(truncatingIfNeeded: y), toByteOffset: i * 2, as: SIMD8<UInt16>.self)
+          i += 8
+        }
+        while i < n {
+          dst.storeBytes(
+            of: bf(bytes.loadUnaligned(fromByteOffset: i * 4, as: Float.self)), toByteOffset: i * 2,
+            as: UInt16.self)
+          i += 1
+        }
+        dst += n * 2
+      }
     }
   }
+  static func length(_ files: [SafeFile]) throws -> Int {
+    try files.reduce(0) { total, file in
+      guard file.entries.values.allSatisfy({ $0.spec.dtype == "F32" }) else {
+        throw Failure("expected FP32 transformer")
+      }
+      return total + file.entries.values.reduce(0) { $0 + $1.length / 2 }
+    }
+  }
+  init(_ files: [SafeFile], _ out: any WeightStorage, layout: (String, Entry, Int) throws -> Void)
+    throws
+  {
+    var offset = 0
+    var transfers = [Transfer]()
+    for file in files {
+      guard let start = file.entries.values.map(\.offset).min() else {
+        throw Failure("empty shard")
+      }
+      for (key, e) in file.entries { try layout(key, e, offset + (e.offset - start) / 2) }
+      transfers.append(Transfer(file: file.file, out: out, start: start, offset: offset))
+      offset += (file.size - start) / 2
+    }
+    for lane in 0..<4 {
+      DispatchQueue.global(qos: .userInitiated).async(group: ready) { [transfers, self] in
+        do { for t in transfers { try t.run(lane) } } catch { failure.withLock { $0 = error } }
+      }
+    }
+  }
+  func wait() throws {
+    ready.wait()
+    if let e = failure.withLock({ $0 }) { throw e }
+  }
 }
+
 struct Weights {
-  private let ready = DispatchGroup()
-  func wait() { ready.wait() }
+  private var conversion: WeightCast?
+  func wait() throws { try conversion?.wait() }
   var tensors = [String: Tensor]()
   var mapped = 0
   init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String, _ readAhead: ReadAhead) throws
   {
 
+    if snapshot.catalog.bundle.castComponent == component && !snapshot.converted {
+      let files = try snapshot.files(component, allocate: HostWeights.init)
+      let out = try runtime.buffer(WeightCast.length(files))
+      conversion = try WeightCast(files, MetalStorage(out)) { key, e, offset in
+        tensors[key] = try Tensor(out, e.spec.shape, offset: offset)
+      }
+      return
+    }
     let files = try snapshot.files(component, allocate: { MetalStorage(try runtime.buffer($0)) })
-    let needsCast =
-      snapshot.catalog.bundle.castComponent == component && !snapshot.converted
-    let owned =
-      try needsCast
-      ? runtime.buffer(
-        files.reduce(0) { sum, file in
-          sum
-            + file.entries.filter { snapshot.active.contains($0.key) }.values.reduce(0) {
-              $0 + $1.length / 2
-            }
-        }) : nil
-    var offset = 0
-    var work = [CastRange]()
     for file in files {
       let active = file.entries.filter { snapshot.active.contains($0.key) }
       let ranges = active.values.map { $0.offset..<($0.offset + $0.length) }
-      let buffer = try file.file.buffer(
-        runtime, readAhead: needsCast ? nil : readAhead, ranges: ranges)
       if active.isEmpty { continue }
-      if let out = owned {
-        for (name, e) in active {
-          let src = try Tensor(buffer, e.spec.shape, .float32, offset: e.offset)
-          let dst = try Tensor(out, e.spec.shape, offset: offset)
-          work.append(CastRange(src: src, dst: dst))
-          tensors[name] = dst
-          offset += dst.length
-        }
-        continue
-      }
+      let buffer = try file.file.buffer(runtime, readAhead: readAhead, ranges: ranges)
       if component != "vae" && file.file.clone != nil {
         mapped += file.size
       }
@@ -110,19 +160,6 @@ struct Weights {
           guard e.offset % 4 == 0 else { throw Failure("unexpected weight alignment \(name)") }
           tensors[name] = try Tensor(
             buffer, e.spec.shape, e.spec.dtype == "F32" ? .float32 : .bFloat16, offset: e.offset)
-        }
-      }
-    }
-    if !work.isEmpty {
-      let ranges = work
-      let chunk = 1 << 20
-      for lane in 0..<4 {
-        DispatchQueue.global(qos: .userInitiated).async(group: ready) {
-          for r in ranges {
-            for i in stride(from: lane * chunk, to: r.src.count, by: 4 * chunk) {
-              r.convert(i, min(r.src.count, i + chunk))
-            }
-          }
         }
       }
     }

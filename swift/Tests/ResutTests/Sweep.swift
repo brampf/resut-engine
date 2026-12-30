@@ -22,7 +22,9 @@ private final class SweepGraph: Graph {
     }
     return try super.rms(x, name)
   }
-  override func rotaryInput(_ x: Node) -> Node { options.contains("qk") ? x : super.rotaryInput(x) }
+  override func rotate(_ x: Node, _ n: Int, _ heads: Int) -> Node {
+    super.rotate(options.contains("qk") ? x : cast(x), n, heads)
+  }
   override func prediction(_ x: Node) -> Node {
     options.contains("final") ? x : super.prediction(x)
   }
@@ -234,5 +236,16 @@ func zSweep() throws {
       try JSONSerialization.data(withJSONObject: record, options: .sortedKeys).write(
         to: dir.appendingPathComponent(variant + ".json"), options: .atomic)
     }
+  }
+}
+
+@Test func zTrajectoryControls() throws {
+  let controls = try rustTrajectory()
+  let stages = Coverage.zTeacher.union(["final_image"]).subtracting(["denoiser_08"])
+  let cases = try Fixtures.load("z-image-turbo").cases.keys
+  #expect(Set(controls.keys) == Set(cases.flatMap { c in stages.map { c + "." + $0 } }))
+  for values in controls.values {
+    #expect(Set(values.keys) == Set(metricNames + ["mean_absolute"]))
+    #expect(values.values.allSatisfy { $0.isFinite && $0 >= 0 })
   }
 }

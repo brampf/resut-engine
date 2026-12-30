@@ -332,7 +332,7 @@ struct Dir {
 
 // One scratch allocation per reader, reused across all projected tensor ranges.
 // In-memory isolates are consumed directly, including shared Metal storage.
-final class ChunkReader {
+package final class ChunkReader {
   private static let capacity = 4 << 20
   private let file: FileHandle?
   private let memory: IsolatedFile?
@@ -343,7 +343,7 @@ final class ChunkReader {
     memory = nil
     scratch = .allocate(byteCount: Self.capacity, alignment: 64)
   }
-  init(_ source: IsolatedFile) {
+  package init(_ source: IsolatedFile) {
     file = source.clone
     memory = source
     scratch = file == nil ? nil : .allocate(byteCount: Self.capacity, alignment: 64)
@@ -363,7 +363,7 @@ final class ChunkReader {
     }
   }
 
-  func chunks(_ range: Range<Int>, _ consume: (UnsafeRawBufferPointer) throws -> Void) throws {
+  package func chunks(_ range: Range<Int>, _ consume: (UnsafeRawBufferPointer) throws -> Void) throws {
     defer { withExtendedLifetime(self) {} }
     guard range.lowerBound >= 0, range.upperBound <= (memory?.size ?? Int.max) else {
       throw Failure("invalid file range")

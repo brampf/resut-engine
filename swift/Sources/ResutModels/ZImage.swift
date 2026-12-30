@@ -46,7 +46,8 @@ extension Graph {
     func project(_ k: String) throws -> Node {
       let v = try heads(linear(h, "attention.to_" + k), n, 30)
       if k == "v" { return v }
-      return try rotate(rotaryInput(zNorm(v, "attention.norm_" + k)), n, 30)
+      // Keep Q/K in FP32 through rotation. Round the rotated pair for SDPA.
+      return try rotate(zNorm(v, "attention.norm_" + k), n, 30)
     }
     let a = try attend(project("q"), project("k"), project("v"), n, 30)
     let y = try residual(x, zNorm(linear(a, "attention.to_out.0"), "attention_norm2"), gate(1))

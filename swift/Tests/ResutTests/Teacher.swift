@@ -71,7 +71,7 @@ private final class Witness {
   init(_ p: Pipeline, _ component: String) throws {
     gpu = p.gpu
     w = try p.prepare(component)
-    w.wait()
+    try w.wait()
   }
   func run(
     _ id: String, _ prefix: String, _ args: [String: Tensor], _ build: (WideGraph) throws -> [Node]
@@ -399,6 +399,15 @@ func teacherEvidence() throws {
   #expect(throws: Failure.self) { try changed.load() }
 }
 
+private final class ZGraphCheck: Graph {
+  override func rotate(_ x: Node, _ n: Int, _ heads: Int) -> Node {
+    #expect(x.dataType == .float32)
+    let y = super.rotate(x, n, heads)
+    #expect(y.dataType == .bFloat16)
+    return y
+  }
+}
+
 @Test func zImageGraphs() throws {
   let catalog = try Catalog(.z)
   let geo = try Geometry(304, 432)
@@ -412,7 +421,7 @@ func teacherEvidence() throws {
           shapes[String(k.dropFirst(prefix.count))] = v.shape
         }
       }
-      let g = wide ? WideGraph(shapes) : Graph(shapes)
+      let g: Graph = wide ? WideGraph(shapes) : ZGraphCheck(shapes)
       return g
     }
     let start = graph("")

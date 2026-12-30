@@ -22,6 +22,15 @@ enum Coverage {
   static let trajectory = teacher.union(["final_image"])
 }
 
+// Historical SW4b Rust control, informational only. Its inputs are the pinned G3a cases.
+func rustTrajectory() throws -> [String: Distances] {
+  try JSONDecoder().decode(
+    [String: Distances].self,
+    from: Data(
+      contentsOf:
+        URL(fileURLWithPath: "docs/validation/SW4-rust-trajectory.json")))
+}
+
 func checkObservation(
   _ stage: String, _ shape: [Int], _ type: MPSDataType, _ meta: Fixtures.Meta?, z: Bool = false
 )
@@ -162,6 +171,7 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
       == floats(ref.data("initial_noise", witness: true), "F32")
   else { throw Failure("reference noise mismatch") }
   let build = Result { try teacher.isEmpty ? "" : TeacherBuild.checked() }
+  let rust = z && !trajectory.isEmpty ? try? rustTrajectory() : nil
   let pipeline = try Pipeline(snapshot, g)
   let gpu = pipeline.gpu
   let noise = try gpu.tensor(z ? g.sample : [g.n, 128], z ? .float32 : .bFloat16, noiseData)
@@ -194,7 +204,24 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
         }
       }
       let pass = value.allSatisfy { k, v in bar[k].map { v <= $0 } ?? false }
-      return (["value": value, "bar": bar], pass)
+      var fields: [String: Any] = ["value": value, "bar": bar]
+      if z {
+        do {
+          let witness = try floats(ref.data(key, witness: true), "F32")
+          func distance(_ values: [Float]) throws -> Distances {
+            try metrics(
+              values, witness, shape: meta.shape, axis: axis, floor: bars.floor, mean: true)
+          }
+          var info: [String: Any] = try ["swift": distance(observed), "bf16": distance(target)]
+          if let control = rust?[name + "." + key] {
+            info["rust"] = control
+          } else {
+            info["error"] = "missing Rust trajectory control"
+          }
+          fields["distance_to_fp32"] = info
+        } catch { fields["distance_to_fp32"] = ["error": String(describing: error)] }
+      }
+      return (fields, pass)
     }
   }
   func input(_ key: String, _ arg: String) throws -> Data {

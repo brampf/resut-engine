@@ -53,7 +53,6 @@ class Graph {
   func affine(_ x: Node, _ key: String) throws -> Node {
     try add(project32(x, key), cast(weight(key + ".bias"), .float32))
   }
-  func rotaryInput(_ x: Node) -> Node { cast(x) }
   func prediction(_ x: Node) -> Node { cast(x) }
   func silu(_ a: Node) -> Node {
     let f = cast(a, .float32)

@@ -442,6 +442,64 @@ and double log rounded to Float each differed in 427 entries (maximum
 4.77e−7). Accelerate vvlogf differed in 1,246 (maximum 7.16e−7). Keep logf.
 Recorded-noise gates do not establish service noise identity.
 
+#### SW4b · Z-Image arithmetic and loading, 2026-12-30
+
+Selected `qk` for Z-Image only. Keep the normalized, gain-scaled query and key
+in FP32 through rotary arithmetic and round at the attention input. Klein is
+unchanged. The choice followed the sweep. Pear and boat are the small
+512×512-class cases, actually 256×256 and 320×256. Pitcher is 1024×1024.
+The geometric mean covers ten trajectory observations, including the repeated
+terminal sample. GPU times are diagnostic runs with separate solver commands.
+
+| Case | Core cosine to FP32 | QK cosine to FP32 | Core / QK GPU ms | Worst QK / Rust error |
+|---|---:|---:|---:|---:|
+| Pear | 1.50e−4 | 3.49e−5 | 1479 / 1478 | 0.556 |
+| Boat | 1.03e−4 | 2.36e−5 | 1782 / 1812 | 0.431 |
+| Pitcher | 2.17e−4 | 3.15e−4 | 21741 / 23589 | 0.694 |
+
+Pitcher regressed against core. Against G3a FP32, QK beat the Rust control
+in all 90 comparisons (mean absolute, RMSE and cosine distance at each stage).
+The small-case timings were within observed noise. These observations do
+not measure repeatability, 512² product latency or QHD accuracy or performance.
+
+| Text cosine distance to FP32 | QK | Rust | BF16 reference | QK / reference error correlation |
+|---|---:|---:|---:|---:|
+| Pear | 8.74e−7 | 1.71e−5 | 1.75e−5 | −0.297 |
+| Boat | 8.90e−7 | 1.84e−5 | 1.82e−5 | −0.292 |
+| Pitcher | 1.02e−6 | 1.88e−5 | 1.93e−5 | −0.274 |
+
+The text errors relative to FP32 point partly in opposite directions, increasing
+their distance to each other. The unchanged BF16 bars still fail text cosine
+(pear 1.037×, boat 1.029×, pitcher 1.011×), boat text maximum channel relative
+L2 (1.024×), boat decoder cosine (1.024×) and boat final cosine (1.020×).
+**Needs user.** SW4 remains open. The 30 teacher pairs passed on the preceding
+core build. Recheck them after this change.
+
+`verify` reports six distances to G3a FP32 for each Z-Image trajectory stage
+as information. Swift and BF16 are evaluated live. [Rust distances](SW4-rust-trajectory.json)
+are the `stages.*.rust` rows of the SW4b full QK reports, identical across
+the three full variants, using recorded inputs and the verified pinned model.
+Rust control SHA-256 `6b11d2739b2b051087175f9f7b9f12a009008aea15bc649c305cf147ea580515`.
+This historical comparison does not affect the verdict.
+
+The host measured 18.7–20.5 s for the first 512² job after parallelizing
+mapped reads, with 44.9 GB sampled Metal. A CPU-only reproduction using four
+interleaved readers and mapped fresh clones took 11.99 s across the three
+shards, even without Metal. The new path streams contiguous quarters with
+four 4 MiB pread buffers and SIMD round-to-nearest-even into one BF16
+destination. No FP32 transformer buffer is registered with Metal. The
+non-cloning fallback still requires the separately budgeted owned host copy.
+
+With fresh APFS clones and no disk-cache purge, the CPU benchmark took
+1.85 s including isolation and header checks after verification. Peak footprint
+above the 12,309,817,472-byte host destination was about 24 MB. Run
+`RESUT_CAST_TEST=1 sh swift/build.sh test --filter transformerCast` with
+`RESUT_SNAPSHOT` pointing to Z-Image. Metal wiring, simultaneous text execution
+and first-image latency remain unmeasured on this build. A Klein CPU probe
+using its read-ahead pattern followed by one touch per page took 0.762–0.780 s
+on three fresh transformer clones. No evidence connects its isolated 10 s
+delay to Metal wiring.
+
 ## Sharing the Mac
 
 - Every GPU command runs under `lockf -k "$RESUT_GPU_LOCK"`, one case at a time.

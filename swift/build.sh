@@ -12,7 +12,7 @@ command=${1:-build}
 if [ "$#" -gt 0 ]; then shift; fi
 if [ "$command" = test ]; then
   for key in $(env | sed -nE 's/^((RESUT|HF)_[a-zA-Z0-9_]+)=.*/\1/p'); do
-    case "$key" in RESUT_LOOPBACK_TESTS|RESUT_GPU_TESTS|RESUT_SNAPSHOT|RESUT_SWEEP|RESUT_TEACHER_MODEL|RESUT_TEACHER_STAGE|RESUT_TEACHER_CASE|RESUT_REFERENCE|RESUT_TEACHER_RUN) continue;; esac
+    case "$key" in RESUT_LOOPBACK_TESTS|RESUT_GPU_TESTS|RESUT_SNAPSHOT|RESUT_CAST_TEST|RESUT_SWEEP|RESUT_TEACHER_MODEL|RESUT_TEACHER_STAGE|RESUT_TEACHER_CASE|RESUT_REFERENCE|RESUT_TEACHER_RUN) continue;; esac
     unset "$key"
   done
 fi

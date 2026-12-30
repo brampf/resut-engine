@@ -38,7 +38,7 @@ final class ResidentModel {
   let readAhead = ReadAhead()
   private var weights = [String: Weights]()
   private(set) var mappedBytes = 0
-  deinit { for w in weights.values { w.wait() } }
+  deinit { for w in weights.values { try? w.wait() } }
   init(_ snapshot: Snapshot) throws {
     self.snapshot = snapshot
     gpu = try Runtime()
@@ -136,7 +136,7 @@ final class Pipeline {
       try Task.checkCancellation()
       return try autoreleasepool {
         let w = try prepare(component)
-        w.wait()
+        try w.wait()
         let value = try run(w)
         #if Telemetry
           maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)

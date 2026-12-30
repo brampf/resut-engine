@@ -26,10 +26,12 @@ case "$1" in
     lockf -k "$RESUT_GPU_LOCK" nice build/target/release/sw1-teacher noise
     run noise-check build/z-noise.bin ;;
   exact|trajectory)
+    status=0
     for name in pear boat pitcher; do
-      run verify --snapshot "$z" --reference "${RESUT_REFERENCE:?}" --case "$name" --stage "$1" >"$out/$name-$1.jsonl"
+      run verify --snapshot "$z" --reference "${RESUT_REFERENCE:?}" --case "$name" --stage "$1" >"$out/$name-$1.jsonl" || status=$?
       cat "$out/$name-$1.jsonl"
-    done ;;
+    done
+    exit "$status" ;;
   512|1024) generate "$1" "$1" 3 "$1" ;;
   2560) generate 2560 1440 2 qhd ;;
   *) echo 'expected smoke, noise, exact, stages, trajectory, 512, 1024 or 2560' >&2; exit 2 ;;

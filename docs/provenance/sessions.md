@@ -2644,3 +2644,9 @@ SW4 trajectory follow-up, 2026-12-30. Same implementation role. Compared
 G3a capture inputs, measured BF16 versus FP32 and checked Apple scalar and
 Accelerate logarithms against the coordinator's Rust noise dump. Used the
 prior SW4 inputs, host results and R2 findings. No GPU execution or downloads.
+
+SW4b follow-up, 2026-12-30. Same implementation role. Read the host
+sweeps and independently recomputed the Rust control distances from its
+trajectory dumps and G3a FP32 captures. Benchmarked CPU reads and conversion
+on anonymous clones of the pinned Z-Image and Klein assets. No GPU execution,
+third-party inference source, research corpus or downloads.
