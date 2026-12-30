@@ -63,7 +63,7 @@ class Graph {
   func rms(_ x: Node, _ name: String) throws -> Node {
     let z = normalized(x, axes: [-1], center: false)
     let w = try weight(name + ".weight")
-    return mul(cast(z), w)
+    return cast(mul(cast(z, x.dataType), cast(w, x.dataType)))
   }
   func heads(_ x: Node, _ n: Int, _ h: Int) -> Node {
     perm(shape(x, [1, n, h, 128]), [0, 2, 1, 3])

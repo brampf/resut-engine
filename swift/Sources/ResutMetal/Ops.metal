@@ -32,13 +32,22 @@ kernel void reduceGroup(device float *scratch,constant uint4 &p,uint group [[thr
     float value=dot(sum,float4(1))/(p.x*(p.y/32));
     scratch[32768+p.z*32+group]=p.z ? rsqrt(value+1e-6f) : value;
 }
+inline bfloat activated(bfloat value,device const bfloat *gain,device const bfloat *bias,
+                        device const float *stats,uint channels,uint i) {
+    uint c=i%channels,g=c/(channels/32);
+    float z=(float(value)-stats[32768+g])*stats[32800+g];
+    float f=float(bfloat(z*float(gain[c])+float(bias[c])));
+    return bfloat(f/(1.f+exp(-f)));
+}
 kernel void activate(device const bfloat *x,device const bfloat *gain,device const bfloat *bias,
                      device const float *stats,device bfloat *y,constant uint &channels,
                      uint i [[thread_position_in_grid]]) {
-    uint c=i%channels,g=c/(channels/32);
-    float z=(float(x[i])-stats[32768+g])*stats[32800+g];
-    float f=float(bfloat(z*float(gain[c])+float(bias[c])));
-    y[i]=bfloat(f/(1.f+exp(-f)));
+    y[i]=activated(x[i],gain,bias,stats,channels,i);
+}
+kernel void activateInPlace(device bfloat *x,device const bfloat *gain,device const bfloat *bias,
+                            device const float *stats,constant uint &channels,
+                            uint i [[thread_position_in_grid]]) {
+    x[i]=activated(x[i],gain,bias,stats,channels,i);
 }
 kernel void residual(device const bfloat *x,device bfloat *y,constant uint &unused,
                      uint i [[thread_position_in_grid]]) {y[i]=bfloat(x[i]+y[i]);}

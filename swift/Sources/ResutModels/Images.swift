@@ -49,7 +49,9 @@ struct RGB {
     context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
     let p = ptr.assumingMemoryBound(to: UInt8.self)
     var rgb = Data(capacity: width * height * 3)
-    for i in 0..<width * height { rgb.append(p.advanced(by: i * 4), count: 3) }
+    withExtendedLifetime(context) { [width, height] in
+      for i in 0..<width * height { rgb.append(p.advanced(by: i * 4), count: 3) }
+    }
     data = rgb
   }
   func compare(_ other: RGB) throws -> [String: Any] {

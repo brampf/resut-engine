@@ -24,21 +24,20 @@ struct Entry {
   let spec: Spec, offset: Int, length: Int
 }
 struct SafeFile {
-  let file: FileHandle, size: Int, entries: [String: Entry]
+  let file: IsolatedFile, size: Int, entries: [String: Entry]
   init(_ url: URL, expected: [String: Spec]? = nil) throws {
-    let handle = try FileHandle(forReadingFrom: url)
-    let end = try handle.seekToEnd()
-    guard end < UInt64(Int.max - 65536) else { throw Failure("file too large") }
-    size = Int(end)
-    file = handle
-    try handle.seek(toOffset: 0)
-    guard let prefix = try handle.read(upToCount: 8), prefix.count == 8 else {
-      throw Failure("missing safetensors prefix")
-    }
+    try self.init(IsolatedFile(url), expected: expected)
+  }
+  init(_ source: IsolatedFile, expected: [String: Spec]? = nil) throws {
+    file = source
+    size = source.size
+    let prefix = try source.read(0, 8)
     let n = prefix.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
-    guard n > 1, n <= 100_000_000, n <= end - 8, let header = try handle.read(upToCount: Int(n)),
-      header.count == Int(n), header.first == 123
-    else { throw Failure("invalid safetensors header length") }
+    guard n > 1, n <= 1 << 20, n <= size - 8 else {
+      throw Failure("invalid safetensors header length")
+    }
+    let header = try source.read(8, Int(n))
+    guard header.first == 123 else { throw Failure("invalid safetensors header") }
     entries = try Self.parse(header, size: size, expected: expected)
   }
   static func parse(_ header: Data, size: Int, expected: [String: Spec]?) throws -> [String: Entry]
@@ -103,17 +102,22 @@ struct SafeFile {
   }
   func read(_ name: String) throws -> Data {
     guard let e = entries[name] else { throw Failure("missing tensor \(name)") }
-    try file.seek(toOffset: UInt64(e.offset))
-    guard let d = try file.read(upToCount: e.length), d.count == e.length else {
-      throw Failure("short read for \(name)")
-    }
-    return d
+    return try file.read(e.offset, e.length)
   }
 }
 struct Snapshot {
   let root: URL
+  private(set) var active = Set<String>()
   var roles = [String: [String: Spec]]()
-  init(_ url: URL) throws {
+  private let receipts: Receipts
+  private let assets: [Asset]
+  static let manifest = "crates/model-store/src/flux-assets.json"
+  init(_ url: URL, receipts location: URL = URL(fileURLWithPath: "build/swift-receipts")) throws {
+    struct Manifest: Decodable { let assets: [Asset] }
+    assets = try JSONDecoder().decode(
+      Manifest.self, from: Data(contentsOf: URL(fileURLWithPath: Self.manifest))
+    ).assets
+    receipts = try Receipts(location)
     root = url
     let table = try String(
       contentsOfFile: "docs/specs/flux2-klein-4b-tensor-roles.tsv", encoding: .utf8)
@@ -121,6 +125,7 @@ struct Snapshot {
       let p = line.split(separator: "\t").map(String.init)
       guard p.count == 6 else { throw Failure("invalid tensor role") }
       if p[4] == "alternate" { continue }
+      if p[4] == "active" { active.insert(p[1]) }
       let shape: [Int] =
         try p[3] == "scalar"
         ? []
@@ -134,9 +139,21 @@ struct Snapshot {
     }
     guard roles.count == 4 else { throw Failure("missing snapshot roles") }
   }
+  private func asset(_ path: String) throws -> IsolatedFile {
+    guard let pin = assets.first(where: { $0.path == path }) else {
+      throw Failure("missing pin " + path)
+    }
+    let file = try IsolatedFile(root.appendingPathComponent(path), expectedSize: pin.bytes)
+    try receipts.authenticate(file, pin)
+    return file
+  }
+  func tokenizer() throws -> Tokenizer {
+    let file = try asset("tokenizer/tokenizer.json")
+    return try Tokenizer(data: file.read(0, file.size))
+  }
   func files(_ component: String) throws -> [SafeFile] {
     try roles.keys.sorted().filter { $0.hasPrefix(component + "/") }.map {
-      try SafeFile(root.appendingPathComponent($0), expected: roles[$0])
+      try SafeFile(asset($0), expected: roles[$0])
     }
   }
 }
@@ -146,16 +163,12 @@ struct Weights {
   init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String) throws {
 
     for file in try snapshot.files(component) {
-      let buffer = try runtime.map(file.file.fileDescriptor, size: file.size)
-      if component != "vae" {
+      let buffer = try file.file.buffer(runtime)
+      if component != "vae" && file.file.clone != nil {
         mapped += file.size
       }
-      for (name, e) in file.entries where e.spec.dtype == "BF16" {
-        if component == "vae" && !name.hasPrefix("decoder.") && !name.hasPrefix("bn.")
-          && !name.hasPrefix("post_quant_conv.")
-        {
-          continue
-        }
+      for (name, e) in file.entries where snapshot.active.contains(name) {
+        guard e.spec.dtype == "BF16" else { throw Failure("unsupported active coefficient") }
         if component == "vae" {
           let dst = try runtime.tensor(e.spec.shape)
           memcpy(dst.pointer, buffer.contents().advanced(by: e.offset), e.length)

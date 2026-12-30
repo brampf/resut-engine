@@ -1,8 +1,8 @@
 import Foundation
 import MetalPerformanceShadersGraph
-import ResutMetal
 import Testing
 
+@testable import ResutMetal
 @testable import ResutModels
 
 @Test func graphShapes() throws {
@@ -75,7 +75,7 @@ func offsetBinding() throws {
     for component in ["text_encoder", "transformer"] {
       for file in try snapshot.files(component) {
         try autoreleasepool {
-          let mapped = try runtime.map(file.file.fileDescriptor, size: file.size)
+          let mapped = try file.file.buffer(runtime)
           let entries = file.entries.values.filter { $0.length >= 64 }.sorted {
             $0.offset < $1.offset
           }
@@ -120,4 +120,101 @@ func packedRows() throws {
     }
     #expect(dst.data() == encode(values.map { 2 * $0 }))
   }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func residualRMS() throws {
+  let r = try Runtime()
+  let g = Graph(["norm.weight": [2]])
+  let y = try g.rms(g.input("x", [1, 2], .float32), "norm")
+  let op = try Block(r, g.g, g.feeds, [y])
+  let x = try r.tensor([1, 2], .float32, bytes([Float(1.003), 0.997]))
+  let w = try r.tensor([2], .bFloat16, bytes([bf(1.5), bf(1.5)]))
+  let out = try r.tensor([1, 2])
+  _ = try r.submit { try op.encode($0, ["x": x], [out]) { _ in w } }
+  // Premature BF16 normalization gives 1.5 for the first lane.
+  #expect(out.data() == bytes([bf(1.5078125), bf(1.4921875)]))
+}
+
+@Test func checkedTensorLayout() throws {
+  #expect(throws: Failure.self) { try Tensor.layout([0, 2], .float32) }
+  #expect(throws: Failure.self) { try Tensor.layout([Int.max, 2], .bFloat16) }
+  #expect(throws: Failure.self) { try Tensor.layout([1], .float16) }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func graphComputeGraph() throws {
+  let r = try Runtime()
+  let a = try r.tensor([2, 16], .bFloat16, bytes(Array(repeating: bf(1), count: 32)))
+  let b = try r.tensor(a.shape)
+  let g = Graph([:])
+  let x = g.input("x", a.shape)
+  let op = try Block(r, g.g, g.feeds, [g.add(x, x)])
+  func chain(_ cb: Submission, split: Bool) throws {
+    try op.encode(cb, ["x": a], [b]) { _ in throw Failure("unexpected feed") }
+    if split { cb.commitAndContinue() }
+    try r.dispatch(cb, "residual", [a, b], [0], count: a.count)
+    if split { cb.commitAndContinue() }
+    try op.encode(cb, ["x": b], [a]) { _ in throw Failure("unexpected feed") }
+  }
+  _ = try r.submit { try chain($0, split: false) }
+  #expect(a.data() == bytes(Array(repeating: bf(6), count: 32)))
+  enum Stop: Error { case encoding }
+  do {
+    _ = try r.submit {
+      try chain($0, split: true)
+      throw Stop.encoding
+    }
+    Issue.record("encoding failure was swallowed")
+  } catch Stop.encoding {}
+  #expect(a.data() == bytes(Array(repeating: bf(36), count: 32)))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func isolatedMetalBuffers() throws {
+  let r = try Runtime()
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let data = bytes(Array(repeating: bf(2), count: 16384))
+  for buffered in [false, true] {
+    try data.write(to: url)
+    let buffer = try IsolatedFile(url, buffered: buffered).buffer(r)
+    let x = try Tensor(buffer, [16384])
+    let y = try r.tensor(x.shape, .bFloat16, data)
+    let handle = try FileHandle(forWritingTo: url)
+    try handle.truncate(atOffset: 0)
+    try handle.close()
+    try Data(repeating: 0, count: data.count).write(to: url, options: .atomic)
+    _ = try r.submit { try r.dispatch($0, "residual", [x, y], [0], count: x.count) }
+    #expect(y.data() == bytes(Array(repeating: bf(4), count: x.count)))
+  }
+}
+
+@Test(
+  .enabled(if: snapshotPath != nil && ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1")
+)
+func cancelBetweenEvaluations() throws {
+  let snapshot = try Snapshot(URL(fileURLWithPath: try #require(snapshotPath)))
+  let model = try KleinModel(snapshot)
+  let geo = try Geometry(256, 256)
+  let p = Pipeline(model, geo)
+  let x = try model.gpu.tensor([geo.n, 128])
+  let text = try model.gpu.tensor([512, 7680])
+  var checkpoints = 0
+  do {
+    _ = try p.denoise(
+      x, text, Schedule(geo, 4),
+      checkpoint: {
+        checkpoints += 1
+        if checkpoints == 2 { throw CancellationError() }
+      })
+    Issue.record("cancellation was ignored")
+  } catch is CancellationError {}
+  #expect(checkpoints == 2)
+  #expect((p.timings["denoiser_gpu_ms"] ?? 0) > 0)
+  #expect(p.timings["denoiser_gap_ms"] == nil)
+  let other = Pipeline(model, try Geometry(304, 432))
+  let a = try p.prepare("transformer").get("x_embedder.weight")
+  let b = try other.prepare("transformer").get("x_embedder.weight")
+  #expect(a.buffer === b.buffer)
 }

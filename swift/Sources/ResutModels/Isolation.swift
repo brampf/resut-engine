@@ -1,0 +1,158 @@
+import CryptoKit
+import Foundation
+import Metal
+import ResutMetal
+
+// Only an unlinked clone may be mapped. On volumes without cloning, finish
+// reading into owned memory before parsing, hashing or exposing any bytes.
+struct IsolatedFile {
+  let clone: FileHandle?
+  private let owned: Data?
+  let size: Int
+  let identity: String
+  init(_ url: URL, expectedSize: Int? = nil, buffered: Bool = false) throws {
+    let source = try FileHandle(forReadingFrom: url)
+    let fd = source.fileDescriptor
+    defer { try? source.close() }
+    func stamp() throws -> (Int, String) {
+      var s = stat()
+      guard fstat(fd, &s) == 0, (s.st_mode & S_IFMT) == S_IFREG,
+        s.st_size > 0, s.st_size < Int.max - 65536,
+        expectedSize == nil || expectedSize == Int(s.st_size)
+      else { throw Failure("invalid size or file type for " + url.lastPathComponent) }
+      let m = s.st_mtimespec
+      let c = s.st_ctimespec
+      let b = s.st_birthtimespec
+      return (
+        Int(s.st_size),
+        "\(s.st_dev):\(s.st_ino):\(s.st_gen):\(s.st_size):\(b.tv_sec):\(b.tv_nsec):\(m.tv_sec):\(m.tv_nsec):\(c.tv_sec):\(c.tv_nsec)"
+      )
+    }
+    (size, identity) = try stamp()
+    clone = try buffered ? nil : Self.isolate(fd)
+    if let clone {
+      guard try clone.seekToEnd() == UInt64(size) else { throw Failure("short clone") }
+      owned = nil
+    } else {
+      owned = try Self.read(fd, 0, size)
+    }
+    guard try stamp().1 == identity else {
+      throw Failure("file changed while isolating " + url.lastPathComponent)
+    }
+  }
+
+  private static func isolate(_ fd: Int32) throws -> FileHandle? {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    guard mkdir(folder.path, 0o700) == 0 else {
+      throw Failure("cannot create private clone directory")
+    }
+    defer { rmdir(folder.path) }
+    let dir = open(folder.path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard dir >= 0 else { throw Failure("cannot open clone directory") }
+    defer { close(dir) }
+    guard fclonefileat(fd, dir, "asset", 0) == 0 else {
+      if [EXDEV, ENOTSUP, ENOSYS, EINVAL, EPERM, EACCES].contains(errno) { return nil }
+      throw Failure("clone failed (errno \(errno))")
+    }
+    let copy = openat(dir, "asset", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard unlinkat(dir, "asset", 0) == 0, copy >= 0 else {
+      if copy >= 0 { close(copy) }
+      throw Failure("cannot open and unlink clone")
+    }
+    return FileHandle(fileDescriptor: copy, closeOnDealloc: true)
+  }
+  private static func read(_ fd: Int32, _ start: Int, _ count: Int) throws -> Data {
+    var data = Data(count: count)
+    try data.withUnsafeMutableBytes { raw in
+      guard let p = raw.baseAddress else { throw Failure("empty read") }
+      var i = 0
+      while i < count {
+        let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
+        if n < 0 && errno == EINTR { continue }
+        guard n > 0 else { throw Failure("short file read") }
+        i += n
+      }
+    }
+    return data
+  }
+  func read(_ start: Int, _ count: Int) throws -> Data {
+    guard start >= 0, count > 0, start <= size, count <= size - start else {
+      throw Failure("invalid file range")
+    }
+    if let owned { return owned.subdata(in: start..<(start + count)) }
+    guard let clone else { throw Failure("missing backing") }
+    return try Self.read(clone.fileDescriptor, start, count)
+  }
+  func hash() throws -> String {
+    if let owned { return digest(owned) }
+    var h = SHA256()
+    for i in stride(from: 0, to: size, by: 8 << 20) {
+      h.update(data: try read(i, min(size - i, 8 << 20)))
+    }
+    return h.finalize().map { String(format: "%02x", $0) }.joined()
+  }
+  func buffer(_ gpu: Runtime) throws -> MTLBuffer {
+    if let clone { return try gpu.map(clone.fileDescriptor, size: size) }
+    guard let owned else { throw Failure("missing backing") }
+    let b = try gpu.buffer(size)
+    owned.copyBytes(to: b.contents().assumingMemoryBound(to: UInt8.self), count: size)
+    return b
+  }
+}
+
+struct Asset: Decodable {
+  let path: String, bytes: Int, sha256: String
+}
+
+// The cache is shared. Only trust receipts in our own private directory.
+// One atomic record per pinned digest, keyed by the original descriptor's
+// identity on both sides of isolation. Never cache a pathname alone.
+struct Receipts {
+  private let directory: FileHandle
+  init(_ url: URL) throws {
+    if mkdir(url.path, 0o700) != 0 && errno != EEXIST {
+      throw Failure("cannot create receipt directory")
+    }
+    let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { throw Failure("cannot open receipt directory") }
+    directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var s = stat()
+    guard fstat(fd, &s) == 0, s.st_uid == geteuid(), s.st_mode & 0o077 == 0 else {
+      throw Failure("receipt directory must be private")
+    }
+  }
+  @discardableResult
+  func authenticate(_ file: IsolatedFile, _ asset: Asset) throws -> Bool {
+    let dir = directory.fileDescriptor
+    let key = asset.sha256
+    guard file.size == asset.bytes, key.count == 64, key.allSatisfy({ $0.isHexDigit }) else {
+      throw Failure("invalid asset")
+    }
+    let name = "klein-" + key + ".receipt"
+    let record = Data(("v1 " + key + " " + file.identity).utf8)
+    let fd = openat(dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    if fd >= 0 {
+      defer { close(fd) }
+      var s = stat()
+      if fstat(fd, &s) == 0, s.st_uid == geteuid(), s.st_mode & S_IFMT == S_IFREG,
+        s.st_mode & 0o077 == 0,
+        s.st_nlink == 1, s.st_size == record.count,
+        try FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: record.count)
+          == record
+      {
+        return true
+      }
+    }
+    guard try file.hash() == key else { throw Failure("wrong SHA-256 for " + asset.path) }
+    let temp = UUID().uuidString
+    let out = openat(dir, temp, O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0o600)
+    guard out >= 0 else { throw Failure("cannot create receipt") }
+    defer {
+      close(out)
+      unlinkat(dir, temp, 0)
+    }
+    try FileHandle(fileDescriptor: out, closeOnDealloc: false).write(contentsOf: record)
+    guard renameat(dir, temp, dir, name) == 0 else { throw Failure("cannot publish receipt") }
+    return false
+  }
+}

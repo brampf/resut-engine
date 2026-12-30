@@ -39,7 +39,7 @@ extension Graph {
 
 extension Pipeline {
   func conv(
-    _ cb: MPSCommandBuffer, _ w: Weights, _ key: String, _ x: Tensor, _ dst: Tensor,
+    _ cb: Submission, _ w: Weights, _ key: String, _ x: Tensor, _ dst: Tensor,
     up: Bool = false
   ) throws {
     let filter = try w.get(key + ".weight")
@@ -47,7 +47,7 @@ extension Pipeline {
     let op = try block(id, w, key + ".") { try $0.convolution(x.shape, filter.shape[2], up) }
     try op.encode(cb, ["x": x], [dst]) { try w.get(key + "." + $0) }
   }
-  func spatial(_ cb: MPSCommandBuffer, _ w: Weights, _ x: Tensor, _ dst: Tensor) throws {
+  func spatial(_ cb: Submission, _ w: Weights, _ x: Tensor, _ dst: Tensor) throws {
     let prefix = "decoder.mid_block.attentions.0."
     let n = x.count / 512
     let shape = [1, 1, n, 512]
@@ -80,32 +80,40 @@ extension Pipeline {
       let h = geometry.h * 2
       let width = geometry.w * 2
       let stats = try gpu.tensor([32832], .float32)
-      func norm(_ cb: MPSCommandBuffer, _ x: Tensor, _ key: String, _ result: Tensor) throws {
+      func norm(_ cb: Submission, _ x: Tensor, _ key: String, _ result: Tensor) throws {
         let c = UInt32(x.shape[3])
         for pass: UInt32 in [0, 1] {
           let params = [UInt32(x.count / Int(c)), c, pass, 0]
           try gpu.dispatch(cb, "partial", [x, stats], params, count: 32768)
           try gpu.dispatch(cb, "reduceGroup", [stats], params, count: 32)
         }
-        try gpu.dispatch(
-          cb, "activate", [x, w.get(key + ".weight"), w.get(key + ".bias"), stats, result], [c],
-          count: x.count)
+        var inputs = try [x, w.get(key + ".weight"), w.get(key + ".bias"), stats]
+        let inPlace = x.buffer === result.buffer
+        if !inPlace { inputs.append(result) }
+        try gpu.dispatch(cb, inPlace ? "activateInPlace" : "activate", inputs, [c], count: x.count)
       }
-      func resnet(_ cb: MPSCommandBuffer, _ key: String, _ x: Tensor, _ tmp: Tensor, _ y: Tensor)
+      func resnet(_ cb: Submission, _ key: String, _ x: Tensor, _ tmp: Tensor, _ y: Tensor)
         throws
       {
-        try norm(cb, x, key + ".norm1", tmp)
-        try conv(cb, w, key + ".conv1", tmp, y)
-        let narrow = try Tensor(tmp.buffer, y.shape)
-        try norm(cb, y, key + ".norm2", narrow)
-        try conv(cb, w, key + ".conv2", narrow, y)
+        // A projected shortcut frees the wide input after both statistics
+        // reductions. Activate it in place, then reuse its prefix for norm2.
         let shortcut: Tensor
+        let first: Tensor
+        let second: Tensor
         if x.shape != y.shape {
-          try conv(cb, w, key + ".conv_shortcut", x, narrow)
-          shortcut = narrow
+          shortcut = tmp
+          try conv(cb, w, key + ".conv_shortcut", x, shortcut)
+          first = x
+          second = try Tensor(x.buffer, y.shape)
         } else {
           shortcut = x
+          first = tmp
+          second = tmp
         }
+        try norm(cb, x, key + ".norm1", first)
+        try conv(cb, w, key + ".conv1", first, y)
+        try norm(cb, y, key + ".norm2", second)
+        try conv(cb, w, key + ".conv2", second, y)
         try gpu.dispatch(cb, "residual", [shortcut, y], [0], count: y.count)
       }
       // Each resolution starts in A. Three residuals ping-pong A → B → A → B,
@@ -113,7 +121,7 @@ extension Pipeline {
       // and narrows to 128. These maxima cover every smaller level as well.
       let pixels = geometry.width * geometry.height
       let aBuffer = try gpu.buffer(pixels * 256 * 2)
-      let scratchBuffer = try gpu.buffer(pixels * 256 * 2)
+      let scratchBuffer = try gpu.buffer(pixels * 128 * 2)
       let bBuffer = try gpu.buffer(pixels * 128 * 2)
       var state = try Tensor(aBuffer, [1, h, width, 512])
       try submit("vae_decode") { cb in
@@ -144,11 +152,10 @@ extension Pipeline {
         let cols = state.shape[2]
         let shape = [1, rows, cols, channels]
         try submit("vae_decode") { cb in
-          let tmp = try Tensor(scratchBuffer, state.shape)
+          let tmp = try Tensor(scratchBuffer, shape)
           var alt = try Tensor(bBuffer, shape)
           for i in 0..<3 {
-            let scratch = try Tensor(tmp.buffer, state.shape)
-            try resnet(cb, prefix + "resnets.\(i)", state, scratch, alt)
+            try resnet(cb, prefix + "resnets.\(i)", state, tmp, alt)
             let next = try Tensor(state.buffer, shape)
             state = alt
             alt = next
@@ -158,10 +165,9 @@ extension Pipeline {
             try conv(cb, w, prefix + "upsamplers.0.conv", state, next, up: true)
             state = next
           } else {
-            let f = try Tensor(tmp.buffer, shape)
-            try norm(cb, state, "decoder.conv_norm_out", f)
+            try norm(cb, state, "decoder.conv_norm_out", tmp)
             let rgb = try gpu.tensor([1, rows, cols, 3])
-            try conv(cb, w, "decoder.conv_out", f, rgb)
+            try conv(cb, w, "decoder.conv_out", tmp, rgb)
             state = rgb
           }
           maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)

@@ -2,7 +2,29 @@ use mlx_rs::{Array, Device, Dtype, with_device};
 use resut_model_mlx::{Result, invalid, ops, qwen3, vae};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{env, fs, path::Path};
+use std::{env, fs, io::Read, os::unix::fs::MetadataExt, path::Path};
+
+const ASSETS: &[u8] = include_bytes!("../../../../crates/model-store/src/flux-assets.json");
+fn hex(data: &[u8]) -> String {
+    data.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn stamp(path: &Path) -> Result<(u64, u64, i64, i64, u64)> {
+    let m = fs::metadata(path)?;
+    Ok((m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
+}
+fn hash(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0; 8 << 20];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex(&h.finalize()))
+}
 
 #[path = "../../../../crates/flux/src/denoiser.rs"]
 mod denoiser;
@@ -45,12 +67,9 @@ fn run() -> Result<()> {
             .as_str()
             .ok_or("missing capture")?,
     );
-    if Sha256::digest(fs::read(&path)?)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>()
-        != f["reference_tensor_file_sha256"]
-    {
+    let mut sources = vec![(path.clone(), stamp(&path)?)];
+    let capture = hash(&path)?;
+    if capture != f["reference_tensor_file_sha256"] {
         return Err(invalid("wrong capture digest"));
     }
     let tensors = with_device(Device::cpu(), || Array::load_safetensors(path))?;
@@ -79,8 +98,21 @@ fn run() -> Result<()> {
         }
         _ => return Err(invalid("unknown stage")),
     };
+    let root = env::var("RESUT_SNAPSHOT")?;
+    let pins: Value = serde_json::from_slice(ASSETS)?;
+    for &file in files {
+        let path = Path::new(&root).join(file);
+        sources.push((path.clone(), stamp(&path)?));
+        let pin = pins["assets"]
+            .as_array()
+            .and_then(|a| a.iter().find(|p| p["path"] == file))
+            .ok_or("missing asset")?;
+        if hash(&path)? != pin["sha256"] {
+            return Err(invalid("wrong snapshot asset"));
+        }
+    }
     let w = ops::Weights::load(
-        Path::new(&env::var("RESUT_SNAPSHOT")?),
+        Path::new(&root),
         files,
         include_str!("../../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
         Dtype::Bfloat16,
@@ -123,12 +155,23 @@ fn run() -> Result<()> {
     data.eval()?;
     let dir = Path::new("build/teacher").join(case).join(stage);
     fs::create_dir_all(&dir)?;
+    for (path, before) in sources {
+        if stamp(&path)? != before {
+            return Err(invalid("teacher source changed"));
+        }
+    }
+    let bytes: Vec<_> = data
+        .as_slice::<f32>()
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    let receipt = serde_json::json!({"case":case,"stage":stage,"mode":mode,
+        "run":env::var("RESUT_TEACHER_RUN")?, "snapshot":hex(&Sha256::digest(ASSETS)),
+        "capture":capture,"data":hex(&Sha256::digest(&bytes))});
+    fs::write(dir.join(format!("{mode}.f32")), bytes)?;
     fs::write(
-        dir.join(format!("{mode}.f32")),
-        data.as_slice::<f32>()
-            .iter()
-            .flat_map(|x| x.to_le_bytes())
-            .collect::<Vec<_>>(),
+        dir.join(format!("{mode}.json")),
+        serde_json::to_vec(&receipt)?,
     )?;
     Ok(())
 }

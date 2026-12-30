@@ -1,5 +1,6 @@
 import Foundation
 import MetalPerformanceShadersGraph
+import Synchronization
 
 public struct Failure: Error, CustomStringConvertible {
   public let description: String
@@ -13,13 +14,27 @@ public struct Tensor {
   public let offset: Int
   public let shape: [Int]
   public let type: MPSDataType
-  public var count: Int { shape.reduce(1, *) }
-  public var length: Int { count * (type == .bFloat16 ? 2 : 4) }
+  public let count: Int, length: Int
+  static func layout(_ shape: [Int], _ type: MPSDataType) throws -> (Int, Int) {
+    let width: Int
+    switch type {
+    case .bFloat16: width = 2
+    case .float32, .uInt32: width = 4
+    default: throw Failure("unsupported tensor dtype")
+    }
+    var length = width
+    for d in shape {
+      guard d > 0, d <= Int.max / length else { throw Failure("invalid tensor extent") }
+      length *= d
+    }
+    return (length / width, length)
+  }
   public var pointer: UnsafeMutableRawPointer { buffer.contents().advanced(by: offset) }
   public func data() -> Data { Data(bytes: pointer, count: length) }
   public init(_ buffer: MTLBuffer, _ shape: [Int], _ type: MPSDataType = .bFloat16, offset: Int = 0)
     throws
   {
+    (count, length) = try Self.layout(shape, type)
     self.buffer = buffer
     self.shape = shape
     self.type = type
@@ -33,6 +48,44 @@ public struct Tensor {
     let array = MPSNDArray(buffer: buffer, offset: offset, descriptor: descriptor)
     guard array.userBuffer() === buffer else { throw Failure("MPS lost buffer alias") }
     return MPSGraphTensorData(array)
+  }
+}
+
+// MPSGraph may commit several roots during a single encode. Retain each
+// until its handlers finish, including when a later encode throws.
+public final class Submission: MPSCommandBuffer {
+  private var roots = [MTLCommandBuffer]()
+  private let errors = Mutex<Error?>(nil)
+  private let callbacks = DispatchGroup()
+  public override func commitAndContinue() {
+    roots.append(rootCommandBuffer)
+    super.commitAndContinue()
+  }
+  func descriptor() -> MPSGraphExecutableExecutionDescriptor {
+    let d = MPSGraphExecutableExecutionDescriptor()
+    callbacks.enter()
+    d.completionHandler = { [self] _, error in
+      if let error { errors.withLock { if $0 == nil { $0 = error } } }
+      callbacks.leave()
+    }
+    return d
+  }
+  fileprivate func finishEncoding() {
+    roots.append(rootCommandBuffer)
+    commit()
+  }
+  public var startTime: Double { roots.first?.gpuStartTime ?? 0 }
+  public var endTime: Double { roots.last?.gpuEndTime ?? 0 }
+  public func drain() throws -> Double {
+    for b in roots { b.waitUntilCompleted() }
+    for b in roots where b.status != .completed {
+      throw b.error ?? Failure("Metal submission failed")
+    }
+    guard callbacks.wait(timeout: .now() + 10) == .success else {
+      throw Failure("missing graph completion after Metal drain")
+    }
+    if let error = errors.withLock({ $0 }) { throw error }
+    return roots.reduce(0) { $0 + ($1.gpuEndTime - $1.gpuStartTime) * 1000 }
   }
 }
 
@@ -63,7 +116,7 @@ public final class Runtime {
   public func tensor(_ shape: [Int], _ type: MPSDataType = .bFloat16, _ data: Data? = nil) throws
     -> Tensor
   {
-    let bytes = shape.reduce(1, *) * (type == .bFloat16 ? 2 : 4)
+    let bytes = try Tensor.layout(shape, type).1
     let b = try buffer(bytes)
     if let data {
       guard data.count == bytes else { throw Failure("wrong tensor byte count") }
@@ -73,6 +126,7 @@ public final class Runtime {
   }
   public func map(_ fd: Int32, size: Int) throws -> MTLBuffer {
     let page = Int(getpagesize())
+    guard size > 0, size <= Int.max - page else { throw Failure("invalid mapping size") }
     let length = (size + page - 1) / page * page
     guard length <= device.maxBufferLength,
       let ptr = mmap(nil, length, PROT_READ, MAP_PRIVATE, fd, 0), ptr != MAP_FAILED
@@ -87,22 +141,29 @@ public final class Runtime {
     }
     return b
   }
-  public func submit(
-    whileRunning: () throws -> Void = {}, _ encode: (MPSCommandBuffer) throws -> Void
-  ) throws -> Double {
+  public func enqueue(_ encode: (Submission) throws -> Void) throws -> Submission {
     try autoreleasepool {
-      let cb = MPSCommandBuffer(from: queue)
-      let first = cb.rootCommandBuffer
-      try encode(cb)
-      let last = cb.rootCommandBuffer
-      cb.commit()
-      // Drain the submitted work even if preparation of the next stage fails.
-      let preparation = Result { try whileRunning() }
-      cb.waitUntilCompleted()
-      try preparation.get()
-      if let e = first.error ?? last.error { throw e }
-      return (last.gpuEndTime - first.gpuStartTime) * 1000
+      guard let first = queue.makeCommandBuffer() else {
+        throw Failure("cannot create command buffer")
+      }
+      let cb = Submission(commandBuffer: first)
+      let result = Result { try encode(cb) }
+      cb.finishEncoding()
+      if case .failure(let error) = result {
+        _ = try cb.drain()
+        throw error
+      }
+      return cb
     }
+  }
+  public func submit(
+    whileRunning: () throws -> Void = {}, _ encode: (Submission) throws -> Void
+  ) throws -> Double {
+    let cb = try enqueue(encode)
+    let preparation = Result { try whileRunning() }
+    let elapsed = try cb.drain()
+    try preparation.get()
+    return elapsed
   }
   public func dispatch(
     _ cb: MPSCommandBuffer, _ name: String, _ args: [Tensor], _ params: [UInt32], count: Int

@@ -234,7 +234,8 @@ func teacherEvidence() throws {
     core = try #require(outputs["teacher." + stage])
     fp = try Witness(p, "transformer").predict(p, forced)
   }
-  try #require(core.type == .bFloat16 && fp.type == .float32)
+  try checkObservation(stage, core.shape, core.type, meta)
+  try #require(fp.shape == core.shape && fp.type == .float32)
   func read(_ t: Tensor) throws -> [Float] {
     let a = try floats(t.data(), t.type == .float32 ? "F32" : "BF16")
     return stage == "vae_decode" ? nchw(a) : a
@@ -242,7 +243,16 @@ func teacherEvidence() throws {
   let dir = URL(fileURLWithPath: "build/teacher/\(name)/\(stage)")
   func dump(_ key: String) throws -> [Float] {
     let data = try Data(contentsOf: dir.appendingPathComponent(key + ".f32"))
-    try #require(data.count == fp.count * 4)
+    let record = try JSONDecoder().decode(
+      [String: String].self, from: Data(contentsOf: dir.appendingPathComponent(key + ".json")))
+    let manifest = try Data(contentsOf: URL(fileURLWithPath: Snapshot.manifest))
+    let run = try #require(env["RESUT_TEACHER_RUN"])
+    guard !run.isEmpty, data.count == fp.length,
+      record == [
+        "case": name, "stage": stage, "mode": key, "capture": f.reference_tensor_file_sha256,
+        "snapshot": digest(manifest), "run": run, "data": digest(data),
+      ]
+    else { throw Failure("stale or invalid teacher dump " + key) }
     return try floats(data, "F32")
   }
   let bars = try Bars()

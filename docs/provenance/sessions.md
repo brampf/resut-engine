@@ -2561,3 +2561,11 @@ and shared Engine MLX operations. Built the isolated Rust control offline
 and checked Swift graph dtypes, cached inputs, exact stages and Metal
 compilation locally. No third-party inference source or research workspace
 was used. Same-input GPU evidence and the teacher decision remain open.
+
+SW1-impl-1 continued at `5d5cd39` with the independent review, coordinator
+timings and 15 teacher reports. Checked the Engine contracts, model-store
+clone and verification logic, asset catalog, Klein and Qwen/VAE specs,
+Swift and draft sources, and installed clonefile, MPSCommandBuffer and
+MPSGraphExecutable headers. Local work used cached assets read-only,
+Swift CPU tests, offline Metal compilation and an offline Rust draft build.
+Review fixes await GPU execution and the teacher decision.

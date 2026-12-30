@@ -206,17 +206,20 @@ The build helper already takes the shared lock. Export `RESUT_SNAPSHOT` for
 cached tokenizer, header and mapped-offset tests. The GPU tests also check
 synthetic 8/16/256-byte offsets and Euler rounding. `--stage` accepts
 `exact`, `teacher`, `trajectory`, a fixture stage, or a qualified name such
-as `teacher.denoiser_00`. Exact runs need no external artifacts. Teacher
+as `teacher.denoiser_00`. Pear and boat exact runs use Git noise. Pitcher also
+requires its external G3a noise and promoted witness. Teacher
 targets are BF16 and trajectory witnesses FP32. Every gate reports a JSON
 line. A missed threshold fails the command after the other comparisons.
 
-Job one includes initialization. Later jobs reuse token IDs, noise, phases,
-validated weight buffers and compiled graphs. Job one prepares transformer
-weights, phases and noise during text execution and VAE weights during
-denoising. Those intervals count toward the enclosing stage wall time.
-The denoiser includes Euler. GPU duration spans first to last command buffer
-timestamps for each submission. File-backed bytes count all retained mapped
-shards. Metal allocated bytes and resident size are end-of-job samples,
+Job one includes initialization. Each job tokenizes the prompt and regenerates
+the BF16 sample, reporting `initial_noise_sha256`. Noise preparation overlaps
+text execution and counts toward both input and text wall times. Later jobs
+reuse the tokenizer configuration, validated buffers, phases and graphs.
+The denoiser includes Euler. GPU milliseconds sum underlying command-buffer
+durations. `denoiser_encode_ms` measures CPU encoding and
+`denoiser_gap_ms` sums positive GPU gaps between successive evaluations.
+File-backed bytes count all retained mapped shards. Metal allocated bytes
+and resident size are end-of-job samples,
 with a separate sampled Metal maximum and process lifetime footprint peak.
 Jobs replace the same output atomically. Pixel hashes cover uncompressed
 8-bit RGB. Identical images report null PSNR (positive infinity).
@@ -229,7 +232,7 @@ plausible pear image and bit-identical repeats on M5 Pro. MPSNDArray required
 packed rows for the FP32 rotary factors. The regression test also exercises
 three-channel BF16 output.
 
-#### SW1 arithmetic decision · 2026-12-30
+#### SW1 arithmetic decision · 2026-12-30 (before review fixes)
 
 The decision owner selected **core** (round 4 `small32+residual32+mod32`)
 for witness distance and cost. It is the only generation and verification
@@ -310,7 +313,63 @@ Each `build/teacher/CASE/STAGE/metrics.json` contains all five distances
 for the recorded BF16 output, Rust and Swift against each FP32 evaluation,
 Swift32 against MLX32, and the original teacher comparisons and limits.
 The table reports closest candidates per metric and FP32 agreement.
-New GPU measurements and independent review are pending.
+The independent review rejected `5d5cd39`. The 15 isolated measurements
+for that candidate have now been checked against both witnesses. Each gives
+the same counts across the five metrics per stage.
+
+| Comparison | Result |
+|---|---:|
+| Swift closer than Rust | 74/75 |
+| Swift at least as close as the recorded BF16 reference | 68/75 |
+| Largest cosine distance between Swift32 and MLX32 | 4.4454 × 10⁻¹¹ |
+
+The exception against Rust is pitcher `denoiser_02` maximum absolute
+error (Swift 0.979, Rust 0.824). This is **pre-correction** evidence.
+The owner is considering whether to compare single stages against FP32.
+The existing BF16 gates remain binding and unchanged, **needs-user**.
+
+Preliminary core wall times before the fixes were 2188 ms warm at 512²,
+7805–8018 ms warm at 1024² (4.05 GiB) and 37558 ms on the first QHD job
+(11.41 GiB). Those repeats reused noise and tokens. Remeasure for SW2.
+
+#### Review corrections awaiting GPU verification
+
+- Qwen residual RMS now multiplies by the gain in FP32 before rounding
+  for projection. Q/K inputs still use BF16. Rerun the isolated evidence
+  and all three full checks. Each draft dump now carries a per-run ID,
+  case, stage, precision, asset manifest digest, capture and output digests.
+- Every consumed asset is isolated before use. Map unlinked copy-on-write
+  clones and fall back to checked reads into owned memory when cloning is
+  unavailable. The fallback can temporarily hold both owned and Metal bytes.
+  Only active weights get views. The tokenizer and four shards use the
+  model-store SHA-256 pins. `--receipts DIR` selects a private directory
+  (default `build/swift-receipts`). A changed descriptor identity or missing
+  receipt requires rehashing the isolated bytes. The reference reader
+  hashes and reads the same isolated instance.
+- Verification requires the selected subset of 10 exact, 8 teacher and
+  9 trajectory stages, with observed shape and dtype checks before metrics.
+- Resident weights and device belong to one serial model. A pipeline holds
+  one geometry's phases and graphs. Submit one prediction and its optional
+  Euler update at a time, checking cancellation between submissions. At most
+  one successor queues behind a running evaluation. Drain all Metal roots
+  on failure and check graph completion errors.
+- Project the narrowing decoder shortcut first and activate the wide input
+  in place after both statistic reductions. This halves explicit scratch
+  and saves 0.879 GiB of allocations at QHD. Measured peak is pending.
+  Defer eliminating expanded upsampling and vectorizing group reductions
+  until GPU profiles and fresh accuracy checks are available.
+
+The release CPU run passed 17 tests, with eight GPU or evidence tests
+skipped. Pear and boat passed all ten exact checks each. Pitcher correctly
+failed without its external manifest. The cached-input test took 5.59 s
+including first authentication and 0.29 s on a later receipt hit.
+The Metal kernels compiled offline and the revised Rust draft built offline.
+
+Run `RESUT_GPU_TESTS=1 sh swift/build.sh test` with the snapshot exported.
+Then `sh swift/geometry.sh` runs two-step 304×432 (four-row attention tail),
+256×2560 and 2560×256 jobs under separate locks. A single dimension pair
+such as `sh swift/geometry.sh 304x432` selects one. Check the PNGs and
+compare warm timings, noise hashes and inter-step gaps. SW1 remains open.
 
 ### SW0 handoff · 2026-12-30
 
@@ -441,3 +500,24 @@ priority change. The four-job limit remained active. Offline Cargo resolution,
 formatting and Objective-C syntax passed. The pinned native CMake installation
 was initially absent. The coordinator subsequently ran the control. For Swift
 rows alone, run `SWIFT_ONLY=1 sh drafts/swift/run.sh`.
+
+### Review corrections verified on the GPU (2026-12-30)
+
+Reference Mac, GPU tier, on the review corrections applied to `5d5cd39`:
+
+- 25 tests passed, including the GPU tier. The three unusual sizes completed.
+- Every trajectory bar holds. Worst measured/bar ratio: pear 0.964, pitcher 0.796, boat 0.794.
+- Teacher bars still fail: `text_encoder` and `denoiser_03` in all three cases, plus
+  `denoiser_02` in pitcher. Bars unchanged, decision with the user. Against the FP32
+  witness, Swift remains closer than Rust in 74 of 75 metrics.
+- Warm wall time, tokens and noise included: 512² 2.32–2.39 s (three jobs), 1024² 8.14 s
+  (one job), 2560×1440 38.44 s (one job). Peak footprint 2.27, 3.91 and 10.53 GiB (the
+  last from a first job). Footprint excludes file-backed weights. Preliminary, not the
+  SW2 comparison.
+- Private clones do not share the page cache with the original files. Each process
+  therefore reads all weights again: about 970,000 page faults against 96,000 for the
+  previous build with a warm cache, and roughly 1 s more on the first text encoding.
+- Unexplained: in one series the first 1024² and 2560×1440 jobs spent about 10 s more
+  outside the GPU (20.6 s and 51.4 s in total). Repeats took 11.2–11.7 s and 43.7 s. A size
+  never used before took 11.6 s, then 11.8 s in a new process, so per-size compilation
+  does not explain it. SW2 must watch for it.

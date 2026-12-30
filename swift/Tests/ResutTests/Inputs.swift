@@ -43,7 +43,7 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
       if component != "vae" { #expect(file.entries.values.allSatisfy { $0.offset % 8 == 0 }) }
     }
   }
-  let t = try Tokenizer(snapshot.root.appendingPathComponent("tokenizer/tokenizer.json"))
+  let t = try snapshot.tokenizer()
   let samples: [(String, [Int64])] = [
     (
       "Cafe\u{301} 中文 🧑🏽‍🚀\r\nαβ",
@@ -69,7 +69,7 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 @Test func exactInputs() throws {
   let fixtures = try Fixtures.load()
   let tokenizer = try snapshotPath.map {
-    try Tokenizer(URL(fileURLWithPath: $0).appendingPathComponent("tokenizer/tokenizer.json"))
+    try Snapshot(URL(fileURLWithPath: $0)).tokenizer()
   }
   for (name, f) in fixtures.cases {
     for (stage, (data, shape, dtype)) in try f.exact(tokenizer) {
@@ -117,8 +117,13 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(throws: Failure.self) { try Geometry(257, 256) }
   #expect(throws: Failure.self) { try Geometry(Int.max - 15, 256) }
   #expect(throws: Failure.self) { try Schedule(g, 0) }
-  let input = try Schedule(g, 4)
-  #expect(timeFeatures(input.modelTime(0)).count == 512)
+  // 0.12353515625 is exactly BF16. Its scaled time rounds to 123.5.
+  let t = try floats(timeFeatures(bf(0.12353515625)), "BF16")
+  for (j, divisor) in [1.0, 10, 100, 1000].enumerated() {
+    let a = 123.5 / divisor
+    #expect(t[j * 32] == rounded(Float(cos(a))))
+    #expect(t[128 + j * 32] == rounded(Float(sin(a))))
+  }
 }
 
 @Test func safetensorsFileLayout() throws {
@@ -162,24 +167,87 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 @Test func kleinReferenceCoverage() throws {
   let fixtures = try Fixtures.load()
   let bars = try Bars()
+  #expect(Set(fixtures.teacher_forced.keys) == Coverage.teacher)
   for name in ["pear", "boat", "pitcher"] {
     let f = try #require(fixtures.cases[name])
     let trajectory = f.stages.filter { $0.value.channel_axis != nil }
-    #expect(trajectory.count == 9)
+    #expect(Set(trajectory.keys) == Coverage.trajectory)
     for (stage, meta) in trajectory {
       #expect(meta.witness_dtype == "float32")
       #expect(meta.sha256 != nil)
       #expect(bars.values["flux2-klein-4b." + name + "." + stage]?.count == 5)
     }
-    for key in ["text_encoder", "denoiser_00", "denoiser_02", "denoiser_03", "vae_decode"] {
+    for key in Coverage.teacher {
       let teacher = try #require(fixtures.teacher_forced[key])
       #expect(teacher.expected == key)
       #expect(trajectory[key]?.dtype == "bfloat16")
       #expect(bars.values["teacher_forced.flux2-klein-4b." + key]?.count == 5)
-      for input in teacher.inputs.values {
+      for input in teacher.inputs.values where !key.hasPrefix("scheduler_") {
         let meta = try #require(f.stages[input])
         #expect(meta.dtype == "int64" || meta.dtype == "bfloat16")
       }
     }
+  }
+}
+
+@Test func isolatedFilesSurviveCacheChanges() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let data = Data(repeating: 71, count: 32768)
+  for buffered in [false, true] {
+    try data.write(to: url)
+    let source = try IsolatedFile(url, buffered: buffered)
+    if let clone = source.clone {
+      var info = stat()
+      #expect(fstat(clone.fileDescriptor, &info) == 0 && info.st_nlink == 0)
+    }
+    let writer = try FileHandle(forWritingTo: url)
+    try writer.truncate(atOffset: 0)
+    try writer.close()
+    #expect(try source.read(0, data.count) == data)
+    try Data(repeating: 31, count: data.count).write(to: url, options: .atomic)
+    #expect(try source.hash() == digest(data))
+  }
+}
+
+@Test func receiptIdentity() throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let receipts = try Receipts(dir)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let url = dir.appendingPathComponent("source")
+  let data = Data("model".utf8)
+  let pin = Asset(path: "source", bytes: data.count, sha256: digest(data))
+  try data.write(to: url)
+  #expect(try !receipts.authenticate(IsolatedFile(url), pin))
+  #expect(try Receipts(dir).authenticate(IsolatedFile(url), pin))
+  try Data("other".utf8).write(to: url)
+  #expect(throws: Failure.self) { try receipts.authenticate(IsolatedFile(url), pin) }
+  try Data("wrong".utf8).write(to: url, options: .atomic)
+  #expect(throws: Failure.self) { try receipts.authenticate(IsolatedFile(url), pin) }
+}
+
+@Test func rejectUnsupportedRequests() throws {
+  let data = try Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/g5c/pear.json"))
+  let base = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  for (key, value) in [
+    ("extra", 1), ("output_directory", "/"), ("prompt", "a\u{0}b"),
+    ("parameters", ["unknown": true]), ("parameters", ["optimizations": ["x": false]]),
+  ] as [(String, Any)] {
+    var obj = base
+    obj[key] = value
+    let encoded = try JSONSerialization.data(withJSONObject: obj)
+    #expect(throws: Failure.self) { try Request.parse(encoded).validate() }
+  }
+}
+
+@Test func observedContract() throws {
+  let f = try #require(Fixtures.load().cases["boat"])
+  let meta = f.stages["vae_decode"]
+  try checkObservation("vae_decode", [1, 256, 320, 3], .bFloat16, meta)
+  #expect(throws: Failure.self) {
+    try checkObservation("vae_decode", [1, 320, 256, 3], .bFloat16, meta)
+  }
+  #expect(throws: Failure.self) {
+    try checkObservation("vae_decode", [1, 256, 320, 3], .float32, meta)
   }
 }

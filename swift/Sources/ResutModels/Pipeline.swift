@@ -31,19 +31,15 @@ func timeFeatures(_ model: UInt16) -> Data {
   return bytes(values.map(bf))
 }
 
-// A session belongs to one geometry. Compiled graphs retain placeholders only.
-final class Pipeline {
-  let gpu: Runtime, snapshot: Snapshot, geometry: Geometry
-  private var phaseCache = [Bool: (Tensor, Tensor)]()
+// Serial ownership. Changing geometry drops the old graph and phase cache,
+// while the device and validated weights survive.
+final class KleinModel {
+  let gpu: Runtime, snapshot: Snapshot
   private var weights = [String: Weights]()
-  private var blocks = [String: Block]()
-  var timings = [String: Double]()
   private(set) var mappedBytes = 0
-  var maxMetal = 0
-  init(_ snapshot: Snapshot, _ geometry: Geometry) throws {
-    gpu = try Runtime()
+  init(_ snapshot: Snapshot) throws {
     self.snapshot = snapshot
-    self.geometry = geometry
+    gpu = try Runtime()
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
@@ -53,6 +49,26 @@ final class Pipeline {
     mappedBytes += w.mapped
     return w
   }
+}
+
+final class Pipeline {
+  private let model: KleinModel
+  var gpu: Runtime { model.gpu }
+  var mappedBytes: Int { model.mappedBytes }
+  let geometry: Geometry
+  private var phaseCache = [Bool: (Tensor, Tensor)]()
+  private var blocks = [String: Block]()
+  var timings = [String: Double]()
+  var maxMetal = 0
+  init(_ model: KleinModel, _ geometry: Geometry) {
+    self.model = model
+    self.geometry = geometry
+  }
+  convenience init(_ snapshot: Snapshot, _ geometry: Geometry) throws {
+    try self.init(KleinModel(snapshot), geometry)
+  }
+  @discardableResult
+  func prepare(_ component: String) throws -> Weights { try model.prepare(component) }
   func rotary(text: Bool) throws -> (Tensor, Tensor) {
     let type: MPSDataType = text ? .bFloat16 : .float32
     if let cached = phaseCache[text] { return cached }
@@ -80,7 +96,7 @@ final class Pipeline {
     }
   }
   func submit(
-    _ name: String, whileRunning: () throws -> Void = {}, _ body: (MPSCommandBuffer) throws -> Void
+    _ name: String, whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
     let elapsed = try gpu.submit(whileRunning: whileRunning, body)
     timings[name + "_gpu_ms", default: 0] += elapsed
@@ -151,6 +167,7 @@ final class Pipeline {
   func denoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
     forced: [Int: Prediction] = [:], trajectory: Bool = true,
+    checkpoint: () throws -> Void = { try Task.checkCancellation() },
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
     try stage("denoiser", "transformer") { w in
@@ -172,8 +189,22 @@ final class Pipeline {
       ]
       var current = noise
       var observed = [String: Tensor]()
-      try submit("denoiser", whileRunning: whileRunning) { cb in
-        func predict(_ p: Prediction, _ dst: Tensor) throws {
+      var pending: Submission?
+      var previousEnd: Double?
+      func drain(_ cb: Submission) throws {
+        let duration = try cb.drain()
+        timings["denoiser_gpu_ms", default: 0] += duration
+        if let previousEnd {
+          timings["denoiser_gap_ms", default: 0] += max(0, cb.startTime - previousEnd) * 1000
+        }
+        previousEnd = cb.endTime
+      }
+      func evaluate(_ p: Prediction, _ dst: Tensor, update: (Submission) throws -> Void = { _ in })
+        throws
+      {
+        try checkpoint()
+        let begin = milliseconds()
+        let next = try gpu.enqueue { cb in
           let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(p.time))
           try start.encode(
             cb, ["time": t, "text": p.text, "latent": p.latent], [states[0], mods], weight: w.get)
@@ -185,29 +216,46 @@ final class Pipeline {
             try (i < 5 ? dual : joint).encode(cb, args, [output]) { try w.get(prefix + $0) }
           }
           try last.encode(cb, ["x": states[1], "mods": mods], [dst], weight: w.get)
+          try update(cb)
         }
+        timings["denoiser_encode_ms", default: 0] += milliseconds() - begin
+        // At most one successor queues behind a running evaluation. The
+        // single tracked queue orders reuse of states, mods and samples.
+        let prior = pending
+        pending = next
+        if let prior { try drain(prior) }
+      }
+      do {
         for i in schedule.times.indices {
           let key = String(format: "%02d", i)
           if let input = forced[i] {
             let result = try gpu.tensor([geo.n, 128], .bFloat16)
-            try predict(input, result)
+            try evaluate(input, result)
             observed["teacher.denoiser_" + key] = result
           }
           if !trajectory { continue }
           let v = try capture ? gpu.tensor([geo.n, 128]) : velocity
-          try predict(
-            Prediction(latent: current, text: conditioning, time: schedule.modelTime(i)), v)
           let dst = try capture ? gpu.tensor([geo.n, 128]) : samples[i % 2]
-          try gpu.dispatch(
-            cb, "euler", [current, v, dst],
-            [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: dst.count)
+          try evaluate(
+            Prediction(latent: current, text: conditioning, time: schedule.modelTime(i)), v
+          ) { cb in
+            try gpu.dispatch(
+              cb, "euler", [current, v, dst],
+              [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: dst.count)
+          }
           if capture {
             observed["denoiser_" + key] = v
             observed["scheduler_" + key] = dst
           }
           current = dst
         }
+        try whileRunning()
+      } catch {
+        if let pending { try drain(pending) }
+        throw error
       }
+      if let pending { try drain(pending) }
+      try checkpoint()
       return (current, observed)
     }
   }

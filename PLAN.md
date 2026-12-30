@@ -13,8 +13,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 [Plan, findings and GPU handoff](docs/validation/SW-swift-engine.md#results).
 The owner selected core after all three trajectories passed. **Teacher
 bars · needs-user.** Text and late denoising still miss frozen limits.
-Next run the isolated FP32 comparisons and independent review. SW1 remains
-open. [ADR 0038](docs/adr/0038-native-swift-engine.md).
+Review rejected `5d5cd39`. The pre-fix isolation study favors Swift over
+Rust on 74 of 75 metrics. Rerun GPU regressions, the three full cases and
+the isolated FP32 comparisons after the RMS correction. SW1 remains open.
+[ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
 CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0

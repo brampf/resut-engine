@@ -75,11 +75,12 @@ struct References {
     let m = try JSONDecoder().decode(Manifest.self, from: data)
     func load(_ path: String) throws -> SafeFile {
       let url = root.appendingPathComponent(path)
-      let data = try Data(contentsOf: url, options: .mappedIfSafe)
-      guard let file = m.files[path], file.bytes == data.count, file.sha256 == digest(data) else {
+      guard let file = m.files[path] else { throw Failure("unknown reference") }
+      let isolated = try IsolatedFile(url, expectedSize: file.bytes)
+      guard try isolated.hash() == file.sha256 else {
         throw Failure("wrong reference file \(path)")
       }
-      return try SafeFile(url)
+      return try SafeFile(isolated)
     }
     let path = fixture.reference_tensor_file
     guard m.files[path]?.sha256 == fixture.reference_tensor_file_sha256 else {

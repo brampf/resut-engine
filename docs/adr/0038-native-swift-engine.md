@@ -9,7 +9,10 @@ and decoder operations where fusion bounds the live working set. Exclude
 the incorrect MPP convolution. Core ML and Core AI have no established
 file-backed BF16 path for this checkpoint.
 
-Map the original text and transformer shards read-only. Bind byte offsets
+Authenticate the tokenizer and four shards against the pinned asset catalog.
+Use private verification receipts tied to file identity. Map unlinked
+read-only clones of text and transformer shards, with checked reads into
+owned buffers when cloning is unavailable. Bind byte offsets
 through shared no-copy Metal buffers and MPSNDArray. Check aliasing and
 results on the reference GPU. Copy only active VAE coefficients into
 aligned buffers because some start at two-byte alignment. Reuse compiled
@@ -19,13 +22,14 @@ in a session. Explicit residency gave no warm-job benefit.
 For SW1 the owner chose FP32 residual state, small products and modulation
 with BF16 large products, attention and stage boundaries. Small BF16
 products already matched rounded FP64 closely. Retaining modulation
-results avoids an early rounding. This choice passed the three measured
-trajectories at 2.9% additional warm 512² denoiser GPU time.
+results avoids an early rounding. Before the Qwen residual RMS gain correction,
+this choice passed the three measured trajectories at 2.9% additional warm 512² denoiser GPU time.
 
 Teacher limits remain **needs-user**. Text and late denoising exceed
-some Rust-calibrated BF16 limits. Compare both engines and the capture
-against independent FP32 evaluations on identical inputs before deciding
-how those limits apply. SW1 remains open.
+some Rust-calibrated BF16 limits. Before the RMS correction Swift was closer
+to both FP32 witnesses than Rust on 74 of 75 isolated metrics. Rerun the checks.
+The owner decides whether to change the single-stage comparison target.
+SW1 remains open.
 
 This decision covers Klein development only. Keep the Rust control,
 public interfaces and frozen quality bars unchanged. Replacement still
