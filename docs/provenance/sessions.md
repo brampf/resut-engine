@@ -2527,3 +2527,24 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   the assigned T2 area. Keep the candidate out of implementation
   inputs until Claude reviews the handoff and the user records any
   applicable decision.
+
+### T2 implementation (2026-12-30)
+
+- **Role and scope** Implementer / tester for the Qwen-Image-2.1-Turbo
+  replay, on `m/t2-turbo-qualification` from reviewed handoff `a312e9f`.
+- **Inputs** Read the reviewed handoff and input fixture listed below, the
+  project instructions and relevant requirements, verification and
+  development docs, the Q1 reference and Q3 replay records, existing
+  Engine Qwen code and tests, model-store pin and memory metadata, and the
+  native build environment. Used the corrected Q1 evidence to run the
+  base CPU replay (manifest SHA-256
+  `f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614`).
+  CPU builds used the project's pinned native inputs.
+- **Handoff SHA-256**
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `0a4880f0e52fef3a190018bd916e7e911beadfd48d5fbcd74ad233f4862bd338`
+  - `tests/fixtures/reference/qwen-image-2.1-turbo-inputs.json`
+    `62b31e58441f81c62deb0b09075e5f24200068bc87fbff93c581f9faf781f219`
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No model weights or GPU
+  execution used in this implementation session. No accidental exposure.

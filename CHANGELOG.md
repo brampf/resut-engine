@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the Qwen-Image-2.1-Turbo independent reference replay for all eight
+  denoising steps. Numerical qualification awaits the model-tier results
+  and tolerance decision.
+  [T2 replay](docs/validation/T2-qwen-turbo-qualification.md)
+
 - Skip the terminal zero-length Euler step in Z-Image-Turbo. The default
   schedule still has nine steps. Progress and timing cover eight evaluations.
 

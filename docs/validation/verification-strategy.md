@@ -115,3 +115,16 @@ GPU hours, although the smallest case showed it within a minute). Therefore:
 5. **Repeat passes are proportionate.** A determinism repeat covers the small and
    medium cases; repeating the native case needs a stated reason in the validation
    record.
+
+## 12. Replay after numerical platform changes
+
+A change to the pinned MLX version or its patches, or a macOS or Metal
+toolchain update on the reference Mac, can change kernel rounding or
+behavior. After any such change, run the two smallest cases of every
+catalog model against its existing references and inspect the images.
+Before the next Engine release, run every case of every catalog model.
+Record the macOS, MLX and toolchain versions with the results. Apply
+[§4](#4-release-blockers) and [§5](#5-borderline-results-are-published-the-bar-does-not-move)
+to exceedances. A platform change leaves the limits in force. Capture the
+original again only when the model pin or the independent reference
+stack changes.

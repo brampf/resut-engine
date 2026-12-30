@@ -1,12 +1,15 @@
 //! Q1 replay enforces [frozen trajectory limits](../../../docs/validation/tolerances-qwen.toml).
-//! Teacher-forced observations remain diagnostic.
+//! T2 reports the proposed trajectory limits. Teacher-forced observations remain diagnostic.
 #[path = "../../../tests/support/fp32_products.rs"]
 mod fp32_products;
 pub mod support;
+#[path = "support/turbo.rs"]
+mod turbo;
 use half::bf16;
 use mlx_rs::{Array, Device, Dtype, memory, with_device};
 use reference::{METRICS, Tensors, checked_load, distances, values};
-use resut_model_store::{QWEN_IMAGE, ReadLease};
+use resut_model_store::{Bundle, QWEN_IMAGE, QWEN_IMAGE_TURBO, ReadLease};
+use resut_qwen_image::turbo::service as turbo_service;
 use resut_qwen_image::{Boundary, ConditioningInput, Geometry, Pipeline, STEPS, Schedule, service};
 use serde_json::{Value, json};
 use std::{
@@ -18,45 +21,103 @@ use std::{
 use support::{allocator, common::digest, reference, repo};
 
 const CASES: [&str; 5] = ["pear", "boat", "pitcher", "repairs", "native"];
-const SELECTED: [usize; 5] = [0, 10, 20, 30, 39];
+const BASE_INPUTS: &str =
+    include_str!("../../../tests/fixtures/reference/qwen-image-2.1-inputs.json");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Variant {
+    Base,
+    Turbo,
+}
+
+impl Variant {
+    fn bundle(self) -> &'static Bundle {
+        match self {
+            Self::Base => &QWEN_IMAGE,
+            Self::Turbo => &QWEN_IMAGE_TURBO,
+        }
+    }
+
+    fn selected(self) -> &'static [usize] {
+        match self {
+            Self::Base => &[0, 10, 20, 30, 39],
+            Self::Turbo => &[0, 1, 2, 3, 4, 5, 6, 7],
+        }
+    }
+
+    fn steps(self) -> usize {
+        match self {
+            Self::Base => STEPS,
+            Self::Turbo => resut_qwen_image::TURBO_STEPS,
+        }
+    }
+
+    fn schedule(self, g: Geometry) -> Schedule {
+        match self {
+            Self::Base => Schedule::new(g),
+            Self::Turbo => Schedule::turbo(),
+        }
+    }
+
+    fn stages(self) -> Vec<String> {
+        let mut keys = vec![
+            "text_encoder".into(),
+            "vae_decode".into(),
+            "final_image".into(),
+        ];
+        for i in self.selected() {
+            keys.push(format!("denoiser_{i:02}"));
+            keys.push(format!("scheduler_{i:02}"));
+        }
+        keys
+    }
+}
 
 struct Evidence {
+    variant: Variant,
     dir: PathBuf,
     manifest: Value,
     fixtures: Value,
-    frozen: toml::Value,
+    proposal: Value,
+    frozen: Option<toml::Value>,
 }
 
 impl Evidence {
-    fn open(cases: &[&str]) -> Self {
-        let (dir, files) = support::manifest();
-        let read = |name: &str| {
-            let bytes = fs::read(dir.join(name)).unwrap();
-            assert_eq!(files[name]["bytes"], bytes.len(), "{name}");
-            assert_eq!(files[name]["sha256"], digest(&bytes), "{name}");
-            serde_json::from_slice::<Value>(&bytes).unwrap()
+    fn open(variant: Variant, cases: &[&str]) -> Self {
+        let bundle = variant.bundle();
+        let (dir, files) = match variant {
+            Variant::Base => support::manifest(),
+            Variant::Turbo => turbo::manifest(),
         };
+        let read =
+            |name| serde_json::from_slice::<Value>(&checked_bytes(&dir, &files, name)).unwrap();
         let fixtures = read("fixtures.json");
         let proposal = read("proposal.json");
-        let frozen = frozen_limits();
-        assert_eq!(
-            files["proposal.json"]["sha256"],
-            frozen["proposal_sha256"].as_str().unwrap()
-        );
         assert_eq!(proposal["teacher_forced"], "pending");
         assert_eq!(proposal["status"], "proposed");
-        assert_eq!(proposal["model"], QWEN_IMAGE.pipeline);
-        check_proposal(&frozen, &proposal);
+        assert_eq!(proposal["model"], bundle.pipeline);
+        let (inputs, frozen) = match variant {
+            Variant::Base => {
+                let frozen = frozen_limits();
+                assert_eq!(
+                    files["proposal.json"]["sha256"],
+                    frozen["proposal_sha256"].as_str().unwrap()
+                );
+                check_proposal(&frozen, &proposal);
+                (BASE_INPUTS, Some(frozen))
+            }
+            Variant::Turbo => {
+                turbo::validate_summary(&files, &fixtures, &read("measurements.json"), &proposal);
+                (turbo::INPUTS, None)
+            }
+        };
         assert_eq!(
             fixtures["environment"]["language_sdpa"],
             "bfloat16_explicit_causal_mask"
         );
-        assert_eq!(fixtures["environment"]["model_id"], QWEN_IMAGE.model);
-        assert_eq!(fixtures["environment"]["revision"], QWEN_IMAGE.revision);
-        let inputs: Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/reference/qwen-image-2.1-inputs.json"
-        ))
-        .unwrap();
+        assert_eq!(fixtures["environment"]["model_id"], bundle.model);
+        assert_eq!(fixtures["environment"]["revision"], bundle.revision);
+        let inputs: Value = serde_json::from_str(inputs).unwrap();
         for &name in cases {
             let case = &fixtures["cases"][name];
             for key in ["width", "height", "seed", "prompt"] {
@@ -65,22 +126,24 @@ impl Evidence {
                     "{name} {key}"
                 );
             }
-            assert_eq!(case["steps"], STEPS);
+            assert_eq!(case["steps"], variant.steps());
             assert_eq!(case["guidance_active"], false);
             let path = format!("bf16/{name}/tensors.safetensors");
             assert_eq!(
                 case["reference_tensor_file"],
-                format!("{}/{path}", QWEN_IMAGE.pipeline)
+                format!("{}/{path}", bundle.pipeline)
             );
             assert_eq!(case["reference_tensor_file_sha256"], files[&path]["sha256"]);
-            for stage in stages() {
+            for stage in variant.stages() {
                 assert!(case["stages"][&stage].is_object(), "{name} {stage}");
             }
         }
         Self {
+            variant,
             dir,
             manifest: json!({"files":files}),
             fixtures,
+            proposal,
             frozen,
         }
     }
@@ -88,7 +151,7 @@ impl Evidence {
     fn load(&self, name: &str, pass: &str) -> Tensors {
         let path = format!("{pass}/{name}/tensors.safetensors");
         let data = checked_load(&self.dir, &path, &self.manifest);
-        for stage in stages() {
+        for stage in self.variant.stages() {
             let x = &data[&stage];
             assert_eq!(
                 json!(x.shape()),
@@ -108,18 +171,13 @@ impl Evidence {
     }
 }
 
-fn stages() -> Vec<String> {
-    let mut keys = vec![
-        "text_encoder".into(),
-        "vae_decode".into(),
-        "final_image".into(),
-    ];
-    for i in SELECTED {
-        keys.push(format!("denoiser_{i:02}"));
-        keys.push(format!("scheduler_{i:02}"));
-    }
-    keys
+fn checked_bytes(dir: &std::path::Path, files: &Value, name: &str) -> Vec<u8> {
+    let bytes = fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(files[name]["bytes"], bytes.len(), "{name}");
+    assert_eq!(files[name]["sha256"], digest(&bytes), "{name}");
+    bytes
 }
+
 fn dtype(stage: &str) -> Dtype {
     if matches!(stage, "vae_decode" | "final_image") {
         Dtype::Float32
@@ -146,7 +204,7 @@ fn frozen_limits() -> toml::Value {
 
     let limits = &frozen[QWEN_IMAGE.pipeline];
     assert_eq!(limits.as_table().unwrap().len(), CASES.len());
-    let stages = stages();
+    let stages = Variant::Base.stages();
     for name in CASES {
         assert_eq!(limits[name].as_table().unwrap().len(), stages.len());
         for stage in &stages {
@@ -172,7 +230,7 @@ fn frozen_limits() -> toml::Value {
 
 fn check_proposal(frozen: &toml::Value, proposal: &Value) {
     for name in CASES {
-        for stage in stages() {
+        for stage in Variant::Base.stages() {
             for metric in METRICS {
                 let limit = frozen[QWEN_IMAGE.pipeline][name][&stage][metric]
                     .as_float()
@@ -195,19 +253,24 @@ enum Mode {
     Trajectory,
 }
 
+enum Limits<'a> {
+    Frozen(&'a toml::Value, &'static str),
+    Proposed(&'a Value),
+}
+
 struct Report<'a> {
     name: &'a str,
-    frozen: &'a toml::Value,
+    limits: Limits<'a>,
     teacher: usize,
     trajectory: usize,
     exceptions: usize,
     failures: usize,
 }
 impl<'a> Report<'a> {
-    fn new(name: &'a str, frozen: &'a toml::Value) -> Self {
+    fn new(name: &'a str, limits: Limits<'a>) -> Self {
         Self {
             name,
-            frozen,
+            limits,
             teacher: 0,
             trajectory: 0,
             exceptions: 0,
@@ -217,20 +280,41 @@ impl<'a> Report<'a> {
 
     fn trajectory_metric(&mut self, stage: &str, metric: &str, value: f64) {
         let name = self.name;
-        let limit = self.frozen[QWEN_IMAGE.pipeline][name][stage][metric]
-            .as_float()
-            .unwrap();
-        let e = &self.frozen["exceptions"][0];
-        let accepted = e["accepted_observed"].as_float().unwrap();
         self.trajectory += 1;
+        let (frozen, pipeline) = match self.limits {
+            Limits::Frozen(frozen, pipeline) => (frozen, pipeline),
+            Limits::Proposed(proposal) => {
+                let limit = proposal["trajectory"][name][stage][metric]
+                    .as_f64()
+                    .unwrap();
+                let status = if value <= limit {
+                    "PASS"
+                } else {
+                    self.failures += 1;
+                    "EXCEEDS"
+                };
+                println!(
+                    "trajectory proposed {name} {stage} {metric} observed={value:e} limit={limit:e} {status}"
+                );
+                return;
+            }
+        };
+        let limit = frozen[pipeline][name][stage][metric].as_float().unwrap();
+        let accepted = frozen
+            .get("exceptions")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|e| {
+                e["case"].as_str() == Some(name)
+                    && e["stage"].as_str() == Some(stage)
+                    && e["metric"].as_str() == Some(metric)
+            })
+            .map(|e| e["accepted_observed"].as_float().unwrap());
         print!("trajectory {name} {stage} {metric} observed={value:e} limit={limit:e} ");
         if value <= limit {
             println!("PASS");
-        } else if e["case"].as_str() == Some(name)
-            && e["stage"].as_str() == Some(stage)
-            && e["metric"].as_str() == Some(metric)
-            && value <= accepted
-        {
+        } else if let Some(accepted) = accepted.filter(|&ceiling| value <= ceiling) {
             self.exceptions += 1;
             println!("accepted_observed={accepted:e} EXCEPTION");
         } else {
@@ -240,6 +324,18 @@ impl<'a> Report<'a> {
     }
 
     fn finish(&self, runs: usize) {
+        if matches!(self.limits, Limits::Proposed(_)) {
+            println!(
+                "case={} teacher_pending={} trajectory_proposed={} pass={} exceeds={} free_runs={runs} qualification=pending",
+                self.name,
+                self.teacher,
+                self.trajectory,
+                self.trajectory - self.failures,
+                self.failures
+            );
+            io::stdout().flush().unwrap();
+            return;
+        }
         println!(
             "case={} comparisons={} teacher_pending={} trajectory_frozen={} exceptions={} failures={} free_runs={runs}",
             self.name,
@@ -264,7 +360,10 @@ impl<'a> Report<'a> {
         } else {
             x.shape().len() - 1
         };
-        let floor = self.frozen["channel_norm_floor"].as_float().unwrap();
+        let floor = match self.limits {
+            Limits::Frozen(frozen, _) => frozen["channel_norm_floor"].as_float().unwrap(),
+            Limits::Proposed(proposal) => proposal["channel_norm_floor"].as_f64().unwrap(),
+        };
         let distances = distances(x, target, axis, floor, Some(floor));
         assert!(distances.iter().all(|x| x.is_finite()));
         let name = self.name;
@@ -292,13 +391,14 @@ fn recorded<'a>(data: &'a Tensors, entry: &Value, key: &str) -> &'a Array {
 }
 
 fn verify_inputs(
+    variant: Variant,
     data: &Tensors,
     teacher: &Value,
     input: &ConditioningInput,
     g: Geometry,
     noise: &Array,
 ) {
-    let sch = Schedule::new(g);
+    let sch = variant.schedule(g);
     let text = &teacher["text_encoder"];
     for (key, expected) in [
         ("input_ids", input.token_ids().to_vec()),
@@ -307,12 +407,13 @@ fn verify_inputs(
     ] {
         assert_eq!(recorded(data, text, key).as_slice::<i64>(), expected);
     }
-    assert_eq!(
-        data["initial_noise"].as_slice::<bf16>(),
-        noise.as_slice::<bf16>()
-    );
+    let same = |actual: &Array, expected: &Array, label: &str| match variant {
+        Variant::Base => assert_eq!(actual.as_slice::<bf16>(), expected.as_slice::<bf16>()),
+        Variant::Turbo => turbo::assert_tensor_bits(actual, expected, label),
+    };
+    same(&data["initial_noise"], noise, "initial_noise");
     let coords = input.joint_positions(g);
-    for i in SELECTED {
+    for &i in variant.selected() {
         let d = &teacher[format!("denoiser_{i:02}")];
         let s = &teacher[format!("scheduler_{i:02}")];
         assert_eq!(s["step_index"], i);
@@ -320,22 +421,27 @@ fn verify_inputs(
         assert_eq!(get("timesteps").as_slice::<f32>(), sch.timesteps);
         assert_eq!(get("sigmas").as_slice::<f32>(), sch.sigmas);
         assert_eq!(get("time").as_slice::<f32>(), [sch.timesteps[i]]);
-        assert_eq!(
-            get("velocity").as_slice::<bf16>(),
-            data[&format!("denoiser_{i:02}")].as_slice::<bf16>()
+        same(
+            get("velocity"),
+            &data[&format!("denoiser_{i:02}")],
+            "velocity",
         );
-        assert_eq!(
-            recorded(data, d, "model_time").as_slice::<bf16>(),
-            [sch.model_times[i]]
-        );
+        let time = recorded(data, d, "model_time");
+        if variant == Variant::Turbo {
+            assert_eq!(time.shape(), &[1]);
+            assert_eq!(time.dtype(), noise.dtype());
+        }
+        if noise.dtype() == Dtype::Float32 {
+            assert_eq!(time.as_slice::<f32>(), [sch.timesteps[i] / 1000.]);
+        } else {
+            assert_eq!(time.as_slice::<bf16>(), [sch.model_times[i]]);
+        }
         let arg = |key| recorded(data, d, key);
-        assert_eq!(
-            arg("hidden_states").as_slice::<bf16>(),
-            get("sample").as_slice::<bf16>()
-        );
-        assert_eq!(
-            arg("encoder_hidden_states").as_slice::<bf16>(),
-            data["text_encoder"].as_slice::<bf16>()
+        same(arg("hidden_states"), get("sample"), "denoiser input");
+        same(
+            arg("encoder_hidden_states"),
+            &data["text_encoder"],
+            "conditioning",
         );
         assert_eq!(arg("positions").as_slice::<i64>(), coords.as_flattened());
         assert_eq!(arg("img_mask").as_slice::<bool>(), input.slot_mask(g));
@@ -344,12 +450,19 @@ fn verify_inputs(
             [1, g.rows() as i64, g.columns() as i64]
         );
         if i == 0 {
-            assert_eq!(get("sample").as_slice::<bf16>(), noise.as_slice::<bf16>());
+            same(get("sample"), noise, "step 0 sample");
+        } else if variant == Variant::Turbo {
+            same(
+                get("sample"),
+                &data[&format!("scheduler_{:02}", i - 1)],
+                "previous update",
+            );
         }
     }
 }
 
 fn isolated(
+    variant: Variant,
     p: &Pipeline,
     input: &ConditioningInput,
     g: Geometry,
@@ -359,12 +472,12 @@ fn isolated(
 ) {
     let text = p.encode(input, || Ok(())).unwrap();
     report.compare(Mode::Teacher, "text_encoder", &text, &data["text_encoder"]);
-    let sch = Schedule::new(g);
+    let sch = variant.schedule(g);
     {
         let d = p
             .denoiser(&data["text_encoder"], input, g, || Ok(()))
             .unwrap();
-        for i in SELECTED {
+        for &i in variant.selected() {
             let key = format!("denoiser_{i:02}");
             let time = recorded(data, &teacher[&key], "model_time").as_slice::<bf16>()[0];
             let update = format!("scheduler_{i:02}");
@@ -379,7 +492,11 @@ fn isolated(
     let decoder = p.decoder(|| Ok(())).unwrap();
     let latent = recorded(data, &teacher["vae_decode"], "latent");
     assert_eq!(
-        values(&decoder.unpack(&data["scheduler_39"], g).unwrap()),
+        values(
+            &decoder
+                .unpack(&data[&format!("scheduler_{:02}", variant.steps() - 1)], g)
+                .unwrap()
+        ),
         values(latent)
     );
     let raw = decoder.decode(latent, || Ok(())).unwrap();
@@ -394,16 +511,27 @@ fn fingerprint(x: &Array) -> String {
 
 // The served scheduler is BF16. Check the FP32 witness separately with
 // ordinary scalar arithmetic, using each pass's own sample and velocity.
-fn verify_updates(name: &str, pass: &str, data: &Tensors, teacher: &Value, g: Geometry) {
-    let sch = Schedule::new(g);
-    for i in SELECTED {
+fn verify_updates(
+    variant: Variant,
+    name: &str,
+    pass: &str,
+    data: &Tensors,
+    teacher: &Value,
+    g: Geometry,
+) {
+    let sch = variant.schedule(g);
+    for &i in variant.selected() {
         let stage = format!("scheduler_{i:02}");
         let entry = &teacher[&stage];
         let get = |key| recorded(data, entry, key);
         assert_eq!(entry["step_index"], i);
         assert_eq!(get("sigmas").as_slice::<f32>(), sch.sigmas);
         let (x, v) = (get("sample"), get("velocity"));
-        let target = &data[entry["expected"].as_str().unwrap()];
+        let expected = entry["expected"].as_str().unwrap();
+        if variant == Variant::Turbo {
+            assert_eq!(expected, stage);
+        }
+        let target = &data[expected];
         assert_eq!(x.shape(), target.shape());
         assert_eq!(v.shape(), target.shape());
         let mismatches = if pass == "fp32" {
@@ -432,11 +560,9 @@ fn verify_updates(name: &str, pass: &str, data: &Tensors, teacher: &Value, g: Ge
 #[test]
 #[ignore = "read-only Q1 captures, CPU only, no weights"]
 fn q1_evidence() {
-    let e = Evidence::open(&CASES);
-    let inputs: Value = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/reference/qwen-image-2.1-inputs.json"
-    ))
-    .unwrap();
+    let variant = Variant::Base;
+    let e = Evidence::open(variant, &CASES);
+    let inputs: Value = serde_json::from_str(BASE_INPUTS).unwrap();
     with_device(Device::cpu(), || {
         for name in CASES {
             let case = &inputs["cases"][name];
@@ -451,8 +577,8 @@ fn q1_evidence() {
             let noise = g.initial_sample(r["seed"].as_u64().unwrap());
             let primary = e.load(name, "bf16");
             let teacher = &e.fixtures["teacher_forced"];
-            verify_inputs(&primary, teacher, &input, g, &noise);
-            verify_updates(name, "bf16", &primary, teacher, g);
+            verify_inputs(variant, &primary, teacher, &input, g, &noise);
+            verify_updates(variant, name, "bf16", &primary, teacher, g);
             let latent = recorded(&primary, &teacher["vae_decode"], "latent");
             assert_eq!(
                 latent.shape(),
@@ -460,17 +586,23 @@ fn q1_evidence() {
             );
             assert_eq!(latent.dtype(), Dtype::Float32);
             let repeat = e.load(name, "repeat");
-            verify_updates(name, "repeat", &repeat, teacher, g);
-            for stage in stages() {
+            verify_updates(variant, name, "repeat", &repeat, teacher, g);
+            for stage in Variant::Base.stages() {
                 let same = fingerprint(&primary[&stage]) == fingerprint(&repeat[&stage]);
                 println!("reference repeat {name} {stage} identical={same}");
                 assert!(same, "{name} {stage} reference repeat differs");
             }
             let witness = e.load(name, "fp32");
-            verify_updates(name, "fp32", &witness, teacher, g);
+            verify_updates(variant, name, "fp32", &witness, teacher, g);
             assert_eq!(values(&witness["initial_noise"]), values(&noise));
         }
     });
+}
+
+#[test]
+#[ignore = "read-only T2 captures, CPU only, no weights"]
+fn t2_evidence() {
+    turbo::verify_evidence();
 }
 
 fn run_count(name: &str, repeat_native: Option<&str>) -> Result<usize, &'static str> {
@@ -487,22 +619,42 @@ fn run_count(name: &str, repeat_native: Option<&str>) -> Result<usize, &'static 
 #[test]
 #[ignore = "RESUT_GPU_TESTS=1, one RESUT_QWEN_CASE, complete cached Qwen pin and Q1 summary"]
 fn q1_reference() {
+    gpu_reference(Variant::Base);
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1, one RESUT_QWEN_CASE, complete cached Turbo pin and T2 summary"]
+fn t2_reference() {
+    gpu_reference(Variant::Turbo);
+}
+
+fn gpu_reference(variant: Variant) {
     let name = std::env::var("RESUT_QWEN_CASE").expect("set RESUT_QWEN_CASE to exactly one case");
     let name = name.as_str();
-    let repeat = std::env::var("RESUT_QWEN_REPEAT_NATIVE").ok();
+    let repeat = match variant {
+        Variant::Base => std::env::var("RESUT_QWEN_REPEAT_NATIVE").ok(),
+        Variant::Turbo => None,
+    };
     let runs = run_count(name, repeat.as_deref()).unwrap();
     assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
     println!("case={name} free_runs={runs}");
-    let e = Evidence::open(&[name]);
-    let out = repo().join("build/q3");
+    let e = Evidence::open(variant, &[name]);
+    let bundle = variant.bundle();
+    let (output, profile) = match variant {
+        Variant::Base => ("build/q3", service::PROFILE),
+        Variant::Turbo => ("build/t2", turbo_service::PROFILE),
+    };
+    let out = repo().join(output);
     fs::create_dir_all(&out).unwrap();
     let store = out.join("store");
     let lease = ReadLease::configured(&store, &out.join("receipts")).unwrap();
-    let cache = lease
-        .verify_weights(QWEN_IMAGE.model, QWEN_IMAGE.revision)
-        .unwrap();
+    let cache = lease.verify_weights(bundle.model, bundle.revision).unwrap();
     assert!(cache.is_some());
-    let p = service::load(cache, &store, || Ok(())).unwrap();
+    let p = match variant {
+        Variant::Base => service::load(cache, &store, || Ok(())),
+        Variant::Turbo => turbo_service::load(cache, &store, || Ok(())),
+    }
+    .unwrap();
     let teacher = &e.fixtures["teacher_forced"];
     with_device(Device::gpu(), || {
         let (input, output) = fp32_products::identity_product(Dtype::Float32);
@@ -515,17 +667,25 @@ fn q1_reference() {
         let noise = g.initial_sample(r["seed"].as_u64().unwrap());
         let primary = e.load(name, "bf16");
         let witness = e.load(name, "fp32");
-        verify_inputs(&primary, teacher, &input, g, &noise);
+        verify_inputs(variant, &primary, teacher, &input, g, &noise);
         assert_eq!(values(&witness["initial_noise"]), values(&noise));
         let plan = 30_379_334_224
-            + service::PROFILE.activation_bytes(w, h)
+            + profile.activation_bytes(w, h)
             + service::text_allowance(input.retained())
             + resut_model_mlx::service::CACHE_BYTES;
         assert!(plan <= 48 << 30);
         memory::reset_peak_memory().unwrap();
-        let mut report = Report::new(name, &e.frozen);
-        isolated(&p, &input, g, &primary, teacher, &mut report);
-        let selected = stages();
+        let limits = match &e.frozen {
+            Some(frozen) => Limits::Frozen(frozen, bundle.pipeline),
+            None => Limits::Proposed(&e.proposal),
+        };
+        let mut report = Report::new(name, limits);
+        isolated(variant, &p, &input, g, &primary, teacher, &mut report);
+        let selected = variant.stages();
+        let noise = match variant {
+            Variant::Base => &noise,
+            Variant::Turbo => &primary["initial_noise"],
+        };
         let mut first = BTreeMap::new();
         for run in 0..runs {
             let mut seen = BTreeMap::new();
@@ -537,8 +697,8 @@ fn q1_reference() {
                     println!("repeat {name} {key} PASS");
                 } else if selected.iter().any(|s| s == key) {
                     report.compare(Mode::Trajectory, key, x, &witness[key]);
-                    // The thirteenth primary boundary is the whole request
-                    // from the same realized noise, not another VAE replay.
+                    // The final primary comparison uses the whole request
+                    // from the same realized noise.
                     if key == "final_image" {
                         report.compare(Mode::Teacher, key, x, &primary[key]);
                     }
@@ -548,7 +708,7 @@ fn q1_reference() {
             };
             let mut steps = 0;
             let image = p
-                .run(&input, g, &noise, |event| {
+                .run(&input, g, noise, |event| {
                     match event {
                         Boundary::Checkpoint => (),
                         Boundary::TextEncoder(x) => record("text_encoder", x),
@@ -566,7 +726,7 @@ fn q1_reference() {
                     Ok(())
                 })
                 .unwrap();
-            assert_eq!(steps, STEPS);
+            assert_eq!(steps, variant.steps());
             record("final_image", &image);
             let pixels = values(&image);
             assert!(pixels.iter().all(|x| (0.0..=1.0).contains(x)));
@@ -579,7 +739,7 @@ fn q1_reference() {
             )
             .unwrap();
             seen.insert("png".into(), digest(&png));
-            assert_eq!(seen.len(), 2 * STEPS + 4);
+            assert_eq!(seen.len(), 2 * variant.steps() + 4);
             if run == 0 {
                 fs::write(out.join(format!("{name}.png")), png).unwrap();
                 println!("image {name} png={}", seen["png"]);
@@ -592,8 +752,8 @@ fn q1_reference() {
             println!("{name} run={run} peak={peak} plan={plan}");
             assert!(peak <= plan);
         }
-        assert_eq!(report.teacher, 13 * METRICS.len());
-        assert_eq!(report.trajectory, 13 * METRICS.len());
+        assert_eq!(report.teacher, selected.len() * METRICS.len());
+        assert_eq!(report.trajectory, selected.len() * METRICS.len());
         report.finish(runs);
     });
 }
@@ -616,7 +776,10 @@ fn exactly_one_case_and_only_native_can_skip_repeat() {
 #[test]
 fn frozen_grid_and_recorded_exception() {
     let frozen = frozen_limits();
-    assert_eq!((CASES.len(), stages().len(), METRICS.len()), (5, 13, 5));
+    assert_eq!(
+        (CASES.len(), Variant::Base.stages().len(), METRICS.len()),
+        (5, 13, 5)
+    );
     assert_eq!(frozen["exceptions"].as_array().unwrap().len(), 1);
     let e = &frozen["exceptions"][0];
     assert_eq!(e["case"].as_str(), Some("pitcher"));
@@ -645,7 +808,7 @@ fn ordinary_exceedance_fails_after_reporting() {
     let limit = frozen[QWEN_IMAGE.pipeline]["pear"]["text_encoder"]["rmse"]
         .as_float()
         .unwrap();
-    let mut report = Report::new("pear", &frozen);
+    let mut report = Report::new("pear", Limits::Frozen(&frozen, QWEN_IMAGE.pipeline));
     report.trajectory_metric("text_encoder", "rmse", limit.next_up());
     report.trajectory_metric("text_encoder", "cosine_distance", 0.);
     assert_eq!(
@@ -664,7 +827,7 @@ fn exception_is_exact_and_scoped_to_one_comparison() {
         .as_float()
         .unwrap();
     let accepted = 7.50093744664726e-5_f64;
-    let mut report = Report::new("pitcher", &frozen);
+    let mut report = Report::new("pitcher", Limits::Frozen(&frozen, QWEN_IMAGE.pipeline));
     report.trajectory_metric(stage, metric, limit);
     assert_eq!((report.exceptions, report.failures), (0, 0));
     report.trajectory_metric(stage, metric, accepted);
@@ -681,7 +844,7 @@ fn exception_is_exact_and_scoped_to_one_comparison() {
         ("pitcher", "scheduler_00", metric),
         ("pitcher", stage, "rmse"),
     ] {
-        let mut report = Report::new(name, &frozen);
+        let mut report = Report::new(name, Limits::Frozen(&frozen, QWEN_IMAGE.pipeline));
         report.trajectory_metric(stage, metric, accepted);
         assert_eq!((report.exceptions, report.failures), (0, 1));
     }
@@ -691,7 +854,7 @@ fn exception_is_exact_and_scoped_to_one_comparison() {
 fn teacher_distances_do_not_count_as_trajectory_exceedances() {
     with_device(Device::cpu(), || {
         let frozen = frozen_limits();
-        let mut report = Report::new("pear", &frozen);
+        let mut report = Report::new("pear", Limits::Frozen(&frozen, QWEN_IMAGE.pipeline));
         let a = Array::from_slice(&[0f32, 1., 0.], &[1, 1, 1, 3]);
         let b = Array::from_slice(&[1f32, 0., 0.], &[1, 1, 1, 3]);
         report.compare(Mode::Teacher, "final_image", &a, &b);

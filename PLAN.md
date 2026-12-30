@@ -9,6 +9,23 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**T2 Qwen-Image-2.1-Turbo numerical qualification — in-progress.**
+The user approved closing the qualification gap on 2026-12-30.
+The reviewed handoff is `a312e9f`. The implementation on
+`m/t2-turbo-qualification` adds CPU evidence verification and per-case
+model-tier replay alongside Q3. The five Turbo cases have 95 proposed
+trajectory comparisons each. [T2 replay](docs/validation/T2-qwen-turbo-qualification.md)
+
+The empty-Hub CPU tier passed formatting, both all-target Clippy
+configurations with warnings denied, 30 focused tests and 162 workspace
+tests. The corrected Q1 evidence replay passed. The T2 evidence and model
+tiers await the reviewed captures.
+
+**Next T2 action** Obtain the completed, reviewed capture summary and
+expected manifest digest. Claude runs the CPU evidence check and
+model-tier replay, inspects the images and reviews the candidate. The
+user decides on the tolerance freeze after review.
+
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
 CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0
 byte for byte.

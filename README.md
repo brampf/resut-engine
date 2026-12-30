@@ -426,7 +426,8 @@ On the reference M5 Pro with 64 GB, Turbo with direct reads took
 and four consecutive jobs respectively. One native 2048×2048 job took
 **174.1 s**. All reviewed PNGs matched the mapped loader byte for byte.
 Independent Turbo reference captures and numerical qualification remain
-open. [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review).
+open. [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review) ·
+[T2 replay commands](docs/validation/T2-qwen-turbo-qualification.md).
 
 Qwen can miss direction and object arrangement instructions. The
 [release notes](docs/validation/0.5.0-release-notes.md#known-limitations)
