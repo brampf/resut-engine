@@ -2586,3 +2586,13 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   perturbation and FP32 observations came from the follow-up report.
 - **Exposure and disposition** No Oracle tooling, research corpus or
   third-party implementation source consulted. No accidental exposure.
+
+### T2 full native FP32 follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from candidate `00de51d`. Added the test-only native FP32 trajectory.
+- **Inputs** Used the prior reviewed handoff, the existing controls,
+  the native FP32 and BF16 step logs, and the original-side comparison
+  values supplied in the follow-up.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.

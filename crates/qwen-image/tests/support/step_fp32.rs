@@ -64,55 +64,87 @@ pub(super) fn predict(
     time: f32,
     layers: usize,
 ) -> Result<Array> {
-    let n = text.shape()[1];
-    let (text_pos, image_pos) = positions.split_at(n as usize);
-    let text_rotary = Rotary::new(text_pos)?;
-    let mask = causal(n);
-    let shared = widened(weights, None)?;
-    let mut text_state = caption(&shared, text)?;
-    text_state.eval()?;
-    let text_mod = Modulation::new(&shared, 0., Dtype::Float32)?;
-    let image_mod = Modulation::new(&shared, time, Dtype::Float32)?;
-    let mut image_state = shared.linear(sample, "img_in")?;
-    image_state.eval()?;
-    // The global tensors used by modulation are released as its outputs are
-    // evaluated. Evaluate once before loading any widened block.
-    for m in [&text_mod, &image_mod] {
-        for a in [&m.scale_a, &m.gate_a, &m.scale_f, &m.gate_f, &m.embedding] {
-            a.eval()?;
+    BlockwiseDenoiser::prepare(weights, text, positions, layers)?.predict(sample, time)
+}
+
+pub(super) struct BlockwiseDenoiser<'a> {
+    weights: &'a Weights,
+    prefix: Vec<Kv>,
+    image_rotary: Rotary,
+}
+
+impl<'a> BlockwiseDenoiser<'a> {
+    pub(super) fn prepare(
+        weights: &'a Weights,
+        text: &Array,
+        positions: &[[i64; 3]],
+        layers: usize,
+    ) -> Result<Self> {
+        let n = text.shape()[1];
+        let (text_pos, image_pos) = positions.split_at(n as usize);
+        let text_rotary = Rotary::new(text_pos)?;
+        let mask = causal(n);
+        let shared = widened(weights, None)?;
+        let mut text_state = caption(&shared, text)?;
+        text_state.eval()?;
+        let text_mod = Modulation::new(&shared, 0., Dtype::Float32)?;
+        evaluate_modulation(&text_mod)?;
+        drop(shared);
+
+        let mut prefix = Vec::with_capacity(layers);
+        for i in 0..layers {
+            let name = format!("transformer_blocks.{i}");
+            let w = widened(weights, Some(i))?;
+            let (q, kv) = text_rotary.qkv(&w, &scaled(&text_state, &text_mod.scale_a)?, &name)?;
+            let a = attention_chunks(&q, &kv.k, &kv.v, Some(&mask), 512)?;
+            text_state = finish_block(&w, &name, &text_state, &text_mod, &a)?;
+            kv.k.eval()?;
+            kv.v.eval()?;
+            prefix.push(kv);
         }
-    }
-    drop(shared);
 
-    let mut prefix = Vec::with_capacity(layers);
-    for i in 0..layers {
-        let name = format!("transformer_blocks.{i}");
-        let w = widened(weights, Some(i))?;
-        let (q, kv) = text_rotary.qkv(&w, &scaled(&text_state, &text_mod.scale_a)?, &name)?;
-        let a = attention_chunks(&q, &kv.k, &kv.v, Some(&mask), 512)?;
-        text_state = finish_block(&w, &name, &text_state, &text_mod, &a)?;
-        kv.k.eval()?;
-        kv.v.eval()?;
-        prefix.push(kv);
+        Ok(Self {
+            weights,
+            prefix,
+            image_rotary: Rotary::new(image_pos)?,
+        })
     }
 
-    let image_rotary = Rotary::new(image_pos)?;
-    for (i, prefix) in prefix.into_iter().enumerate() {
-        let name = format!("transformer_blocks.{i}");
-        let w = widened(weights, Some(i))?;
-        let (q, image) = image_rotary.qkv(&w, &scaled(&image_state, &image_mod.scale_a)?, &name)?;
-        let joint = Kv {
-            k: concatenate(&[&prefix.k, &image.k], 2)?,
-            v: concatenate(&[&prefix.v, &image.v], 2)?,
-        };
-        let a = attention_chunks(&q, &joint.k, &joint.v, None, 512)?;
-        image_state = finish_block(&w, &name, &image_state, &image_mod, &a)?;
+    pub(super) fn predict(&self, sample: &Array, time: f32) -> Result<Array> {
+        let shared = widened(self.weights, None)?;
+        let image_mod = Modulation::new(&shared, time, Dtype::Float32)?;
+        let mut image_state = shared.linear(sample, "img_in")?;
+        image_state.eval()?;
+        evaluate_modulation(&image_mod)?;
+        drop(shared);
+
+        for (i, prefix) in self.prefix.iter().enumerate() {
+            let name = format!("transformer_blocks.{i}");
+            let w = widened(self.weights, Some(i))?;
+            let (q, image) =
+                self.image_rotary
+                    .qkv(&w, &scaled(&image_state, &image_mod.scale_a)?, &name)?;
+            let joint = Kv {
+                k: concatenate(&[&prefix.k, &image.k], 2)?,
+                v: concatenate(&[&prefix.v, &image.v], 2)?,
+            };
+            let a = attention_chunks(&q, &joint.k, &joint.v, None, 512)?;
+            image_state = finish_block(&w, &name, &image_state, &image_mod, &a)?;
+        }
+        let shared = widened(self.weights, None)?;
+        let scale = gain(&shared.linear(&image_mod.embedding, "norm_out.linear")?)?;
+        let velocity = shared.linear(&scaled(&image_state, &scale)?, "proj_out")?;
+        velocity.eval()?;
+        Ok(velocity)
     }
-    let shared = widened(weights, None)?;
-    let scale = gain(&shared.linear(&image_mod.embedding, "norm_out.linear")?)?;
-    let velocity = shared.linear(&scaled(&image_state, &scale)?, "proj_out")?;
-    velocity.eval()?;
-    Ok(velocity)
+}
+
+fn evaluate_modulation(m: &Modulation) -> Result<()> {
+    // Materialize the outputs before releasing the widened shared weights.
+    for a in [&m.scale_a, &m.gate_a, &m.scale_f, &m.gate_f, &m.embedding] {
+        a.eval()?;
+    }
+    Ok(())
 }
 
 #[test]

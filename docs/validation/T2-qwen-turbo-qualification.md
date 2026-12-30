@@ -307,9 +307,28 @@ widened group (at most 872,416,256 bytes), released before the next
 group. The remainder covers twice the regular activation and text
 allowances, the fixed reserve and cache, and 1 GiB for captured
 inputs and host reporting. The 48 GiB ceiling and peak check apply.
-For scheduling, allow a few minutes per invocation. The five
-predictions in the native BF16 step 1 invocation took 100.50 seconds
-together. Native FP32 timing and observed memory are pending.
+Both native runs on candidate `00de51d` peaked at 20,249,866,400 bytes
+against that plan.
+
+| Native step | Cosine distance to original FP32 | RMSE | Maximum absolute error | Wall seconds |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1.99e-11 | 1.03e-5 | 7.76e-4 | 81.94 |
+| 2 | 3.12e-12 | 3.78e-6 | 5.12e-4 | 80.87 |
+
+The Engine calculation agrees with the original in FP32 on the same
+recorded inputs at native steps 1 and 2. That agreement identifies
+the step-1 BF16 discrepancy as a precision effect. At step 2 the
+served Engine BF16 cosine distance to original BF16 is 8.76e-6,
+while the original-side report gives 1.47e-5 to 1.60e-5 for its
+one-ULP variants.
+
+At step 1 the served Engine BF16 result is about 19 times farther
+from the original FP32 result than the original BF16 result is
+(1.48e-3 versus 7.8e-5 in cosine distance). The squared error is
+concentrated in one image region. All four Engine BF16 samples lie
+outside the cosine-distance range of the three original variants
+relative to the original BF16 result. The arithmetic source of
+that BF16 offset remains open.
 
 The output `build/t2/step/native-step-01-fp32.safetensors` contains
 one F32 tensor named `velocity`. The test reports the five metrics
@@ -317,8 +336,7 @@ and ranked token error against the BF16 primary. To also compare
 against an original FP32 prediction on the same promoted inputs,
 export `RESUT_T2_ORIGINAL_FP32_VELOCITY` to a private safetensors file
 containing one F32 `velocity` tensor of shape `[1, 16384, 64]`.
-Use a file for the selected step. The FP32 result and native
-diagnosis are pending.
+Use a file for the selected step.
 
 ```sh
 export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
@@ -331,4 +349,39 @@ RESUT_QWEN_CASE=native RESUT_T2_VARIANT=step-fp32 RESUT_T2_STEP=1 \
   cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
   denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
   >build/t2/step/native-step-01-fp32.log 2>&1
+```
+
+
+### Full native FP32 trajectory control
+
+Set `RESUT_T2_VARIANT=fp32-blockwise` for the witness text and initial
+noise, eight FP32 denoiser and Euler updates, and FP32 decode. The
+control prepares the FP32 text prefix once and reuses it across the
+eight steps. The transformer keeps BF16 weights and widens one group
+at a time. The transformer and prefix are released before decoder
+loading. The existing sensitivity report compares all 19 stages to
+the witness, records the existing proposal comparisons, and writes
+`build/t2/sensitivity/native-fp32-blockwise.png`.
+
+The native plan is 45,977,629,560 bytes (42.82 GiB) under the 48 GiB
+ceiling. It takes the larger of the blockwise transformer plan and
+the conservative served decode allowance, with 2 GiB total reserved
+in each phase for captures and host reporting. The FP32 prefix fits
+within the doubled text allowance. Allow roughly 8–14 minutes on the
+reference host. This estimate uses the roughly 81-second native
+single-step invocations, with one shared prefix and transformer load
+for the trajectory and one final decode. Runtime and peak memory are
+pending for the full native run.
+
+```sh
+export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
+export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
+. ./tools/native/env.sh
+mkdir -p build/t2/sensitivity
+RESUT_QWEN_CASE=native RESUT_T2_VARIANT=fp32-blockwise \
+  lockf -k ../../logs/gpu.lock /usr/bin/time -l \
+  cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
+  denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
+  >build/t2/sensitivity/native-fp32-blockwise.log 2>&1
 ```

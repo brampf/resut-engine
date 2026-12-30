@@ -31,6 +31,7 @@ enum Control {
     Text,
     Noise(u64),
     Fp32,
+    BlockwiseFp32,
     Step,
     StepFp32,
 }
@@ -44,11 +45,12 @@ impl Control {
             "noise3" => Self::Noise(3),
             "noise4" => Self::Noise(4),
             "fp32" => Self::Fp32,
+            "fp32-blockwise" => Self::BlockwiseFp32,
             "step" => Self::Step,
             "step-fp32" => Self::StepFp32,
             _ => {
                 return Err(
-                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4, fp32, step or step-fp32"
+                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4, fp32, fp32-blockwise, step or step-fp32"
                         .into(),
                 );
             }
@@ -85,52 +87,80 @@ fn perturb(noise: &[bf16], seed: u64) -> Vec<bf16> {
         .collect()
 }
 
+fn fp32_trajectory(
+    mut sample: Array,
+    mut predict: impl FnMut(&Array, f32) -> Result<Array>,
+    mut observe: impl FnMut(Boundary<'_>),
+) -> Result<Array> {
+    let schedule = Schedule::turbo();
+    for (i, &timestep) in schedule.timesteps.iter().enumerate() {
+        let velocity = predict(&sample, timestep / 1000.)?;
+        observe(Boundary::Denoiser(i, &velocity));
+        let delta = schedule.sigmas[i + 1] - schedule.sigmas[i];
+        let product = velocity.multiply(Array::from_f32(delta))?;
+        product.eval()?;
+        sample = sample.add(&product)?;
+        sample.eval()?;
+        observe(Boundary::Scheduler(i, &sample));
+    }
+    Ok(sample)
+}
+
 fn run_with_recorded_text(
     pipeline: &Pipeline,
     input: &ConditioningInput,
     geometry: Geometry,
     reference: &Tensors,
-    fp32: bool,
+    control: &Control,
     mut observe: impl FnMut(Boundary<'_>),
 ) -> Result<Array> {
-    let schedule = Schedule::turbo();
     let caption = &reference["text_encoder"];
     observe(Boundary::TextEncoder(caption));
-    let mut sample = reference["initial_noise"].clone();
-    {
-        let denoiser = if fp32 {
+    let initial = reference["initial_noise"].clone();
+    let fp32 = matches!(control, Control::Fp32 | Control::BlockwiseFp32);
+    let sample = match control {
+        Control::Fp32 => {
             let weights = pipeline
                 .component(ComponentRole::Transformer, || Ok(()))?
                 .widen_bf16(|| Ok(()))?;
-            Denoiser::prepare(
+            let denoiser = Denoiser::prepare(
                 weights,
                 caption,
                 &input.joint_positions(geometry),
                 32,
                 || Ok(()),
+            )?;
+            fp32_trajectory(
+                initial,
+                |x, t| denoiser.predict_chunked(x, t, 512, || Ok(())),
+                &mut observe,
             )?
-        } else {
-            pipeline.denoiser(caption, input, geometry, || Ok(()))?
-        };
-        for (i, &time) in schedule.model_times.iter().enumerate() {
-            let velocity = if fp32 {
-                denoiser.predict_chunked(&sample, schedule.timesteps[i] / 1000., 512, || Ok(()))?
-            } else {
-                denoiser.predict(&sample, time, || Ok(()))?
-            };
-            observe(Boundary::Denoiser(i, &velocity));
-            sample = if fp32 {
-                let delta = schedule.sigmas[i + 1] - schedule.sigmas[i];
-                let product = velocity.multiply(Array::from_f32(delta))?;
-                product.eval()?;
-                sample.add(&product)?
-            } else {
-                schedule.update(i, &sample, &velocity)?
-            };
-            sample.eval()?;
-            observe(Boundary::Scheduler(i, &sample));
         }
-    }
+        Control::BlockwiseFp32 => {
+            let weights = pipeline.component(ComponentRole::Transformer, || Ok(()))?;
+            let denoiser = step_fp32::BlockwiseDenoiser::prepare(
+                &weights,
+                caption,
+                &input.joint_positions(geometry),
+                32,
+            )?;
+            fp32_trajectory(initial, |x, t| denoiser.predict(x, t), &mut observe)?
+        }
+        Control::Text => {
+            let schedule = Schedule::turbo();
+            let denoiser = pipeline.denoiser(caption, input, geometry, || Ok(()))?;
+            let mut sample = initial;
+            for (i, &time) in schedule.model_times.iter().enumerate() {
+                let velocity = denoiser.predict(&sample, time, || Ok(()))?;
+                observe(Boundary::Denoiser(i, &velocity));
+                sample = schedule.update(i, &sample, &velocity)?;
+                sample.eval()?;
+                observe(Boundary::Scheduler(i, &sample));
+            }
+            sample
+        }
+        _ => unreachable!("expected a recorded-text control"),
+    };
     let decoder = pipeline.decoder(|| Ok(()))?;
     let latent = if fp32 {
         decoder.unpack_fp32_control(&sample, geometry)?
@@ -239,9 +269,13 @@ fn t2_sensitivity() -> Result<()> {
         + turbo::service::PROFILE.activation_bytes(w, h)
         + service::text_allowance(input.retained())
         + resut_model_mlx::service::CACHE_BYTES;
-    let fp32 = control == Control::Fp32;
+    let fp32 = matches!(control, Control::Fp32 | Control::BlockwiseFp32);
     let plan = if control == Control::StepFp32 {
         step_fp32::plan(geometry, input.retained())
+    } else if control == Control::BlockwiseFp32 {
+        // Only one phase is resident. Reserve space for both loaded captures
+        // and host comparisons in addition to the phase budgets.
+        (served_plan + (2 << 30)).max(step_fp32::plan(geometry, input.retained()) + (1 << 30))
     } else if fp32 {
         // The decoder loads after the widened denoiser and its prefix are dropped.
         served_plan.max(diagnostic::plan(geometry, input.retained()))
@@ -311,10 +345,10 @@ fn t2_sensitivity() -> Result<()> {
         let image = match control {
             Control::Step | Control::StepFp32 => unreachable!("step control already returned"),
             Control::Text => {
-                run_with_recorded_text(&pipeline, &input, geometry, &primary, false, observe)?
+                run_with_recorded_text(&pipeline, &input, geometry, &primary, &control, observe)?
             }
-            Control::Fp32 => {
-                run_with_recorded_text(&pipeline, &input, geometry, &witness, true, observe)?
+            Control::Fp32 | Control::BlockwiseFp32 => {
+                run_with_recorded_text(&pipeline, &input, geometry, &witness, &control, observe)?
             }
             Control::Noise(seed) => {
                 let perturbed = perturb(noise.as_slice::<bf16>(), seed);
@@ -368,6 +402,7 @@ fn selects_exactly_one_control() {
         ("noise3", Control::Noise(3)),
         ("noise4", Control::Noise(4)),
         ("fp32", Control::Fp32),
+        ("fp32-blockwise", Control::BlockwiseFp32),
         ("step", Control::Step),
         ("step-fp32", Control::StepFp32),
     ] {
@@ -412,4 +447,58 @@ fn perturbation_is_deterministic_and_moves_at_most_one_ulp() {
         assert_eq!(adjacent(bf16::from_bits(zero), -1).to_bits(), 0x8001);
         assert_eq!(adjacent(bf16::from_bits(zero), 1).to_bits(), 0x0001);
     }
+}
+
+#[test]
+fn blockwise_fp32_trajectory_matches_full_weights_on_cpu() -> Result<()> {
+    use crate::tests::{miniature, random};
+
+    with_device(Device::cpu(), || {
+        let caption = random(&[1, 2, 128], &mut 81, 2.);
+        let initial = random(&[1, 4, 64], &mut 33, 2.);
+        let positions = [
+            [0; 3],
+            [1; 3],
+            [2, -1, -1],
+            [2, -1, 0],
+            [2, 0, -1],
+            [2, 0, 0],
+        ];
+        let weights = miniature("transformer");
+        let blockwise = step_fp32::BlockwiseDenoiser::prepare(&weights, &caption, &positions, 2)?;
+        let full = Denoiser::prepare(
+            miniature("transformer").widen_bf16(|| Ok(()))?,
+            &caption,
+            &positions,
+            2,
+            || Ok(()),
+        )?;
+        let bits = |x: &Array| {
+            assert_eq!(x.dtype(), Dtype::Float32);
+            values(x).into_iter().map(f32::to_bits).collect::<Vec<_>>()
+        };
+        let mut expected = Vec::new();
+        let result = fp32_trajectory(
+            initial.clone(),
+            |x, t| full.predict_chunked(x, t, 512, || Ok(())),
+            |event| match event {
+                Boundary::Denoiser(_, x) | Boundary::Scheduler(_, x) => expected.push(bits(x)),
+                _ => unreachable!(),
+            },
+        )?;
+        let mut expected = expected.into_iter();
+        let blockwise_result = fp32_trajectory(
+            initial,
+            |x, t| blockwise.predict(x, t),
+            |event| match event {
+                Boundary::Denoiser(_, x) | Boundary::Scheduler(_, x) => {
+                    assert_eq!(Some(bits(x)), expected.next())
+                }
+                _ => unreachable!(),
+            },
+        )?;
+        assert!(expected.next().is_none());
+        assert_eq!(bits(&result), bits(&blockwise_result));
+        Ok(())
+    })
 }
