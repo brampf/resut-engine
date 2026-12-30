@@ -98,16 +98,18 @@ versions, numerical counts, visual observations and memory usage.
 
 ## Reference replay results
 
-Candidate `87d59ab` ran against manifest SHA-256
+The first four Engine cases ran for candidate `87d59ab`. The follow-up
+review of `362c405` supplies the native and sensitivity results. The
+runs used manifest SHA-256
 `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
 The CPU evidence check passed. All 112 recorded Euler updates had zero
 bit mismatches across primary, witness and available repeat passes.
 The native reference has two passes.
 
-Each finished Engine case produced all 95 proposed comparisons and
-matched its own repeat bit for bit at every tensor boundary and in the
-PNG. The table shows the larger allocator peak across the two runs.
-Wall time includes both runs and the diagnostic replays.
+Each Engine case produced all 95 proposed comparisons. The four smaller
+cases matched their repeats bit for bit at every tensor boundary and in
+the PNG. Native ran once. The table shows the largest recorded allocator
+peak and wall time for the test invocation, including diagnostic replay.
 
 | Case | Within proposal | Above proposal | MLX peak bytes | Plan bytes | Wall seconds |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -115,9 +117,12 @@ Wall time includes both runs and the diagnostic replays.
 | boat | 87 | 8 | 15,156,431,624 | 33,299,297,144 | 15.46 |
 | pitcher | 92 | 3 | 15,252,080,796 | 35,777,082,232 | 117.18 |
 | repairs | 50 | 45 | 15,337,854,411 | 35,883,250,552 | 104.24 |
+| native | 65 | 30 | 17,207,497,890 | 43,830,145,912 | 358.28 |
+| **Total** | **347** | **128** | | | |
 
-The four logs contain 98 exceedances in 380 comparisons. Isolated
-denoiser cosine distances to BF16 ranged from 6.36e-6 to 4.91e-5.
+Across the five cases, 347 of 475 comparisons were within the proposal.
+For the four smaller cases, isolated denoiser cosine distances to BF16
+ranged from 6.36e-6 to 4.91e-5.
 The isolated Euler updates had zero distance, and decoder cosine
 distances ranged from 2.54e-13 to 1.37e-12. For repairs, the largest
 distance relative to the reference baseline was cosine at
@@ -125,7 +130,20 @@ distance relative to the reference baseline was cosine at
 8.26 times the BF16-to-FP32 baseline of 1.08e-3, against a proposed
 limit of 1.35e-3. Claude observed that the bicycle in the Engine
 image faces the opposite direction from both reference images.
-The diagnosis and native Engine replay are pending.
+At native size, isolated step index 1 had cosine distance 1.534e-3
+and maximum absolute error 3.2109375 against the BF16 primary. The
+other native steps had cosine distances from 5.28e-6 to 2.04e-5 and
+maximum absolute errors at most 0.28125. The single-step probe below
+addresses this anomaly.
+
+### Workspace test review
+
+Claude reran the CPU workspace suite outside the sandbox. The first
+run stopped at
+`flux3_buffered_decoder_survives_chmod_and_deletion_after_isolation`
+with `shared file changed while loading`. Claude reported five passes
+in five isolated reruns. The next full suite recorded 165 passed,
+zero failed and 38 ignored. The model-store code and test match main.
 
 ## Sensitivity diagnostics
 
@@ -145,7 +163,8 @@ Each test process runs one case and one control selected by
   and text allowances, using the larger of that plan and the
   served plan. The FP32 plans are 42.14 GiB for pear and 47.03 GiB
   for repairs. A plan above 48 GiB stops the control. This excludes
-  the native case from FP32.
+  the native case from FP32. Since the text is supplied by the
+  witness, the FP32 control does not exercise the Engine text encoder.
 
 Each run reports five metrics at all 19 stages against both captures.
 The ratios use the stage and metric's measured BF16-to-FP32 distance
@@ -159,7 +178,7 @@ effect of text conditioning. The four noise controls sample how
 single-ULP input changes propagate. Compare the FP32 control with the
 witness across all stages and inspect the first large discrepancy.
 The controls help distinguish sensitivity to perturbations from a
-systematic Engine discrepancy. The diagnosis remains pending.
+systematic Engine discrepancy.
 
 From the checkout root on the reference Mac, use the authorized
 Turbo cache and completed summary. Review the pear runs before starting repairs.
@@ -187,4 +206,61 @@ done
 for control in text noise1 noise2 noise3 noise4 fp32; do
   run_t2_control repairs "$control" || break
 done
+```
+
+### Sensitivity results
+
+Counts above the proposal out of 95 FP32-target comparisons per run.
+Cosine maxima are taken over all 19 stages of the FP32 control.
+
+| Case | FP32 | Text | Noise 1 | Noise 2 | Noise 3 | Noise 4 | FP32 max cosine to witness |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pear | 0 | 0 | 65 | 76 | 60 | 70 | 3.92e-12 |
+| boat | 0 | — | — | — | — | — | 5.24e-9 |
+| pitcher | 0 | — | — | — | — | — | 2.08e-11 |
+| repairs | 0 | 0 | 25 | 13 | 11 | 11 | 5.75e-9 |
+
+Claude inspected the repairs crops. The bicycle faces the reference
+direction in all six control images. Only the original Engine free
+run flips it. The controls show that replacing the text or perturbing
+the initial latent can change the outcome. The near-witness FP32
+results cover denoising through final RGB with witness conditioning.
+The cause of the native BF16 step anomaly remains open.
+
+## Single-step BF16 probe
+
+Set `RESUT_T2_VARIANT=step` and `RESUT_T2_STEP` to a zero-based index
+from 0 to 7. The test reuses the recorded primary caption, model time
+and latent for that step. It runs the served BF16 prediction, three
+predictions after the one-ULP latent perturbation with seeds 1–3,
+and one unperturbed prediction with 128-query strips (served size
+512). Every prediction is compared to the primary velocity and to
+each earlier prediction using the five metrics. The alternate strip
+size tests whether the difference depends on image query chunking.
+
+For each prediction versus the primary, the probe sums squared error
+over the 64 features of each packed image token. It reports the
+cumulative share for the top 1, 10, 100 and 1000 tokens, or all available
+tokens if fewer, with zero-based row and column of the cutoff token.
+The unperturbed prediction writes one BF16 tensor named `velocity` to
+`build/t2/step/<case>-step-<index>.safetensors`. The adjacent
+`-errors.tsv` lists up to 1000 ranked coordinates and their squared
+errors. Probe results are pending.
+
+Use the same native setup, digest, cache and locked Metal build as for
+the sensitivity runs. Run each step in its own process under the
+shared lock.
+
+```sh
+mkdir -p build/t2/step
+run_t2_step() {
+  RESUT_QWEN_CASE=native RESUT_T2_VARIANT=step RESUT_T2_STEP="$1" \
+    lockf -k ../../logs/gpu.lock /usr/bin/time -l \
+    cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
+    denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
+    >"build/t2/step/native-step-0$1.log" 2>&1
+}
+
+run_t2_step 1
+run_t2_step 2
 ```

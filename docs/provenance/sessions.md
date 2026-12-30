@@ -2562,3 +2562,16 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   The repairs visual observation is Claude's.
 - **Exposure and disposition** No Oracle tooling, research corpus or
   third-party implementation source consulted. No accidental exposure.
+
+### T2 native step follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from sensitivity candidate `362c405`. Added the test-only native
+  step probe and recorded the completed review runs.
+- **Inputs** Used the prior reviewed handoff and input hashes, existing
+  Engine replay and Q3 diagnostic code, the verified Turbo summary
+  identified above, and the Engine replay, sensitivity and workspace
+  review logs. The repairs crop observation and five isolated workspace
+  test reruns came from Claude's review report.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.

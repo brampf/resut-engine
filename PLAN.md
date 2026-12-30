@@ -19,12 +19,13 @@ trajectory comparisons each. [T2 replay](docs/validation/T2-qwen-turbo-qualifica
 The empty-Hub CPU tier passed formatting, both all-target Clippy
 configurations with warnings denied, 30 focused tests and 162 workspace
 tests. The corrected Q1 evidence replay passed. On candidate `87d59ab`,
-T2 CPU evidence passed and the four smaller GPU cases recorded 98 of 380
-comparisons above the proposal. [T2 replay results](docs/validation/T2-qwen-turbo-qualification.md#reference-replay-results)
+T2 CPU evidence passed. The five Engine GPU cases recorded 128 of 475
+comparisons above the proposal. The four FP32 sensitivity controls on
+`362c405` stayed within the proposal. [T2 replay results](docs/validation/T2-qwen-turbo-qualification.md#reference-replay-results)
 
-**Next T2 action** Claude runs the sensitivity diagnostics for pear and
-repairs and reviews the trajectories and images. Diagnosis, native
-Engine replay and the tolerance decision remain pending.
+**Next T2 action** Claude runs the single-step BF16 probe at native size
+for indices 1 and 2. The cause of the native isolated step 1 difference
+and the tolerance decision remain open.
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
 CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0

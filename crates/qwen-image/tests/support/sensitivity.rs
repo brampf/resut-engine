@@ -1,5 +1,7 @@
 //! Test-only Turbo controls using the served denoiser and decoder kernels.
 use super::{Denoiser, diagnostic};
+#[path = "step.rs"]
+mod step;
 use crate::{
     Boundary, ConditioningInput, Geometry, Pipeline, Result, Schedule, TURBO_STEPS, decoder,
     service,
@@ -27,6 +29,7 @@ enum Control {
     Text,
     Noise(u64),
     Fp32,
+    Step,
 }
 
 impl Control {
@@ -38,9 +41,11 @@ impl Control {
             "noise3" => Self::Noise(3),
             "noise4" => Self::Noise(4),
             "fp32" => Self::Fp32,
+            "step" => Self::Step,
             _ => {
                 return Err(
-                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4 or fp32".into(),
+                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4, fp32 or step"
+                        .into(),
                 );
             }
         })
@@ -205,12 +210,14 @@ fn t2_sensitivity() -> Result<()> {
     ));
     let variant = std::env::var("RESUT_T2_VARIANT")?;
     let control = Control::parse(&variant)?;
+    let step_index = if control == Control::Step {
+        Some(step::index(&std::env::var("RESUT_T2_STEP")?)?)
+    } else {
+        None
+    };
     let (dir, files) = turbo_manifest();
     let read = |name| serde_json::from_slice::<Value>(&checked_bytes(&dir, &files, name));
     let fixtures = read("fixtures.json")?;
-    let proposal = read("proposal.json")?;
-    assert_eq!(proposal["model"], QWEN_IMAGE_TURBO.pipeline);
-    assert_eq!(proposal["status"], "proposed");
     let request = &fixtures["cases"][&case]["inputs"];
     let (w, h) = (
         request["width"].as_u64().unwrap(),
@@ -218,8 +225,6 @@ fn t2_sensitivity() -> Result<()> {
     );
     let geometry = Geometry::new(w as i32, h as i32)?;
     let out = repo().join("build/t2");
-    let images = out.join("sensitivity");
-    fs::create_dir_all(&images)?;
     let store = out.join("store");
     let lease = ReadLease::configured(&store, &out.join("receipts"))?;
     let cache = lease.verify_weights(QWEN_IMAGE_TURBO.model, QWEN_IMAGE_TURBO.revision)?;
@@ -248,13 +253,26 @@ fn t2_sensitivity() -> Result<()> {
         )
     };
     let primary = capture("bf16");
-    let witness = capture("fp32");
     assert_eq!(input.token_ids(), primary["token_ids"].as_slice::<i64>());
 
     with_device(Device::gpu(), || {
         diagnostic::check_fp32_products();
         allocator::configure_default_budget();
         memory::reset_peak_memory()?;
+        if let Some(i) = step_index {
+            let entry = &fixtures["teacher_forced"][format!("denoiser_{i:02}")];
+            step::run(&pipeline, &input, geometry, &primary, entry, &case, i)?;
+            let peak = memory::peak_memory()? as u64;
+            println!("step {case} {i:02} peak_bytes={peak} plan_bytes={plan}");
+            assert!(peak <= plan);
+            return Ok(());
+        }
+        let proposal = read("proposal.json")?;
+        assert_eq!(proposal["model"], QWEN_IMAGE_TURBO.pipeline);
+        assert_eq!(proposal["status"], "proposed");
+        let witness = capture("fp32");
+        let images = out.join("sensitivity");
+        fs::create_dir_all(&images)?;
         let mut comparison = Comparison {
             case: &case,
             variant: &variant,
@@ -278,6 +296,7 @@ fn t2_sensitivity() -> Result<()> {
         };
         let noise = &primary["initial_noise"];
         let image = match control {
+            Control::Step => unreachable!("step control already returned"),
             Control::Text => {
                 run_with_recorded_text(&pipeline, &input, geometry, &primary, false, observe)?
             }
@@ -336,6 +355,7 @@ fn selects_exactly_one_control() {
         ("noise3", Control::Noise(3)),
         ("noise4", Control::Noise(4)),
         ("fp32", Control::Fp32),
+        ("step", Control::Step),
     ] {
         assert_eq!(Control::parse(name).unwrap(), control);
     }
