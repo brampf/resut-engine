@@ -2586,3 +2586,9 @@ SW1-impl-1 continued at `eafd21e` with the third independent review,
 Engine request and isolation code, teacher tools and Swift verifier.
 The build manifest identifies the two producer binaries and Metal resources.
 The coordinator runs the GPU evidence collection.
+
+SW3a implementation at `28b57da` used the Engine CLI, daemon, contracts,
+MCP and store sources, Swift package, ADRs, published schemas and fixtures.
+Compared the local Rust baseline CLI as a black box. Inspected main through
+`4438be3` for service changes without merging. No external inference source
+or research materials were used.

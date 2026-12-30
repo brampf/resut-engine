@@ -9,14 +9,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**SW1 Native Swift Engine · FLUX.2 Klein — in-progress, 2026-12-30.**
-[Plan, findings and GPU handoff](docs/validation/SW-swift-engine.md#results).
-On 2026-12-30, after seeing the results, the owner approved measuring
-Swift teacher accuracy against both FP32 witnesses. The old bars rewarded
-MLX-like rounding. For each stage and case, Swift must match or beat Rust
-on mean absolute error, RMSE and cosine distance against each witness.
-Other metrics are diagnostic. Exact, trajectory and Rust limits stay fixed.
-Regenerate all 24 pairs and rerun full verification. SW1 remains open.
+**SW3 Native Swift service · 3a in progress, 2026-12-30.**
+The owner approved Klein after SW2. [Service compatibility inventory](docs/validation/SW-swift-engine.md#sw3--service-compatibility-inventory).
+Review contracts and offline CLI behaviour before starting 3b store work.
 [ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**

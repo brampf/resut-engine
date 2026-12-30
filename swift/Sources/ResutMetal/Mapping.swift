@@ -31,13 +31,33 @@ public final class ReadAhead {
   private let queue = DispatchQueue(label: "Klein read ahead", qos: .utility)
   private let stopped = OSAllocatedUnfairLock(initialState: false)
   public init() {}
-  public func start(_ file: Mapping) {
+  package static func pages(_ ranges: [Range<Int>], page: Int) -> [Range<Int>] {
+    var spans = [Range<Int>]()
+    for r in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) where !r.isEmpty {
+      var start = r.lowerBound / page * page
+      var end = (r.upperBound + page - 1) / page * page
+      if let previous = spans.last, previous.upperBound >= start {
+        start = previous.lowerBound
+        end = max(end, previous.upperBound)
+        spans.removeLast()
+      }
+      spans.append(start..<end)
+    }
+    return spans
+  }
+  package func start(_ file: Mapping, ranges: [Range<Int>]) {
+    let spans = Self.pages(ranges, page: Int(getpagesize()))
     queue.async { [stopped] in
       let chunk = 16 << 20
-      DispatchQueue.concurrentPerform(iterations: 4) { lane in
-        for offset in stride(from: lane * chunk, to: file.length, by: 4 * chunk) {
-          if stopped.withLock({ $0 }) { return }
-          _ = madvise(file.base + offset, min(chunk, file.length - offset), MADV_WILLNEED)
+      for span in spans {
+        if stopped.withLock({ $0 }) { return }
+        DispatchQueue.concurrentPerform(iterations: 4) { lane in
+          for offset in stride(
+            from: span.lowerBound + lane * chunk, to: span.upperBound, by: 4 * chunk)
+          {
+            if stopped.withLock({ $0 }) { return }
+            _ = madvise(file.base + offset, min(chunk, span.upperBound - offset), MADV_WILLNEED)
+          }
         }
       }
     }

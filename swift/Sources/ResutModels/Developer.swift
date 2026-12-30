@@ -1,58 +1,28 @@
 import Foundation
 import ResutMetal
 
-struct Request: Decodable {
-  static let limit = 64 * 1024
-  static func read(_ url: URL) throws -> Request {
-    let file = try FileHandle(forReadingFrom: url)
-    defer { try? file.close() }
-    var data = Data()
-    while data.count <= limit, let chunk = try file.read(upToCount: limit + 1 - data.count),
-      !chunk.isEmpty
-    {
-      data.append(chunk)
+import struct ResutContracts.GenerationRequest
+import enum ResutContracts.Wire
+
+typealias Request = GenerationRequest
+extension GenerationRequest {
+  static func read(_ url: URL) throws -> Self {
+    do { return try read(url.path) } catch { throw Failure(String(describing: error)) }
+  }
+  static func parse(_ data: Data) throws -> Self {
+    do { return try Wire.decode(Self.self, data) } catch {
+      throw Failure(String(describing: error))
     }
-    return try parse(data)
   }
-  static func parse(_ data: Data) throws -> Request {
-    guard data.count <= limit else { throw Failure("request exceeds 65536 bytes") }
-    let keys: Set<String> = [
-      "request_revision", "task", "model", "revision", "prompt", "width", "height", "seed",
-      "profile", "parameters",
-    ]
-    let params: Set<String> = ["steps", "guidance", "precision", "scheduler", "optimizations"]
-    guard let obj = try JSONSerialization.jsonObject(with: uniqueJSON(data)) as? [String: Any],
-      Set(obj.keys) == keys, let options = obj["parameters"] as? [String: Any],
-      Set(options.keys).isSubset(of: params),
-      options["optimizations"] == nil
-        || (options["optimizations"] as? [String: Any])?.isEmpty == true
-    else { throw Failure("unknown or unsupported request fields") }
-    return try JSONDecoder().decode(Self.self, from: data)
-  }
-  struct Parameters: Decodable {
-    let steps: Int?, precision: String?, scheduler: String?, guidance: Double?
-  }
-  private enum CodingKeys: String, CodingKey {
-    case model, revision, prompt, width, height, seed, task, profile, parameters
-    case requestRevision = "request_revision"
-  }
-  let model: String, revision: String, prompt: String, width: Int, height: Int, seed: String
-  let requestRevision: Int, task: String, profile: String, parameters: Parameters?
   func validate() throws -> (Geometry, UInt64, Int) {
-    guard requestRevision == 1, profile == "reference", !prompt.utf8.contains(0),
-      prompt.unicodeScalars.count <= 16384,
+    guard profile == .reference, prompt.unicodeScalars.count <= 16384,
       (256...2560).contains(width), (256...2560).contains(height), width * height <= 2048 * 2048,
-      (1...50).contains(parameters?.steps ?? 4)
+      (1...50).contains(parameters.steps ?? 4), output_directory == nil,
+      parameters.optimizations?.isEmpty != false, model == Self.klein, revision == Self.pin,
+      let value = UInt64(seed, radix: 16), parameters.precision ?? .bf16 == .bf16,
+      parameters.scheduler ?? "flux2_euler" == "flux2_euler", parameters.guidance ?? 1 == 1
     else { throw Failure("unsupported FLUX.2 Klein reference settings") }
-    guard model == "black-forest-labs/FLUX.2-klein-4B",
-      revision == "e7b7dc27f91deacad38e78976d1f2b499d76a294", task == "text_to_image",
-      seed.utf8.count == 16,
-      seed.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-      let value = UInt64(seed, radix: 16),
-      parameters?.precision ?? "bf16" == "bf16",
-      parameters?.scheduler ?? "flux2_euler" == "flux2_euler", parameters?.guidance ?? 1 == 1
-    else { throw Failure("expected pinned FLUX.2 Klein BF16 request and 16-digit hex seed") }
-    return try (Geometry(width, height), value, parameters?.steps ?? 4)
+    return try (Geometry(width, height), value, parameters.steps ?? 4)
   }
 }
 

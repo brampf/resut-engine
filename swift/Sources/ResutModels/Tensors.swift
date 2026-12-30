@@ -146,11 +146,13 @@ struct Weights {
   {
 
     for file in try snapshot.files(component) {
-      let buffer = try file.file.buffer(runtime, readAhead: readAhead)
+      let active = file.entries.filter { snapshot.active.contains($0.key) }
+      let ranges = active.values.map { $0.offset..<($0.offset + $0.length) }
+      let buffer = try file.file.buffer(runtime, readAhead: readAhead, ranges: ranges)
       if component != "vae" && file.file.clone != nil {
         mapped += file.size
       }
-      for (name, e) in file.entries where snapshot.active.contains(name) {
+      for (name, e) in active {
         guard e.spec.dtype == "BF16" else { throw Failure("unsupported active coefficient") }
         if component == "vae" {
           let dst = try runtime.tensor(e.spec.shape)

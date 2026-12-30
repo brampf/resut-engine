@@ -107,10 +107,12 @@ struct IsolatedFile {
     }
     return h.finalize().map { String(format: "%02x", $0) }.joined()
   }
-  func buffer(_ gpu: Runtime, readAhead: ReadAhead? = nil) throws -> MTLBuffer {
+  func buffer(_ gpu: Runtime, readAhead: ReadAhead? = nil, ranges: [Range<Int>] = []) throws
+    -> MTLBuffer
+  {
     if let clone {
       let file = try Mapping(clone.fileDescriptor, size: size)
-      readAhead?.start(file)
+      readAhead?.start(file, ranges: ranges)
       return try file.buffer(gpu.device)
     }
     guard let owned else { throw Failure("missing backing") }
@@ -166,7 +168,7 @@ struct Receipts {
         continue
       }
       let next = cursor.appendingPathComponent(part, isDirectory: true)
-      if part.lowercased().hasPrefix("models--") || part.lowercased() == "snapshots" {
+      if part.lowercased().hasPrefix("models--") {
         try exclude(cursor)
       }
       var info = stat()

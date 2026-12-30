@@ -111,7 +111,7 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 
 @Test func requestAndGeometry() throws {
   let url = URL(fileURLWithPath: "tests/fixtures/g5c/pear.json")
-  let req = try JSONDecoder().decode(Request.self, from: Data(contentsOf: url))
+  let req = try Request.read(url)
   let (g, seed, steps) = try req.validate()
   #expect(g.n == 256 && seed == 42 && steps == 4)
   #expect(throws: Failure.self) { try Geometry(257, 256) }
@@ -273,6 +273,9 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   let snapshot = cache.appendingPathComponent("models--klein/snapshots/pin")
   try fm.createDirectory(
     at: snapshot, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  let plain = root.appendingPathComponent("snapshots/ordinary")
+  try fm.createDirectory(at: plain, withIntermediateDirectories: true)
+  _ = try Receipts(root.appendingPathComponent("private"), snapshot: plain)
   let link = root.appendingPathComponent("link")
   try fm.createSymbolicLink(at: link, withDestinationURL: cache)
   for dir in [
@@ -326,7 +329,7 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   do {
     let mapping = try Mapping(handle.fileDescriptor, size: 1 << 20)
     observer = mapping
-    hints.start(mapping)
+    hints.start(mapping, ranges: [0..<(1 << 20)])
   }
   hints.cancel()
   #expect(observer == nil)
@@ -347,4 +350,9 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
       try uniqueJSON(Data(String(repeating: prefix, count: 129).utf8))
     }
   }
+}
+
+@Test func activeWeightPages() {
+  #expect(ReadAhead.pages([33..<40, 2..<8, 8..<15, 5..<10], page: 8) == [0..<16, 32..<40])
+  #expect(ReadAhead.pages([], page: 8).isEmpty)
 }

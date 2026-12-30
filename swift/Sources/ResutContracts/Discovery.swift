@@ -1,0 +1,116 @@
+import CryptoKit
+import Foundation
+
+extension BuildIdentity {
+  package static func current() throws -> Self {
+    guard let binary = Bundle.main.executableURL else { throw WireError("missing executable") }
+    let file = binary.deletingLastPathComponent().appendingPathComponent("resut.build-info")
+    let info = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
+    guard info.count == 4 else { throw WireError("missing build identity") }
+    let hash = try SHA256.hash(data: Data(contentsOf: binary)).map { String(format: "%02x", $0) }
+      .joined()
+    return Self(
+      engine_version: "0.5.0-swift.dev", git_commit: info[0], dirty: info[1] == "dirty",
+      target: "aarch64-apple-darwin", toolchain: info[2], cargo_lock_sha256: info[3],
+      profile: "release",
+      variant: .minimal, features: [], compiler_flags: [], binary_sha256: hash)
+  }
+}
+
+extension DaemonStatus {
+  package static func stopped() throws -> Self {
+    try Self(state: .stopped, engine: .current(), waiting_jobs: 0, maintenance_locked: false)
+  }
+}
+
+extension Capabilities {
+  package static func offline() throws -> Self {
+    let size = DimensionLimit(min: 256, max: 2560, multiple_of: 16)
+    let klein = ModelCapability(
+      model: GenerationRequest.klein,
+      revision: GenerationRequest.pin, state: .absent,
+      tasks: [.text_to_image], profiles: [.reference], precision: [.bf16],
+      schedulers: ["flux2_euler"],
+      optimizations: [], width: size, height: size, steps: .init(min: 1, max: 50),
+      admissible_max_square: 0, cache_bytes: 0, guidance: .init(min: 1, max: 1),
+      installed_precisions: [], max_image_area: 4_194_304,
+      original_bytes: 0, partial_bytes: 0, store_bytes: 0)
+    return try Self(
+      discovery_revision: 1, engine: .current(),
+      interfaces: .init(cli: [1], ipc: [1], evidence_bundle: [1, 2], mcp_tools: []),
+      models: [klein], limits: .defaults)
+  }
+}
+
+extension IpcResponse {
+  package static func hardware() throws -> Self {
+    func name(_ key: String) throws -> String {
+      var buffer = [CChar](repeating: 0, count: 128)
+      var count = buffer.count
+      guard sysctlbyname(key, &buffer, &count, nil, 0) == 0,
+        let result = String(
+          bytes: buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, encoding: .utf8)
+      else { throw WireError("cannot read " + key) }
+      return result
+    }
+    let environment = try Environment(
+      os: "macos", os_version: name("kern.osproductversion"),
+      architecture: "aarch64", hardware: name("machdep.cpu.brand_string"),
+      memory_bytes: Int(ProcessInfo.processInfo.physicalMemory))
+    return Self(ipc_revision: 1, reply: .init(kind: .hardware, environment: environment))
+  }
+}
+
+extension GenerationRequest {
+  package static let klein = "black-forest-labs/FLUX.2-klein-4B"
+  package static let pin = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+
+  package static func read(_ path: String) throws -> Self {
+    guard validPath(path) else {
+      throw StructuredError(.invalid_input, "--request must be an absolute UTF-8 path")
+    }
+    func failure(_ code: Int32) -> StructuredError {
+      StructuredError(
+        code == ENOENT ? .not_found : .invalid_input,
+        "cannot read request file: \(String(cString: strerror(code))) (os error \(code))")
+    }
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
+    guard fd >= 0 else { throw failure(errno) }
+    defer { close(fd) }
+    let limit = ProtocolLimits.defaults.request_bytes
+    var data = Data(count: limit + 1)
+    let used = try data.withUnsafeMutableBytes { raw in
+      var count = 0
+      while count < raw.count {
+        let n = Darwin.read(fd, raw.baseAddress?.advanced(by: count), raw.count - count)
+        if n == 0 { break }
+        if n < 0 && errno == EINTR { continue }
+        guard n > 0 else { throw failure(errno) }
+        count += n
+      }
+      return count
+    }
+    guard used <= limit else {
+      throw StructuredError(.size_limit_exceeded, "request file exceeds 65536 bytes")
+    }
+    data.count = used
+    do { return try Wire.decode(Self.self, data) } catch let error as WireError {
+      throw StructuredError(
+        error.description.hasPrefix("unknown field") ? .unsupported_field : .invalid_input,
+        error.description)
+    } catch { throw StructuredError(.invalid_input, "invalid JSON request") }
+  }
+}
+
+extension Command {
+  package init(_ operation: Tag) { self.init(op: operation) }
+}
+
+extension Page {
+  package init(_ size: Int, after cursor: String?) { self.init(limit: size, cursor: cursor) }
+}
+
+package func validPath(_ path: String) -> Bool {
+  path.range(of: #"^/[^/\x00\r\n][^\x00\r\n]*\z"#, options: .regularExpression) != nil
+    && path.unicodeScalars.count <= 1024
+}

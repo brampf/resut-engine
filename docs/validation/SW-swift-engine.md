@@ -53,7 +53,8 @@ output goes to ignored `build/swift`.
 |---|---|
 | `ResutMetal` | Device, buffers, residency, command encoding, kernels, memory plan. No model vocabulary (ARC-003, ARC-005). |
 | `ResutModels` | Tokenizer, safetensors, text encoders, denoisers, decoders, schedules |
-| `ResutEngine` | Library product: contracts, model store, jobs, daemon service |
+| `ResutContracts` | Codable documents, shared schema validation, limits and errors. No Metal. |
+| `ResutEngine` | Library product for the model store, jobs and daemon service. |
 | `resut`, `resutd` | Thin executables |
 
 `resut-mcp` and the build variants follow in SW3. Merge targets if a boundary does
@@ -141,6 +142,60 @@ looks fundamental, stop and give the decision owner the numbers.
 | **SW5** | Qwen-Image-2.1-Turbo, then the 40-step base on the same code | SW2 method, Turbo first |
 | **SW6** | FLUX 3 Image Klein with the area-limited acceleration policy | SW2 method, exact path above the limit |
 | **SW7** | Studio accepts 0.7.x, Benchmark compares both, Rust code removed on the branch, docs updated | Full suites, five-model switch, long run, then the decision owner decides on merge and tag |
+
+## SW3 · Service compatibility inventory
+
+Baseline `4e4aa29`, [CLI and IPC](../adr/0001-local-ipc-and-cli.md),
+[paths](../adr/0002-paths-and-permissions.md), [limits](../adr/0003-runtime-limits.md)
+and [schemas](../../schemas/README.md). SW3 serves Klein. The remaining
+adapters follow in SW4–6. On 2026-12-30, `git log 4e4aa29..main` ended at
+`4438be3`. Its 13 commits add T2 Turbo qualification, evidence, replay
+tests and diagnostics. The Cargo version there is still 0.5.0. No new CLI,
+schema or service interface appeared in that range. Recheck before switching
+clients to account for the ongoing 0.5.1 work. No merge here.
+
+| Slice | CLI | Daemon and wire behaviour |
+|---|---|---|
+| 3a | `--help`, `model --help`, `--version`, `capabilities`, `hardware`, request-file validation in `generate` | Typed contracts, including both evidence revisions. Offline Klein discovery assumes an empty inventory. Rust obtains capabilities by `model_list` then a fresh hello, and hardware by `hardware`. Connect these in 3c. No standalone validation verb. |
+| 3b | `model list`, `inspect`, `download`, `import`, `convert`, `remove` | Offline store, `--store-root`, pagination, `--rehash`, `--revision`, `--directory`, `--plan`, `--offline`, `--precision`, `--originals`, `--partial`, JSONL progress and results. Default live reads route to `model_list` and `model_inspect` in 3c. Mutations need the stopped guard. |
+| 3c | `start`, `stop`, `status`, `resutd --serve-local` | Local launch, stopped status, hello and version negotiation, `stop`, `status`, `hardware`, model reads and peer authentication. `model_import`, `model_download`, `model_convert`, `model_load`, `model_unload`, `model_remove` are schema operations returning unsupported capability in the live Rust daemon. |
+| 3c | `generate --request FILE` with wait, `--detach` or `--events jsonl`, `job list/status/wait/cancel`, `artifact inspect/export` | `generate`, `job_list`, `job_status`, `job_wait` (including events), `job_cancel`, `artifact_inspect`, `artifact_export`. FIFO admission, recovery, cancellation, retention, atomic PNG publication and export. |
+| 3d | `maintenance status/drain/resume/lock/health`, `measurement lock HOLDER --ttl-seconds N` | `maintenance_status`, `maintenance_drain`, `maintenance_resume`, `maintenance_lock`, `maintenance_health`, `measurement_lock`. Hold lease connections open. Schema operations `metrics`, `trace_list`, `trace_export` currently return unsupported capability and have no baseline CLI verb. Preserve build variants and telemetry in job results. |
+| 3d | `resut-mcp` with `--engine-root`, `--bundle-root` or `--bundle` and ID/absolute directory | Separate stdio JSON-RPC endpoint. `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Tools are `list_runs`, `inspect_run`, `list_stages`, `list_metrics`, `list_artifacts`. No daemon calls. |
+
+Machine output uses one JSON document plus LF or one event per LF. Preserve
+human output for model commands. Exit groups are 0 success, 2 input/path,
+3 unsupported/version, 4 unavailable/access, 5 execution/integrity/deadline,
+6 cancelled/interrupted, 7 resource/size. IPC uses a four-byte big-endian
+length and one UTF-8 object per frame. Client hello, requests and events
+allow 64 KiB, server hello and replies 1 MiB. One command per connection,
+half-close the writer except for leases. The limits document carries queue,
+connection and deadline defaults.
+
+| Slice | Files and environment |
+|---|---|
+| 3a | `resut`, `resut.build-info` and `Resut_ResutContracts.bundle/{v1,v2}` from the shared schemas. The helper records Git commit and dirty state, Swift compiler and Cargo.lock SHA-256. Rust embeds `RESUT_BUILD_COMMIT`, `RESUT_BUILD_DIRTY`, `RESUT_BUILD_TARGET`, `RESUT_BUILD_COMPILER`, `RESUT_BUILD_LOCK`, `RESUT_BUILD_PROFILE`, `RESUT_BUILD_FLAGS` at build time. Development identity is Minimal until 3d. |
+| 3b | Data root D is `RESUT_DATA_ROOT` or `$HOME/Library/Application Support/de.brampf.resut.engine`. Store S is `--store-root`, `RESUT_MODEL_STORE_ROOT` or D. S contains `store.lock`, `downloads/PIPELINE/{store.lock,files/INDEX}` and `models/PIPELINE/REVISION/` with `manifest.json`, `original/`, `runtime/`, `converted{,-bf16,-q8,-q4}/` and their manifests and catalog payloads. Recover `pending-import`, `pending-conversion`, `pending-remove`. D holds `model-verification/v1-[hub-]PIPELINE-STORE_SHA256` fingerprint receipts. Developer spike receipts are separate. |
+| 3b | Hub H is `HF_HUB_CACHE`, `$HF_HOME/hub` or `$HOME/.cache/huggingface/hub`. Preserve `models--OWNER--NAME/{snapshots/PIN/PATH,blobs/BLOB}`, `blobs/PREFIX/XET`, `.locks/REPO/BLOB.lock`, `BLOB.resutenginev1.incomplete`. Exact per-file names, sizes and hashes are in the [asset catalogs](../../crates/model-store/src/). Isolated `.load-*` clones are unlinked. Only explicit downloads use the network. |
+| 3c | `RESUT_RUNTIME_ROOT` or the per-user Darwin temporary directory plus `de.brampf.resut.engine` holds `s` and `daemon.lock`. D contains `daemon.log`, `jobs.lock`, `jobs.sqlite3` revision 1 including nullable residency plans and SQLite journals, `objects/.pending-png` and `objects/SHA256.png`. Export through `.resut-export-*/png` to `SHA256.png`. `RESUT_CONNECTIONS`, `RESUT_WAITING_JOBS`, `RESUT_MEMORY_BUDGET_BYTES` control admission. Rust ships `mlx.metallib` locally. Swift uses the Metal and model bundles. |
+| 3d | Runtime `measurement.lock`. `RESUT_TELEMETRY`, `RESUT_PROFILING`, `RESUT_DIAGNOSTICS`, `RESUT_TRACE_EVERY`, `RESUT_TRACE_CAPACITY`. MCP reads authorized `ID/job.json`, `bundle.json` and manifest-relative artifacts. |
+
+Only creation and serving of private U8/U4 variants are retired under
+[ADR 0035](../adr/0035-full-models-only.md). Preserve their schemas,
+inventory, history and removal. No other drops proposed.
+
+Run `sh swift/build.sh test`, `sh swift/build.sh build` and
+`sh swift/compare-cli.sh` from the root. The last uses a private absent
+endpoint. It compares deterministic stdout, stderr and status with
+`build/baseline/resut`, checks each executable digest, and checks local
+hardware and capabilities separately. Live discovery comparison awaits 3c.
+
+3a CPU check, 2026-12-30. The release build passed, with 28 tests run and
+eight opt-in tests skipped. All 121 fixtures across 22 schemas agreed with
+their validity labels. The CLI matched Rust byte for byte in 41 cases.
+Version, stopped status and stop matched after excluding build-specific
+fields. Exact checks passed for pear and boat (10 each) and the nine tracked
+pitcher stages. Pitcher's external noise capture was unavailable here.
 
 ## Sharing the Mac
 
