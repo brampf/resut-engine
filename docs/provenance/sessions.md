@@ -2674,3 +2674,27 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 - **Boundary** Used prepared native inputs, synthetic shards and an empty
   Hub. No research corpus, third-party target source, real weights or GPU
   tests. No accidental exposure observed. No research handoff.
+
+## Engine 0.5.1 release implementation session, 2026-12-30
+
+- **Role and scope** Codex implementer and CPU tester on
+  `release/0.5.1` from `4438be3`. The user requested preparation of
+  the source candidate as 0.6.0 and then chose 0.5.1. Claude renumbered
+  the version and the affected documentation. Claude owns independent review and the final
+  release checks. Merge, tag and push await user authorization.
+- **Inputs** User assignment, AGENTS.md, README, CHANGELOG, PLAN,
+  requirements, release history since `v0.5.0`, 0.5.0 release notes,
+  P8, P6, T2 and E5 validation, ADR 0031, public schemas and contracts,
+  Cargo manifests and lock, native build instructions, support matrix,
+  third-party notices and license inventory. Applied the Rust and Cargo
+  skills.
+- **Validation handoff SHA-256**
+  - P8 `e4b9124d0d259938218fb899fdfe8b6ecd18bbd048da2dc6812a59d1bb9a3327`
+  - P6 `c3a8b47c62e75d8a0252a24bd8765a6c3423be52e282ab037b6811eba7e1c797`
+  - T2 qualification `f32b63e39f837eac346771407450212926d7939715f095f8239f2fa1dc9948c4`
+  - E5 `0bd4d8715b1de5d4e80e69cc08a107dfa2d65414f6e0056593dc6916bda24eb3`
+- **Disposition** Used prepared native inputs, headless MLX, locked
+  offline dependencies and an empty Hub cache. No GPU execution,
+  model access or downloads. No research corpus, third-party target
+  implementation or client source was opened. No accidental exposure.
+  [Release notes and verification handoff](../validation/0.5.1-release-notes.md).

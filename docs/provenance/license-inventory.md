@@ -478,3 +478,11 @@ headers. Distribution contains original Engine code and metadata records.
 
 [t1-card]: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/README.md
 [t1-license]: https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE
+
+## T2 · Qwen-Image-2.1-Turbo reference replay
+
+T2 reused the [Q1 wheel lock](../../tools/oracle/requirements-q1.txt)
+for its independent Turbo captures. The source candidate includes the
+oracle tooling, deterministic input fixture and validation records.
+The upstream Python packages, model weights and raw reference captures
+remain external. [T2 reference setup](../validation/T2-qwen-turbo-reference.md#pins-inputs-and-cpu-checks).
