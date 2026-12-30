@@ -32,13 +32,16 @@ at their observable boundaries. This reproduces the captured decoder
 input exactly for pear, boat and pitcher. The FP32 witness normalizes
 with FP32 operands and results.
 
-For `N=9` evaluations, base sigmas are equally spaced including 1 and 0.
+The nine-step schedule uses equally spaced base sigmas including 1 and 0.
 The configuration sets a static shift of 3, giving
 `σ = 3s / (1 + 2s)` for base sigma `s`. The scheduler time in training
 units is `t = 1000σ`. It appends a terminal sigma of zero, so the final
-evaluation at sigma zero has a zero Euler step. The denoiser time input is
-`(1000 - t) / 1000` in FP32 and its time embedding scales that value by
-1000. The schedule for a fixed step count is resolution-independent.
+reference evaluation at sigma zero has a zero Euler step. The Engine
+omits that evaluation. Requests and effective settings report nine steps
+by default. Progress and timing cover eight evaluations.
+The denoiser time input is `(1000 - t) / 1000` in FP32. The time
+embedding scales that value by 1000. The schedule for a fixed step count
+is resolution-independent.
 The fixture defines the actual floating-point representations.
 
 Euler integration uses `x_next = x + (σ_next - σ) * v` with FP32 sample

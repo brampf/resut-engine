@@ -1,12 +1,12 @@
 //! Typed service adapter for the pinned Z-Image-Turbo reference profile.
 use mlx_rs::{Device, random, with_device};
-use resut_contracts::{EffectiveSettings, GenerationRequest, Progress};
+use resut_contracts::{EffectiveSettings, GenerationRequest, Positive, Progress};
 use resut_model_mlx::service::{self, ProgressUpdate, PromptLimit, ReferenceProfile};
 
 #[cfg(feature = "telemetry")]
 use resut_model_mlx::telemetry::{PipelineTrace, Trace};
 
-use crate::{Boundary, Geometry, MODEL, Pipeline, REVISION, Result};
+use crate::{Boundary, Geometry, MODEL, Pipeline, REVISION, Result, Schedule};
 
 pub const PROFILE: ReferenceProfile = ReferenceProfile {
     model: MODEL,
@@ -54,6 +54,9 @@ pub fn generate(
     #[cfg(feature = "telemetry")] trace: Option<&mut Trace>,
 ) -> Result<Vec<u8>> {
     let geometry = Geometry::new(request.width.get() as i32, request.height.get() as i32)?;
+    let schedule = Schedule::new(settings.steps.get() as u16)?;
+    let evaluations = Positive::new(schedule.effective_evaluations() as u64)
+        .expect("a Z-Image schedule has at least one effective evaluation");
     let seed = u64::from_str_radix(request.seed.as_str(), 16)?;
     let noise = with_device(Device::cpu(), || {
         let key = random::key(seed)?;
@@ -66,10 +69,10 @@ pub fn generate(
         let mut trace = PipelineTrace::new(trace);
         #[cfg(feature = "telemetry")]
         trace.start();
-        let pixels = pipeline.run(
+        let pixels = pipeline.run_with_schedule(
             request.prompt.as_str(),
             geometry,
-            settings.steps.get() as u16,
+            &schedule,
             &noise,
             |boundary, value| {
                 value.eval()?;
@@ -92,10 +95,8 @@ pub fn generate(
                     value,
                 );
                 checkpoint(match boundary {
-                    Boundary::TextEncoder => service::denoising_progress(0, settings.steps),
-                    Boundary::Scheduler(step) => {
-                        service::denoising_progress(step + 1, settings.steps)
-                    }
+                    Boundary::TextEncoder => service::denoising_progress(0, evaluations),
+                    Boundary::Scheduler(step) => service::denoising_progress(step + 1, evaluations),
                     Boundary::VaeDecode => Some(("png", Progress::Indeterminate {})),
                     Boundary::DenoiserFrame(_)
                     | Boundary::DenoiserTime(_)

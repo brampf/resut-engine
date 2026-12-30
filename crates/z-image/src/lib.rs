@@ -140,6 +140,18 @@ impl Pipeline {
         geometry: Geometry,
         steps: u16,
         noise: &Array,
+        observe: impl FnMut(Boundary, &Array) -> Result<()>,
+    ) -> Result<Array> {
+        let schedule = Schedule::new(steps)?;
+        self.run_with_schedule(prompt, geometry, &schedule, noise, observe)
+    }
+
+    fn run_with_schedule(
+        &self,
+        prompt: &str,
+        geometry: Geometry,
+        schedule: &Schedule,
+        noise: &Array,
         mut observe: impl FnMut(Boundary, &Array) -> Result<()>,
     ) -> Result<Array> {
         ops::check(
@@ -148,11 +160,13 @@ impl Pipeline {
             PRECISION.scheduler,
             "initial sample",
         )?;
-        let schedule = Schedule::new(steps)?;
         let conditioning = self.encode(&self.tokenizer.encode(prompt)?)?;
         observe(Boundary::TextEncoder, &conditioning)?;
         let mut sample = noise.clone();
-        for (step, &time) in schedule.timesteps.iter().enumerate() {
+        for (step, &time) in schedule.timesteps[..schedule.effective_evaluations()]
+            .iter()
+            .enumerate()
+        {
             let latent = sample
                 .squeeze_axes(&[0])?
                 .expand_dims(1)?
