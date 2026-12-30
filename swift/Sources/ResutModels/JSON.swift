@@ -6,15 +6,21 @@ import ResutMetal
 func uniqueJSON(_ data: Data) throws -> Data {
   try data.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
     var stack = [Set<Data>]()
+    var closing = [UInt8]()
     var i = 0
     while i < b.count {
       let c = b[i]
       i += 1
       switch c {
       case 0: throw Failure("expected UTF-8 JSON")
-      case 123: stack.append([])
-      case 125:
-        guard stack.popLast() != nil else { throw Failure("unbalanced JSON") }
+      case 91, 123:
+        guard closing.count < 128 else { throw Failure("JSON nesting exceeds 128") }
+        closing.append(c + 2)
+        if c == 123 { stack.append([]) }
+      case 93, 125:
+        guard closing.popLast() == c, c != 125 || stack.popLast() != nil else {
+          throw Failure("unbalanced JSON")
+        }
       case 34:
         let start = i
         var escaped = false

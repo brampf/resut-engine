@@ -258,7 +258,8 @@ func teacherEvidence() throws {
     let a = try floats(t.data(), t.type == .float32 ? "F32" : "BF16")
     return stage == "vae_decode" ? nchw(a) : a
   }
-  let evidence = try TeacherEvidence(name, stage, f)
+  let build = try TeacherBuild.checked()
+  let evidence = try TeacherEvidence(name, stage, f, build: build)
   let run = try #require(env["RESUT_TEACHER_RUN"])
   let data = try bytes(read(fp))
   try data.write(to: evidence.dir.appendingPathComponent("swift32.f32"), options: .atomic)
@@ -268,6 +269,8 @@ func teacherEvidence() throws {
   let result = try evidence.evaluate(
     read(core), floats(ref.data(stage), "BF16"), meta, bars.floor, run: run)
   var report = result.fields
+  report["build"] = build
+  report["run"] = run
   report["case"] = name
   report["stage"] = stage
   report["capture_sha256"] = f.reference_tensor_file_sha256
@@ -304,7 +307,20 @@ func teacherEvidence() throws {
   defer { try? fm.removeItem(at: root) }
   let f = try #require(Fixtures.load().cases["pear"])
   let meta = try #require(f.stages["scheduler_00"])
-  let e = try TeacherEvidence("pear", "scheduler_00", f, root: root)
+  let manifest = root.appendingPathComponent("teacher/manifest.json")
+  try fm.createDirectory(
+    at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
+  for path in TeacherBuild.files.values {
+    let file = root.appendingPathComponent(path)
+    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(path.utf8).write(to: file)
+  }
+  func rebuild() throws -> TeacherEvidence {
+    try JSONEncoder().encode(TeacherBuild.binaries(root)).write(to: manifest)
+    return try TeacherEvidence(
+      "pear", "scheduler_00", f, build: TeacherBuild.checked(root), root: root)
+  }
+  let e = try rebuild()
   try fm.createDirectory(at: e.dir, withIntermediateDirectories: true)
   let run = UUID().uuidString
   let swift = [Float](repeating: 1, count: e.length / 4)
@@ -333,4 +349,10 @@ func teacherEvidence() throws {
   #expect(try e.evaluate(swift, rust, meta, 1e-8).pass)
   try write("mlx32", rust)
   #expect(try !e.evaluate(swift, rust, meta, 1e-8).pass)
+  try write("mlx32", swift)
+  let binary = try #require(TeacherBuild.files["swift"])
+  try Data("new build".utf8).write(to: root.appendingPathComponent(binary))
+  #expect(throws: Failure.self) { try TeacherBuild.checked(root) }
+  let changed = try rebuild()
+  #expect(throws: Failure.self) { try changed.load() }
 }

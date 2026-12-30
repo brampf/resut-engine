@@ -288,6 +288,16 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(throws: Failure.self) {
     try Receipts(cache.appendingPathComponent("forged"), snapshot: pin)
   }
+  let current = cache.appendingPathComponent("models--klein/current")
+  try fm.createSymbolicLink(atPath: current.path, withDestinationPath: "snapshots/alias")
+  let entry = root.appendingPathComponent("entry")
+  try fm.createSymbolicLink(at: entry, withDestinationURL: current)
+  for alias in [current, entry] {
+    #expect(throws: Failure.self) {
+      try Receipts(cache.appendingPathComponent("forged"), snapshot: alias)
+    }
+    _ = try Receipts(root.appendingPathComponent("private"), snapshot: alias)
+  }
   #expect(!fm.fileExists(atPath: cache.appendingPathComponent("forged").path))
 }
 
@@ -320,4 +330,21 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   }
   hints.cancel()
   #expect(observer == nil)
+}
+
+@Test func boundedInput() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  var data = try Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/g5c/pear.json"))
+  data.append(Data(repeating: 32, count: 65536 - data.count))
+  try data.write(to: url)
+  _ = try Request.read(url)
+  data.append(32)
+  try data.write(to: url)
+  #expect(throws: Failure.self) { try Request.read(url) }
+  for prefix in ["[", "{", "[{]"] {
+    #expect(throws: Failure.self) {
+      try uniqueJSON(Data(String(repeating: prefix, count: 129).utf8))
+    }
+  }
 }

@@ -120,6 +120,7 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
     name == "pitcher" || noiseData == exact["initial_noise"]?.0,
     try floats(noiseData, "BF16") == floats(ref.data("initial_noise", witness: true), "F32")
   else { throw Failure("reference noise mismatch") }
+  let build = Result { try teacher.isEmpty ? "" : TeacherBuild.checked() }
   let pipeline = try Pipeline(snapshot, g)
   let gpu = pipeline.gpu
   let noise = try gpu.tensor([g.n, 128], .bFloat16, noiseData)
@@ -142,7 +143,7 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
         }
         let legacy: [String: Any] = ["value": value, "bar": bar, "ratio": ratios]
         do {
-          let result = try TeacherEvidence(name, key, f).evaluate(
+          let result = try TeacherEvidence(name, key, f, build: build.get()).evaluate(
             observed, target, meta, bars.floor)
           return (legacy.merging(result.fields) { _, new in new }, result.pass)
         } catch {

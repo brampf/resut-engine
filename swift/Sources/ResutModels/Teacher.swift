@@ -15,13 +15,36 @@ func teacherPass(_ swift: Distances, _ rust: Distances) throws -> Bool {
   }
 }
 
+// The test executable produces Swift32 and the table's BF16 candidate.
+// Verify always evaluates its own BF16 candidate live.
+enum TeacherBuild {
+  static let root = URL(fileURLWithPath: "build")
+  static let files = [
+    "swift": "swift/product/release/ResutPackageTests.xctest/Contents/MacOS/ResutPackageTests",
+    "rust": "target/release/sw1-teacher",
+    "metal": "swift/product/release/Resut_ResutMetal.bundle/Ops.metal",
+    "mlx": "target/release/mlx.metallib",
+  ]
+  static func binaries(_ base: URL = root) throws -> [String: String] {
+    try files.mapValues {
+      digest(try Data(contentsOf: base.appendingPathComponent($0), options: .mappedIfSafe))
+    }
+  }
+  static func checked(_ base: URL = root) throws -> String {
+    let data = try Data(contentsOf: base.appendingPathComponent("teacher/manifest.json"))
+    guard try JSONDecoder().decode([String: String].self, from: uniqueJSON(data)) == binaries(base)
+    else { throw Failure("teacher binaries changed, rebuild evidence") }
+    return digest(data)
+  }
+}
+
 struct TeacherEvidence {
   let dir: URL
   let identity: [String: String]
   let length: Int
 
   init(
-    _ name: String, _ stage: String, _ f: Fixtures.Case,
+    _ name: String, _ stage: String, _ f: Fixtures.Case, build: String,
     root: URL = URL(fileURLWithPath: "build/teacher")
   ) throws {
     guard Coverage.teacher.contains(stage), let meta = f.stages[stage] else {
@@ -30,7 +53,7 @@ struct TeacherEvidence {
     length = try Spec(dtype: "F32", shape: meta.shape).byteCount()
     dir = root.appendingPathComponent(name).appendingPathComponent(stage)
     identity = try [
-      "case": name, "stage": stage, "capture": f.reference_tensor_file_sha256,
+      "build": build, "case": name, "stage": stage, "capture": f.reference_tensor_file_sha256,
       "snapshot": digest(Data(contentsOf: URL(fileURLWithPath: Snapshot.manifest))),
       "fixture": digest(
         Data(contentsOf: fixtureRoot.appendingPathComponent("flux2-klein-4b.json"))),
@@ -58,6 +81,18 @@ struct TeacherEvidence {
       return try floats(data, "F32")
     }
     return try (dump("rust"), dump("mlx32"), dump("swift32"))
+  }
+
+  func checkReport() throws {
+    let data = try Data(contentsOf: dir.appendingPathComponent("metrics.json"))
+    struct Report: Decodable {
+      let `case`: String, stage: String, build: String, run: String, capture_sha256: String
+    }
+    let report = try JSONDecoder().decode(Report.self, from: uniqueJSON(data))
+    guard report.case == identity["case"], report.stage == identity["stage"],
+      report.build == identity["build"], report.capture_sha256 == identity["capture"]
+    else { throw Failure("stale teacher report") }
+    _ = try load(report.run)
   }
 
   func evaluate(

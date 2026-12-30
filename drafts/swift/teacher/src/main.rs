@@ -2,15 +2,31 @@ use mlx_rs::{Array, Device, Dtype, with_device};
 use resut_model_mlx::{Result, invalid, ops, qwen3, vae};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{env, fs, io::Read, os::unix::fs::MetadataExt, path::Path};
+use std::{
+    env, fs,
+    io::Read,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
 
 const ASSETS: &[u8] = include_bytes!("../../../../crates/model-store/src/flux-assets.json");
 fn hex(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn stamp(path: &Path) -> Result<(u64, u64, i64, i64, u64)> {
-    let m = fs::metadata(path)?;
-    Ok((m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
+// MLX loads lazily by name. Give it only paths in a private directory
+// retained until after evaluation. Never reopen the shared cache path.
+fn isolate(root: &Path, name: &str, source: &Path) -> Result<PathBuf> {
+    let dst = root.join(name);
+    let parent = dst.parent().ok_or("missing parent")?;
+    fs::create_dir_all(parent)?;
+    let input = fs::File::open(source)?;
+    rustix::fs::fclonefileat(
+        &input,
+        fs::File::open(parent)?,
+        dst.file_name().ok_or("missing name")?,
+        rustix::fs::CloneFlags::NOOWNERCOPY,
+    )?;
+    Ok(dst)
 }
 fn hash(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path)?;
@@ -66,7 +82,15 @@ fn run() -> Result<()> {
             .as_str()
             .ok_or("missing capture")?,
     );
-    let mut sources = vec![(path.clone(), stamp(&path)?)];
+    let manifest = fs::read("build/teacher/manifest.json")?;
+    let producers: Value = serde_json::from_slice(&manifest)?;
+    if producers["rust"] != hash(&env::current_exe()?)? {
+        return Err(invalid("wrong Rust teacher binary"));
+    }
+    let private = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in("build")?;
+    let path = isolate(private.path(), "capture.safetensors", &path)?;
     let capture = hash(&path)?;
     if capture != f["reference_tensor_file_sha256"] {
         return Err(invalid("wrong capture digest"));
@@ -121,8 +145,7 @@ fn run() -> Result<()> {
         let root = env::var("RESUT_SNAPSHOT")?;
         let pins: Value = serde_json::from_slice(ASSETS)?;
         for &file in files {
-            let path = Path::new(&root).join(file);
-            sources.push((path.clone(), stamp(&path)?));
+            let path = isolate(private.path(), file, &Path::new(&root).join(file))?;
             let pin = pins["assets"]
                 .as_array()
                 .and_then(|a| a.iter().find(|p| p["path"] == file))
@@ -132,7 +155,7 @@ fn run() -> Result<()> {
             }
         }
         let w = ops::Weights::load(
-            Path::new(&root),
+            private.path(),
             files,
             include_str!("../../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
             Dtype::Bfloat16,
@@ -176,18 +199,13 @@ fn run() -> Result<()> {
     data.eval()?;
     let dir = Path::new("build/teacher").join(case).join(stage);
     fs::create_dir_all(&dir)?;
-    for (path, before) in sources {
-        if stamp(&path)? != before {
-            return Err(invalid("teacher source changed"));
-        }
-    }
     let bytes: Vec<_> = data
         .as_slice::<f32>()
         .iter()
         .flat_map(|x| x.to_le_bytes())
         .collect();
     let receipt = serde_json::json!({"case":case,"stage":stage,"mode":mode,
-        "run":env::var("RESUT_TEACHER_RUN")?, "snapshot":hex(&Sha256::digest(ASSETS)),
+        "build":hex(&Sha256::digest(&manifest)), "run":env::var("RESUT_TEACHER_RUN")?, "snapshot":hex(&Sha256::digest(ASSETS)),
         "capture":capture,"fixture":hex(&Sha256::digest(spec)),"data":hex(&Sha256::digest(&bytes))});
     fs::write(dir.join(format!("{mode}.f32")), bytes)?;
     fs::write(
@@ -198,4 +216,21 @@ fn run() -> Result<()> {
 }
 fn main() -> Result<()> {
     with_device(Device::gpu(), run)
+}
+
+#[test]
+fn isolated_input_survives_alias_replacement_and_truncation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("source");
+    let alias = dir.path().join("alias");
+    fs::write(&source, b"authenticated")?;
+    std::os::unix::fs::symlink(&source, &alias)?;
+    let private = isolate(dir.path(), "private/input", &alias)?;
+    let expected = hash(&private)?;
+    fs::remove_file(&alias)?;
+    fs::write(&alias, b"replacement")?;
+    fs::write(source, b"")?;
+    assert_eq!(hash(&private)?, expected);
+    assert_eq!(fs::read(private)?, b"authenticated");
+    Ok(())
 }

@@ -2,7 +2,20 @@ import Foundation
 import ResutMetal
 
 struct Request: Decodable {
+  static let limit = 64 * 1024
+  static func read(_ url: URL) throws -> Request {
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    var data = Data()
+    while data.count <= limit, let chunk = try file.read(upToCount: limit + 1 - data.count),
+      !chunk.isEmpty
+    {
+      data.append(chunk)
+    }
+    return try parse(data)
+  }
   static func parse(_ data: Data) throws -> Request {
+    guard data.count <= limit else { throw Failure("request exceeds 65536 bytes") }
     let keys: Set<String> = [
       "request_revision", "task", "model", "revision", "prompt", "width", "height", "seed",
       "profile", "parameters",
@@ -45,7 +58,7 @@ struct Request: Decodable {
 
 func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipts: URL) throws {
   let cold = milliseconds()
-  let request = try Request.parse(Data(contentsOf: requestURL))
+  let request = try Request.read(requestURL)
   let (geo, seed, steps) = try request.validate()
   let schedule = try Schedule(geo, steps)
   let snapshot = try Snapshot(root, receipts: receipts)
@@ -102,6 +115,18 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
 }
 
 public func developer(_ args: [String]) throws {
+  if args == ["teacher-manifest"] { return try emit(TeacherBuild.binaries()) }
+  if args.first == "teacher-check", args.count == 1 || args.count == 3 {
+    let build = try TeacherBuild.checked()
+    let fixtures = try Fixtures.load()
+    for name in args.count == 1 ? ["pear", "boat", "pitcher"] : [args[1]] {
+      guard let f = fixtures.cases[name] else { throw Failure("unknown teacher case") }
+      for stage in args.count == 1 ? Coverage.teacher.sorted() : [args[2]] {
+        try TeacherEvidence(name, stage, f, build: build).checkReport()
+      }
+    }
+    return
+  }
   let usage =
     "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--receipts DIR] --reference DIR --case pear|boat|pitcher [--stage exact|teacher|trajectory|NAME] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }

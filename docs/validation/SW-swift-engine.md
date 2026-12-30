@@ -312,21 +312,23 @@ independent FP32 calculations in MLX and Swift on promoted samples and
 velocities using the recorded FP32 sigma difference.
 
 Run from the root with the approved G3a manifest directory in `REFERENCE`.
-Build once, then invoke any case/stage pair separately. Each helper takes
-the GPU lock. The 24 pairs are independent. Previous reports lack Swift32
-tensors, scheduler evidence and mean absolute errors. Regenerate all pairs.
+One command builds the producers, resumes valid pairs, prints the table and
+runs all three full verifications. It takes the GPU lock separately for each
+new pair and verification. A failure returns a nonzero exit status.
 
 ```sh
 export RESUT_REFERENCE="$REFERENCE" RESUT_SNAPSHOT
-sh swift/build.sh test
-sh drafts/swift/teacher/build.sh
-for c in pear boat pitcher; do
-  for s in scheduler_00 scheduler_02 scheduler_03 vae_decode text_encoder denoiser_00 denoiser_02 denoiser_03; do
-    sh drafts/swift/teacher/run.sh "$c" "$s" || exit 1
-  done
-done
-sh drafts/swift/teacher/table.sh > build/teacher/closest.md
+sh drafts/swift/teacher/all.sh
 ```
+
+The build writes `build/teacher/manifest.json` with SHA-256 digests of the
+Swift test executable, Rust control and their Metal resources. Each receipt
+and report carries the manifest digest. Verification and aggregation check
+the current binaries and require the same build throughout. The test binary
+also produces the table’s BF16 output. Verification computes its own live
+BF16 output, so no stored candidate is trusted. The Rust helper hashes and
+loads only private APFS clones held through evaluation. It requires the
+capture, weights and `build/` to support cloning on the same volume.
 
 The helper and aggregate table exit nonzero on failure. `verify` reads
 Rust, MLX32 and Swift32 tensors under `build/teacher/CASE/STAGE/` and
@@ -541,8 +543,8 @@ Reference Mac, GPU tier, on the review corrections applied to `5d5cd39`:
   receipts and 2238 ms after hashing in-process. This suggests a cost for
   faulting in clone pages. Neither observation establishes physical disk reads
   or how much cached data the original and clone share.
-- Unexplained: in one series the first 1024² and 2560×1440 jobs spent about 10 s more
-  outside the GPU (20.6 s and 51.4 s in total). Repeats took 11.2–11.7 s and 43.7 s. A size
+- Unexplained: in one series the first 1024² and 2560×1440 jobs took about 10 s
+  of additional wall time (20.6 s and 51.4 s in total). Repeats took 11.2–11.7 s and 43.7 s. A size
   never used before took 11.6 s, then 11.8 s in a new process, so per-size compilation
   does not explain it. SW2 must watch for it.
 
@@ -571,3 +573,12 @@ directly. The extra 10 s remains unexplained pending the new breakdown.
 Read-ahead verified on the GPU: a fresh process with verified files needs 4.18 s for its
 first 512² image (previously 6.21 s), against 5.23–5.27 s for Rust. Warm jobs take 2.17 s
 against 2.64–2.73 s. The image is unchanged. Preliminary, one Swift cold run.
+
+### FLUX.2 Klein accuracy passes (2026-12-30)
+
+Reference Mac, GPU tier. `drafts/swift/teacher/all.sh` regenerated all 24 case/stage
+pairs with the current builds, and `verify` passed for pear, boat and pitcher: 10 exact,
+8 teacher and 9 trajectory stages each. The teacher stages use the FP32 rule approved by
+the decision owner. Swift is closer to both witnesses than Rust in every gated metric,
+except that the schedulers are identical in both engines. The only metric where Rust is closer is
+the ungated `max_absolute` of pitcher `denoiser_02`. All 32 tests pass.

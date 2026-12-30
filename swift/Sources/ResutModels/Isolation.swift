@@ -149,15 +149,35 @@ struct Receipts {
         throw Failure("receipts must be outside the model cache")
       }
     }
-    let resolved = try canonical(snapshot)
-    try exclude(resolved)
-    // A snapshot entry itself may be a symlink out of the hub.
-    for entry in [snapshot, resolved]
-    where entry.deletingLastPathComponent().lastPathComponent == "snapshots" {
-      let model = entry.deletingLastPathComponent().deletingLastPathComponent()
-      try exclude(canonical(model))
-      if model.lastPathComponent.hasPrefix("models--") {
-        try exclude(canonical(model.deletingLastPathComponent()))
+    try exclude(canonical(snapshot))
+    // realpath alone loses intermediate aliases such as current -> snapshots/pin
+    // -> external. Walk the link expansions, checking each cache boundary.
+    var pending = Array(snapshot.pathComponents.reversed())
+    var cursor = URL(fileURLWithPath: "/", isDirectory: true)
+    var links = 0
+    while let part = pending.popLast() {
+      if part == "/" {
+        cursor = URL(fileURLWithPath: "/", isDirectory: true)
+        continue
+      }
+      if part == "." { continue }
+      if part == ".." {
+        cursor.deleteLastPathComponent()
+        continue
+      }
+      let next = cursor.appendingPathComponent(part, isDirectory: true)
+      if part.lowercased().hasPrefix("models--") || part.lowercased() == "snapshots" {
+        try exclude(cursor)
+      }
+      var info = stat()
+      guard lstat(next.path, &info) == 0 else { throw Failure("cannot inspect snapshot") }
+      if info.st_mode & S_IFMT == S_IFLNK {
+        links += 1
+        guard links <= 40 else { throw Failure("too many snapshot links") }
+        let link = try FileManager.default.destinationOfSymbolicLink(atPath: next.path)
+        pending.append(contentsOf: (link as NSString).pathComponents.reversed())
+      } else {
+        cursor = next
       }
     }
     let path = target.path

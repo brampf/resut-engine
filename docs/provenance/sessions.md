@@ -2581,3 +2581,8 @@ decision, coordinator GPU results, local teacher records, Engine Euler
 implementation, reference fixtures and existing witness tools. The old
 reports omit mean absolute error and the saved Swift32 tensors. The new
 24-pair evidence requires a separate GPU run.
+
+SW1-impl-1 continued at `eafd21e` with the third independent review,
+Engine request and isolation code, teacher tools and Swift verifier.
+The build manifest identifies the two producer binaries and Metal resources.
+The coordinator runs the GPU evidence collection.
