@@ -2509,3 +2509,27 @@ Received SHA-256 digests before edits:
 Sandboxed, offline. No research workspace, third-party inference source, client
 or model contents opened. Dependency build diagnostics only. No known exposure.
 Outgoing draft source and findings in Git for separate GPU execution and review.
+
+## 2026-12-30 · SW1 Swift implementation
+
+SW1-impl-1, implementation and CPU testing, `m/swift-engine` at `b760530`.
+Same sanitized Klein and Qwen3/VAE handoffs as SW0, plus the Klein role
+table, SW plan, coordinator timings, Engine flux, model-mlx and model-mapped
+code and tests, G3 reference notes, fixtures, frozen limits, Apple SDK
+headers, pinned tokenizer and four safetensors headers. No research corpus
+or third-party implementation source opened. Offline black-box calls only.
+
+Seed compatibility uses Threefry2x32-20 (Salmon et al., *Parallel Random
+Numbers: As Easy as 1, 2, 3*, 2011) and observed CPU results. The service
+uses the hex seed as a 64-bit key, samples FP32 normals and casts to BF16.
+An offline CPU-only build of the pinned MLX dependency supplied black-box
+witnesses for 8, 32768, 131072 and 1843200 values. Full BF16 hashes are in
+the Swift tests. The Rust tokenizer supplied the Unicode token witnesses.
+
+The 15288-byte `Normal.bin` is numeric calibration data. To reproduce it,
+evaluate the CPU FP32 inverse error function on i / 2²⁴ for integers from
+0 through 2²⁴−1, multiply by FP32 √2, then cast to BF16. Starting with
+previous value zero, emit only changes in increasing index order as a
+little-endian UInt32 index followed by the UInt16 BF16 bits. SHA-256
+`5b6ae64c5db8e6be0ae8e3722cd529a35237793b879fbd2d5bd8e30441e12372`.
+No learned coefficients or target source are part of the table.

@@ -151,6 +151,80 @@ looks fundamental, stop and give the decision owner the numbers.
 
 ## Results
 
+### Decision · GO for the SW1 denoiser
+
+The coordinating session measured these mean wall times in ms on M5 Pro.
+Each cell lists MLX / MPSGraph / own kernels (two SIMD groups). These
+arithmetic cases passed the synthetic FP32 checks.
+
+| Tokens | Attention | Up | Down |
+|---:|---:|---:|---:|
+| 1536 | 2.77 / 2.44 / 3.85 | 10.4 / 10.2 / 10.1 | 5.9 / 4.8 / 4.9 |
+| 4608 | 12.2 / 10.9 / 27.8 | 31.1 / 30.6 / 29.9 | 15.3 / 14.1 / 13.8 |
+| 14912 | 130.8 / 120.7 / 355 | 100.3 / 100.1 / 97.0 | 46.3 / 44.8 / 46.2 |
+| Text 512 | 1.68 / 1.31 / 2.02 | — | — |
+
+Online attention was accurate. GPU ms for online / graph were 3.86 / 1.53
+at 1536, 32.6 / 10.73 at 4608 with four groups (36.8 / 10.73 with two),
+and 1.09 / 0.53 for text. Serial slab with two groups took 2.72 / 1.55 at
+1536. Runtime MPP compilation worked with the component installed.
+
+**Unresolved convolution failure.** Even after explicit padding and clipped
+stores, MPP selftest maximum absolute error remained 7.361. Exclude it.
+MLX also missed the 128×128×512 FP32 convolution check (0.43 maximum
+absolute error). Graph measured 0.028. Use MPSGraph convolution and SDPA.
+Keep linears in the reusable graph for the first correctness pass.
+
+Warm page cache, 7.75 GB transformer: mmap first use 0.48 s and 54 MB
+footprint, parallel pread 0.33 s and 7.81 GB. Both repeated in 63 ms.
+Choose mmap for transformer (16-byte alignment) and text (256 and 8).
+Align the active VAE tensors separately (2-byte minimum). See
+[ADR 0038](../adr/0038-native-swift-engine.md).
+
+### SW1 developer handoff
+
+From the repository root, set `RESUT_SNAPSHOT` to the pinned snapshot and
+`REFERENCE` to the directory containing the approved G3a manifest. The
+developer tool reads the repository role table, fixtures and frozen bars.
+No download or conversion occurs. Keep both resource bundles beside the binary.
+
+```sh
+sh swift/build.sh test
+dev=build/swift/product/release/resut-dev
+"$dev" verify --snapshot "$RESUT_SNAPSHOT" --reference "$REFERENCE" --case pear --stage exact
+RESUT_GPU_TESTS=1 sh swift/build.sh test
+for case_name in pear boat; do
+  lockf -k "$RESUT_GPU_LOCK" "$dev" verify --snapshot "$RESUT_SNAPSHOT" \
+    --reference "$REFERENCE" --case "$case_name"
+done
+lockf -k "$RESUT_GPU_LOCK" "$dev" generate --request tests/fixtures/g5c/pear.json \
+  --snapshot "$RESUT_SNAPSHOT" --out build/swift/pear.png --jobs 1
+"$dev" compare build/swift/pear.png "$RUST_PNG"
+```
+
+The build helper already takes the shared lock. Export `RESUT_SNAPSHOT` for
+cached tokenizer, header and mapped-offset tests. The GPU tests also check
+synthetic 8/16/256-byte offsets and Euler rounding. `--stage` accepts
+`exact`, `teacher`, `trajectory`, a fixture stage, or a qualified name such
+as `teacher.denoiser_00`. Exact runs need no external artifacts. Teacher
+targets are BF16 and trajectory witnesses FP32. Every gate reports a JSON
+line. A missed threshold fails the command after the other comparisons.
+
+Job one includes initialization. Later jobs reuse the tokenizer and compiled
+graphs. The denoiser includes Euler. GPU duration spans first to last command
+buffer timestamps for each submission. File-backed bytes are the largest
+mapped stage. Metal allocated bytes and resident size are end-of-job samples,
+with a separate sampled Metal maximum and process lifetime footprint peak.
+Jobs replace the same output atomically. Pixel hashes cover uncompressed
+8-bit RGB. Identical images report null PSNR (positive infinity).
+
+CPU checks passed for all three exact fixture inputs available in Git,
+including pear and boat noise, the four cached shard headers, Unicode
+tokenization, service noise digests, graph shapes, metric calculations and
+PNG round-trip. Hardware offset binding, model execution, G3a numerical
+acceptance, images, memory and timings are pending. No SW2 claim.
+
+
 ### SW0 handoff · 2026-12-30
 
 
@@ -270,7 +344,7 @@ ignored lockfile from the Rust workspace. The runner takes the lock separately
 for every process and stops on failure. See [run.sh](../../drafts/swift/run.sh)
 for the exact order. Run only on the reference Mac.
 
-Local CPU tier: release SwiftPM build and all four Swift Testing tests passed,
+Initial SW0 CPU tier: release SwiftPM build and all four Swift Testing tests passed,
 including uneven parallel reads and failure propagation, nonuniform causal
 scores, grouped heads, convolution taps and shape selection. The bundled
 source matched the compiled input and the offline metallib linked. Selftest
@@ -278,5 +352,5 @@ failed cleanly before dispatch without a device. Native SwiftPM with debug
 info disabled avoided a sandboxed dSYM failure. The sandbox denied the nice
 priority change. The four-job limit remained active. Offline Cargo resolution,
 formatting and Objective-C syntax passed. The pinned native CMake installation
-was absent, so the MLX executable remains unbuilt. To collect just the Swift
-rows pending those inputs, run `SWIFT_ONLY=1 sh drafts/swift/run.sh`.
+was initially absent. The coordinator subsequently ran the control. For Swift
+rows alone, run `SWIFT_ONLY=1 sh drafts/swift/run.sh`.
