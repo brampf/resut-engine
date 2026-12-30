@@ -2482,3 +2482,48 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   No GPU execution, model access or downloads. No research corpus,
   third-party target implementation or client source was opened.
   [P8 validation](../validation/P8-z-image-terminal-step.md).
+
+## T2 Turbo reference research session, 2026-12-30
+
+- **Role and scope** Codex researcher / specifier on
+  `r/t2-turbo-reference`, based on
+  `076ad4a17e7067aa795a994752fd99e77617292c`. The user authorized
+  independent reference preparation. Claude owns GPU captures and
+  independent handoff review. Numerical qualification and the tolerance
+  decision remain pending.
+- **Repository inputs** User assignment, AGENTS.md, README, PLAN,
+  relevant requirements, clean-room process and license inventory,
+  verification strategy, Q1 reference and T1 review, the Qwen base and
+  Turbo specs, Q1 fixture and noise files, Q1 oracle and dependencies,
+  and the Q4 diagnostic request helper and native setup instructions.
+  No product code under `crates/` was read or written. The sole read
+  under that directory was the Turbo asset receipt, which is data
+  (SHA-256 `01242f419ee9a1d0a426d1777d9c6013a0750fa2977292fc9b433cc9d89f36dd`).
+- **Research inputs** The local Turbo snapshot at
+  `fc13ba1986fcb905854dc8de2f52eee395f49b5b` and the base snapshot at
+  `d26bb61231c349cf6b7896fa83353113880e1ba3` for Q1 verification.
+  Streamed file bytes for identity. Inspected Turbo model index,
+  scheduler config, processor, model card and VAE dtype headers. Ran
+  CPU metadata probes and synthetic models only. Consulted the
+  QwenImage21 pipeline and FlowMatchEuler scheduler source shipped in
+  the Diffusers 0.43.0 locked wheel and the upstream schedule change
+  [Diffusers PR 14950](https://github.com/huggingface/diffusers/pull/14950).
+  Used Q1 reference timings and cached wheels, the existing uv binary,
+  and a freshly provisioned CPython 3.12.16. The Q1 wheel lock's
+  SHA-256 is `696d852851755339d753a04443e38a6185547bde399163a143310d4720c3c7c0`.
+- **Handoff SHA-256**
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `0a4880f0e52fef3a190018bd916e7e911beadfd48d5fbcd74ad233f4862bd338`
+  - `tests/fixtures/reference/qwen-image-2.1-turbo-inputs.json`
+    `62b31e58441f81c62deb0b09075e5f24200068bc87fbff93c581f9faf781f219`
+  - `tools/oracle/qwen_image_21.py` (research execution only)
+    `8c98cdeda037ff1ad351de293ba512d0f6bc2eb718377b624826daf9a395097e`
+- **Exposure and disposition** Third-party source access was deliberate
+  and confined to the reference research role. The handoff contains
+  observations, deterministic inputs and original oracle instrumentation.
+  No production implementation, client inputs, stored login, model
+  downloads, trained-parameter inference or GPU execution. No accidental
+  exposure. Research writes outside the worktree were confined to
+  the assigned T2 area. Keep the candidate out of implementation
+  inputs until Claude reviews the handoff and the user records any
+  applicable decision.
