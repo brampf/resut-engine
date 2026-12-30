@@ -147,3 +147,14 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   try write(header.replacingOccurrences(of: "BF16", with: "F16"), payload)
   #expect(throws: Failure.self) { try SafeFile(url) }
 }
+
+@Test func qwenRotaryWitness() {
+  // R1 qwen-layer-0.kw.position_embeddings stores both identical head halves.
+  let (c, s) = phases((0..<512).map(Int64.init), half: 64, base: 1e6, reciprocal: true)
+  func hash(_ x: [Float]) -> String {
+    let expanded = (0..<512 * 128).map { bf(x[($0 / 128) * 64 + $0 % 64]) }
+    return digest(bytes(expanded))
+  }
+  #expect(hash(c) == "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0")
+  #expect(hash(s) == "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2")
+}

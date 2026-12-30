@@ -210,10 +210,14 @@ as `teacher.denoiser_00`. Exact runs need no external artifacts. Teacher
 targets are BF16 and trajectory witnesses FP32. Every gate reports a JSON
 line. A missed threshold fails the command after the other comparisons.
 
-Job one includes initialization. Later jobs reuse the tokenizer and compiled
-graphs. The denoiser includes Euler. GPU duration spans first to last command
-buffer timestamps for each submission. File-backed bytes are the largest
-mapped stage. Metal allocated bytes and resident size are end-of-job samples,
+Job one includes initialization. Later jobs reuse token IDs, noise, phases,
+validated weight buffers and compiled graphs. Generation requests residency
+for mapped shards unless `RESUT_RESIDENCY=0`. Job one prepares transformer
+weights, phases and noise during text execution and VAE weights during
+denoising. Those intervals count toward the enclosing stage wall time.
+The denoiser includes Euler. GPU duration spans first to last command buffer
+timestamps for each submission. File-backed bytes count all retained mapped
+shards. Metal allocated bytes and resident size are end-of-job samples,
 with a separate sampled Metal maximum and process lifetime footprint peak.
 Jobs replace the same output atomically. Pixel hashes cover uncompressed
 8-bit RGB. Identical images report null PSNR (positive infinity).
@@ -221,9 +225,56 @@ Jobs replace the same output atomically. Pixel hashes cover uncompressed
 CPU checks passed for all three exact fixture inputs available in Git,
 including pear and boat noise, the four cached shard headers, Unicode
 tokenization, service noise digests, graph shapes, metric calculations and
-PNG round-trip. Hardware offset binding, model execution, G3a numerical
-acceptance, images, memory and timings are pending. No SW2 claim.
+PNG round-trip. The coordinator confirmed offset binding, exact stages, a
+plausible pear image and bit-identical repeats on M5 Pro. MPSNDArray required
+packed rows for the FP32 rotary factors. The regression test also exercises
+three-channel BF16 output.
 
+#### SW1 first GPU pass · accuracy still blocking
+
+Both cases missed teacher text and denoiser step 03. Pear missed trajectory
+prediction and Euler step 00. Boat missed both at 00, 02 and 03, then VAE
+and final image. No tolerance changed. Qwen now computes reciprocal positive
+powers. Both complete BF16 phase hashes match the R1 index on CPU. Negative
+exponents missed both. The effect on model accuracy remains unmeasured.
+
+```sh
+lockf -k "$RESUT_GPU_LOCK" "$dev" probe --snapshot "$RESUT_SNAPSHOT" \
+  --reference "$REFERENCE" --case pear --stage text_encoder --blocks "$R1_BF16"
+```
+
+Probe either teacher stage (`text_encoder` or `denoiser_03`) for pear or boat.
+The optional pear-only directory is the root containing
+`flux2-klein-4b/{text_encoder,transformer}.safetensors`. It adds cumulative
+text errors at layers 0, 8, 17 and 26 or an isolated replay of the captured
+rotary factors. The step 00 capture has the same positions as step 03.
+No step 00 hidden states enter the teacher call. Layer errors have no bars.
+
+Each row compares one variant against the BF16 teacher using all five frozen
+bars. Baseline includes the phase fix. `oldQwen` restores the previous
+formula. Other rows vary SDPA precision, linear precision, RMS/modulation
+and residual arithmetic, explicit BF16 rounding of elementwise operations,
+optimization level, explicit FP32 attention, Qwen rotation, FP64 phase
+construction and mask sentinel. `all32` widens the pinned BF16 inputs and
+weights and retains FP32 block states and outputs. The probe reports misses
+without gating. Use verify for acceptance. Wall times include compilation
+and the first variant also loads weights.
+
+Coordinator timings before session caching and decoder reuse, four steps,
+wall milliseconds and peak process footprint in GiB:
+
+| Size | Job | Swift | Rust | Swift peak | Rust peak |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 512² | warm | 2940 | 2690–2830 | 1.14 | 9.34 |
+| 1024² | warm | 8119 | 10380–10660 | 3.52 | 12.6 |
+| 2560×1440 | first | 37148 | 54124 | 10.55 | 23.5 |
+
+The revised decoder aliases three buffers across resolutions (1280 bytes
+per output pixel in total, excluding graph temporaries, RGB and weights).
+Compare separate generation processes with `RESUT_RESIDENCY=0` and
+`RESUT_RESIDENCY=1` on identical requests. Compare job two for warm time
+and check pixel hashes across jobs and settings. The process lifetime peak
+includes job one. No SW2 claim.
 
 ### SW0 handoff · 2026-12-30
 

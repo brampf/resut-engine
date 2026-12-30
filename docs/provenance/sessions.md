@@ -2533,3 +2533,10 @@ previous value zero, emit only changes in increasing index order as a
 little-endian UInt32 index followed by the UInt16 BF16 bits. SHA-256
 `5b6ae64c5db8e6be0ae8e3722cd529a35237793b879fbd2d5bd8e30441e12372`.
 No learned coefficients or target source are part of the table.
+
+SW1-impl-1 continued at `c40046c` with the coordinator's GPU verification
+rows and job measurements, the Engine's R1 validation note and block index
+(SHA-256 `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68`),
+the same Rust operations and specs, and installed MPSGraph, MPSNDArray
+and Metal residency headers. CPU phase checks used the R1 index hashes.
+No external block captures or GPU execution in this sandbox.

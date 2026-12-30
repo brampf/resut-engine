@@ -5,10 +5,14 @@ struct Request: Decodable {
   struct Parameters: Decodable {
     let steps: Int?, precision: String?, scheduler: String?, guidance: Double?
   }
+  private enum CodingKeys: String, CodingKey {
+    case model, revision, prompt, width, height, seed, task, profile, parameters
+    case requestRevision = "request_revision"
+  }
   let model: String, revision: String, prompt: String, width: Int, height: Int, seed: String
-  let request_revision: Int, task: String, profile: String, parameters: Parameters?
+  let requestRevision: Int, task: String, profile: String, parameters: Parameters?
   func validate() throws -> (Geometry, UInt64, Int) {
-    guard request_revision == 1, profile == "reference", prompt.unicodeScalars.count <= 16384,
+    guard requestRevision == 1, profile == "reference", prompt.unicodeScalars.count <= 16384,
       (256...2560).contains(width), (256...2560).contains(height), width * height <= 2048 * 2048,
       (1...50).contains(parameters?.steps ?? 4)
     else { throw Failure("unsupported FLUX.2 Klein reference settings") }
@@ -30,21 +34,28 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
   let (geo, seed, steps) = try request.validate()
   let schedule = try Schedule(geo, steps)
   let snapshot = try Snapshot(root)
-  let p = try Pipeline(snapshot, geo)
+  let p = try Pipeline(
+    snapshot, geo, resident: ProcessInfo.processInfo.environment["RESUT_RESIDENCY"] != "0")
   let tokenizer = try Tokenizer(root.appendingPathComponent("tokenizer/tokenizer.json"))
   let rng = try Noise()
+  let tokens = tokenizer.encode(request.prompt)
+  var noise: Tensor?
   for i in 0..<jobs {
     try autoreleasepool {
       let start = i == 0 ? cold : milliseconds()
       p.timings = [:]
-      p.maxMapped = 0
       p.maxMetal = 0
-      let tokens = tokenizer.encode(request.prompt)
-      let initial = try p.gpu.tensor(
-        [geo.n, 128], .bFloat16, bytes(rng.samples(seed: seed, count: geo.n * 128)))
       p.timings["inputs_wall_ms"] = milliseconds() - start
-      let conditioning = try p.text(tokens)
-      let (latent, _) = try p.denoise(initial, conditioning, schedule)
+      let conditioning = try p.text(tokens) {
+        try p.prepare("transformer")
+        _ = try p.rotary(text: false)
+        if noise == nil {
+          noise = try p.gpu.tensor(
+            [geo.n, 128], .bFloat16, bytes(rng.samples(seed: seed, count: geo.n * 128)))
+        }
+      }
+      guard let initial = noise else { throw Failure("missing noise") }
+      let (latent, _) = try p.denoise(initial, conditioning, schedule) { try p.prepare("vae") }
       let decoded = try p.decode(latent, packed: true)
       let pngStart = milliseconds()
       let rgb = try RGB(geo, pixels(floats(decoded.data(), "BF16")))
@@ -59,7 +70,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
       fields["job"] = i + 1
       fields["png_sha256"] = pngHash
       fields["pixel_sha256"] = pixelHash
-      fields["file_backed_bytes"] = p.maxMapped
+      fields["residency_requested"] = p.resident
+      fields["file_backed_bytes"] = p.mappedBytes
       fields["max_sampled_metal_bytes"] = p.maxMetal
       for (key, value) in p.timings { fields[key] = value }
       fields["total_gpu_ms"] = p.timings.filter { $0.key.hasSuffix("_gpu_ms") }.values.reduce(0, +)
@@ -71,7 +83,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
 
 public func developer(_ args: [String]) throws {
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR --out FILE --jobs N | verify --snapshot DIR --reference DIR --case pear|boat [--stage exact|teacher|trajectory|NAME] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR --out FILE --jobs N | verify --snapshot DIR --reference DIR --case pear|boat [--stage exact|teacher|trajectory|NAME] | probe --snapshot DIR --reference DIR --case pear|boat --stage text_encoder|denoiser_03 [--blocks DIR] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
@@ -89,6 +101,13 @@ public func developer(_ args: [String]) throws {
       let jobs = Int(flags["--jobs"] ?? ""), jobs > 0
     else { throw Failure(usage) }
     try generate(url(request), url(root), url(out), jobs)
+  case "probe":
+    guard let ref = flags["--reference"], let name = flags["--case"], let stage = flags["--stage"],
+      flags.count == (flags["--blocks"] == nil ? 4 : 5)
+    else { throw Failure(usage) }
+    try probe(
+      snapshot: Snapshot(url(root)), root: url(ref), name: name, stage: stage,
+      blocks: flags["--blocks"].map(url))
   case "verify":
     guard let ref = flags["--reference"], let name = flags["--case"],
       flags.count == (flags["--stage"] == nil ? 3 : 4)

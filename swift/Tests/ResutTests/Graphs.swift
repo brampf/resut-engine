@@ -7,6 +7,7 @@ import Testing
 
 @Test func graphShapes() throws {
   let snapshot = try Snapshot(URL(fileURLWithPath: "."))
+  var precision = Precision.baseline
   func graph(_ prefix: String) -> Graph {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {
@@ -14,17 +15,21 @@ import Testing
         shapes[String(key.dropFirst(prefix.count))] = spec.shape
       }
     }
-    return Graph(shapes)
+    return Graph(shapes, precision)
   }
   func check(_ outputs: [MPSGraphTensor], _ shapes: [[Int]]) {
     #expect(outputs.map { $0.shape?.map(\.intValue) ?? [] } == shapes)
-    #expect(outputs.allSatisfy { $0.dataType == .bFloat16 })
+    #expect(outputs.allSatisfy { $0.dataType == precision.state })
   }
-  try check(graph("model.layers.0.").qwen(), [[512, 2560]])
-  try check(graph("").start(320), [[832, 3072], [17, 3072]])
-  try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]])
-  try check(graph("single_transformer_blocks.0.attn.").joint(832), [[832, 3072]])
-  try check(graph("").last(320), [[320, 128]])
+  for variant in Precision.allCases {
+    precision = variant
+    try check(graph("model.layers.0.").qwen(), [[512, 2560]])
+    try check(graph("").start(320), [[832, 3072], [17, 3072]])
+    try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]])
+    try check(graph("single_transformer_blocks.0.attn.").joint(832), [[832, 3072]])
+    try check(graph("").last(320), [[320, 128]])
+  }
+  precision = .baseline
   try check(
     graph("decoder.mid_block.attentions.0.").spatial([1, 32, 40, 512]),
     Array(repeating: [1, 1, 1280, 512], count: 3))
@@ -86,4 +91,25 @@ func schedulerRounding() throws {
   let y = try r.tensor([4096])
   _ = try r.submit { try r.dispatch($0, "euler", [a, b, y], [delta.bitPattern], count: y.count) }
   #expect(y.data() == bytes(expected))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func packedRows() throws {
+  let runtime = try Runtime()
+  for (shape, type) in [([768, 64, 1], MPSDataType.float32), ([1, 16, 32, 3], .bFloat16)] {
+    let values = (0..<shape.reduce(1, *)).map { Float($0 % 127 - 63) }
+    func encode(_ a: [Float]) -> Data { type == .float32 ? bytes(a) : bytes(a.map(bf)) }
+    let src = try runtime.tensor(shape, type, encode(values))
+    let dst = try runtime.tensor(shape, type)
+    let array = try src.feed().mpsndarray()
+    #expect(array.userBuffer() === src.buffer)
+    #expect(array.resourceSize() == src.length)
+    let g = Graph([:])
+    let x = g.input("x", shape, type)
+    let block = try Block(runtime, g.g, g.feeds, [g.add(x, x)])
+    _ = try runtime.submit { cb in
+      try block.encode(cb, ["x": src], [dst]) { throw Failure("unexpected weight \($0)") }
+    }
+    #expect(dst.data() == encode(values.map { 2 * $0 }))
+  }
 }

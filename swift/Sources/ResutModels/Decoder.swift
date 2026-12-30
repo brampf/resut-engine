@@ -108,7 +108,14 @@ extension Pipeline {
         }
         try gpu.dispatch(cb, "residual", [shortcut, y], [0], count: y.count)
       }
-      var state = try gpu.tensor([1, h, width, 512])
+      // Each resolution starts in A. Three residuals ping-pong A → B → A → B,
+      // so upsampling can write A again. The last level enters at 256 channels
+      // and narrows to 128. These maxima cover every smaller level as well.
+      let pixels = geometry.width * geometry.height
+      let aBuffer = try gpu.buffer(pixels * 256 * 2)
+      let scratchBuffer = try gpu.buffer(pixels * 256 * 2)
+      let bBuffer = try gpu.buffer(pixels * 128 * 2)
+      var state = try Tensor(aBuffer, [1, h, width, 512])
       try submit("vae_decode") { cb in
         let shape = [1, h, width, 32]
         let latent: Tensor
@@ -122,23 +129,22 @@ extension Pipeline {
         }
         let projected = try gpu.tensor(shape)
         try conv(cb, w, "post_quant_conv", latent, projected)
-        let a = try gpu.tensor(state.shape)
-        let tmp = try gpu.tensor(state.shape)
+        let a = try Tensor(bBuffer, state.shape)
+        let tmp = try Tensor(scratchBuffer, state.shape)
         try conv(cb, w, "decoder.conv_in", projected, a)
         try resnet(cb, "decoder.mid_block.resnets.0", a, tmp, state)
         try spatial(cb, w, state, a)
         try resnet(cb, "decoder.mid_block.resnets.1", a, tmp, state)
       }
-      // One completion per resolution releases the previous working set. Reuse
-      // the old input as the next output, including after a channel transition.
+      // Bound the lifetime of graph-internal convolution temporaries per resolution.
       for (level, channels) in [512, 512, 256, 128].enumerated() {
         let prefix = "decoder.up_blocks.\(level)."
         let rows = state.shape[1]
         let cols = state.shape[2]
         let shape = [1, rows, cols, channels]
         try submit("vae_decode") { cb in
-          let tmp = try gpu.tensor(state.shape)
-          var alt = try gpu.tensor(shape)
+          let tmp = try Tensor(scratchBuffer, state.shape)
+          var alt = try Tensor(bBuffer, shape)
           for i in 0..<3 {
             let scratch = try Tensor(tmp.buffer, state.shape)
             try resnet(cb, prefix + "resnets.\(i)", state, scratch, alt)
@@ -147,7 +153,7 @@ extension Pipeline {
             alt = next
           }
           if level < 3 {
-            let next = try gpu.tensor([1, rows * 2, cols * 2, channels])
+            let next = try Tensor(aBuffer, [1, rows * 2, cols * 2, channels])
             try conv(cb, w, prefix + "upsamplers.0.conv", state, next, up: true)
             state = next
           } else {

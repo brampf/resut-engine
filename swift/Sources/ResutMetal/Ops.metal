@@ -46,3 +46,7 @@ kernel void activate(device const bfloat *x,device const bfloat *gain,device con
 }
 kernel void residual(device const bfloat *x,device bfloat *y,constant uint &unused,
                      uint i [[thread_position_in_grid]]) {y[i]=bfloat(x[i]+y[i]);}
+kernel void embedding32(device const bfloat *table,device const uint *ids,device float *out,
+                       constant uint &width,uint i [[thread_position_in_grid]]) {
+    out[i]=float(table[ids[i/width]*width+i%width]);
+}

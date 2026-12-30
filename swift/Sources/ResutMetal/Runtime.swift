@@ -87,14 +87,19 @@ public final class Runtime {
     }
     return b
   }
-  public func submit(_ encode: (MPSCommandBuffer) throws -> Void) throws -> Double {
+  public func submit(
+    whileRunning: () throws -> Void = {}, _ encode: (MPSCommandBuffer) throws -> Void
+  ) throws -> Double {
     try autoreleasepool {
       let cb = MPSCommandBuffer(from: queue)
       let first = cb.rootCommandBuffer
       try encode(cb)
       let last = cb.rootCommandBuffer
       cb.commit()
+      // Drain the submitted work even if preparation of the next stage fails.
+      let preparation = Result { try whileRunning() }
       cb.waitUntilCompleted()
+      try preparation.get()
       if let e = first.error ?? last.error { throw e }
       return (last.gpuEndTime - first.gpuStartTime) * 1000
     }
