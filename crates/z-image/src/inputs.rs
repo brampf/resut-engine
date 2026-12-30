@@ -112,9 +112,7 @@ pub struct Schedule {
 impl Schedule {
     pub fn new(steps: u16) -> Result<Self> {
         if steps < 2 {
-            return Err(invalid(
-                "Z-Image schedule requires at least two evaluations",
-            ));
+            return Err(invalid("Z-Image schedule requires at least two steps"));
         }
         let mut sigmas: Vec<_> = (0..steps)
             .rev()
@@ -126,6 +124,14 @@ impl Schedule {
         let timesteps = sigmas.iter().map(|sigma| 1000.0 * sigma).collect();
         sigmas.push(0.0);
         Ok(Self { timesteps, sigmas })
+    }
+
+    /// Count evaluations before the terminal zero-length Euler interval.
+    pub fn effective_evaluations(&self) -> usize {
+        self.sigmas
+            .windows(2)
+            .take_while(|pair| pair[0] != pair[1])
+            .count()
     }
 
     pub fn model_time(time: f32) -> Array {

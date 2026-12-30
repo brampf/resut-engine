@@ -59,6 +59,11 @@ module Q4
        mlx_cache_bytes mlx_peak_bytes model_cache_hit process_peak_rss_bytes].each { |k| metrics.fetch(k) }
     raise "missing measurements" unless metrics.fetch("collector_dropped_events") == 0 && metrics.fetch("collector_failures") == 0
     %w[run text_encoder vae pixels png].each { |s| stages.fetch(s) }
+    # Older Z-Image builds timed the terminal zero-length Euler step.
+    if request["model"] == "Tongyi-MAI/Z-Image-Turbo" && n > 1 &&
+       !stages.key?(format("denoising_step_%02d", n))
+      n -= 1
+    end
     steps = (1..n).map { |i| stages.fetch(format("denoising_step_%02d", i)) }
     metrics["stage_seconds"] = stages
     metrics["mean_step_seconds"] = steps.sum / n

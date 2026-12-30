@@ -9,6 +9,11 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**P8 Z-Image-Turbo terminal step — in-progress, 2026-12-30.**
+The CPU checks passed on `perf/z-image-terminal-step`. Claude reviews
+GPU parity, images, time, peak memory and progress.
+[P8 validation](docs/validation/P8-z-image-terminal-step.md)
+
 **Engine 0.5.0 — done, 2026-12-29.** Merged through `release/0.5.0`
 into `main` and tagged `v0.5.0`, as the user approved. Checked candidate
 `d1bf846`, followed only by this record. Claude reviewed the code since `v0.4.0`

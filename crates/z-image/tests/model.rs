@@ -389,30 +389,27 @@ fn g3a_reference_acceptance() {
             );
 
             let bars = frozen[MODEL][name].as_table().unwrap();
-            let mut observed = 0;
-            let mut diagnostics = 0;
+            // The capture includes denoiser_08. The Engine has no ninth
+            // denoiser output because the last Euler interval is zero.
+            assert_eq!(bars["denoiser_08"]["gating"].as_bool(), Some(false));
+            let evaluations = schedule.effective_evaluations();
+            assert_eq!(evaluations, 8);
+            let mut observed = std::collections::BTreeSet::new();
             let mut compare = |stage: &str, x: &Array| {
+                assert!(observed.insert(stage.to_owned()), "duplicate stage {stage}");
                 let meta = &case["stages"][stage];
                 check(stage, x, meta);
                 check(stage, &reference[stage], meta);
                 let axis = meta["channel_axis"].as_u64().unwrap() as usize;
                 let measured = measure(x, &reference[stage], axis, floor);
                 let limit = &bars[stage];
-                let gating = limit
-                    .get("gating")
-                    .and_then(toml::Value::as_bool)
-                    .unwrap_or(true);
-                assert_eq!(gating, stage != "denoiser_08");
-                if gating {
-                    observed += 1;
-                } else {
-                    diagnostics += 1;
-                }
+                assert_ne!(
+                    limit.get("gating").and_then(toml::Value::as_bool),
+                    Some(false)
+                );
                 for (metric, value) in METRICS.into_iter().zip(measured) {
                     let bar = limit[metric].as_float().unwrap();
-                    let status = if !gating {
-                        "non-gating"
-                    } else if value > bar {
+                    let status = if value > bar {
                         failures.push(format!("{name}/{stage}/{metric}: {value} > {bar}"));
                         "FAIL"
                     } else if value >= 0.95 * bar {
@@ -435,6 +432,13 @@ fn g3a_reference_acceptance() {
                         let (stage, dtype) = stage_key(boundary);
                         assert_eq!(x.dtype(), dtype, "{stage}");
                         match boundary {
+                            Boundary::DenoiserFrame(step)
+                            | Boundary::DenoiserTime(step)
+                            | Boundary::Denoiser(step)
+                            | Boundary::Scheduler(step) => assert!(step < evaluations, "{stage}"),
+                            _ => {}
+                        }
+                        match boundary {
                             Boundary::TextEncoder => trajectory_caption = Some(x.clone()),
                             Boundary::DenoiserFrame(0) | Boundary::DenoiserTime(0) => {
                                 check(&stage, x, &case["stages"][&stage]);
@@ -454,6 +458,10 @@ fn g3a_reference_acceptance() {
                         if bars.contains_key(&stage) {
                             compare(&stage, x);
                         }
+                        if matches!(boundary, Boundary::Scheduler(step) if step + 1 == evaluations)
+                        {
+                            compare("scheduler_08", x);
+                        }
                         if stage == "vae_input" {
                             let measured = measure(x, &reference["vae_input"], 1, floor);
                             println!("{name}/vae_input diagnostic: {measured:?}");
@@ -471,8 +479,7 @@ fn g3a_reference_acceptance() {
                 format!("P6\n{} {}\n255\n", image.shape()[2], image.shape()[1]).into_bytes();
             ppm.extend(pixels.iter().map(|x| (255.0 * x).round() as u8));
             fs::write(root().join(format!("build/g6b-zimage-{name}.ppm")), ppm).unwrap();
-            assert_eq!(observed + diagnostics, bars.len());
-            assert_eq!(diagnostics, 1);
+            assert_eq!(observed.len(), bars.len() - 1);
         }
 
         println!(

@@ -2465,3 +2465,20 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   No GPU execution, model access or downloads. No research corpus,
   third-party target implementation or client source was opened.
   [Release notes and verification handoff](../validation/0.5.0-release-notes.md).
+
+## P8 Z-Image terminal step implementation session, 2026-12-30
+
+- **Role and scope** Codex implementer and CPU tester on
+  `perf/z-image-terminal-step`. Claude owns independent review.
+- **Inputs** User assignment, AGENTS.md, OPT-002, PLAN, README, CI and
+  native build instructions, Engine pipeline and service code, reference
+  tests, fixture definitions, frozen tolerances and measurement tools.
+  Applied the project development, Rust and Cargo skills.
+- **Handoff SHA-256**
+  - Original Z-Image spec `2430f8aea7bff7dd99965cc3fa92a7b7c6d19543c3f86ec8097682002413ba06`
+  - Z-Image reference fixture `a3403885cbc5c12ca337508116d4de86f53c1e4ba6ad0579c88098b26835a838`
+  - Frozen tolerances `943cfbc9d5df26c26bddc39e4b1aab0bd7b76c2590cc64387053c635a58736a3`
+- **Disposition** Used headless MLX, an empty Hub and synthetic inputs.
+  No GPU execution, model access or downloads. No research corpus,
+  third-party target implementation or client source was opened.
+  [P8 validation](../validation/P8-z-image-terminal-step.md).

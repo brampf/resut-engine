@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Skip the terminal zero-length Euler step in Z-Image-Turbo. The default
+  schedule still has nine steps. Progress and timing cover eight evaluations.
+
 ## 0.5.0 (2026-12-29)
 
 [Release notes](docs/validation/0.5.0-release-notes.md) · Source only.
