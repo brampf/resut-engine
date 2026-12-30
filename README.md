@@ -4,11 +4,12 @@ Resut Engine generates images locally on Apple Silicon using Rust and MLX.
 Use `resut` to manage models and jobs, and `resutd` to run them. Observable
 and Research builds also include the optional read-only `resut-mcp` server.
 
-[Engine 0.5.0](docs/validation/0.5.0-release-notes.md) adds the eight-step
-[Qwen-Image-2.1-Turbo](#qwen-image-21), the recommended Qwen model for
-**research and evaluation use only**. The first example uses FLUX.2
-Klein 4B. The catalog also includes Z-Image-Turbo, FLUX 3 Image Klein
-and the 40-step Qwen base model.
+[Engine 0.5.1](docs/validation/0.5.1-release-notes.md) speeds up
+Z-Image-Turbo, fixes a cache-loading race on APFS and adds independent
+reference checks for [Qwen-Image-2.1-Turbo](#qwen-image-21), the recommended
+Qwen model for **research and evaluation use only**. The first example
+uses FLUX.2 Klein 4B. The catalog also includes FLUX 3 Image Klein and
+the 40-step Qwen base model.
 
 Releases contain source and release notes. The Engine ships no weights or binaries.
 Build the Engine on the Mac that will run it.
@@ -60,12 +61,12 @@ rustup --version
 
 A Git clone is required. GitHub's automatically generated source archives
 cannot be built because they lack the Git metadata used for build identity.
-If you already have the `v0.5.0` source checkout, skip this block.
+If you already have the `v0.5.1` source checkout, skip this block.
 
 ```sh
 git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
 cd "$HOME/resut-engine" &&
-git switch --detach v0.5.0
+git switch --detach v0.5.1
 ```
 
 From the checkout root, fetch the verified native inputs and the exact
@@ -95,7 +96,7 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 )
 ```
 
-Check that `engine_version` is `0.5.0`. For a clean release checkout,
+Check that `engine_version` is `0.5.1`. For a clean release checkout,
 `dirty` should be `false`. Use the commit to identify the exact build.
 Run the next block now to select the built CLI and Klein revision. Run
 it again in every new terminal before continuing the quickstart. The
@@ -337,14 +338,16 @@ Each row in `installed_precisions` identifies its source and readiness.
 Existing BF16 Engine conversions take precedence. Otherwise the Engine reads the supported pinned
 snapshot directly. It rounds the Z-Image FP32 transformer to BF16 one
 tensor at a time. On the same APFS volume, private unlinked clones
-isolate all active shards from later cache changes. Without cloning, a
-file or metadata change during generation can interrupt a later read.
+isolate all active shards from later cache changes. If APFS updates only
+the source ctime during loading, the Engine rechecks the affected shard
+against its catalog digest. Without cloning, other file or metadata
+changes during generation can interrupt a later read.
 Qwen and FLUX 3 read each stage directly into MLX memory. This uses
 dirty memory during the stage, which can increase host pressure on Macs
 with less memory. [Hub verification](docs/adr/0031-hugging-face-cache.md)
 and [staged weight loading](docs/adr/0037-staged-direct-weight-reads.md).
 
-Version 0.5.0 removes 8-bit and 4-bit conversion and generation.
+Version 0.5.0 removed 8-bit and 4-bit conversion and generation.
 Existing private versions remain visible with their disk size
 in `capabilities`, `model list` and `model inspect`. Stop the daemon and use
 `model remove MODEL --revision SHA --precision u8` or `--precision u4`
@@ -425,11 +428,13 @@ On the reference M5 Pro with 64 GB, Turbo with direct reads took
 **13.9–14.3 s at 640×640** and **35.7–37.1 s at 1024×1024** over three
 and four consecutive jobs respectively. One native 2048×2048 job took
 **174.1 s**. All reviewed PNGs matched the mapped loader byte for byte.
-Independent Turbo reference captures and numerical qualification remain
-open. [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review).
+Turbo passed the FP32 trajectory and isolated BF16 stage gates under
+the approved Turbo-only rule. The full BF16 trajectory has separate
+measurements and visual review.
+[T2 acceptance rule and results](docs/validation/T2-qwen-turbo-qualification.md#review-replay-of-the-enforced-gates).
 
 Qwen can miss direction and object arrangement instructions. The
-[release notes](docs/validation/0.5.0-release-notes.md#known-limitations)
+[0.5.0 release notes](docs/validation/0.5.0-release-notes.md#known-limitations)
 describe the prompt comparison and the base model's numerical exception.
 
 ### FLUX 3 Image Klein
@@ -448,8 +453,9 @@ optimizations for accelerated jobs.
 A diagnostic build took about 60 seconds per image at 1024×1024 and 16
 steps, compared with about 136 seconds with exact products. Both peaked at
 19.4 GiB in MLX. The accelerated path in N4 passed all 260 frozen
-comparisons. The measurements, the review results and image comparisons at larger sizes
-are in the [P6 validation record](docs/validation/P6-flux3-accelerated.md).
+comparisons. Six additional image pairs at 1920×1088 support the
+existing area limit.
+[P6 comparisons](docs/validation/P6-flux3-accelerated.md#additional-image-pairs-at-19201088-2026-12-30).
 
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
@@ -493,12 +499,12 @@ at the full prompt limit.
 
 ## Compatibility
 
-Engine 0.5.0 keeps CLI, IPC and discovery revision 1 and uses the same
-schemas as 0.4.0. Use the CLI and daemon from the same build. Read model
-rows, license notices and supported settings from capabilities.
-See the [client changes](docs/validation/0.5.0-release-notes.md#compatibility)
-for retired inventory and the additional Turbo entry. External evidence
-retains revisions 1 and 2.
+Engine 0.5.1 keeps CLI, IPC and discovery at revision 1. The public
+schemas match 0.5.0. Use the CLI and daemon from the same build. Read model
+rows, license notices and supported settings from capabilities. Clients
+that accept 0.5.x need no update. External evidence retains revisions 1
+and 2.
+[Release compatibility](docs/validation/0.5.1-release-notes.md#compatibility).
 Before 1.0, a breaking public change bumps the minor version and
 documents migration.
 [Public schemas](schemas/README.md) · [Compatibility policy](docs/adr/0004-compatibility.md).
@@ -532,8 +538,12 @@ most 4,194,304 pixels in total. Check the optional `max_image_area` in
 `resut capabilities --json` as well as both side ranges. Memory admission
 can further restrict size. On the reference Mac the default 48 GiB
 budget admitted **2560×1440 and 1440×2560 in BF16** for both models.
-Klein met the 1920×1088 timing criterion. Z-Image missed it on the
-first run and met it on retry. [P4 measurements](docs/validation/P4-qhd.md).
+Klein met the 1920×1088 timing criterion in the
+[P4 measurements](docs/validation/P4-qhd.md). In the P8 comparison,
+Z-Image took 57.97 s at 1920×1088, down from 65.75 s in 0.5.0, with
+identical PNG bytes. Its default schedule still reports nine steps.
+Progress and timing count the eight evaluations that run.
+[P8 measurements](docs/validation/P8-z-image-terminal-step.md#gpu-results).
 
 **Z-Image quality drops at QHD.** In all five reviewed prompts, detail broke
 down towards the right edge in landscape or the bottom in portrait. The

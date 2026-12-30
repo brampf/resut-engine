@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-30)
 
-- Skip the terminal zero-length Euler step in Z-Image-Turbo. The default
-  schedule still has nine steps. Progress and timing cover eight evaluations.
+[Release notes](docs/validation/0.5.1-release-notes.md) · Source only.
+
+- Speed up Z-Image-Turbo by skipping the terminal zero-length Euler step.
+  The default schedule still reports nine steps and runs eight evaluations.
 - Recover from delayed APFS ctime updates during Hugging Face weight
   loading by rechecking the affected shard against its catalog digest.
+- Qualify Qwen-Image-2.1-Turbo against an independent reference using
+  FP32 trajectory and isolated BF16 stage checks.
 
 ## 0.5.0 (2026-12-29)
 

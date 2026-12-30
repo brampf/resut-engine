@@ -2483,6 +2483,188 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   third-party target implementation or client source was opened.
   [P8 validation](../validation/P8-z-image-terminal-step.md).
 
+## T2 Turbo reference research session, 2026-12-30
+
+- **Role and scope** Codex researcher / specifier on
+  `r/t2-turbo-reference`, based on
+  `076ad4a17e7067aa795a994752fd99e77617292c`. The user authorized
+  independent reference preparation. Claude owns GPU captures and
+  independent handoff review. Numerical qualification and the tolerance
+  decision remain pending.
+- **Repository inputs** User assignment, AGENTS.md, README, PLAN,
+  relevant requirements, clean-room process and license inventory,
+  verification strategy, Q1 reference and T1 review, the Qwen base and
+  Turbo specs, Q1 fixture and noise files, Q1 oracle and dependencies,
+  and the Q4 diagnostic request helper and native setup instructions.
+  No product code under `crates/` was read or written. The sole read
+  under that directory was the Turbo asset receipt, which is data
+  (SHA-256 `01242f419ee9a1d0a426d1777d9c6013a0750fa2977292fc9b433cc9d89f36dd`).
+- **Research inputs** The local Turbo snapshot at
+  `fc13ba1986fcb905854dc8de2f52eee395f49b5b` and the base snapshot at
+  `d26bb61231c349cf6b7896fa83353113880e1ba3` for Q1 verification.
+  Streamed file bytes for identity. Inspected Turbo model index,
+  scheduler config, processor, model card and VAE dtype headers. Ran
+  CPU metadata probes and synthetic models only. Consulted the
+  QwenImage21 pipeline and FlowMatchEuler scheduler source shipped in
+  the Diffusers 0.43.0 locked wheel and the upstream schedule change
+  [Diffusers PR 14950](https://github.com/huggingface/diffusers/pull/14950).
+  Used Q1 reference timings and cached wheels, the existing uv binary,
+  and a freshly provisioned CPython 3.12.16. The Q1 wheel lock's
+  SHA-256 is `696d852851755339d753a04443e38a6185547bde399163a143310d4720c3c7c0`.
+- **Handoff SHA-256**
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `0a4880f0e52fef3a190018bd916e7e911beadfd48d5fbcd74ad233f4862bd338`
+  - `tests/fixtures/reference/qwen-image-2.1-turbo-inputs.json`
+    `62b31e58441f81c62deb0b09075e5f24200068bc87fbff93c581f9faf781f219`
+  - `tools/oracle/qwen_image_21.py` (research execution only)
+    `8c98cdeda037ff1ad351de293ba512d0f6bc2eb718377b624826daf9a395097e`
+- **Exposure and disposition** Third-party source access was deliberate
+  and confined to the reference research role. The handoff contains
+  observations, deterministic inputs and original oracle instrumentation.
+  No production implementation, client inputs, stored login, model
+  downloads, trained-parameter inference or GPU execution. No accidental
+  exposure. Research writes outside the worktree were confined to
+  the assigned T2 area. Keep the candidate out of implementation
+  inputs until Claude reviews the handoff and the user records any
+  applicable decision.
+
+### T2 implementation (2026-12-30)
+
+- **Role and scope** Implementer / tester for the Qwen-Image-2.1-Turbo
+  replay, on `m/t2-turbo-qualification` from reviewed handoff `a312e9f`.
+- **Inputs** Read the reviewed handoff and input fixture listed below, the
+  project instructions and relevant requirements, verification and
+  development docs, the Q1 reference and Q3 replay records, existing
+  Engine Qwen code and tests, model-store pin and memory metadata, and the
+  native build environment. Used the corrected Q1 evidence to run the
+  base CPU replay (manifest SHA-256
+  `f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614`).
+  CPU builds used the project's pinned native inputs.
+- **Handoff SHA-256**
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `0a4880f0e52fef3a190018bd916e7e911beadfd48d5fbcd74ad233f4862bd338`
+  - `tests/fixtures/reference/qwen-image-2.1-turbo-inputs.json`
+    `62b31e58441f81c62deb0b09075e5f24200068bc87fbff93c581f9faf781f219`
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No model weights or GPU
+  execution used in this implementation session. No accidental exposure.
+
+### T2 sensitivity follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from replay candidate `87d59ab`. Added test-only controls for the
+  reported trajectory differences.
+- **Inputs** Used the same reviewed handoff and input hashes recorded
+  above, the Engine's Q3 diagnostic and served arithmetic, the Turbo
+  summary, and the CPU evidence and four Engine replay logs. Verified
+  the reviewed manifest digest
+  `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
+  The repairs visual observation is Claude's.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.
+
+### T2 native step follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from sensitivity candidate `362c405`. Added the test-only native
+  step probe and recorded the completed review runs.
+- **Inputs** Used the prior reviewed handoff and input hashes, existing
+  Engine replay and Q3 diagnostic code, the verified Turbo summary
+  identified above, and the Engine replay, sensitivity and workspace
+  review logs. The repairs crop observation and five isolated workspace
+  test reruns came from Claude's review report.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.
+
+### T2 native FP32 follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from candidate `1003997`. Added the test-only blockwise FP32 step control.
+- **Inputs** Used the prior reviewed handoff and input hashes, Engine
+  denoiser and weight-loading code, the verified Turbo summary identified
+  above, and the native step logs and token-error report. Original-side
+  perturbation and FP32 observations came from the follow-up report.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.
+
+### T2 full native FP32 follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from candidate `00de51d`. Added the test-only native FP32 trajectory.
+- **Inputs** Used the prior reviewed handoff, the existing controls,
+  the native FP32 and BF16 step logs, and the original-side comparison
+  values supplied in the follow-up.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.
+
+### T2 sensitivity follow-up, 2026-12-30
+
+- **Role and scope** Same researcher / specifier context, based on the
+  committed reference candidate `a312e9f`. Prepared a separate
+  initial-noise diagnostic. Claude owns the GPU variants. The original
+  oracle and completed reference evidence were opened read-only and
+  remain unchanged.
+- **Inputs and verification** Read the original oracle, the installed
+  Diffusers 0.43.0 latent preparation entry point, reference captures
+  and receipts, decode-control artifacts, private timing and review
+  records, and Claude's Engine findings supplied by the user. Rehashed
+  all 76 reference manifest entries, compared repeat and decoder control
+  output bytes, checked the full proposal arithmetic and reviewed the
+  reference images. The locked miniature passed seed-zero byte parity
+  and the nonzero capture check. All planned input draws passed the
+  deterministic one-ULP bound. Original manifest SHA-256
+  `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
+- **Follow-up handoff SHA-256**
+  - `tools/oracle/qwen_turbo_sensitivity.py` (research execution only)
+    `d912bd2a191bb6e6b788a392802f933e12448122686393d2158c8fc2a339b9f6`
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `c94178abaa260365d48428d8ceb6e9ddca35781d9de837b66cc19b67adc3e79b`
+- **Exposure and disposition** No additional product code, client
+  inputs, login, downloads or GPU execution in this context. No
+  accidental exposure. The Engine findings remain reviewer input.
+  Sensitivity measurements, their interpretation and any qualification
+  decision remain pending.
+
+### T2 native denoiser replay follow-up, 2026-12-30
+
+- **Role and scope** Same researcher / specifier context on
+  `r/t2-turbo-reference`, based on `290d021`. Recorded the finished
+  noise sensitivity results and prepared fixed-input native replay.
+  Claude owns GPU execution and supplied the Engine observations.
+- **Inputs and verification** Read the eight sensitivity receipts and
+  regenerated their summary. Checked recorded hashes of the variant
+  images and tensors and recomputed exceedances against the original
+  proposal. Read the original oracle, the pinned native BF16 trajectory
+  and run records, the native timing reports, the Diffusers 0.43.0
+  pipeline and transformer cache interfaces, and the reported Engine
+  comparisons. Verified the pinned original manifest and oracle
+  digests. The locked miniature reproduced velocity bytes at indices
+  0, 1 and 2. A locked CPU comparison of synthetic native-shape
+  velocities exercised all 15 pairs with an external Engine-format
+  export and localized the injected token. Runbook shell syntax passed.
+- **Follow-up handoff SHA-256**
+  - `tools/oracle/qwen_turbo_step.py` (research execution only)
+    `202c6cd34256080cce9fcb2453f71b63c49777d6762dd2ddc850151b68326be8`
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `142be53b1cb0598113d59d11a5f91d2bde6788e6fe8723f9e2b8afb3f72a57ee`
+- **Exposure and disposition** No additional product code, client
+  inputs, login, downloads or GPU execution in this context. No
+  accidental exposure. The existing oracle scripts and artifacts
+  remain unchanged. Native replay and the diagnosis of the Engine
+  deviation remain pending.
+
+### T2 Turbo acceptance decision (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from the merged candidate `aef61a5`. Implemented the user-approved
+  FP32 trajectory and isolated BF16 gates for Turbo.
+- **Inputs** Used the prior reviewed handoff, the merged T2 reference
+  report, manifest-bound measurements, historical Engine logs and the
+  user decision supplied in the follow-up. Checked the merged
+  `WeightShard::read_tensor` API against the Qwen call site.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.
+
 ## Delayed cache ctime repair · 2026-12-30
 
 - **Role and inputs** Codex implementer and tester on `m/fix-delayed-ctime`
@@ -2656,3 +2838,27 @@ Used the independent review, ADR 0023, Engine Rust admission, model store,
 history, telemetry and runtime tests, the Swift implementation and prior
 loader measurements. CPU tests with synthetic stores. No GPU execution,
 third-party inference source, research corpus or downloads.
+
+## Engine 0.5.1 release implementation session, 2026-12-30
+
+- **Role and scope** Codex implementer and CPU tester on
+  `release/0.5.1` from `4438be3`. The user requested preparation of
+  the source candidate as 0.6.0 and then chose 0.5.1. Claude renumbered
+  the version and the affected documentation. Claude owns independent review and the final
+  release checks. Merge, tag and push await user authorization.
+- **Inputs** User assignment, AGENTS.md, README, CHANGELOG, PLAN,
+  requirements, release history since `v0.5.0`, 0.5.0 release notes,
+  P8, P6, T2 and E5 validation, ADR 0031, public schemas and contracts,
+  Cargo manifests and lock, native build instructions, support matrix,
+  third-party notices and license inventory. Applied the Rust and Cargo
+  skills.
+- **Validation handoff SHA-256**
+  - P8 `e4b9124d0d259938218fb899fdfe8b6ecd18bbd048da2dc6812a59d1bb9a3327`
+  - P6 `c3a8b47c62e75d8a0252a24bd8765a6c3423be52e282ab037b6811eba7e1c797`
+  - T2 qualification `f32b63e39f837eac346771407450212926d7939715f095f8239f2fa1dc9948c4`
+  - E5 `0bd4d8715b1de5d4e80e69cc08a107dfa2d65414f6e0056593dc6916bda24eb3`
+- **Disposition** Used prepared native inputs, headless MLX, locked
+  offline dependencies and an empty Hub cache. No GPU execution,
+  model access or downloads. No research corpus, third-party target
+  implementation or client source was opened. No accidental exposure.
+  [Release notes and verification handoff](../validation/0.5.1-release-notes.md).

@@ -5,12 +5,14 @@ from functools import partial
 import gc
 import hashlib
 from importlib.metadata import version
+import json
 import math
 import os
 from pathlib import Path
 import platform
 import resource
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,18 +42,35 @@ from reference import CASES, STACK, capture, dtype_name, memory, observe_call, t
 from summarize import MARGIN, NORM_FLOOR, fingerprint, load_case, metrics, read_json, verify_exact
 
 MODEL = "qwen-image-2.1"
+BASE_MODEL = MODEL
+TURBO = "qwen-image-2.1-turbo"
+TURBO_SIGMAS = (1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568)
 ASSET_FILE = ROOT / f"docs/specs/{MODEL}-assets.json"
 FIXTURE = ROOT / f"tests/fixtures/reference/{MODEL}-inputs.json"
+BASE_FIXTURE = FIXTURE
 ASSETS = read_json(ASSET_FILE)
 SNAPSHOT = Path(HF_HUB_CACHE) / ("models--" + ASSETS["model"].replace("/", "--")) / "snapshots" / ASSETS["revision"]
 RUNS = ("bf16", "repeat", "fp32")
 STEPS = (0, 10, 20, 30, 39)
+STEP_COUNT = 40
 GIB = 1024 ** 3
 FIRST_MANIFEST = "a84c23e1311e1be4be8f843370d0be7506b2010b4751c65619eebf6d5d2980c2"
 FIRST_ORACLE = "dd82f594d91075de5678950a2d4e37725d71ce4c66ebe614049bd2c3cc67be70"
 C6 = 'Wide color photograph of a small repair shop seen straight on. A door stands in the middle. At left an adult in a green apron holds a brass bell in both hands. At right an adult in a red coat holds one folded blue umbrella. The two people stand well apart, and both are shown in full from head to feet. There is one wooden stool on each side of the door. A round clock hangs above the door, between the two people. The door is open, and through the doorway a single white bicycle leans against a brick wall. A black cat sleeps on the floor below the left stool. The only writing in the image is the word "REPAIRS" in gold letters on the door. Natural daylight, realistic materials, sharp detail throughout.'
 REQUESTS = dict(CASES, repairs=dict(prompt=C6, width=1024, height=1024, seed=8675309),
                 native=dict(CASES["pitcher"], width=2048, height=2048))
+
+
+def select_turbo():
+    global MODEL, ASSET_FILE, FIXTURE, ASSETS, SNAPSHOT, STEPS, STEP_COUNT
+    MODEL = TURBO
+    ASSET_FILE = ROOT / "crates/model-store/src/qwen-image-turbo-assets.json"
+    FIXTURE = BASE_FIXTURE.with_name(f"{MODEL}-inputs.json")
+    ASSETS = dict(model="Qwen/Qwen-Image-2.1-Turbo", revision="fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+                  assets={row["path"]: row for row in read_json(ASSET_FILE)["assets"]})
+    SNAPSHOT = Path(HF_HUB_CACHE) / "models--Qwen--Qwen-Image-2.1-Turbo" / "snapshots" / ASSETS["revision"]
+    STEP_COUNT = len(TURBO_SIGMAS)
+    STEPS = tuple(range(STEP_COUNT))
 
 
 def digest(path):
@@ -68,6 +87,10 @@ def verify_assets():
         path = SNAPSHOT / name
         if path.stat().st_size != row["bytes"] or digest(path) != row["sha256"]:
             raise ValueError(f"Asset mismatch {name}")
+    if MODEL == TURBO:
+        with safe_open(SNAPSHOT / "vae/diffusion_pytorch_model.safetensors", framework="pt", device="cpu") as src:
+            if {src.get_slice(key).get_dtype() for key in src.keys()} != {"BF16"}:
+                raise ValueError("Unexpected Turbo VAE storage dtype")
 
 
 def cases(tiny):
@@ -86,7 +109,10 @@ class Pipeline(QwenImage21Pipeline):
 def pipeline(device="cpu", text=None, transformer=None, vae=None):
     processor = AutoProcessor.from_pretrained(SNAPSHOT / "processor", local_files_only=True)
     scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(SNAPSHOT / "scheduler", local_files_only=True)
-    pipe = Pipeline(scheduler, vae, text, processor, transformer)
+    kwargs = {}
+    if MODEL == TURBO:
+        kwargs["sample_sigmas"] = read_json(SNAPSHOT / "model_index.json")["sample_sigmas"]
+    pipe = Pipeline(scheduler, vae, text, processor, transformer, **kwargs)
     pipe.execution = torch.device(device)
     pipe.set_progress_bar_config(disable=True)
     return pipe
@@ -97,11 +123,17 @@ def positions(t, h, w):
                         [(t, r - h // 2, c - w // 2) for r in range(h) for c in range(w)])
 
 
+def f32(x):
+    from ctypes import c_float
+    return c_float(x).value
+
+
 def grid(s):
     # Independent host arithmetic with an explicit binary32 boundary at each operation.
-    from ctypes import c_float
-    def f(x):
-        return c_float(x).value
+    f = f32
+    if MODEL == TURBO:
+        sigma = [f(z) for z in TURBO_SIGMAS]
+        return torch.tensor(sigma + [0.]), torch.tensor([f(1000 * z) for z in sigma])
     e = f(math.exp(.5 + (s - 256) * .4 / 7936))
     gaps = []
     for i in range(40):
@@ -138,14 +170,22 @@ class Probe(torch.nn.Module):
         return (torch.zeros_like(kw["hidden_states"]),)
 
 
-def verify_inputs():
-    target = ROOT / "build/q1-inputs"
-    target.mkdir(exist_ok=True)
+def verify_inputs(regenerate=False):
+    target = ROOT / ("build/t2-inputs" if MODEL == TURBO else "build/q1-inputs")
+    target.mkdir(parents=True, exist_ok=True)
     probe = Probe()
     pipe = pipeline(transformer=probe)
     tokenizer = Tokenizer.from_file(str(SNAPSHOT / "processor/tokenizer.json"))
     if pipe._drop_idx != 14:
         raise ValueError("Unexpected system prefix length")
+    if MODEL == TURBO:
+        expected = dict(shift=1.0, shift_terminal=None, use_dynamic_shifting=False, num_train_timesteps=1000,
+                        invert_sigmas=False, stochastic_sampling=False, use_karras_sigmas=False,
+                        use_exponential_sigmas=False, use_beta_sigmas=False)
+        if (tuple(pipe.config.sample_sigmas) != TURBO_SIGMAS
+                or any(pipe.scheduler.config[k] != v for k, v in expected.items())):
+            raise ValueError("Publisher schedule metadata differs from the Turbo spec")
+        base_rows = read_json(BASE_FIXTURE)["cases"]
     rows = {}
     for name, case in REQUESTS.items():
         prompt = case["prompt"]
@@ -159,8 +199,10 @@ def verify_inputs():
         verify_exact("types", fields.mm_token_type_ids, torch.zeros_like(fields.input_ids))
         t, h, w = len(ids) - 14, case["height"] // 16, case["width"] // 16
         probe.times.clear()
+        # A conflicting count tests that the saved schedule controls the pipeline.
+        kwargs = dict(num_inference_steps=3) if MODEL == TURBO else {}
         pipe(prompt_embeds=torch.zeros(1, t, 1, dtype=torch.bfloat16), width=w*16, height=h*16,
-             generator=torch.Generator().manual_seed(case["seed"]), output_type="latent")
+             generator=torch.Generator().manual_seed(case["seed"]), output_type="latent", **kwargs)
         kw = probe.first
         sample = noise(case)
         verify_exact("noise", kw["hidden_states"], sample)
@@ -181,11 +223,22 @@ def verify_inputs():
                           position_ids=list(range(len(ids))), retained=t, joint_positions_sha256=checksum(coords),
                           initial_noise_sha256=checksum(sample), sigmas=sigma.tolist(), timesteps=times.tolist(),
                           model_times_bf16=torch.cat(probe.times).tolist())
-        if name in ("pear", "boat"):
+        if MODEL == TURBO:
+            for key, value in base_rows[name].items():
+                if key not in ("sigmas", "timesteps", "model_times_bf16") and value != rows[name][key]:
+                    raise ValueError(f"{name}: shared base input changed: {key}")
+            if name in ("pear", "boat"):
+                base_noise = BASE_FIXTURE.with_name(f"{BASE_MODEL}-{name}.bf16")
+                if base_noise.read_bytes() != tensor_bytes(sample):
+                    raise ValueError(f"{name}: shared noise bytes changed")
+        elif name in ("pear", "boat"):
             (target / f"{MODEL}-{name}.bf16").write_bytes(tensor_bytes(sample))
     write_json(target / FIXTURE.name, dict(model=ASSETS["model"], revision=ASSETS["revision"],
                                           drop=14, cases=rows))
-    for path in (target / FIXTURE.name, target / f"{MODEL}-pear.bf16", target / f"{MODEL}-boat.bf16"):
+    paths = [] if regenerate else [target / FIXTURE.name]
+    if MODEL == BASE_MODEL:
+        paths.extend(target / f"{MODEL}-{name}.bf16" for name in ("pear", "boat"))
+    for path in paths:
         if path.read_bytes() != (FIXTURE.parent / path.name).read_bytes():
             raise ValueError(f"Input mismatch {path.name}")
 
@@ -202,7 +255,10 @@ def miniature(folder):
         folder / "transformer")
     config = read_json(SNAPSHOT / "vae/config.json")
     config.update(base_dim=4, decoder_base_dim=4)
-    AutoencoderKLQwenImage21.from_config(config).save_pretrained(folder / "vae")
+    vae = AutoencoderKLQwenImage21.from_config(config)
+    if MODEL == TURBO:
+        vae.bfloat16()
+    vae.save_pretrained(folder / "vae")
 
 
 def stage(folder, device, dtype, text):
@@ -377,8 +433,11 @@ def trajectory(root, run, name, tiny):
     model = stage(folder / "transformer", device, dtype, False)
     pipe = pipeline(device, transformer=model)
     index = 0
+    predictions = 0
 
     def prediction(_, args, kw, out):
+        nonlocal predictions
+        predictions += 1
         if kw["kv_cache_mode"] != ("extract" if index == 0 else "cached") or kw["encoder_hidden_states_mask"] is not None:
             raise ValueError("Unexpected prefix policy")
         if index in STEPS:
@@ -417,8 +476,8 @@ def trajectory(root, run, name, tiny):
         cpu_rotations(stack, model)
         stack.enter_context(sliced_attention(4 if tiny else 256))
         pipe(prompt_embeds=embedding, width=case["width"], height=case["height"], output_type="latent", **kwargs)
-    if index != 40:
-        raise ValueError("Expected 40 solver steps")
+    if index != STEP_COUNT or predictions != index:
+        raise ValueError(f"Expected {STEP_COUNT} solver steps with one prediction each")
     record("sigmas", pipe.scheduler.sigmas)
     record("timesteps", pipe.scheduler.timesteps)
     t = embedding.size(1)
@@ -457,6 +516,8 @@ def decode(root, run, name, tiny):
     from safetensors.torch import load_file
     start = time.monotonic()
     dest = root / run / name
+    if MODEL == TURBO and (dest / "run.json").exists():
+        raise ValueError("Decode already complete")
     receipt = read_json(dest / "trajectory.json")
     if digest(dest / "trajectory.safetensors") != receipt["sha256"]:
         raise ValueError("Trajectory changed")
@@ -464,8 +525,10 @@ def decode(root, run, name, tiny):
     case = cases(tiny)[name]
     folder = (root / "miniature" if tiny else SNAPSHOT) / "vae"
     vae = AutoencoderKLQwenImage21.from_pretrained(folder, local_files_only=True, torch_dtype=torch.float32).eval()
+    if MODEL == TURBO and any(p.dtype != torch.float32 for p in vae.parameters()):
+        raise ValueError("Turbo VAE parameters were not widened to FP32")
     pipe = pipeline(vae=vae)
-    z = pipe._unpack_latents(data["scheduler_39"], case["height"], case["width"], 16).float()
+    z = pipe._unpack_latents(data[f"scheduler_{STEPS[-1]:02}"], case["height"], case["width"], 16).float()
     def channel(key):
         return torch.tensor(getattr(vae.config, key)).view(1, 64, 1, 1, 1)
     z = z * channel("latents_std") + channel("latents_mean")
@@ -492,7 +555,7 @@ def decode(root, run, name, tiny):
     save_file(data, dest / "tensors.safetensors")
     Image.fromarray((data["final_image"][0].numpy() * 255).round().astype("uint8")).save(dest / "image.png")
     peak("decode")
-    receipt.update(inputs=case, steps=40, guidance_active=False, guidance_scale=1.0,
+    receipt.update(inputs=case, steps=STEP_COUNT, guidance_active=False, guidance_scale=1.0,
                    decoder_seconds=time.monotonic()-start, tensor_file_sha256=digest(dest / "tensors.safetensors"),
                    image_sha256=digest(dest / "image.png"))
     write_json(dest / "run.json", receipt)
@@ -509,6 +572,36 @@ def teacher_forced():
             time=f"scheduler_time_{i:02}", sigmas="sigmas", timesteps="timesteps")
     return {k: dict(inputs=v, expected=k, **({"step_index": int(k[-2:])} if k.startswith("scheduler") else {}))
             for k, v in checks.items()}
+
+
+def bf16_scalar(value):
+    bits, = struct.unpack("<I", struct.pack("<f", value))
+    rounded = (bits + 0x7fff + ((bits >> 16) & 1)) & 0xffff0000
+    return struct.unpack("<f", struct.pack("<I", rounded))[0]
+
+
+def verify_tiny_turbo_euler(sample, velocity, result, delta):
+    # CPU multiplies with a reduced-precision scalar for a BF16 velocity.
+    # Check all elements without calling the scheduler's tensor operations.
+    round_model = bf16_scalar if velocity.dtype == torch.bfloat16 else f32
+    multiplier = round_model(delta)
+    expected = [round_model(f32(x + round_model(f32(multiplier * v))))
+                for x, v in zip(sample.flatten().tolist(), velocity.flatten().tolist(), strict=True)]
+    verify_exact("scalar Euler", result, torch.tensor(expected, dtype=result.dtype).reshape(result.shape))
+
+
+def mps_euler_mismatches(data):
+    mismatches = {}
+    sigma = data["sigmas"]
+    for i in STEPS:
+        suffix = f"{i:02}"
+        delta = f32(sigma[i+1].item() - sigma[i].item())
+        v = data[f"velocity_{suffix}"]
+        x = data[f"scheduler_input_{suffix}"].float()
+        product = (delta * v.float()).to(v.dtype)
+        expected = (x + product.float()).to(v.dtype)
+        mismatches[suffix] = int((data[f"scheduler_{suffix}"] != expected).count_nonzero())
+    return mismatches
 
 
 def validate(name, case, run, data, tiny):
@@ -540,7 +633,12 @@ def validate(name, case, run, data, tiny):
         verify_exact("sample", at("denoiser_input"), at("scheduler_input"))
         verify_exact("conditioning", at("conditioning"), data["text_encoder"])
         verify_exact("velocity", at("velocity"), at("denoiser"))
-        if tiny:
+        if MODEL == TURBO and i:
+            verify_exact("consecutive updates", at("scheduler_input"), data[f"scheduler_{i-1:02}"])
+        if tiny and MODEL == TURBO:
+            delta = f32(sigma[i+1].item() - sigma[i].item())
+            verify_tiny_turbo_euler(at("scheduler_input"), at("velocity"), at("scheduler"), delta)
+        elif tiny:
             delta = sigma[i+1] - sigma[i]
             result = at("scheduler_input").float() + delta.to(dtype) * at("velocity")
             verify_exact("Euler", at("scheduler"), result.to(dtype))
@@ -551,7 +649,7 @@ def validate(name, case, run, data, tiny):
     if any(not x.isfinite().all() for x in data.values()):
         raise ValueError("Nonfinite observation")
     cfg = read_json(SNAPSHOT / "vae/config.json")
-    latent = data["scheduler_39"].float() * torch.tensor(cfg["latents_std"]) + torch.tensor(cfg["latents_mean"])
+    latent = data[f"scheduler_{STEPS[-1]:02}"].float() * torch.tensor(cfg["latents_std"]) + torch.tensor(cfg["latents_mean"])
     verify_exact("latent", data["vae_input"], latent.transpose(1, 2).reshape(1, 64, 1, h, w))
     rgb = data["final_image"]
     verify_exact("RGB", rgb, (data["vae_decode"][:, :3].permute(0, 2, 3, 1) / 2 + .5).clamp(0, 1))
@@ -573,6 +671,7 @@ def environment(run, tiny):
                 arch=platform.machine(), torch_revision=torch.version.git_version, python=platform.python_version(),
                 deterministic_algorithms=torch.are_deterministic_algorithms_enabled(), oracle_sha256=digest(Path(__file__)),
                 assets_sha256=digest(ASSET_FILE), inputs_sha256=digest(FIXTURE),
+                **({"vae_storage_dtype": "bfloat16"} if MODEL == TURBO else {}),
                 tools={k:digest(Path(__file__).with_name(k)) for k in ("reference.py","summarize.py","requirements-q1.txt")})
 
 
@@ -587,6 +686,44 @@ def verify_witness(root, manifest):
         path = root / key
         if path.stat().st_size != row["bytes"] or digest(path) != row["sha256"]:
             raise ValueError(f"Witness file changed: {key}")
+
+
+def load_observations(root, name, case, selected, tiny):
+    obs, runs = {}, {}
+    for run in selected:
+        data, receipt = load_case(root / run, name)
+        validate(name, case, run, data, tiny)
+        if receipt["sha256"] != digest(root / run / name / "trajectory.safetensors"):
+            raise ValueError(f"Trajectory checksum mismatch for {run}/{name}")
+        if (receipt["inputs"] != case or receipt["steps"] != STEP_COUNT or receipt["guidance_active"]
+                or receipt["guidance_scale"] != 1.0
+                or receipt["image_sha256"] != digest(root / run / name / "image.png")):
+            raise ValueError(f"Invalid receipt for {run}/{name}")
+        cpu_keys = ("joint_positions", "vae_input", "vae_decode", "final_image")
+        expected = {key: ("cpu" if tiny or key in cpu_keys else "mps") for key in data}
+        if receipt["observed_devices"] != expected:
+            raise ValueError(f"Device mismatch for {run}/{name}")
+        obs[run], runs[run] = data, receipt
+    a = obs["bf16"]
+    if any(a.keys() != data.keys() for data in obs.values()):
+        raise ValueError("Observation sets differ")
+    verify_exact("shared noise", a["initial_noise"].float(), obs["fp32"]["initial_noise"])
+    return obs, runs
+
+
+def compare(root, name, tiny=False):
+    selected = ("bf16", "fp32")
+    for run in selected:
+        if read_json(root / run / "environment.json") != environment(run, tiny):
+            raise ValueError(f"Inconsistent environment for {run}")
+    obs, _ = load_observations(root, name, cases(tiny)[name], selected, tiny)
+    a, w = (obs[run] for run in selected)
+    distances = {key: metrics(a[key], w[key], 1 if key == "vae_decode" else -1)
+                 for key in (*teacher_forced(), "final_image")}
+    result = dict(metrics=distances)
+    if not tiny:
+        result["mps_euler_mismatches"] = {run: mps_euler_mismatches(obs[run]) for run in selected}
+    return result
 
 
 def summarize(root, tiny=False):
@@ -610,24 +747,10 @@ def summarize(root, tiny=False):
         manifest["fp32_source"] = dict(oracle_sha256=FIRST_ORACLE, manifest_sha256=FIRST_MANIFEST)
     results, proposal = {}, {}
     for name, case in cases(tiny).items():
-        obs, runs = {}, {}
-        for run in RUNS:
-            t, receipt = load_case(root / run, name)
-            validate(name, case, run, t, tiny)
-            if receipt["sha256"] != digest(root / run / name / "trajectory.safetensors"):
-                raise ValueError(f"Trajectory checksum mismatch for {run}/{name}")
-            if (receipt["inputs"] != case or receipt["steps"] != 40 or receipt["guidance_active"]
-                    or receipt["guidance_scale"] != 1.0
-                    or receipt["image_sha256"] != digest(root / run / name / "image.png")):
-                raise ValueError(f"Invalid receipt for {run}/{name}")
-            expected = {key: ("cpu" if tiny or key in ("joint_positions", "vae_input", "vae_decode", "final_image") else "mps") for key in t}
-            if receipt["observed_devices"] != expected:
-                raise ValueError(f"Device mismatch for {run}/{name}")
-            obs[run], runs[run] = t, receipt
-        a, b, w = (obs[r] for r in RUNS)
-        if a.keys() != b.keys() or a.keys() != w.keys():
-            raise ValueError("Observation sets differ")
-        verify_exact("shared noise", a["initial_noise"].float(), w["initial_noise"])
+        selected = RUNS if MODEL == BASE_MODEL or name != "native" or (root / "repeat/native").exists() else ("bf16", "fp32")
+        obs, runs = load_observations(root, name, case, selected, tiny)
+        a, w = obs["bf16"], obs["fp32"]
+        b = obs.get("repeat")
         stages, distances, limits = {}, {}, {}
         for key, value in a.items():
             entry = dict(dtype=dtype_name(value), shape=list(value.shape), witness_dtype=dtype_name(w[key]),
@@ -635,19 +758,23 @@ def summarize(root, tiny=False):
             if key in checks or key == "final_image":
                 axis = 1 if key == "vae_decode" else -1
                 entry.update(fingerprint(value, axis))
-                distances[key] = dict(repeat=metrics(b[key], value, axis), witness=metrics(value, w[key], axis))
+                distances[key] = dict(witness=metrics(value, w[key], axis))
+                if b is not None:
+                    distances[key]["repeat"] = metrics(b[key], value, axis)
                 limits[key] = {k: v * MARGIN for k, v in distances[key]["witness"].items()}
-            elif not key.startswith(("velocity_", "scheduler_input_", "denoiser_input_", "conditioning_", "vae_input")):
+            elif b is not None and not key.startswith(("velocity_", "scheduler_input_", "denoiser_input_", "conditioning_", "vae_input")):
                 verify_exact(key, value, b[key])
             stages[key] = entry
         for check in checks.values():
             for member in [*check["inputs"].values(), check["expected"]]:
                 if member not in stages:
                     raise ValueError(f"Missing observation {member}")
-        manifest["cases"][name] = dict(inputs=case, stages=stages, steps=40, guidance_active=False,
+        manifest["cases"][name] = dict(inputs=case, stages=stages, steps=STEP_COUNT, guidance_active=False,
             guidance_scale=1.0, reference_tensor_file=f"{MODEL}/bf16/{name}/tensors.safetensors",
             reference_tensor_file_sha256=runs["bf16"]["tensor_file_sha256"])
         results[name] = dict(metrics=distances, runs=runs)
+        if MODEL == TURBO and not tiny:
+            results[name]["mps_euler_mismatches"] = {run: mps_euler_mismatches(data) for run, data in obs.items()}
         proposal[name] = limits
     write_json(root / "fixtures.json", manifest)
     write_json(root / "measurements.json", dict(environments=environments, cases=results))
@@ -657,17 +784,28 @@ def summarize(root, tiny=False):
                for p in sorted(root.rglob("*")) if p.is_file() and p.name != "manifest.json"})
 
 
-def run_suite(root, run, tiny):
+def run_suite(root, run, tiny, case=None, decode_only=False):
     directory = root / run
-    directory.mkdir(parents=True, exist_ok=False)
-    write_json(directory / "environment.json", environment(run, tiny))
-    for name in cases(tiny):
-        for part in ("trajectory", "decode"):
+    directory.mkdir(parents=True, exist_ok=case is not None)
+    env = environment(run, tiny)
+    receipt = directory / "environment.json"
+    if receipt.exists():
+        if read_json(receipt) != env:
+            raise ValueError("Environment changed")
+    else:
+        if decode_only:
+            raise ValueError("Missing environment for saved trajectory")
+        write_json(receipt, env)
+    for name in (case,) if case is not None else cases(tiny):
+        for part in ("decode",) if decode_only else ("trajectory", "decode"):
             if tiny:
                 (trajectory if part == "trajectory" else decode)(root, run, name, True)
             else:
-                subprocess.run(["/usr/bin/time", "-l", sys.executable, str(Path(__file__).resolve()), run,
-                                "--out", str(root.parent), "--worker", part, name], check=True)
+                command = ["/usr/bin/time", "-l", sys.executable, str(Path(__file__).resolve()), run,
+                           "--out", str(root.parent), "--worker", part, name]
+                if MODEL == TURBO:
+                    command.extend(("--model", "turbo"))
+                subprocess.run(command, check=True)
 
 
 @torch.no_grad()
@@ -682,6 +820,13 @@ def check_staging(root):
                                                             local_files_only=True).eval()
         vae = AutoencoderKLQwenImage21.from_pretrained(folder / "vae", torch_dtype=torch.float32,
                                                       local_files_only=True).eval()
+        if MODEL == TURBO:
+            with safe_open(folder / "vae/diffusion_pytorch_model.safetensors", framework="pt", device="cpu") as src:
+                for key, param in vae.named_parameters():
+                    raw = src.get_tensor(key)
+                    if raw.dtype != torch.bfloat16:
+                        raise ValueError(f"Unexpected miniature VAE storage dtype for {key}")
+                    verify_exact(key, param.detach(), raw.float())
         pipe = pipeline(text=text, transformer=net, vae=vae)
         for name, case in cases(True).items():
             data, _ = load_case(root / run, name)
@@ -714,13 +859,27 @@ def guard_worker():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("verify", "self-test", "reuse-fp32", *RUNS, "summarize"))
-    parser.add_argument("--out", type=Path, default=ROOT / "artifacts/q1")
+    parser.add_argument("action", choices=("verify", "fixture", "self-test", "reuse-fp32", *RUNS,
+                                           "compare", "summarize"))
+    parser.add_argument("--model", choices=("base", "turbo"), default="base")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--case", choices=REQUESTS)
+    parser.add_argument("--decode-only", action="store_true", help="Resume a saved trajectory")
     parser.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.model == "turbo":
+        select_turbo()
+        if args.action == "reuse-fp32":
+            parser.error("Q1 FP32 reuse applies only to base")
+        if (args.action in (*RUNS, "compare") and not args.worker) != bool(args.case):
+            parser.error("Choose one --case for each Turbo pass or comparison")
+    elif args.case or args.decode_only or args.action in ("compare", "fixture"):
+        parser.error("Case commands and fixture regeneration require --model turbo")
+    if args.decode_only and (args.action not in RUNS or args.worker):
+        parser.error("--decode-only requires a pass")
     torch.set_num_threads(1 if args.action == "self-test" else 8)
     torch.use_deterministic_algorithms(True)
-    root = args.out / MODEL
+    root = (args.out or ROOT / ("artifacts/t2" if MODEL == TURBO else "artifacts/q1")) / MODEL
     if args.worker:
         part, name = args.worker
         if args.action not in RUNS or name not in REQUESTS or part not in ("trajectory", "decode"):
@@ -740,14 +899,29 @@ def main():
         return
     if args.action == "self-test":
         check_language_attention("cpu")
-        root = Path(tempfile.mkdtemp(prefix="q1-test-", dir=ROOT / "build")) / MODEL
+        prefix = "t2-test-" if MODEL == TURBO else "q1-test-"
+        root = Path(tempfile.mkdtemp(prefix=prefix, dir=ROOT / "build")) / MODEL
         torch.random.default_generator.manual_seed(29)
         miniature(root / "miniature")
-        for run in RUNS:
-            run_suite(root, run, True)
+        if MODEL == TURBO:
+            run_suite(root, "bf16", True, "boat")
+            run_suite(root, "fp32", True, "boat")
+            early = compare(root, "boat", True)["metrics"]
+            if len(early) != 19 or any((root / key).exists() for key in ("proposal.json", "measurements.json")):
+                raise ValueError("Unexpected one-case comparison")
+            trajectory(root, "bf16", "repairs", True)
+            run_suite(root, "bf16", True, "repairs", decode_only=True)
+            run_suite(root, "fp32", True, "repairs")
+            run_suite(root, "repeat", True)
+        else:
+            for run in RUNS:
+                run_suite(root, run, True)
         check_staging(root)
         summarize(root, True)
-        for case in read_json(root / "measurements.json")["cases"].values():
+        results = read_json(root / "measurements.json")["cases"]
+        if MODEL == TURBO and early != {k: v["witness"] for k, v in results["boat"]["metrics"].items()}:
+            raise ValueError("One-case comparison and summary differ")
+        for case in results.values():
             if any(any(stage["repeat"].values()) for stage in case["metrics"].values()):
                 raise ValueError("Miniature repeat changed")
     elif args.action == "reuse-fp32":
@@ -758,11 +932,15 @@ def main():
         verify_witness(root, root / "fp32-source-manifest.json")
     elif args.action == "summarize":
         summarize(root)
+    elif args.action == "compare":
+        print(json.dumps(compare(root, args.case), indent=2, sort_keys=True, allow_nan=False))
+        return
     else:
-        verify_assets()
-        verify_inputs()
+        if args.action != "fixture":
+            verify_assets()
+        verify_inputs(regenerate=args.action == "fixture")
         if args.action in RUNS:
-            run_suite(root, args.action, False)
+            run_suite(root, args.action, False, args.case, args.decode_only)
     print(f"{args.action} complete")
 
 

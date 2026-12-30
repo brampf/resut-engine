@@ -242,6 +242,9 @@ impl Denoiser {
 
 #[cfg(test)]
 mod diagnostic;
+#[cfg(test)]
+#[path = "../tests/support/sensitivity.rs"]
+mod sensitivity;
 
 #[cfg(test)]
 mod tests {
