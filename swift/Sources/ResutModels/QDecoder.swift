@@ -60,6 +60,28 @@ extension Pipeline {
       } else {
         values = values.indices.map { values[$0 % 64 * g.n + $0 / 64] }
       }
+      // Encode a batch before waiting. Retain only the current band at high resolution.
+      var batch = [(Submission) throws -> Void]()
+      func flush() throws {
+        defer { batch.removeAll(keepingCapacity: true) }
+        #if Telemetry
+          let start = milliseconds()
+          var encoded = start
+        #endif
+        try submit { cb in
+          for encode in batch { try encode(cb) }
+          #if Telemetry
+            encoded = milliseconds()
+            timings["decoder_graph_ms", default: 0] += cb.graphMS
+            timings["decoder_feeds_ms", default: 0] += cb.feedsMS
+          #endif
+        }
+        #if Telemetry
+          timings["decoder_encode_ms", default: 0] += encoded - start
+          timings["decoder_drain_ms", default: 0] += milliseconds() - encoded
+          timings["decoder_batches", default: 0] += 1
+        #endif
+      }
       func run(
         _ key: String, _ prefix: String, _ x: Tensor, _ shape: [Int],
         _ extra: [String: Tensor] = [:], _ build: (Graph) throws -> [Node]
@@ -69,7 +91,7 @@ extension Pipeline {
         let dst = try gpu.tensor(shape, .float32)
         var args = extra
         args["x"] = x
-        try submit { try op.encode($0, args, [dst]) { try w.get(prefix + $0) } }
+        batch.append { try op.encode($0, args, [dst]) { try w.get(prefix + $0) } }
         return dst
       }
       func residual(_ x: Tensor, _ prefix: String, _ c: Int) throws -> Tensor {
@@ -91,7 +113,7 @@ extension Pipeline {
         return [b.perm(b.shape(a, [g.n, 3, 1152]), [1, 0, 2])]
       }
       let context = try gpu.tensor(dims, .float32)
-      try submit { cb in
+      batch.append { [self] cb in
         for i in stride(from: 0, to: g.n, by: 512) {
           let count = min(512, g.n - i)
           let query = [1, 1, count, 1152]
@@ -128,14 +150,16 @@ extension Pipeline {
         }
       }
       for i in 0..<2 { h = try up(i, h) }
+      try flush()
       // Six local convolutions, then ceil((1 + 6 + 8/2)/2) more rows of halo.
       let result = try gpu.tensor([1, g.height, g.width, 4], .float32)
       let rows = g.height / 4
       let strideBytes = g.width * 16
-      for i in stride(from: 0, to: rows, by: 48) {
+      let band = g.width * g.height <= 512 * 512 ? rows : 48
+      for i in stride(from: 0, to: rows, by: band) {
         try autoreleasepool {
           let first = max(i - 12, 0)
-          let end = min(rows, i + 48 + 12)
+          let end = min(rows, i + band + 12)
           let tile = try Tensor(
             h.buffer, [1, end - first, g.width / 4, 1152], .float32, offset: first * g.width * 1152)
           let x = try up(4, up(3, up(2, tile)))
@@ -144,9 +168,10 @@ extension Pipeline {
             let y = try b.qConv(b.silu(a), "conv_out")
             return [b.g.maximum(b.scalar(-1), b.g.minimum(y, b.scalar(1), name: nil), name: nil)]
           }
+          try flush()
           memcpy(
             result.pointer + i * 4 * strideBytes, rgba.pointer + (i - first) * 4 * strideBytes,
-            min(48, rows - i) * 4 * strideBytes)
+            min(band, rows - i) * 4 * strideBytes)
         }
       }
       return result

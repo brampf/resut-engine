@@ -18,3 +18,5 @@ resut-model-store = { path = "../../../crates/model-store" }
 half = "2"
 resut-model-mapped = { path = "../../../crates/model-mapped" }
 resut-contracts = { path = "../../../crates/contracts" }
+resut-flux = { path = "../../../crates/flux" }
+resut-z-image = { path = "../../../crates/z-image" }

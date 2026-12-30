@@ -171,8 +171,14 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
     try floats(noiseData, z ? "F32" : "BF16")
       == floats(ref.data("initial_noise", witness: true), "F32")
   else { throw Failure("reference noise mismatch") }
-  let build = Result { try teacher.isEmpty ? "" : TeacherBuild.checked() }
-  let rust = z && !trajectory.isEmpty ? try? rustTrajectory() : nil
+  let build = Result { try TeacherBuild.checked() }
+  let control = Result {
+    try Control(
+      model: model, pin: snapshot.catalog.bundle.pin, name: name,
+      capture: f.reference_tensor_file_sha256,
+      fixture: digest(Data(contentsOf: fixtureRoot.appendingPathComponent(model + ".json"))),
+      build: build.get())
+  }
   let pipeline = try Pipeline(snapshot, g)
   let gpu = pipeline.gpu
   let noise = try gpu.tensor(z ? g.sample : [g.n, 128], z ? .float32 : .bFloat16, noiseData)
@@ -206,23 +212,25 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
       }
       let pass = value.allSatisfy { k, v in bar[k].map { v <= $0 } ?? false }
       var fields: [String: Any] = ["value": value, "bar": bar]
-      if z {
-        do {
-          let witness = try floats(ref.data(key, witness: true), "F32")
-          func distance(_ values: [Float]) throws -> Distances {
-            try metrics(
-              values, witness, shape: meta.shape, axis: axis, floor: bars.floor, mean: true)
-          }
-          var info: [String: Any] = try ["swift": distance(observed), "bf16": distance(target)]
-          if let control = rust?[name + "." + key] {
-            info["rust"] = control
-          } else {
-            info["error"] = "missing Rust trajectory control"
-          }
-          fields["distance_to_fp32"] = info
-        } catch { fields["distance_to_fp32"] = ["error": String(describing: error)] }
+      do {
+        let witness = try floats(ref.data(key, witness: true), "F32")
+        func distance(_ values: [Float]) throws -> Distances {
+          try metrics(values, witness, shape: meta.shape, axis: axis, floor: bars.floor, mean: true)
+        }
+        let swift = try distance(observed)
+        let rust = try distance(control.get().read("trajectory", key, "rust", count: witness.count))
+        let better = try teacherPass(swift, rust)
+        fields["distance_to_fp32"] = try [
+          "swift": swift, "rust": rust,
+          "bf16": distance(floats(ref.data(key), meta.dtype == "float32" ? "F32" : "BF16")),
+        ]
+        fields["within_limits"] = pass
+        fields["within_rust"] = better
+        return (fields, z ? better : pass)
+      } catch {
+        fields["error"] = String(describing: error)
+        return (fields, false)
       }
-      return (fields, pass)
     }
   }
   func input(_ key: String, _ arg: String) throws -> Data {

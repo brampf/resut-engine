@@ -50,6 +50,7 @@ private final class Fake: Generator {
   var onRelease: (() -> Void)?
   deinit { onRelease?() }
   let started: DispatchSemaphore
+  var loading = false
   let gate: DispatchSemaphore?
   init(_ started: DispatchSemaphore, _ gate: DispatchSemaphore? = nil) {
     self.started = started
@@ -79,6 +80,7 @@ private final class Fake: Generator {
         try checkpoint(nil)
       }
     }
+    loading = false
     try checkpoint(.init("denoiser", 1, 1))
     return bytes
   }
@@ -1097,7 +1099,7 @@ private struct Mixed {
   }
   let pressure: Pressure
   static let names = [BundleSpec.klein.model, BundleSpec.z.model, "test/third"]
-  init(_ t: Sandbox, _ budget: Int) throws {
+  init(_ t: Sandbox, _ budget: Int, buffered: Bool = false) throws {
     let signal = Pressure()
     pressure = signal
     var env = t.env
@@ -1116,6 +1118,7 @@ private struct Mixed {
       try t.dir(store.snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
       var discovery = b.capability
       discovery.model = name
+      let real = try (i == 1 ? ModelProfile.z : ModelProfile.klein) { _ in throw Failure("unused") }
       profiles.append(
         ModelProfile(
           discovery: discovery, cursor: "m" + String(i), catalog: store.catalog,
@@ -1125,9 +1128,16 @@ private struct Mixed {
             var value = try EffectiveSettings.reference(copy, b)
             value.model = name
             return value
-          }, plan: { _, _, limit, _ in try Plan.fit(100, 20, limit) },
+          },
+          plan: { _, _, limit, kind in
+            if buffered {
+              return try real.plan(512, 512, limit, kind == .converted ? kind : .bufferedOriginal)
+            }
+            return try Plan.fit(100, 20, limit)
+          },
           make: { [started, gate] _ in
             let fake = Fake(started, gate)
+            fake.loading = buffered && i == 1
             fake.onRelease = { signal.flag.withLock { $0 = false } }
             return fake
           }))
@@ -1287,4 +1297,33 @@ private struct Mixed {
   let denoiser = try #require(settings.precision.first { $0.component == "denoiser" })
   #expect(vae.weights == .bf16 && vae.arithmetic == .f32)
   #expect(denoiser.weights == .f32 && denoiser.arithmetic == .bf16)
+}
+
+@Test func bufferedWarmDispatch() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 48 << 30, buffered: true)
+  let ids = try [m.submit(1, "gate"), m.submit(0), m.submit(1), m.submit(0)]
+  m.start()
+  defer { m.stop() }
+  try #require(m.started.wait(timeout: .now() + 3) == .success)
+  #expect(m.states()[1] == .loading)
+  m.gate.signal()
+  for id in ids { #expect(try m.wait(id).state == .succeeded) }
+  #expect(m.states() == [.resident, .resident, .available])
+}
+
+@Test func failedPendingLoadIsNotCounted() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 48 << 30, buffered: true)
+  m.start()
+  defer { m.stop() }
+  #expect(try m.wait(m.submit(1, "fail")).state == .failed)
+  let result = try m.wait(m.submit(1))
+  #expect(result.state == .succeeded)
+  #if Telemetry
+    let loads = result.measurements?.first { $0.metric == "model_loads" }
+    #expect(loads?.observation.value == 1)
+  #endif
 }

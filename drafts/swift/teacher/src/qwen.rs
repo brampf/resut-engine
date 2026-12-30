@@ -1,7 +1,13 @@
-// Isolated BF16 controls on the recorded teacher inputs, using the shipping Rust pipeline.
+// Rust pipeline trajectories for all models and isolated Qwen controls.
 use super::*;
 use resut_model_store::{QWEN_IMAGE, QWEN_IMAGE_TURBO, ReadLease};
 use resut_qwen_image::{Geometry, Schedule, service, turbo};
+pub fn lease(root: &Path) -> Result<(PathBuf, ReadLease)> {
+    let dir = env::current_dir()?.join(root);
+    let store = dir.join("store");
+    let lease = ReadLease::configured(&store, &dir.join("receipts"))?;
+    Ok((store, lease))
+}
 pub fn run(args: &[String]) -> Result<()> {
     let [model, case, group, mode] = args else {
         return Err("expected model case group".into());
@@ -15,41 +21,133 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let wide = mode == "mlx32";
     let fast = model == QWEN_IMAGE_TURBO.pipeline;
-    let b = if fast { &QWEN_IMAGE_TURBO } else { &QWEN_IMAGE };
-    if model != b.pipeline || !["text", "denoiser", "decoder"].contains(&group.as_str()) {
+    let b = match model.as_str() {
+        "z-image-turbo" => &resut_model_store::Z_IMAGE,
+        "flux2-klein-4b" => &resut_model_store::FLUX,
+        _ if fast => &QWEN_IMAGE_TURBO,
+        _ => &QWEN_IMAGE,
+    };
+    let q = model.starts_with("qwen-");
+    let full = group == "trajectory";
+    if model != b.pipeline
+        || !(full && !wide || q && ["text", "denoiser", "decoder"].contains(&group.as_str()))
+    {
         return Err("invalid control".into());
     }
+    let manifest = fs::read("build/teacher/manifest.json")?;
+    let producers: Value = serde_json::from_slice(&manifest)?;
+    if producers["rust"] != hash(&env::current_exe()?)? {
+        return Err(invalid("stale control"));
+    }
+    let build = hex(&Sha256::digest(&manifest));
     let reference = PathBuf::from(env::var("RESUT_REFERENCE")?).join(model);
-    let meta = fs::read(reference.join("fixtures.json"))?;
+    let meta = fs::read(if q {
+        reference.join("fixtures.json")
+    } else {
+        PathBuf::from(format!("tests/fixtures/reference/{model}.json"))
+    })?;
     let fixture: Value = serde_json::from_slice(&meta)?;
     let row = &fixture["cases"][case];
     let input = &row["inputs"];
-    let g = Geometry::new(
-        serde_json::from_value(input["width"].clone())?,
-        serde_json::from_value(input["height"].clone())?,
-    )?;
+    let width = serde_json::from_value(input["width"].clone())?;
+    let height = serde_json::from_value(input["height"].clone())?;
+    let decoder = group == "decoder";
     let work = tempfile::tempdir_in("build")?;
     let file = isolate(
         work.path(),
         "data.safetensors",
         &reference
-            .join("bf16")
+            .join(if decoder { "fp32" } else { "bf16" })
             .join(case)
             .join("tensors.safetensors"),
     )?;
     let capture = hash(&file)?;
-    if capture != row["reference_tensor_file_sha256"] {
+    let expected = if decoder {
+        let manifest: Value = serde_json::from_slice(&fs::read(reference.join("manifest.json"))?)?;
+        manifest[format!("fp32/{case}/tensors.safetensors")]["sha256"].clone()
+    } else {
+        row["reference_tensor_file_sha256"].clone()
+    };
+    if capture != expected {
         return Err("capture mismatch".into());
     }
     let data = with_device(Device::cpu(), || Array::load_safetensors(file))?;
     let out = Path::new("build/sw5").join(model);
-    let store = out.join("store");
-    let lease = ReadLease::configured(&store, &out.join("receipts"))?;
+    let (store, lease) = lease(&out)?;
     let cache = Some(
         lease
             .verify_weights(b.model, b.revision)?
-            .ok_or("missing Qwen weights")?,
+            .ok_or("missing weights")?,
     );
+    let out = out.join(case);
+    fs::create_dir_all(&out)?;
+
+    let save = |name: &str, x: Array| -> Result<()> {
+        if row["stages"][name].is_null() {
+            return Ok(());
+        }
+        if serde_json::to_value(x.shape())? != row["stages"][name]["shape"] {
+            return Err(invalid(name));
+        }
+        let y = x.as_dtype(Dtype::Float32)?.contiguous()?;
+        y.eval()?;
+        let bytes: Vec<u8> = y
+            .as_slice::<f32>()
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        let name = format!("{group}.{name}.{mode}");
+        let receipt = serde_json::json!({"model":model,"revision":b.revision,"case":case,"stage":name,"capture":capture,"fixture":hex(&Sha256::digest(&meta)),"build":build,"data":hex(&Sha256::digest(&bytes))});
+        fs::write(out.join(format!("{name}.bin")), bytes)?;
+        fs::write(
+            out.join(format!("{name}.json")),
+            serde_json::to_vec(&receipt)?,
+        )?;
+        Ok(())
+    };
+    let text = input["prompt"].as_str().ok_or("prompt")?;
+    if !q {
+        let steps = serde_json::from_value(row["steps"].clone())?;
+        let noise = &data["initial_noise"];
+        let image = if model == "z-image-turbo" {
+            use resut_z_image::{Boundary::*, Geometry, service};
+            service::load(cache, &store, || Ok(()))?.run(
+                text,
+                Geometry::new(width, height)?,
+                steps,
+                noise,
+                |stage, x| match stage {
+                    TextEncoder => save("text_encoder", x.clone()),
+                    Denoiser(i) => save(&format!("denoiser_{i:02}"), x.clone()),
+                    Scheduler(i) => {
+                        save(&format!("scheduler_{i:02}"), x.clone())?;
+                        if i == 7 {
+                            save("scheduler_08", x.clone())?;
+                        }
+                        Ok(())
+                    }
+                    VaeDecode => save("vae_decode", x.clone()),
+                    _ => Ok(()),
+                },
+            )?
+        } else {
+            use resut_flux::{Boundary::*, Geometry, service};
+            service::load(cache, &store, || Ok(()))?.run(
+                text,
+                Geometry::new(width, height)?,
+                steps,
+                noise,
+                |stage, x| match stage {
+                    TextEncoder => save("text_encoder", x.clone()),
+                    Denoiser(i) => save(&format!("denoiser_{i:02}"), x.clone()),
+                    Scheduler(i) => save(&format!("scheduler_{i:02}"), x.clone()),
+                    VaeDecode => save("vae_decode", x.clone()),
+                },
+            )?
+        };
+        return save("final_image", image);
+    }
+    let g = Geometry::new(width, height)?;
     let weights = if wide && group != "decoder" {
         use resut_contracts::ComponentRole;
         let role = if group == "text" {
@@ -70,26 +168,17 @@ pub fn run(args: &[String]) -> Result<()> {
         service::load(cache, &store, || Ok(()))?
     };
     let prompt = p.tokenize(input["prompt"].as_str().ok_or("prompt")?)?;
-    let out = out.join(case);
-    fs::create_dir_all(&out)?;
-    let binary = hash(&env::current_exe()?)?;
-    let save = |name: &str, x: Array| -> Result<()> {
-        let y = x.as_dtype(Dtype::Float32)?.contiguous()?;
-        y.eval()?;
-        let bytes: Vec<u8> = y
-            .as_slice::<f32>()
-            .iter()
-            .flat_map(|x| x.to_le_bytes())
-            .collect();
-        let name = format!("{name}.{mode}");
-        let receipt = serde_json::json!({"model":model,"revision":b.revision,"case":case,"stage":name,"capture":capture,"fixture":hex(&Sha256::digest(&meta)),"binary":binary,"data":hex(&Sha256::digest(&bytes))});
-        fs::write(out.join(format!("{name}.bin")), bytes)?;
-        fs::write(
-            out.join(format!("{name}.json")),
-            serde_json::to_vec(&receipt)?,
-        )?;
-        Ok(())
-    };
+    if full {
+        use resut_qwen_image::Boundary::*;
+        let image = p.run(&prompt, g, &data["initial_noise"], |stage| match stage {
+            TextEncoder(x) => save("text_encoder", x.clone()),
+            Denoiser(i, x) => save(&format!("denoiser_{i:02}"), x.clone()),
+            Scheduler(i, x) => save(&format!("scheduler_{i:02}"), x.clone()),
+            VaeDecode(x) => save("vae_decode", x.clone()),
+            Checkpoint => Ok(()),
+        })?;
+        return save("final_image", image);
+    }
     if let Some(weights) = weights {
         if group == "text" {
             let ids: Vec<_> = prompt.token_ids().iter().map(|&x| x as u32).collect();

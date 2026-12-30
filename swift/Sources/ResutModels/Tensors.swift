@@ -66,12 +66,13 @@ final class WeightCast: Sendable {
     // Immutable isolated file, exclusively written output slices until wait().
     let file: IsolatedFile, out: any WeightStorage
     let start: Int, offset: Int
-    func run(_ lane: Int) throws {
+    func run(_ lane: Int, _ cancel: Cancellation?) throws {
       let count = (file.size - start) / 4
       let first = count * lane / 4
       let end = count * (lane + 1) / 4
       var dst = out.pointer.advanced(by: offset + first * 2)
       try ChunkReader(file).chunks((start + first * 4)..<(start + end * 4)) { bytes in
+        try cancel?.check()
         let n = bytes.count / 4
         var i = 0
         while i + 8 <= n {
@@ -112,9 +113,12 @@ final class WeightCast: Sendable {
       transfers.append(Transfer(file: file.file, out: out, start: start, offset: offset))
       offset += (file.size - start) / 2
     }
+    let cancel = Cancellation.loading
     for lane in 0..<4 {
       DispatchQueue.global(qos: .userInitiated).async(group: ready) { [transfers, self] in
-        do { for t in transfers { try t.run(lane) } } catch { failure.withLock { $0 = error } }
+        do { for t in transfers { try t.run(lane, cancel) } } catch {
+          failure.withLock { $0 = error }
+        }
       }
     }
   }

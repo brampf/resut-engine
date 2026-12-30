@@ -45,11 +45,6 @@ final class ResidentModel {
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
-    if snapshot.qwen {
-      let w = try Weights(gpu, snapshot, component, readAhead)
-      mappedBytes = max(mappedBytes, w.mapped)
-      return w
-    }
     if let w = weights[component] { return w }
     let w = try Weights(gpu, snapshot, component, readAhead)
     weights[component] = w
@@ -272,7 +267,8 @@ final class Pipeline {
   ) throws -> (Tensor, [String: Tensor]) {
     if qwen {
       return try qDenoise(
-        noise, conditioning, schedule, capture, forced, trajectory, checkpoint, completed)
+        noise, conditioning, schedule, capture, forced, trajectory, checkpoint, completed,
+        whileRunning)
     }
     if z {
       return try zDenoise(

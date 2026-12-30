@@ -80,6 +80,7 @@ struct References {
     let files: [String: File]
   }
   let bf16: SafeFile, fp32: SafeFile, fixture: Fixtures.Case
+  let fp32Digest: String
   init(_ root: URL, _ fixture: Fixtures.Case, qManifest: String? = nil) throws {
     self.fixture = fixture
     let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
@@ -114,7 +115,10 @@ struct References {
       throw Failure("reference digest mismatch")
     }
     bf16 = try load(path)
-    fp32 = try load(path.replacingOccurrences(of: "bf16/", with: "fp32/"))
+    let witness = path.replacingOccurrences(of: "bf16/", with: "fp32/")
+    guard let hash = m.files[witness]?.sha256 else { throw Failure("missing FP32 capture") }
+    fp32Digest = hash
+    fp32 = try load(witness)
   }
   func data(_ name: String, witness: Bool = false) throws -> Data {
     let file = witness ? fp32 : bf16

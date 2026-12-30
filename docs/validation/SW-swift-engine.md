@@ -258,7 +258,7 @@ packed headers, including mapped weights that do not appear in footprint.
 The first full verification of a new source probes anonymous cloning on the
 weight descriptors. Buffered loading reserves all 15,964,212,614 shard bytes
 plus 168,120,878 bytes for the transient VAE alignment copy. Private
-conversions use that conservative bound too. Buffered reads and hashing
+conversions use the smaller 14,078,577,094-byte mapped charge. Buffered reads and hashing
 use the final shared Metal allocation. An unexpected clone failure cannot
 allocate buffered weights beyond the admitted budget.
 Add 2 GiB plus 3,072 bytes per output pixel for workspace including allocator
@@ -386,7 +386,7 @@ sh "$STUDIO/tools/check-cached-models.sh" "$cli"
 
 ### SW4 · Z-Image-Turbo
 
-In progress, 2026-12-30. Klein and Z-Image share the catalog and receipt code,
+Approved with fixes in review 8, 2026-12-30. Klein and Z-Image share the catalog and receipt code,
 Qwen3 blocks, tokenizer, pair rotation, SDPA and VAE decoder. The bundle chooses
 the pinned assets, runtime files, conversion and validation settings. Z-Image uses
 the assistant prefix, valid rows at layer 34 and a 16-channel VAE without a
@@ -404,7 +404,10 @@ half the original transformer bytes and 1 MiB per used shard for headers.
 Add 2 GiB and 4096 bytes per pixel. Casting originals adds a 32 MiB
 allowance for the measured reader overhead. For buffered originals, take the
 larger of the three FP32 shards together or the pixel allowance. Private BF16
-needs neither casting nor the source shards. The cast overlaps text and finishes before denoising. The selected loader rounds the FP32 transformer
+and warm dispatch of a current adapter need neither casting scratch nor the
+FP32 source. The cast overlaps text. The worker publishes residency and counts
+a load only after all cast lanes have joined successfully. Cancellation is
+checked per 4 MiB cast chunk and per 8 MiB buffered read. The selected loader rounds the FP32 transformer
 once into an owned BF16 buffer. Four workers cast disjoint ranges while the
 tokenizer and text encoder run. Inference writes no converted weights. Explicit private store conversion
 uses Rust's revision 2 with per-tensor cast metadata.
@@ -481,11 +484,25 @@ The text errors relative to FP32 point partly in opposite directions, increasing
 their distance to each other. The unchanged BF16 bars still fail text cosine
 (pear 1.037×, boat 1.029×, pitcher 1.011×), boat text maximum channel relative
 L2 (1.024×), boat decoder cosine (1.024×) and boat final cosine (1.020×).
-**Needs user.** SW4 remains open. The 30 teacher pairs passed on the preceding
-core build. Recheck them after this change.
+The 30 teacher pairs passed on the preceding core build. Rerun them on qk
+with `sh swift/z-image.sh stages`, including all three full runs.
 
-`verify` reports six distances to G3a FP32 for each Z-Image trajectory stage
-as information. Swift and BF16 are evaluated live. [Rust distances](SW4-rust-trajectory.json)
+**Trajectory decision, 2026-12-30.** After seeing these results, the decision
+owner approved a Swift criterion for Z-Image, both Qwen-Image models and
+FLUX 3. The old bars can reward shared rounding. Z-Image text exceeded them
+with about one twentieth of Rust’s cosine distance to FP32. For every case
+and stage compare both engines to the same captured FP32 trajectory. Swift
+must be no worse in each of mean absolute error, RMSE and cosine distance.
+Report maximum absolute and channel errors. Klein keeps its existing bars
+and reports the comparison. All exact stages, tolerance files and Rust
+limits stay unchanged. This supersedes Turbo C for Swift. A and B remain
+informational. FLUX 3 implementation follows in SW6.
+
+The Rust control runs the shipping pipeline with captured noise. A single
+manifest covers the teacher and trajectory producers. Verify checks the
+current binaries, model pin, capture and fixture digests, case, group, stage,
+precision, output length, finiteness and digest. It recomputes Swift live.
+Missing or invalid evidence fails. The [historical Rust distances](SW4-rust-trajectory.json)
 are the `stages.*.rust` rows of the SW4b full QK reports, identical across
 the three full variants, using recorded inputs and the verified pinned model.
 Rust control SHA-256 `6b11d2739b2b051087175f9f7b9f12a009008aea15bc649c305cf147ea580515`.
@@ -517,40 +534,65 @@ Both share the tokenizer, causal language graph, rotation, attention, Euler,
 convolution, PNG and service adapter. The new path keeps FP32 running states
 and rotates normalized Q/K in FP32 before BF16 SDPA. Each layer computes the
 causal caption prefix once and caches K and V for image queries. The single-frame
-FP32 decoder processes the last three stages in overlapping bands. Each band keeps
-48 rows at quarter resolution and reads 12 extra rows per side for the convolution
-halo. It retains alpha through verification and emits RGB without compositing.
+FP32 decoder submits the prefix once and the last three stages once per band.
+Up to 512² pixels it uses one full band. Larger images keep 48 quarter-resolution
+rows plus a 12-row halo on each side. It retains alpha through verification and
+emits RGB without compositing. Developer timings split decoder encoding from
+the wait for completion and report graph and feed time within encoding.
 
-**Provisional memory.** The product holds one mapped component at a time.
-The largest active payload is 14.10 GiB of language weights. The Turbo text
-mapping spans 16.33 GiB including unused pages. The VAE loads only active
-coefficients into FP32, widening Turbo from bounded host reads. Expect about
-17–22 GiB of Metal allocations for short prompts, with extra graph workspace
-possible at large sizes. This is a forecast. Measure physical footprint separately.
-Following [ADR 0037](../adr/0037-staged-direct-weight-reads.md), admission charges
-30,379,334,224 active bytes across stages, 1,245,708,288 loading bytes, 896 MiB
-fixed and cache reserve, 2,560 bytes/pixel, 768 KiB per retained token and
-506,140,968 more bytes for Turbo widening. No weights remain between jobs.
-For the pear prompt this reserves approximately 31 GiB at 256² and 39.6 GiB at
-2560 × 1440 for Turbo. The standalone MLX FP32 text control can use over 30 GiB.
+**Host baseline.** On 3ffd717 the 256² and 512² Turbo images looked clean.
+Warm 512² took 13.2 s versus Rust’s 9.5 s. The goal is 6.5 s. The previous
+3.4 s decoder wall included loading and many waits. Their individual costs
+and the revised GPU times remain unmeasured.
+
+**Mapped reuse.** The adapter keeps isolated text and transformer mappings,
+starts read-ahead in that order and prepares the FP32 VAE during denoising.
+The serial stages need only their own active coefficients on the GPU. There
+is no explicit residency request. Inactive clean mapping pages are evictable
+when no command needs them. Owned buffers cannot be reclaimed that way.
+On the CPU, touching one word per page in a fresh 512 MiB Turbo text clone
+took 168 ms and 32,762 page-ins. The first transformer shard took 149 ms
+and 32,766 page-ins. Second passes took 0.21 and 0.22 ms, both with zero
+disk bytes and page-ins. This measures mapping reuse without Metal or pressure.
+
+**Provisional admission.** Charge every text and transformer shard including
+inactive pages, plus 1,012,281,936 active FP32 decoder bytes, about 30.53 GiB
+retained for either model. Add the larger of 1,245,708,288 bytes or the source
+VAE shard for loading, 896 MiB reserve, 2,560 bytes/pixel and 768 KiB per
+retained token. This conservatively includes all mapped weights even on APFS.
+The standalone widened MLX text control can use over 30 GiB.
+
+| Geometry | Turbo / base GiB, 32 tokens | Turbo / base GiB, 8,191 tokens |
+| --- | --- | --- |
+| 512² | 33.21 / 33.31 | 39.19 / 39.28 |
+| 1024² | 35.08 / 35.18 | 41.06 / 41.16 |
+| 2560 × 1440 | 41.37 / 41.47 | 47.35 / 47.45 |
+| 2048² | 42.58 / 42.68 | 48.56 / 48.66 |
+
+With no other resident, a 48 GiB explicit budget admits all shown except
+maximum-token 2048². A 64 GiB budget admits all. At the default 75% of
+physical memory a 48 GiB machine has 36 GiB available and a 64 GiB machine
+has 48 GiB. Pressure checks still apply.
 
 **Checks.** All five [Q1](Q1-qwen-image-reference.md) and five
 [T2](T2-qwen-turbo-reference.md) exact replays passed with the pinned cache and
 captures. The 0.5.1 CLI comparison includes both Qwen plans and offline errors.
 Synthetic tests check delayed ctime recovery and rejection of changed bytes.
-P8 retains nine scheduled Z-Image steps and runs eight evaluations. No Swift
-GPU results yet.
+P8 retains nine scheduled Z-Image steps and runs eight evaluations. On the first
+host build Turbo pear passed A with worst ratio 0.008. C had two pear
+maximum errors over 1 (1.22 and 1.08) and none on boat. The first-step
+pear RMSE ratios were 0.692 for qk, 0.587 for rounded and 0.683 for
+attention32. One step does not decide the arithmetic.
 
-**Needs user.** The [T2 qualification](T2-qwen-turbo-qualification.md) applies
-to Rust. Swift reports A from FP32 witness text and noise, B from isolated
-primary inputs with the four capped native exceptions, and C as distances only.
-The four smaller Turbo cases repeat C and check identical tensors and PNGs.
-Base uses the frozen Q1 trajectory limits including the scoped pitcher exception.
-The Swift isolated rule compares each candidate and Rust to both Swift32 and
-MLX32 on the same recorded inputs. Both decoders already use FP32, so the MLX
-decoder has zero error against MLX32. Any Swift difference fails that comparison.
-No tolerance or decision has been changed.
+Swift reports [T2](T2-qwen-turbo-qualification.md) A and B including the
+four native caps. The four smaller Turbo cases repeat the product run and
+check tensors and PNGs. Base reports Q1 limits including the scoped pitcher
+exception. Isolated text and denoising use Swift32 and MLX32. For isolated
+decode both engines receive the FP32 capture’s own latent and compare with
+its independent decoded output. Using Rust as its own witness would give
+zero distance by identity. B still uses the primary latent.
 
+Build the controls with `sh drafts/swift/teacher/build.sh`.
 Run `sh swift/qwen.sh turbo smoke` before longer jobs. Set `RESUT_REFERENCE`
 to the directory containing the pipeline directory. Use `stages CASE` for both
 controls and the Swift criterion, `B CASE` for standalone Turbo primary replay,

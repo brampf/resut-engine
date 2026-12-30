@@ -134,7 +134,7 @@ extension Pipeline {
   func qDenoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, _ capture: Bool,
     _ forced: [Int: Prediction], _ trajectory: Bool, _ checkpoint: () throws -> Void,
-    _ completed: (Double?) throws -> Void
+    _ completed: (Double?) throws -> Void, _ whileRunning: () throws -> Void
   ) throws -> (Tensor, [String: Tensor]) {
     try stage("denoiser", "transformer") { w in
       let t = conditioning.shape[0]
@@ -151,7 +151,8 @@ extension Pipeline {
       }
       let scale = try gpu.tensor([1, 4096], .float32)
       let head = try block("qHead", w, "") { try $0.qHead(n) }
-      func stream(_ text: Bool) throws -> (Tensor, Float, Tensor?) throws -> Void {
+      func stream(_ text: Bool) throws -> (Tensor, Float, Tensor?, () throws -> Void) throws -> Void
+      {
         let count = text ? t : n
         let key = text ? "prefix" : "image"
         let start = try block(key + "Start", w, "") { try $0.qStart(count, text) }
@@ -181,12 +182,12 @@ extension Pipeline {
           args["mask"] = try gpu.tensor(
             [1, 1, t, t], att ? .float32 : .bFloat16, att ? bytes(mask) : bytes(mask.map(bf)))
         }
-        return { [self] input, time, out in
+        return { [self] input, time, out, prepare in
           let a = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
           let values = a.map(cosf) + a.map(sinf)
           let features = try gpu.tensor(
             [1, 256], dtype, qWide ? bytes(values) : bytes(values.map(bf)))
-          try submit { cb in
+          try submit(whileRunning: prepare) { cb in
             try start.encode(
               cb, ["time": features, "x": input], [pair[0], mods] + (text ? [] : [scale]),
               weight: w.get)
@@ -207,7 +208,7 @@ extension Pipeline {
         }
       }
       try checkpoint()
-      try stream(true)(conditioning, 0, nil)
+      try stream(true)(conditioning, 0, nil, {})
       let image = try stream(false)
       var x = noise
       for i in schedule.times.indices where trajectory || forced[i] != nil {
@@ -215,13 +216,15 @@ extension Pipeline {
         let suffix = String(format: "%02d", i)
         if let f = forced[i] {
           let v = try gpu.tensor([n, 64], dtype)
-          try image(f.latent, wide(f.time), v)
+          try image(f.latent, wide(f.time), v, {})
           outputs["teacher_" + suffix] = v
         }
         if !trajectory { continue }
         let v = try gpu.tensor([n, 64], dtype)
         let next = try gpu.tensor([n, 64], dtype)
-        try image(x, qWide ? schedule.times[i] / 1000 : wide(schedule.modelTime(i)), v)
+        try image(x, qWide ? schedule.times[i] / 1000 : wide(schedule.modelTime(i)), v) {
+          if i == 0 { try whileRunning() }
+        }
         #if Profiling
           let imageMS = lastDeviceMS
         #endif

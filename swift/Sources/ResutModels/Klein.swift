@@ -6,6 +6,7 @@ import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.Event
 
 package final class ImageGenerator: Generator {
+  package private(set) var loading = false
   private var model: ResidentModel?
   private var tokenizer: Tokenizer?
   private var pipeline: Pipeline?
@@ -15,11 +16,12 @@ package final class ImageGenerator: Generator {
   package func load(checkpoint: () throws -> Void) throws {
     try checkpoint()
     let model = try ResidentModel(snapshot)
-    for key in ["text_encoder", "transformer"] where !snapshot.qwen {
+    for key in ["text_encoder", "transformer"] {
       try model.prepare(key)
       try checkpoint()
     }
     tokenizer = try snapshot.tokenizer()
+    loading = snapshot.z && !snapshot.converted
     self.model = model
   }
   package func generate(
@@ -73,6 +75,10 @@ package final class ImageGenerator: Generator {
     let text = try p.text(tokens) {
       noise = try p.initial(Noise(), seed)
     }
+    if loading {
+      try model.prepare("transformer").wait()
+      loading = false
+    }
     try checkpoint(nil)
     #if Telemetry
       boundary("text_encoder", "text_encoder")
@@ -106,7 +112,7 @@ package final class ImageGenerator: Generator {
         #if Telemetry
           started = milliseconds()
         #endif
-      }, whileRunning: { if !snapshot.qwen { try p.prepare("vae") } })
+      }, whileRunning: { try p.prepare("vae") })
     try checkpoint(nil)
     let decoded = try p.decode(latent, packed: true) { try checkpoint(nil) }
     #if Telemetry

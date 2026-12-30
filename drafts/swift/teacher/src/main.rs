@@ -145,7 +145,7 @@ mod qwen;
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     #[cfg(not(test))]
-    if args.first().is_some_and(|s| s == "qwen") {
+    if args.first().is_some_and(|s| s == "qwen" || s == "control") {
         return qwen::run(&args[1..]);
     }
     let [case, stage, mode] = args.as_slice() else {
@@ -343,6 +343,16 @@ fn run() -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
+    #[cfg(not(test))]
+    if env::args().nth(1).as_deref() == Some("lease-check") {
+        let tmp = tempfile::tempdir_in("build")?;
+        let relative = Path::new("build").join(tmp.path().file_name().ok_or("temporary root")?);
+        let (store, _lease) = qwen::lease(&relative)?;
+        if !store.is_absolute() {
+            return Err(invalid("relative store"));
+        }
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("noise") {
         return with_device(Device::cpu(), || {
             let key = mlx_rs::random::key(42)?;

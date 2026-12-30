@@ -37,10 +37,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
     root, receipts: receipts, bundle: bundle)
   let schedule = try Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
   let p = try Pipeline(snapshot, geo)
-  if !snapshot.qwen {
-    try p.prepare("text_encoder")
-    try p.prepare("transformer")
-  }
+  try p.prepare("text_encoder")
+  try p.prepare("transformer")
   let parseStart = milliseconds()
   let tokenizer = try snapshot.tokenizer()
   p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
@@ -64,7 +62,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       guard let initial = noise else { throw Failure("missing noise") }
       let (latent, _) = try p.denoise(
         initial, conditioning, schedule,
-        whileRunning: { if !snapshot.qwen { try p.prepare("vae") } })
+        whileRunning: { try p.prepare("vae") })
       let decoded = try p.decode(latent, packed: true)
       let pngStart = milliseconds()
       let rgb = try RGB(geo, p.imagePixels(decoded))

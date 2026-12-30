@@ -87,7 +87,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     let wide = p.qWide
     let trajectory = part == "trajectory"
     func tensor(_ key: String, _ dims: [Int], fp: Bool = false) throws -> Tensor {
-      let raw = try ref.data(key, witness: trajectory && wide)
+      let raw = try ref.data(key, witness: (trajectory && wide) || variant == "reference")
       if wide && !trajectory && !fp {
         return try p.gpu.tensor(dims, .float32, bytes(floats(raw, "BF16")))
       }
@@ -155,6 +155,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     ])
     return out
   }
+  let build = Result { try TeacherBuild.checked() }
   func compare(_ part: String, _ variant: String, _ control: Bool) throws {
     let trajectory = part == "trajectory"
     let results = try evaluate(part, variant)
@@ -171,8 +172,9 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
         else { throw Failure("non-repeatable Turbo trajectory") }
       }
     }
-    // Both product decoders already use FP32, including their weights.
-    let witness = try control ? (part == "decoder" ? results : evaluate(part, "fp32")) : [:]
+    // Independent decoder comparison uses the FP32 capture's own latent on both engines.
+    let decoder = part == "decoder"
+    let witness = try control ? evaluate(part, decoder ? "reference" : "fp32") : [:]
     for key in results.keys.sorted() {
       guard let x = results[key], let meta = f.stages[key] else { throw Failure("missing output") }
       let y = try floats(
@@ -199,44 +201,42 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
           })
         row["above"] = misses
         if gate != "C" { row["within_limits"] = misses.isEmpty }
-        if gate == "base" && !misses.isEmpty && variant == "qk" { failed.append(key) }
       }
-      if control {
-        guard let truth = witness[key] else { throw Failure("missing FP32 evaluation") }
-        let binary = try digest(
-          Data(
-            contentsOf: URL(fileURLWithPath: "build/target/release/sw1-teacher"),
-            options: .mappedIfSafe))
-        func read(_ mode: String) throws -> [Float] {
-          let stage = key + "." + mode
-          let path = URL(fileURLWithPath: "build/sw5/" + model + "/" + name + "/" + stage)
-          let raw = try Data(contentsOf: path.appendingPathExtension("bin"))
-          let receipt = try JSONDecoder().decode(
-            [String: String].self,
-            from: uniqueJSON(Data(contentsOf: path.appendingPathExtension("json"))))
-          guard
-            receipt == [
-              "model": model, "revision": bundle.pin, "case": name, "stage": stage,
-              "capture": f.reference_tensor_file_sha256, "binary": binary, "fixture": digest(data),
-              "data": digest(raw),
-            ], raw.count == truth.count * 4
-          else { throw Failure("stale Rust control " + stage) }
-          return try floats(raw, "F32")
+      if control || (trajectory && variant == "qk") {
+        do {
+          let evidence = try Control(
+            model: model, pin: bundle.pin, name: name,
+            capture: decoder ? ref.fp32Digest : f.reference_tensor_file_sha256,
+            fixture: digest(data), build: build.get())
+          let rust = try evidence.read(part, key, "rust", count: x.count)
+          var references: [String: [Float]]
+          var candidate = x
+          if trajectory || decoder {
+            references = ["distance_to_fp32": try floats(ref.data(key, witness: true), "F32")]
+            if decoder {
+              guard let output = witness[key] else { throw Failure("missing decoder output") }
+              candidate = output
+            }
+          } else {
+            guard let truth = witness[key] else { throw Failure("missing FP32 evaluation") }
+            let mlx = try evidence.read(part, key, "mlx32", count: x.count)
+            references = ["swift32": truth, "mlx32": mlx]
+            row["witness_agreement"] = try measure(key, truth, mlx, mean: true)
+          }
+          var ok = true
+          for (engine, reference) in references {
+            let a = try measure(key, candidate, reference, mean: true)
+            let b = try measure(key, rust, reference, mean: true)
+            let pass = try teacherPass(a, b)
+            row[engine] = ["swift": a, "rust": b, "pass": pass] as [String: Any]
+            ok = ok && pass
+          }
+          row[trajectory ? "within_rust" : "teacher_pass"] = ok
+          if !ok { failed.append(key) }
+        } catch {
+          row["error"] = String(describing: error)
+          failed.append(key)
         }
-        let rust = try read("rust")
-        // The shipping Rust decoder already evaluates in FP32.
-        let mlx = try part == "decoder" ? rust : read("mlx32")
-        var ok = true
-        for (engine, reference) in [("swift32", truth), ("mlx32", mlx)] {
-          let a = try measure(key, x, reference, mean: true)
-          let b = try measure(key, rust, reference, mean: true)
-          let pass = try teacherPass(a, b)
-          row[engine] = ["swift": a, "rust": b, "pass": pass] as [String: Any]
-          ok = ok && pass
-        }
-        row["witness_agreement"] = try measure(key, truth, mlx, mean: true)
-        row["teacher_pass"] = ok
-        if !ok { failed.append(key) }
       }
       try emit(row)
     }
@@ -249,7 +249,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
       for part in ["text", "denoiser", "decoder"] { try compare(part, "qk", true) }
     }
     if mode != "teacher" {
-      if turbo { try compare("trajectory", "fp32", false) }
+      if turbo && mode == "all" { try compare("trajectory", "fp32", false) }
       try compare("trajectory", "qk", false)
     }
   case "B" where turbo:

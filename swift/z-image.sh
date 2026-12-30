@@ -28,6 +28,10 @@ case "$1" in
   exact|trajectory)
     status=0
     for name in pear boat pitcher; do
+      if [ "$1" = trajectory ]; then
+        lockf -k "$RESUT_GPU_LOCK" nice build/target/release/sw1-teacher control \
+          z-image-turbo "$name" trajectory rust || status=$?
+      fi
       run verify --snapshot "$z" --reference "${RESUT_REFERENCE:?}" --case "$name" --stage "$1" >"$out/$name-$1.jsonl" || status=$?
       cat "$out/$name-$1.jsonl"
     done

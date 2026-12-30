@@ -65,11 +65,53 @@ func transformerCast() throws {
   try cast.wait()
   #expect(offsets == [0, 158])
   #expect(Data(bytes: out.pointer, count: 316) == bytes((x + x).map(bf)))
+  let token = Cancellation()
+  token.cancel()
+  try Cancellation.$loading.withValue(token) {
+    let cancelled = try WeightCast([a], out) { _, _, _ in }
+    #expect(throws: (any Error).self) { try cancelled.wait() }
+    #expect(throws: (any Error).self) {
+      try ResutEngine.IsolatedFile(path, buffered: true, allocate: HostWeights.init)
+    }
+  }
   if let clone = a.file.clone {
     let empty = try FileHandle(forUpdating: path)
     try empty.truncate(atOffset: 0)
     try #require(dup2(empty.fileDescriptor, clone.fileDescriptor) >= 0)
     let broken = try WeightCast([a], out) { _, _, _ in }
     #expect(throws: (any Error).self) { try broken.wait() }
+  }
+}
+
+// Compare first faults with a second pass over the very same anonymous clone.
+@Test(
+  .enabled(
+    if: ProcessInfo.processInfo.environment["RESUT_CAST_TEST"] == "1"
+      && snapshotPath?.contains("Qwen") == true))
+func qwenMappedReuse() throws {
+  let snapshot = try Snapshot(URL(fileURLWithPath: try #require(snapshotPath)))
+  for component in ["text_encoder", "transformer"] {
+    let f = try #require(snapshot.files(component).first)
+    let fd = try #require(f.file.clone).fileDescriptor
+    let size = min(f.size, 512 << 20)
+    let p = try #require(mmap(nil, size, PROT_READ, MAP_PRIVATE, fd, 0))
+    try #require(p != MAP_FAILED)
+    defer { munmap(p, size) }
+    func pass() throws -> UInt64 {
+      let before = try footprint()
+      let start = milliseconds()
+      var sum: UInt64 = 0
+      for i in stride(from: 0, to: size, by: Int(getpagesize())) {
+        sum &+= p.load(fromByteOffset: i, as: UInt64.self)
+      }
+      let after = try footprint()
+      print(
+        component, size, "ms", milliseconds() - start, "disk bytes",
+        after.ri_diskio_bytesread - before.ri_diskio_bytesread, "faults",
+        after.ri_pageins - before.ri_pageins)
+      return sum
+    }
+    let first = try pass()
+    #expect(try pass() == first)
   }
 }

@@ -125,3 +125,26 @@ struct TeacherEvidence {
     return (fields, pass)
   }
 }
+
+// Stage identity includes the group so a teacher output cannot stand in for a trajectory.
+struct Control {
+  let model, pin, name, capture, fixture, build: String
+  func read(
+    _ group: String, _ key: String, _ mode: String, count: Int,
+    root: URL = URL(fileURLWithPath: "build/sw5")
+  ) throws -> [Float] {
+    let stage = [group, key, mode].joined(separator: ".")
+    let path = root.appendingPathComponent(model + "/" + name + "/" + stage)
+    let raw = try Data(contentsOf: path.appendingPathExtension("bin"))
+    let receipt = try JSONDecoder().decode(
+      [String: String].self,
+      from: uniqueJSON(Data(contentsOf: path.appendingPathExtension("json"))))
+    guard raw.count == count * 4,
+      receipt == [
+        "model": model, "revision": pin, "case": name, "stage": stage,
+        "capture": capture, "fixture": fixture, "build": build, "data": digest(raw),
+      ]
+    else { throw Failure("invalid or stale control " + stage) }
+    return try floats(raw, "F32")
+  }
+}

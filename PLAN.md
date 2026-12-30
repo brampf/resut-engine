@@ -11,12 +11,19 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 **SW5 Qwen-Image-2.1 · in progress, 2026-12-30.**
 [Turbo and base handoff](docs/validation/SW-swift-engine.md#sw5--qwen-image-21).
-The ten exact replays pass on CPU. Next is the Turbo 256² host smoke.
-Swift qualification and the applicability of the T2 gates remain open.
+The Turbo 256² and 512² host images look clean. Recheck warm speed and
+collect current-build controls for both models. Swift qualification is open.
 
-**SW4 Z-Image-Turbo · in progress, 2026-12-30.**
+**SW4 Z-Image-Turbo · approved with fixes, 2026-12-30.**
 [Implementation and checks](docs/validation/SW-swift-engine.md#sw4--z-image-turbo).
-The exact CPU checks pass. Trajectory limits and mixed-model admission remain open.
+Review 8 fixes are implemented. Rerun the 30 teacher pairs and trajectories on qk.
+
+**Swift trajectory decision, 2026-12-30.** After seeing the results, the owner
+approved comparison with Rust against FP32 at each stage for Z-Image, both
+Qwen-Image models and FLUX 3. Require no worse mean absolute error, RMSE or
+cosine distance. Rounded references can penalize a more accurate result.
+Z-Image text missed with about 1/20 of Rust’s cosine distance. Klein keeps
+its frozen gates. See [ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **SW3 Klein service · approved, 2026-12-30.** Independent review 7 approved
 the service after the coordinator’s host checks.

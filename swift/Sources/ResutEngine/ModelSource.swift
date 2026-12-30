@@ -105,13 +105,17 @@ package struct ModelProfile: Sendable {
     _ factory: @escaping @Sendable (ModelFiles) throws -> any Generator
   ) throws -> Self {
     let b = BundleSpec.image(turbo)
-    // Provisional ADR 0037 charge, including decoder widening, despite staged lifetime.
-    return try Self(
-      discovery: b.capability, cursor: b.pipeline, catalog: Catalog(b),
+    let catalog = try Catalog(b)
+    // Keep every mapped shard charged even though inactive pages are reclaimable.
+    let shards = catalog.assets.filter { catalog.used($0.path) }
+    let decoder = shards.filter { $0.path.hasPrefix("vae/") }.reduce(0) { $0 + $1.bytes }
+    let resident = shards.reduce(0) { $0 + $1.bytes } - decoder + 1_012_281_936
+    return Self(
+      discovery: b.capability, cursor: b.pipeline, catalog: catalog,
       validate: { try EffectiveSettings.reference($0, b) },
       plan: { w, h, budget, _ in
-        let reserve = 1_245_708_288 + (896 << 20) + (turbo ? 506_140_968 : 0)
-        return try Plan.fit(0, 30_379_334_224 + reserve + w * h * 2560, budget)
+        let reserve = max(1_245_708_288, decoder) + (896 << 20)
+        return try Plan.fit(resident, reserve + w * h * 2560, budget)
       }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10))
   }
   package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws
@@ -182,10 +186,14 @@ final class Slot {
         field: "/parameters/precision")
     }
   }
-  func plan(_ w: Int, _ h: Int, _ budget: Int, _ source: SourceKind, _ allowance: Int) throws
+  func plan(
+    _ w: Int, _ h: Int, _ budget: Int, _ source: SourceKind, _ allowance: Int, warm: Bool = false
+  ) throws
     -> Plan
   {
-    let base = try profile.plan(w, h, budget, source)
+    // A completed cast has the same load cost as a private conversion.
+    let cast = profile.catalog.bundle.castComponent != nil
+    let base = try profile.plan(w, h, budget, warm && cast ? .converted : source)
     return try Plan.fit(base.resident_bytes, base.activation_bytes + allowance, budget)
   }
 }

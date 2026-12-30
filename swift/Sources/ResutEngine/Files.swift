@@ -70,6 +70,10 @@ extension FileHandle {
   }
 }
 package final class Cancellation: Sendable {
+  @TaskLocal package static var loading: Cancellation?
+  package func check() throws {
+    if requested { throw failure(.cancelled, "model load cancelled") }
+  }
   package init() {}
   private let flag = Atomic(false)
   package func cancel() { flag.store(true, ordering: .relaxed) }
@@ -355,6 +359,7 @@ package final class ChunkReader {
   ) throws {
     var i = 0
     while i < count {
+      try Cancellation.loading?.check()
       let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
       if n < 0 && errno == EINTR { continue }
       if n < 0 { throw storeIO("read file") }
@@ -363,12 +368,15 @@ package final class ChunkReader {
     }
   }
 
-  package func chunks(_ range: Range<Int>, _ consume: (UnsafeRawBufferPointer) throws -> Void) throws {
+  package func chunks(_ range: Range<Int>, _ consume: (UnsafeRawBufferPointer) throws -> Void)
+    throws
+  {
     defer { withExtendedLifetime(self) {} }
     guard range.lowerBound >= 0, range.upperBound <= (memory?.size ?? Int.max) else {
       throw Failure("invalid file range")
     }
     for start in stride(from: range.lowerBound, to: range.upperBound, by: Self.capacity) {
+      try Cancellation.loading?.check()
       let count = min(Self.capacity, range.upperBound - start)
       if let file, let scratch {
         try Self.readInto(file.fileDescriptor, start, count, scratch)

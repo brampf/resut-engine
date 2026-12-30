@@ -2,7 +2,9 @@ import Foundation
 import ResutContracts
 
 // Only the worker creates and calls the adapter. Dropping it releases residency.
+extension Generator { package var loading: Bool { false } }
 package protocol Generator: AnyObject {
+  var loading: Bool { get }
   func load(checkpoint: () throws -> Void) throws
   func generate(
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
@@ -80,6 +82,7 @@ final class Service: @unchecked Sendable {
   private var loaded: String?
   private var phase = DaemonState.ready, stop = false, fatal = false
   private var active: String?
+  private var runningToken: Cancellation?
   private var queue = [Waiting]()
   private var streams = [String: [UUID: [JobEvent]]]()
   private var reclaim = false
@@ -478,6 +481,7 @@ final class Service: @unchecked Sendable {
           queue.removeAll { $0.id == r.id }
         } else if r.snapshot.state == .running {
           try transition(&r, .cancelling)
+          runningToken?.cancel()
         }
       }
       response = IpcResponse(r.snapshot)
@@ -544,7 +548,6 @@ final class Service: @unchecked Sendable {
         try check(r)
       }
       if let event {
-        if event.stage == "text_encoder", let loaded { registry[loaded]?.state = .resident }
         r.sequence += 1
         try history.save(r)
         emit(r, event)
@@ -562,7 +565,9 @@ final class Service: @unchecked Sendable {
     plan: Plan, victims: [Slot], own: Int
   ) {
     try slot.requireSource(req)
-    let solo = try slot.plan(req.width, req.height, config.budget, kind ?? slot.kind, allowance)
+    let solo = try slot.plan(
+      req.width, req.height, config.budget, kind ?? slot.kind, allowance,
+      warm: protectQueue && slot.adapter != nil && !slot.stale)
     let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 && !$0.stale }
     let other = others.reduce(0) { $0 + $1.residentBytes }
     let limit =
@@ -685,6 +690,7 @@ final class Service: @unchecked Sendable {
         }
         queue.removeFirst()
         active = id
+        runningToken = next.cancellation
         loaded = next.model
         slot.loadedIdentity = slot.identity
         slot.residentBytes = own
@@ -700,31 +706,38 @@ final class Service: @unchecked Sendable {
         let cold = slot.adapter == nil
         if cold { slot.state = .loading }
         changed.unlock()
-        let result = autoreleasepool {
-          Result<Data, Error> {
-            func check(_ event: Event? = nil) throws {
-              try checkpoint(id, deadline, event, &dispatched)
-            }
-            if slot.adapter == nil {
+        let result = Cancellation.$loading.withValue(next.cancellation) {
+          autoreleasepool {
+            Result<Data, Error> {
+              var pending = cold
               #if Telemetry
                 let start = uptime()
               #endif
-              try check(Event("model_load"))
-              guard let files else { throw Failure("missing model files") }
-              let loaded = try slot.profile.make(files)
-              try loaded.load { try check() }
-              slot.adapter = loaded
-              #if Telemetry
-                loads += 1
-                trace?.duration("model_load", verificationSeconds + uptime() - start)
-              #endif
+              func check(_ event: Event? = nil) throws {
+                try checkpoint(id, deadline, event, &dispatched)
+                if pending, let adapter = slot.adapter, !adapter.loading {
+                  pending = false
+                  changed.withLock { slot.state = .resident }
+                  #if Telemetry
+                    loads += 1
+                    trace?.duration("model_load", verificationSeconds + uptime() - start)
+                  #endif
+                }
+              }
+              if slot.adapter == nil {
+                try check(Event("model_load"))
+                guard let files else { throw Failure("missing model files") }
+                let loaded = try slot.profile.make(files)
+                try loaded.load { try check() }
+                slot.adapter = loaded
+              }
+              try check(Event("text_encoder"))
+              guard let adapter = slot.adapter else { throw Failure("model not loaded") }
+              let png = try adapter.generate(
+                record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
+              try check()
+              return png
             }
-            try check(Event("text_encoder"))
-            guard let adapter = slot.adapter else { throw Failure("model not loaded") }
-            let png = try adapter.generate(
-              record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
-            try check()
-            return png
           }
         }
         changed.lock()
@@ -767,6 +780,7 @@ final class Service: @unchecked Sendable {
           }
         }
         active = nil
+        runningToken = nil
         if record.snapshot.state != .succeeded {
           unload([slot])
         }

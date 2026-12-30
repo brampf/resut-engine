@@ -25,7 +25,8 @@ case "${2-}" in
   512|1024) generate "$2" "$2" "$2" "${3:-1}" >"$out/$2.jsonl"; cat "$out/$2.jsonl"; exit ;;
   2560) generate 2560 1440 qhd "${3:-1}" >"$out/qhd.jsonl"; cat "$out/qhd.jsonl"; exit ;;
   stages) parts='text denoiser decoder' ;;
-  exact|text|decoder|denoiser|A|B|C|trajectory|sweep|rounded|attention32) parts=$2 ;;
+  C) parts=trajectory ;;
+  exact|text|decoder|denoiser|A|B|trajectory|sweep|rounded|attention32) parts=$2 ;;
   *) echo 'expected smoke, exact, stages, text, denoiser, decoder, A, B, C, trajectory, sweep, rounded, attention32, 512, 1024 or 2560' >&2; exit 2 ;;
 esac
 : "${RESUT_REFERENCE:?}"
@@ -34,23 +35,30 @@ for name in ${3:-pear boat pitcher repairs native}; do
   for part in $parts; do
     report=$out/$name-$part.jsonl
     set -- "$bin" "$RESUT_REFERENCE/$model/manifest.json" docs/validation/tolerances-qwen*.toml
-    case "$part" in text|denoiser|decoder) set -- "$@" "$rust";; esac
+    case "$part" in text|denoiser|decoder|trajectory)
+      "$bin" teacher-manifest | cmp - build/teacher/manifest.json
+      set -- "$@" "$rust" build/teacher/manifest.json "$RESUT_REFERENCE/$model/fixtures.json";;
+    esac
     stamp=$(shasum -a 256 "$@" | shasum -a 256)
+    case "$part" in
+      text|denoiser|decoder|trajectory)
+        for mode in rust mlx32; do
+          if [ "$mode" = mlx32 ] && { [ "$part" = decoder ] || [ "$part" = trajectory ]; }; then continue; fi
+          marker=$out/$name-$part-$mode.ok
+          evidence() {
+            shasum -a 256 "$out/$name/$part".*."$mode".bin "$out/$name/$part".*."$mode".json 2>/dev/null | shasum -a 256
+          }
+          if [ "$(cat "$marker" 2>/dev/null || :)" != "$stamp $(evidence)" ]; then
+            run "$rust" control "$model" "$name" "$part" "$mode"
+            echo "$stamp $(evidence)" >"$marker"
+          fi
+          stamp="$stamp $(evidence)"
+        done ;;
+    esac
     if [ -s "$report" ] && [ "$(cat "$report.ok" 2>/dev/null || :)" = "$stamp" ]; then
       echo "already checked $name $part"
       continue
     fi
-    case "$part" in
-      text|denoiser|decoder)
-        for mode in rust mlx32; do
-          if [ "$part" = decoder ] && [ "$mode" = mlx32 ]; then continue; fi
-          marker=$out/$name-$part-$mode.ok
-          if [ "$(cat "$marker" 2>/dev/null || :)" != "$stamp" ]; then
-            run "$rust" qwen "$model" "$name" "$part" "$mode"
-            echo "$stamp" >"$marker"
-          fi
-        done ;;
-    esac
     result=0
     run "$bin" verify --snapshot "$snapshot" --reference "$RESUT_REFERENCE" --case "$name" --stage "$part" >"$report.tmp" || result=$?
     mv "$report.tmp" "$report"

@@ -2873,3 +2873,9 @@ SHA-256 `43cf91889d99718bbc158c861506752dca504c35ef199b8f73c753e89d3cc759`,
 Turbo delta `a015b140086df91839ee041f86654f63dcfd45fa273ce3bbb741ebcc171e532c`.
 CPU tier only. No third-party inference source, research corpus or client
 source opened. No downloads or accidental exposure.
+
+SW4 review 8 fixes and SW5 follow-up, 2026-12-30, implementer on 3ffd717.
+Read the review, owner decision, Engine service and inference paths, pinned
+G3a, Q1 and T2 captures and host timing records. CPU checks included a
+read-only page-touch probe on anonymous Turbo clones. The scope and clean-room
+boundary above are unchanged. No GPU execution or accidental exposure.

@@ -53,3 +53,16 @@ own acceptance exercise, so Swift omits it. Rust 0.5.x retains the server.
 Swift advertises an empty `mcp_tools` array and preserves the published v1
 contracts, including the `mcp` feature value. MCP-005 continues to cover
 the evidence bundle schemas and fixtures used for Benchmark exports.
+
+On 2026-12-30, after seeing the results, the owner approved the Swift
+trajectory criterion for Z-Image, both Qwen-Image models and FLUX 3.
+Distance to a rounded reference can reward matching its errors. Z-Image
+text failed despite about 1/20 of Rust’s cosine distance to FP32. At every
+stage of every case require Swift to match or beat Rust in mean absolute
+error, RMSE and cosine distance to the same captured FP32 witness. Report
+outliers and channel metrics. Require complete, current-build evidence.
+Klein reports this comparison and keeps its frozen trajectory bars.
+For Swift this replaces Turbo C and leaves A and B informational. Isolated
+Qwen decoder comparisons use the independent FP32 capture and its input
+because Rust’s decoder is itself MLX32. Exact checks, Rust limits and
+tolerance files stay unchanged.

@@ -10,6 +10,7 @@ cp Cargo.lock drafts/swift/teacher/Cargo.lock
 nice cargo build --offline --release -j 4 \
   --manifest-path drafts/swift/teacher/Cargo.toml --target-dir build/target
 cp "$MLX_RS_METAL_PATH/mlx.metallib" build/target/release/
+nice build/target/release/sw1-teacher lease-check
 
 mkdir -p build/teacher
 nice build/swift/product/release/resut-dev teacher-manifest >build/teacher/manifest.tmp

@@ -459,3 +459,34 @@ private final class ZGraphCheck: Graph {
     #expect(s[geo.n * 64] == Float(sin(1.0)))
   }
 }
+
+@Test func trajectoryEvidenceIntegrity() throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let folder = dir.appendingPathComponent("m/pear")
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  let path = folder.appendingPathComponent("trajectory.text_encoder.rust")
+  func read(_ build: String = "current") throws -> [Float] {
+    try Control(model: "m", pin: "p", name: "pear", capture: "c", fixture: "f", build: build)
+      .read("trajectory", "text_encoder", "rust", count: 2, root: dir)
+  }
+  #expect(throws: (any Error).self) { try read() }
+  func write(_ values: [Float], stage: String = "trajectory.text_encoder.rust") throws {
+    let data = bytes(values)
+    try data.write(to: path.appendingPathExtension("bin"))
+    try JSONEncoder().encode([
+      "build": "current", "model": "m", "revision": "p", "case": "pear",
+      "stage": stage, "capture": "c", "fixture": "f", "data": digest(data),
+    ])
+    .write(to: path.appendingPathExtension("json"))
+  }
+  try write([1, 2])
+  #expect(try read() == [1, 2])
+  #expect(throws: (any Error).self) { try read("new") }
+  try write([1, 2], stage: "text.text_encoder.rust")
+  #expect(throws: (any Error).self) { try read() }
+  try write([1])
+  #expect(throws: (any Error).self) { try read() }
+  try write([1, .nan])
+  #expect(throws: (any Error).self) { try read() }
+}

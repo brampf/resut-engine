@@ -295,9 +295,9 @@ let asset = Asset(
     #expect(catalog.assets.filter { catalog.runtime($0.path) }.count == (turbo ? 12 : 17))
     #expect(catalog.bundle.localOnly && catalog.bundle.conversion == 3)
     let size = try profile.plan(256, 256, 48 << 30, .mappedOriginal)
-    #expect(size.resident_bytes == 0)
+    #expect(size.resident_bytes == (turbo ? 32_776_906_928 : 32_776_905_832))
     #expect(
-      size.peak_bytes == 30_379_334_224 + 1_245_708_288 + (896 << 20) + (turbo ? 506_140_968 : 0)
+      size.peak_bytes == size.resident_bytes + (turbo ? 1_245_708_288 : 1_350_989_512) + (896 << 20)
         + 256 * 256 * 2560)
     #expect(profile.worstPromptBytes == 8191 * (768 << 10))
     #expect(throws: StructuredError.self) { try profile.plan(256, 256, 24 << 30, .mappedOriginal) }
