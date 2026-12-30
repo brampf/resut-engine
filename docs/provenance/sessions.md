@@ -2575,3 +2575,14 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   test reruns came from Claude's review report.
 - **Exposure and disposition** No Oracle tooling, research corpus or
   third-party implementation source consulted. No accidental exposure.
+
+### T2 native FP32 follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from candidate `1003997`. Added the test-only blockwise FP32 step control.
+- **Inputs** Used the prior reviewed handoff and input hashes, Engine
+  denoiser and weight-loading code, the verified Turbo summary identified
+  above, and the native step logs and token-error report. Original-side
+  perturbation and FP32 observations came from the follow-up report.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.

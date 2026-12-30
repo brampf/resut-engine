@@ -2,6 +2,8 @@
 use super::{Denoiser, diagnostic};
 #[path = "step.rs"]
 mod step;
+#[path = "step_fp32.rs"]
+mod step_fp32;
 use crate::{
     Boundary, ConditioningInput, Geometry, Pipeline, Result, Schedule, TURBO_STEPS, decoder,
     service,
@@ -30,6 +32,7 @@ enum Control {
     Noise(u64),
     Fp32,
     Step,
+    StepFp32,
 }
 
 impl Control {
@@ -42,9 +45,10 @@ impl Control {
             "noise4" => Self::Noise(4),
             "fp32" => Self::Fp32,
             "step" => Self::Step,
+            "step-fp32" => Self::StepFp32,
             _ => {
                 return Err(
-                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4, fp32 or step"
+                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4, fp32, step or step-fp32"
                         .into(),
                 );
             }
@@ -210,7 +214,7 @@ fn t2_sensitivity() -> Result<()> {
     ));
     let variant = std::env::var("RESUT_T2_VARIANT")?;
     let control = Control::parse(&variant)?;
-    let step_index = if control == Control::Step {
+    let step_index = if matches!(control, Control::Step | Control::StepFp32) {
         Some(step::index(&std::env::var("RESUT_T2_STEP")?)?)
     } else {
         None
@@ -236,7 +240,9 @@ fn t2_sensitivity() -> Result<()> {
         + service::text_allowance(input.retained())
         + resut_model_mlx::service::CACHE_BYTES;
     let fp32 = control == Control::Fp32;
-    let plan = if fp32 {
+    let plan = if control == Control::StepFp32 {
+        step_fp32::plan(geometry, input.retained())
+    } else if fp32 {
         // The decoder loads after the widened denoiser and its prefix are dropped.
         served_plan.max(diagnostic::plan(geometry, input.retained()))
     } else {
@@ -261,7 +267,14 @@ fn t2_sensitivity() -> Result<()> {
         memory::reset_peak_memory()?;
         if let Some(i) = step_index {
             let entry = &fixtures["teacher_forced"][format!("denoiser_{i:02}")];
-            step::run(&pipeline, &input, geometry, &primary, entry, &case, i)?;
+            let step = step::RecordedStep::open(&primary, entry, &input, geometry, i);
+            if control == Control::StepFp32 {
+                let first = &fixtures["teacher_forced"]["denoiser_00"];
+                let prefill = step::RecordedStep::open(&primary, first, &input, geometry, 0);
+                step.run_fp32(&pipeline, &input, geometry, prefill.caption, &case, i)?;
+            } else {
+                step.run(&pipeline, &input, geometry, &case, i)?;
+            }
             let peak = memory::peak_memory()? as u64;
             println!("step {case} {i:02} peak_bytes={peak} plan_bytes={plan}");
             assert!(peak <= plan);
@@ -296,7 +309,7 @@ fn t2_sensitivity() -> Result<()> {
         };
         let noise = &primary["initial_noise"];
         let image = match control {
-            Control::Step => unreachable!("step control already returned"),
+            Control::Step | Control::StepFp32 => unreachable!("step control already returned"),
             Control::Text => {
                 run_with_recorded_text(&pipeline, &input, geometry, &primary, false, observe)?
             }
@@ -356,6 +369,7 @@ fn selects_exactly_one_control() {
         ("noise4", Control::Noise(4)),
         ("fp32", Control::Fp32),
         ("step", Control::Step),
+        ("step-fp32", Control::StepFp32),
     ] {
         assert_eq!(Control::parse(name).unwrap(), control);
     }

@@ -245,7 +245,7 @@ tokens if fewer, with zero-based row and column of the cutoff token.
 The unperturbed prediction writes one BF16 tensor named `velocity` to
 `build/t2/step/<case>-step-<index>.safetensors`. The adjacent
 `-errors.tsv` lists up to 1000 ranked coordinates and their squared
-errors. Probe results are pending.
+errors.
 
 Use the same native setup, digest, cache and locked Metal build as for
 the sensitivity runs. Run each step in its own process under the
@@ -263,4 +263,72 @@ run_t2_step() {
 
 run_t2_step 1
 run_t2_step 2
+```
+
+### Native BF16 probe results
+
+Native step 1 used the same recorded BF16 inputs for the Engine and
+original controls. The Engine logs give these cosine distances.
+
+| Engine prediction | To original BF16 | To Engine served |
+| --- | ---: | ---: |
+| Served | 1.534e-3 | 0 |
+| Seed 1 | 9.394e-4 | 1.268e-4 |
+| Seed 2 | 1.354e-3 | 4.294e-5 |
+| Seed 3 | 4.175e-3 | 7.572e-4 |
+| 128-query strips | 1.534e-3 | 0 |
+
+All five metrics were zero between the two strip sizes. The top 1000
+of 16,384 tokens carried 94.57% of the served squared error. The main
+concentration was around rows 82–110 and columns 24–52. The control
+at native step 2 gave a served cosine distance of 8.762e-6 to the
+original BF16.
+
+The original-side follow-up reported cosine distances of 4.9e-5,
+8.7e-5 and 3.0e-4 for its seeds 1–3 against its unperturbed BF16
+prediction, and 7.8e-5 for its FP32 prediction against BF16. It also
+reported 1.48e-3 between the served Engine BF16 and original FP32
+predictions. The original perturbations concentrated in the same
+region. Each Engine BF16 prediction was farther from the original
+BF16 than any of the original variants. A systematic Engine
+difference remains possible.
+
+### Native FP32 step control
+
+Set `RESUT_T2_VARIANT=step-fp32`. The control rebuilds the step-0
+prefix using the exactly promoted primary BF16 caption and verifies
+that the selected step recorded the same caption. It predicts one
+step with the exactly promoted BF16 latent and model time. It keeps
+the 512-query strips and uses the Engine's FP32 kernel path.
+
+The estimate at native size is 39,880,516,608 bytes (37.14 GiB). It
+includes the full BF16 transformer (14,230,249,472 bytes) and one
+widened group (at most 872,416,256 bytes), released before the next
+group. The remainder covers twice the regular activation and text
+allowances, the fixed reserve and cache, and 1 GiB for captured
+inputs and host reporting. The 48 GiB ceiling and peak check apply.
+For scheduling, allow a few minutes per invocation. The five
+predictions in the native BF16 step 1 invocation took 100.50 seconds
+together. Native FP32 timing and observed memory are pending.
+
+The output `build/t2/step/native-step-01-fp32.safetensors` contains
+one F32 tensor named `velocity`. The test reports the five metrics
+and ranked token error against the BF16 primary. To also compare
+against an original FP32 prediction on the same promoted inputs,
+export `RESUT_T2_ORIGINAL_FP32_VELOCITY` to a private safetensors file
+containing one F32 `velocity` tensor of shape `[1, 16384, 64]`.
+Use a file for the selected step. The FP32 result and native
+diagnosis are pending.
+
+```sh
+export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
+export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
+. ./tools/native/env.sh
+mkdir -p build/t2/step
+RESUT_QWEN_CASE=native RESUT_T2_VARIANT=step-fp32 RESUT_T2_STEP=1 \
+  lockf -k ../../logs/gpu.lock /usr/bin/time -l \
+  cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
+  denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
+  >build/t2/step/native-step-01-fp32.log 2>&1
 ```

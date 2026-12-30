@@ -1,6 +1,8 @@
 //! Single-step Turbo denoiser checks on captured BF16 inputs.
 use super::{Array, ConditioningInput, Dtype, Geometry, METRICS, Pipeline, Result, TURBO_STEPS};
-use super::{Schedule, Tensors, Value, bf16, distances, fs, json, perturb, repo, values};
+use super::{
+    Schedule, Tensors, Value, bf16, distances, fs, json, perturb, repo, step_fp32, values,
+};
 use std::io::{BufWriter, Write};
 
 pub(super) fn index(value: &str) -> Result<usize> {
@@ -58,128 +60,272 @@ fn error_share(ranked: &[TokenError], top: usize, total: f64) -> f64 {
 }
 
 fn velocity_safetensors(prediction: &Array) -> Vec<u8> {
-    assert_eq!(prediction.dtype(), Dtype::Bfloat16);
-    let samples = prediction.as_slice::<bf16>();
+    let (dtype, samples): (_, Vec<u8>) = match prediction.dtype() {
+        Dtype::Bfloat16 => (
+            "BF16",
+            prediction
+                .as_slice::<bf16>()
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect(),
+        ),
+        Dtype::Float32 => (
+            "F32",
+            prediction
+                .as_slice::<f32>()
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect(),
+        ),
+        dtype => panic!("unexpected velocity dtype {dtype:?}"),
+    };
     let mut header = serde_json::to_vec(&json!({
         "velocity": {
-            "dtype": "BF16",
+            "dtype": dtype,
             "shape": prediction.shape(),
-            "data_offsets": [0, samples.len() * 2],
+            "data_offsets": [0, samples.len()],
         }
     }))
     .unwrap();
     header.resize(header.len().next_multiple_of(8), b' ');
     let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
     bytes.extend(header);
-    bytes.extend(samples.iter().flat_map(|x| x.to_le_bytes()));
+    bytes.extend(samples);
     bytes
 }
 
-pub(super) fn run(
-    pipeline: &Pipeline,
-    input: &ConditioningInput,
-    geometry: Geometry,
-    primary: &Tensors,
-    entry: &Value,
-    case: &str,
-    i: usize,
-) -> Result<()> {
-    let keys = &entry["inputs"];
-    let recorded = |name| &primary[keys[name].as_str().unwrap()];
-    assert_eq!(entry["expected"], format!("denoiser_{i:02}"));
-    let expected = &primary[entry["expected"].as_str().unwrap()];
-    let sample = recorded("hidden_states");
-    let caption = recorded("encoder_hidden_states");
-    let time = recorded("model_time");
-    assert_eq!(time.dtype(), Dtype::Bfloat16);
-    assert_eq!(time.shape(), &[1]);
-    let time = time.as_slice::<bf16>()[0];
-    assert_eq!(time, Schedule::turbo().model_times[i]);
-    assert_eq!(
-        recorded("positions").as_slice::<i64>(),
-        input.joint_positions(geometry).as_flattened()
-    );
-    assert_eq!(
-        recorded("img_mask").as_slice::<bool>(),
-        input.slot_mask(geometry)
-    );
-    assert_eq!(
-        recorded("img_shapes").as_slice::<i64>(),
-        [1, geometry.rows() as i64, geometry.columns() as i64]
-    );
-    assert_eq!(expected.dtype(), Dtype::Bfloat16);
-    assert_eq!(expected.shape(), &[1, geometry.tokens() as i32, 64]);
+pub(super) struct RecordedStep<'a> {
+    pub(super) caption: &'a Array,
+    sample: &'a Array,
+    expected: &'a Array,
+    time: bf16,
+}
 
-    let denoiser = pipeline.denoiser(caption, input, geometry, || Ok(()))?;
-    let out = repo().join("build/t2/step");
-    fs::create_dir_all(&out)?;
-    let stem = format!("{case}-step-{i:02}");
-    let target_values = values(expected);
-    let mut predictions = Vec::new();
-    for (name, seed) in [
-        ("served", None),
-        ("noise1", Some(1)),
-        ("noise2", Some(2)),
-        ("noise3", Some(3)),
-        ("chunk128", None),
-    ] {
-        println!("step {case} {i:02} evaluating={name}");
-        let prediction = if name == "chunk128" {
-            denoiser.predict_chunked(sample, time.to_f32(), 128, || Ok(()))?
-        } else if let Some(seed) = seed {
-            let noise = perturb(sample.as_slice::<bf16>(), seed);
-            denoiser.predict(&Array::from_slice(&noise, sample.shape()), time, || Ok(()))?
-        } else {
-            denoiser.predict(sample, time, || Ok(()))?
-        };
-        assert_eq!(prediction.dtype(), Dtype::Bfloat16);
-        let compare = |target, y: &Array| {
-            for (metric, value) in
-                METRICS
-                    .into_iter()
-                    .zip(distances(&prediction, y, 2, 1e-12, Some(1e-12)))
-            {
-                assert!(value.is_finite());
-                println!("step {case} {i:02} variant={name} target={target} {metric}={value:e}");
-            }
-        };
-        compare("primary", expected);
-        for (target, y) in &predictions {
-            compare(*target, y);
+impl<'a> RecordedStep<'a> {
+    pub(super) fn open(
+        primary: &'a Tensors,
+        entry: &Value,
+        input: &ConditioningInput,
+        geometry: Geometry,
+        i: usize,
+    ) -> Self {
+        let keys = &entry["inputs"];
+        let recorded = |name| &primary[keys[name].as_str().unwrap()];
+        assert_eq!(entry["expected"], format!("denoiser_{i:02}"));
+        let expected = &primary[entry["expected"].as_str().unwrap()];
+        let sample = recorded("hidden_states");
+        let caption = recorded("encoder_hidden_states");
+        let time = recorded("model_time");
+        assert_eq!(time.dtype(), Dtype::Bfloat16);
+        assert_eq!(time.shape(), &[1]);
+        let time = time.as_slice::<bf16>()[0];
+        assert_eq!(time, Schedule::turbo().model_times[i]);
+        assert_eq!(
+            recorded("positions").as_slice::<i64>(),
+            input.joint_positions(geometry).as_flattened()
+        );
+        assert_eq!(
+            recorded("img_mask").as_slice::<bool>(),
+            input.slot_mask(geometry)
+        );
+        assert_eq!(
+            recorded("img_shapes").as_slice::<i64>(),
+            [1, geometry.rows() as i64, geometry.columns() as i64]
+        );
+        assert_eq!(expected.dtype(), Dtype::Bfloat16);
+        assert_eq!(expected.shape(), &[1, geometry.tokens() as i32, 64]);
+
+        assert_eq!(sample.dtype(), Dtype::Bfloat16);
+        assert_eq!(sample.shape(), expected.shape());
+        assert_eq!(caption.dtype(), Dtype::Bfloat16);
+        Self {
+            caption,
+            sample,
+            expected,
+            time,
         }
-        let ranked = rank_errors(&values(&prediction), &target_values, geometry.columns(), 64);
+    }
+
+    pub(super) fn run(
+        &self,
+        pipeline: &Pipeline,
+        input: &ConditioningInput,
+        geometry: Geometry,
+        case: &str,
+        i: usize,
+    ) -> Result<()> {
+        let Self {
+            caption,
+            sample,
+            expected,
+            time,
+        } = *self;
+        let denoiser = pipeline.denoiser(caption, input, geometry, || Ok(()))?;
+        let out = repo().join("build/t2/step");
+        fs::create_dir_all(&out)?;
+        let stem = format!("{case}-step-{i:02}");
+        let mut predictions: Vec<(&str, Array)> = Vec::new();
+        for (name, seed) in [
+            ("served", None),
+            ("noise1", Some(1)),
+            ("noise2", Some(2)),
+            ("noise3", Some(3)),
+            ("chunk128", None),
+        ] {
+            println!("step {case} {i:02} evaluating={name}");
+            let prediction = if name == "chunk128" {
+                denoiser.predict_chunked(sample, time.to_f32(), 128, || Ok(()))?
+            } else if let Some(seed) = seed {
+                let noise = perturb(sample.as_slice::<bf16>(), seed);
+                denoiser.predict(&Array::from_slice(&noise, sample.shape()), time, || Ok(()))?
+            } else {
+                denoiser.predict(sample, time, || Ok(()))?
+            };
+            assert_eq!(prediction.dtype(), Dtype::Bfloat16);
+            let report = Report {
+                case,
+                index: i,
+                variant: name,
+            };
+            report.compare(&prediction, expected, "primary");
+            for (target, y) in &predictions {
+                report.compare(&prediction, y, target);
+            }
+            let ranked = report.locations(&prediction, expected, "primary", geometry);
+            if name == "served" {
+                fs::write(
+                    out.join(format!("{stem}.safetensors")),
+                    velocity_safetensors(&prediction.contiguous()?),
+                )?;
+                write_locations(&out.join(format!("{stem}-errors.tsv")), &ranked)?;
+            }
+            predictions.push((name, prediction));
+        }
+        Ok(())
+    }
+
+    pub(super) fn run_fp32(
+        &self,
+        pipeline: &Pipeline,
+        input: &ConditioningInput,
+        geometry: Geometry,
+        prefill: &Array,
+        case: &str,
+        i: usize,
+    ) -> Result<()> {
+        assert_eq!(self.caption.shape(), prefill.shape());
+        assert!(
+            self.caption
+                .as_slice::<bf16>()
+                .iter()
+                .map(|x| x.to_bits())
+                .eq(prefill.as_slice::<bf16>().iter().map(|x| x.to_bits()))
+        );
+        let original = std::env::var_os("RESUT_T2_ORIGINAL_FP32_VELOCITY")
+            .map(|path| {
+                mlx_rs::with_device(mlx_rs::Device::cpu(), || Array::load_safetensors(path))
+            })
+            .transpose()?;
+        let original = original.as_ref().map(|tensors| {
+            assert_eq!(tensors.len(), 1);
+            let velocity = &tensors["velocity"];
+            assert_eq!(velocity.dtype(), Dtype::Float32);
+            assert_eq!(velocity.shape(), self.expected.shape());
+            velocity
+        });
+        let prediction = {
+            let weights =
+                pipeline.component(resut_contracts::ComponentRole::Transformer, || Ok(()))?;
+            step_fp32::predict(
+                &weights,
+                &prefill.as_dtype(Dtype::Float32)?,
+                &input.joint_positions(geometry),
+                &self.sample.as_dtype(Dtype::Float32)?,
+                self.time.to_f32(),
+                32,
+            )?
+        };
+        let report = Report {
+            case,
+            index: i,
+            variant: "step-fp32",
+        };
+        let out = repo().join("build/t2/step");
+        fs::create_dir_all(&out)?;
+        let stem = format!("{case}-step-{i:02}-fp32");
+        fs::write(
+            out.join(format!("{stem}.safetensors")),
+            velocity_safetensors(&prediction.contiguous()?),
+        )?;
+        report.compare(&prediction, self.expected, "primary");
+        let ranked = report.locations(&prediction, self.expected, "primary", geometry);
+        write_locations(&out.join(format!("{stem}-errors.tsv")), &ranked)?;
+        if let Some(original) = original {
+            report.compare(&prediction, original, "original-fp32");
+            let ranked = report.locations(&prediction, original, "original-fp32", geometry);
+            write_locations(&out.join(format!("{stem}-original-errors.tsv")), &ranked)?;
+        }
+        Ok(())
+    }
+}
+
+struct Report<'a> {
+    case: &'a str,
+    index: usize,
+    variant: &'a str,
+}
+
+impl Report<'_> {
+    fn compare(&self, x: &Array, y: &Array, target: &str) {
+        let Self {
+            case,
+            index,
+            variant,
+        } = self;
+        for (metric, value) in METRICS
+            .into_iter()
+            .zip(distances(x, y, 2, 1e-12, Some(1e-12)))
+        {
+            assert!(value.is_finite());
+            println!("step {case} {index:02} variant={variant} target={target} {metric}={value:e}");
+        }
+    }
+
+    fn locations(&self, x: &Array, y: &Array, target: &str, geometry: Geometry) -> Vec<TokenError> {
+        let Self {
+            case,
+            index,
+            variant,
+        } = self;
+        let ranked = rank_errors(&values(x), &values(y), geometry.columns(), 64);
         let total: f64 = ranked.iter().map(|token| token.squared_error).sum();
         for top in [1, 10, 100, 1000] {
             let count = top.min(ranked.len());
             let cutoff = &ranked[count - 1];
             let share = error_share(&ranked, count, total);
             println!(
-                "step {case} {i:02} variant={name} target=primary top={top} tokens={count} squared_error={total:e} share={share:e} cutoff_row={} cutoff_column={}",
+                "step {case} {index:02} variant={variant} target={target} top={top} tokens={count} squared_error={total:e} share={share:e} cutoff_row={} cutoff_column={}",
                 cutoff.row, cutoff.column
             );
         }
-        if name == "served" {
-            fs::write(
-                out.join(format!("{stem}.safetensors")),
-                velocity_safetensors(&prediction.contiguous()?),
-            )?;
-            let mut locations =
-                BufWriter::new(fs::File::create(out.join(format!("{stem}-errors.tsv")))?);
-            writeln!(locations, "rank\trow\tcolumn\tsquared_error")?;
-            for (rank, token) in ranked.iter().take(1000).enumerate() {
-                writeln!(
-                    locations,
-                    "{}\t{}\t{}\t{:e}",
-                    rank + 1,
-                    token.row,
-                    token.column,
-                    token.squared_error
-                )?;
-            }
-            locations.flush()?;
-        }
-        predictions.push((name, prediction));
+        ranked
     }
+}
+
+fn write_locations(path: &std::path::Path, ranked: &[TokenError]) -> Result<()> {
+    let mut locations = BufWriter::new(fs::File::create(path)?);
+    writeln!(locations, "rank\trow\tcolumn\tsquared_error")?;
+    for (rank, token) in ranked.iter().take(1000).enumerate() {
+        writeln!(
+            locations,
+            "{}\t{}\t{}\t{:e}",
+            rank + 1,
+            token.row,
+            token.column,
+            token.squared_error
+        )?;
+    }
+    locations.flush()?;
     Ok(())
 }
 
@@ -234,4 +380,18 @@ fn writes_one_bf16_velocity_tensor() {
     );
     assert_eq!(size % 8, 0);
     assert_eq!(&bytes[8 + size..], &[0x80, 0x3f, 0, 0x80]);
+}
+
+#[test]
+fn writes_one_fp32_velocity_tensor() {
+    let prediction = Array::from_slice(&[1.25f32, -0.0], &[1, 1, 2]);
+    let bytes = velocity_safetensors(&prediction);
+    let size = u64::from_le_bytes(bytes[..8].try_into().unwrap()) as usize;
+    let header: Value = serde_json::from_slice(&bytes[8..8 + size]).unwrap();
+    assert_eq!(
+        header,
+        json!({"velocity": {"dtype":"F32", "shape":[1,1,2], "data_offsets":[0,8]}})
+    );
+    assert_eq!(size % 8, 0);
+    assert_eq!(&bytes[8 + size..], &[0, 0, 0xa0, 0x3f, 0, 0, 0, 0x80]);
 }
