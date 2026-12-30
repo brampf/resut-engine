@@ -40,11 +40,16 @@ package struct BundleSpec: Sendable, Equatable {
   package let model, pin, pipeline, assets, scheduler: String
   package let minSteps, steps, guidance, conversion: Int
   package var maxSteps = 50
-  package var fp32Components: Set<String> = []
+  package var fp32Weights: Set<String> = []
+  package var fp32Arithmetic: Set<String> = ["scheduler", "pixels"]
   package var castComponent: String? = nil
   package var tokenizer = "tokenizer/tokenizer.json"
   package var extraRuntime: [String] = []
   package var localOnly = false
+  package var importHelp: String {
+    license + ". For local files use resut model import " + model + " --revision " + pin
+      + " --directory PATH."
+  }
   package var license = "Apache-2.0"
   package var repository: String { "models--" + model.replacingOccurrences(of: "/", with: "--") }
   package static let klein = Self(

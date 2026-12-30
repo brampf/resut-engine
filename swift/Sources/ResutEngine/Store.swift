@@ -153,7 +153,10 @@ package struct ModelStore {
     }
     if action == "convert", summary.state != .available {
       throw failure(
-        .not_found, "originals are missing; download the pinned originals again",
+        .not_found,
+        catalog.bundle.localOnly
+          ? "Originals are missing. " + catalog.bundle.importHelp
+          : "originals are missing; download the pinned originals again",
         "originals_required")
     }
     var bytes = try stage?.walk() ?? 0

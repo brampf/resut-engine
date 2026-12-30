@@ -137,13 +137,16 @@ looks fundamental, stop and give the decision owner the numbers.
 
 | Step | Delivers | Done when |
 |---|---|---|
-| **SW3 service** | Contracts, cache-backed model store and downloads, daemon, CLI, admission, cancellation, history and telemetry for Klein | Existing schema fixtures and the ported daemon and CLI behaviour tests pass. Studio's real-Engine tests pass against it |
+| **SW3 service · approved** | Contracts, cache-backed model store and downloads, daemon, CLI, admission, cancellation, history and telemetry for Klein | Existing schema fixtures and the ported daemon and CLI behaviour tests pass. Studio's real-Engine tests pass against it |
 | **SW4** | Z-Image-Turbo | SW2 method against Rust |
 | **SW5** | Qwen-Image-2.1-Turbo, then the 40-step base on the same code | SW2 method, Turbo first |
 | **SW6** | FLUX 3 Image Klein with the area-limited acceleration policy | SW2 method, exact path above the limit |
 | **SW7** | Studio accepts 0.7.x, Benchmark compares both, Rust code removed on the branch, docs updated. Remove `resut-mcp` from README, AGENTS.md, build variants and CHANGELOG when Swift replaces Rust | Full suites, five-model switch, long run, then the decision owner decides on merge and tag |
 
 ## SW3 · Service compatibility inventory
+
+Approved 2026-12-30 for Klein in independent review 7 through `ab24c5f`.
+The mixed-model admission and eviction findings belong to SW4.
 
 Baseline `4e4aa29`, [CLI and IPC](../adr/0001-local-ipc-and-cli.md),
 [paths](../adr/0002-paths-and-permissions.md), [limits](../adr/0003-runtime-limits.md)
@@ -391,11 +394,17 @@ post-quantization convolution. Both profiles have scalar prompt limits. A profil
 can charge a verified tokenizer's prompt cost and use a worst case for discovery.
 
 The worker retains another current model only if the combined estimate fits half
-of physical memory or the explicit budget. Queued work protects its model. The
-**provisional** Z-Image estimate charges all 32,848,305,533 source bytes plus
-2 GiB and 4096 bytes per output pixel. For buffered inputs the variable
-allowance is at least half the transformer source size to cover simultaneous
-source and destination storage. The selected loader rounds the FP32 transformer
+of physical memory or the explicit budget. Submission assumes earlier work
+can finish. Dispatch and pressure reclamation protect queued models. Running
+checkpoints can release idle adapters. A verified tokenizer counts once outside
+the service condition. The queued job retains that allowance.
+
+The **provisional** Z-Image estimate charges the used text and VAE shards,
+half the original transformer bytes and 1 MiB per used shard for headers.
+Add 2 GiB and 4096 bytes per pixel. Casting originals adds a 32 MiB
+allowance for the measured reader overhead. For buffered originals, take the
+larger of the three FP32 shards together or the pixel allowance. Private BF16
+needs neither casting nor the source shards. The cast overlaps text and finishes before denoising. The selected loader rounds the FP32 transformer
 once into an owned BF16 buffer. Four workers cast disjoint ranges while the
 tokenizer and text encoder run. Inference writes no converted weights. Explicit private store conversion
 uses Rust's revision 2 with per-tensor cast metadata.

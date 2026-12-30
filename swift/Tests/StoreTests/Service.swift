@@ -1,5 +1,6 @@
 import Foundation
 import ResutContracts
+import SQLite3
 import Synchronization
 import Testing
 
@@ -676,18 +677,40 @@ private func pair() throws -> (Channel, Channel) {
   let t = Sandbox()
   defer { t.clean() }
   try t.dir(t.store().snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
-  let profile = ModelProfile(
-    discovery: Capabilities.klein, cursor: pipeline, catalog: Catalog(testAssets: [asset]),
+  var bundle = BundleSpec.klein
+  bundle.tokenizer = asset.path
+  let calls = Mutex(0)
+  let entered = DispatchSemaphore(value: 0)
+  let responded = DispatchSemaphore(value: 0)
+  var profile = ModelProfile(
+    discovery: Capabilities.klein, cursor: pipeline,
+    catalog: Catalog(testAssets: [asset], bundle: bundle),
     validate: { request in
       var settings = try EffectiveSettings.klein(request)
       settings.steps = 7
       return settings
     },
-    plan: { w, h, prompt, budget, buffered in
-      if prompt == "large" { throw failure(.resource_refused, "prompt workspace") }
-      return try Plan.klein(w, h, budget: budget, buffered: buffered)
-    }, make: { _ in Fake(.init(value: 0)) })
-  let s = try Service(config(t), t.root, profiles: [profile])
+    plan: { _, _, budget, _ in try Plan.fit(100, 20, budget) }, make: { _ in Fake(.init(value: 0)) }
+  )
+  profile.tokenizer = { data in
+    #expect(data == bytes)
+    return { prompt in
+      if prompt == "large" { return 1000 }
+      calls.withLock { $0 += 1 }
+      entered.signal()
+      try #require(responded.wait(timeout: .now() + 2) == .success)
+      return 13
+    }
+  }
+  var env = t.env
+  env["RESUT_MEMORY_BUDGET_BYTES"] = "200"
+  let s = try Service(
+    ServiceConfig(env, config(t).caps, pressure: { nil }), t.root, profiles: [profile])
+  Thread.detachNewThread {
+    guard entered.wait(timeout: .now() + 4) == .success else { return }
+    _ = try? run(s, .init(.status))
+    responded.signal()
+  }
   do {
     _ = try run(s, generation(.detach, "large"))
     Issue.record("ignored prompt allowance")
@@ -696,6 +719,12 @@ private func pair() throws -> (Channel, Channel) {
   defer { s.shutdown() }
   let result = try #require(run(s, generation(.wait, "validated")).first?.result)
   #expect(result.outcome.effective_settings?.steps == 7)
+  #expect(calls.withLock { $0 } == 1)
+  #if Telemetry
+    #expect(
+      result.outcome.measurements?.first { $0.metric == "activation_allowance_bytes" }?.observation
+        .value == 33)
+  #endif
   _ = try run(s, Command(.stop))
 }
 
@@ -952,7 +981,7 @@ private func pair() throws -> (Channel, Channel) {
     #else
       #expect(variant == .standard)
     #endif
-    let rows = try trace.finish(Plan.klein(512, 512, budget: Int.max), 0, true, 1)
+    let rows = try trace.finish(Plan.klein(512, 512, budget: Int.max), true, 1)
     #if Profiling
       #expect(
         rows.contains {
@@ -1054,4 +1083,208 @@ private func pair() throws -> (Channel, Channel) {
   try receipt.invalidate()
   #expect(s.capabilities().models.first?.state == .resident)
   #expect(try !run(s, job).contains { $0.event?.event.stage == "model_load" })
+}
+
+// Two real request contracts and a third synthetic adapter sharing the tiny
+// Klein test source. Each costs 100 units resident plus 20 workspace.
+private struct Mixed {
+  let s: Service
+  let started = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
+  let done = DispatchSemaphore(value: 0)
+  final class Pressure: Sendable {
+    let flag = Mutex(false)
+    let once = DispatchSemaphore(value: 0)
+  }
+  let pressure: Pressure
+  static let names = [BundleSpec.klein.model, BundleSpec.z.model, "test/third"]
+  init(_ t: Sandbox, _ budget: Int) throws {
+    let signal = Pressure()
+    pressure = signal
+    var env = t.env
+    env["RESUT_MEMORY_BUDGET_BYTES"] = String(budget)
+    let cfg = try ServiceConfig(
+      env, config(t).caps,
+      pressure: {
+        signal.once.wait(timeout: .now()) == .success
+          ? "transient" : signal.flag.withLock { $0 ? "pressure" : nil }
+      })
+    var profiles = [ModelProfile]()
+    for (i, name) in Self.names.enumerated() {
+      let b: BundleSpec = i == 1 ? .z : .klein
+      var store = try t.store()
+      store.catalog = Catalog(testAssets: [asset], bundle: b)
+      try t.dir(store.snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+      var discovery = b.capability
+      discovery.model = name
+      profiles.append(
+        ModelProfile(
+          discovery: discovery, cursor: "m" + String(i), catalog: store.catalog,
+          validate: { req in
+            var copy = req
+            copy.model = b.model
+            var value = try EffectiveSettings.reference(copy, b)
+            value.model = name
+            return value
+          }, plan: { _, _, limit, _ in try Plan.fit(100, 20, limit) },
+          make: { [started, gate] _ in
+            let fake = Fake(started, gate)
+            fake.onRelease = { signal.flag.withLock { $0 = false } }
+            return fake
+          }))
+    }
+    s = try Service(cfg, t.root, profiles: profiles)
+  }
+  func start() {
+    Thread.detachNewThread { [s, done] in
+      s.worker()
+      done.signal()
+    }
+  }
+  func stop() {
+    gate.signal()
+    s.shutdown()
+    #expect(done.wait(timeout: .now() + 4) == .success)
+  }
+  func submit(_ i: Int, _ prompt: String = "ok") throws -> String {
+    var c = try generation(.detach, prompt)
+    let b: BundleSpec = i == 1 ? .z : .klein
+    c.request?.model = Self.names[i]
+    c.request?.revision = b.pin
+    c.request?.parameters.scheduler = b.scheduler
+    c.request?.parameters.guidance = Double(b.guidance)
+    return try #require(run(s, c).first?.submission?.job_id)
+  }
+  func wait(_ id: String) throws -> JobOutcome {
+    var c = Command(.job_wait)
+    c.job_id = id
+    c.events = false
+    return try #require(run(s, c).last?.result?.outcome)
+  }
+  func states() -> [ModelState] { s.capabilities().models.map(\.state) }
+}
+
+@Test func fifoSwitchAfterQueuedKlein() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 150)
+  m.start()
+  defer { m.stop() }
+  let first = try m.submit(0, "gate")
+  try #require(m.started.wait(timeout: .now() + 2) == .success)
+  let second = try m.submit(0)
+  let last = try m.submit(1)
+  m.gate.signal()
+  for id in [first, second, last] { #expect(try m.wait(id).state == .succeeded) }
+  #expect(m.states().prefix(2) == [.available, .resident])
+}
+
+@Test(arguments: [false, true]) func dispatchQueueProtection(cancel: Bool) throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 220)
+  let a = try m.submit(0)
+  let b = try m.submit(1)
+  let switchID = try m.submit(2)
+  let queued = try m.submit(0)
+  let last = try m.submit(1)
+  if cancel {
+    var c = Command(.job_cancel)
+    c.job_id = queued
+    _ = try run(m.s, c)
+  }
+  m.start()
+  defer { m.stop() }
+  for id in [a, b, last] { #expect(try m.wait(id).state == .succeeded) }
+  let switched = try m.wait(switchID)
+  if cancel {
+    #expect(try m.wait(queued).state == .cancelled)
+    #expect(switched.state == .succeeded)
+    #expect(m.states() == [.available, .resident, .resident])
+  } else {
+    #expect(switched.error?.code == .resource_refused)
+    #expect(try m.wait(queued).state == .succeeded)
+    #expect(m.states() == [.resident, .resident, .available])
+  }
+}
+
+@Test(arguments: [false, true]) func retainedHistoryAndPressure(reclaim: Bool) throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 320)
+  let first = try m.submit(0)
+  let second = try m.submit(1)
+  let id = try m.submit(2, "gate")
+  let queued = try m.submit(0)
+  m.start()
+  defer { m.stop() }
+  try #require(m.started.wait(timeout: .now() + 3) == .success)
+  m.pressure.flag.withLock { $0 = reclaim }
+  m.gate.signal()
+  let outcome = try m.wait(id)
+  #expect(outcome.state == .succeeded)
+  for job in [first, second, queued] { #expect(try m.wait(job).state == .succeeded) }
+  #expect(m.states() == [.resident, reclaim ? .available : .resident, .resident])
+  let policy = reclaim ? "unload_other" : "retain_other"
+  var db: OpaquePointer?
+  var statement: OpaquePointer?
+  try #require(
+    sqlite3_open_v2(t.root + "/jobs.sqlite3", &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+  defer {
+    sqlite3_finalize(statement)
+    sqlite3_close(db)
+  }
+  try #require(
+    sqlite3_prepare_v2(db, "SELECT residency_plan,record FROM jobs WHERE id=?", -1, &statement, nil)
+      == SQLITE_OK)
+  try #require(
+    sqlite3_bind_text(statement, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+      == SQLITE_OK)
+  try #require(sqlite3_step(statement) == SQLITE_ROW)
+  let json = String(cString: try #require(sqlite3_column_text(statement, 0)))
+  #expect(json == "{\"decision\":\"" + policy + "\",\"other_weights_bytes\":200}")
+  let data = Data(String(cString: sqlite3_column_text(statement, 1)).utf8)
+  #expect(
+    try JSONDecoder().decode(Record.self, from: data).plan.resident_bytes == (reclaim ? 200 : 300))
+  #if Telemetry
+    let rows = try #require(outcome.measurements)
+    #expect(
+      rows.first { $0.metric == "retained_other_model_bytes" }?.observation.value
+        == (reclaim ? 100 : 200))
+    #expect(
+      rows.first { $0.metric == "unloaded_other_model_bytes" }?.observation.value
+        == (reclaim ? 100 : 0))
+    #if Profiling
+      #expect(rows.contains { $0.metric == "residency_" + policy })
+    #endif
+  #endif
+}
+
+@Test func transientPressureProtectsQueuedSwitch() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 220)
+  m.start()
+  defer { m.stop() }
+  _ = try m.submit(0)
+  _ = try m.submit(1, "gate")
+  try #require(m.started.wait(timeout: .now() + 2) == .success)
+  let switched = try m.submit(2)
+  _ = try m.submit(0)
+  m.pressure.once.signal()
+  let last = try m.submit(1)
+  m.gate.signal()
+  #expect(try m.wait(switched).error?.code == .resource_refused)
+  #expect(try m.wait(last).state == .succeeded)
+  #expect(m.states() == [.resident, .resident, .available])
+}
+
+@Test func storedAndArithmeticPrecision() throws {
+  var b = BundleSpec.klein
+  b.fp32Arithmetic.insert("vae")
+  b.fp32Weights.insert("denoiser")
+  let settings = try EffectiveSettings.reference(#require(generation().request), b)
+  let vae = try #require(settings.precision.first { $0.component == "vae" })
+  let denoiser = try #require(settings.precision.first { $0.component == "denoiser" })
+  #expect(vae.weights == .bf16 && vae.arithmetic == .f32)
+  #expect(denoiser.weights == .f32 && denoiser.arithmetic == .bf16)
 }

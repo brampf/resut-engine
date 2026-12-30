@@ -142,7 +142,7 @@ import struct ResutContracts.Measurement
         }
       }
     #endif
-    func finish(_ plan: Plan, _ other: Int, _ cold: Bool, _ loads: Int) -> [Measurement] {
+    func finish(_ plan: Plan, _ cold: Bool, _ loads: Int) -> [Measurement] {
       let published = uptime()
       var rows = [Measurement]()
       if sampling.telemetry {
@@ -156,8 +156,9 @@ import struct ResutContracts.Measurement
           ("resident_weights_bytes", plan.resident_bytes),
           ("activation_allowance_bytes", plan.activation_bytes),
           ("estimated_peak_bytes", plan.peak_bytes),
-          ("estimated_headroom_bytes", plan.headroom_bytes), ("retained_other_model_bytes", 0),
-          ("unloaded_other_model_bytes", other),
+          ("estimated_headroom_bytes", plan.headroom_bytes),
+          ("retained_other_model_bytes", plan.retained),
+          ("unloaded_other_model_bytes", plan.other - plan.retained),
         ] {
           rows.append(
             Measurement(
@@ -193,7 +194,7 @@ import struct ResutContracts.Measurement
       if sampling.profiling {
         push(
           Measurement(
-            other == 0 ? "residency_no_other_model" : "residency_unload_other", "execution_plan",
+            "residency_" + plan.decision, "execution_plan",
             .count, 1))
         push(
           Measurement(

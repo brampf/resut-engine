@@ -1,11 +1,13 @@
 import Foundation
 import ResutContracts
 
+enum SourceKind { case converted, mappedOriginal, bufferedOriginal }
+
 // The daemon keeps a shared store lease while a private conversion is in use.
 // Isolate private inputs as well, so external edits cannot invalidate a mapping.
 package struct ModelFiles {
   package let catalog: Catalog
-  package let converted: Bool
+  package var converted: Bool { kind == .converted }
   private let open: (String, AllocateWeights?) throws -> IsolatedFile
   let identity: Data
   var allowBuffer = true
@@ -18,31 +20,30 @@ package struct ModelFiles {
           .resource_refused, "buffered weights exceed the memory budget", "unified_memory")
       })
   }
-  var buffered: Bool
+  var kind: SourceKind
   init(_ store: ModelStore, _ response: IpcResponse, _ snapshot: VerifiedSnapshot?, identity: Data)
     throws
   {
     self.identity = identity
     catalog = store.catalog
     if let snapshot {
-      converted = false
       var temp = stat()
       let local = stat(FileManager.default.temporaryDirectory.path, &temp) == 0
-      buffered =
+      let buffered =
         !local
         || snapshot.files.values.contains {
           !$0.0.localAPFS || (try? $0.0.metadata().st_dev) != temp.st_dev
         }
+      kind = buffered ? .bufferedOriginal : .mappedOriginal
       open = { try snapshot.isolate($0, allocate: $1) }
     } else if let entry = try store.privateEntry(Dir.root(store.root)),
       let name = try entry.slots().first(where: { $0.1 == .bf16 })?.0
     {
-      buffered = true
+      kind = .converted
       guard let conversion = response.reply.manifest?.conversion else {
         throw Failure("missing BF16 manifest")
       }
       let runtime = try entry.child("original") == nil ? "runtime" : "original"
-      converted = true
       open = { path, allocate in
         let config = store.catalog.runtime(path)
         let relative = (config ? runtime : name) + "/" + path
@@ -91,7 +92,7 @@ package struct ModelProfile: Sendable {
   let discovery: ModelCapability, cursor: String
   var catalog: Catalog
   let validate: @Sendable (GenerationRequest) throws -> EffectiveSettings
-  let plan: @Sendable (Int, Int, String, Int, Bool) throws -> Plan
+  let plan: @Sendable (Int, Int, Int, SourceKind) throws -> Plan
   let make: @Sendable (ModelFiles) throws -> any Generator
 
   // Scalar-limited profiles need no tokenizer at admission. Token-limited
@@ -104,16 +105,19 @@ package struct ModelProfile: Sendable {
   {
     let b = BundleSpec.z
     let catalog = try Catalog(b)
-    // Clean source pages stream through four disjoint windows. On the buffered
-    // fallback the source and BF16 destination must fit together during text.
-    let bytes = catalog.assets.reduce(0) { $0 + $1.bytes }
-    let cast =
-      catalog.assets.filter { $0.path.hasPrefix("transformer/") }.reduce(0) { $0 + $1.bytes } / 2
+    let shards = catalog.assets.filter { catalog.used($0.path) }
+    let source = shards.filter { $0.path.hasPrefix("transformer/") }.reduce(0) { $0 + $1.bytes }
+    // BF16 destination plus the used text and VAE shards, allowing a header per conversion.
+    let resident = shards.reduce(0) { $0 + $1.bytes } - source / 2 + (shards.count << 20)
     return Self(
       discovery: b.capability, cursor: b.pipeline, catalog: catalog,
       validate: { try EffectiveSettings.reference($0, b) },
-      plan: { w, h, _, budget, buffered in
-        try Plan.fit(bytes, (2 << 30) + max(w * h * 4096, buffered ? cast : 0), budget)
+      plan: { w, h, budget, kind in
+        // Four 4 MiB readers measured under 24 MB total overhead. Buffered
+        // originals coexist with the destination until the cast finishes.
+        let scratch = kind == .converted ? 0 : 32 << 20
+        let buffered = kind == .bufferedOriginal ? source : 0
+        return try Plan.fit(resident, (2 << 30) + scratch + max(w * h * 4096, buffered), budget)
       }, make: factory)
   }
   package static func klein(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator)
@@ -122,7 +126,8 @@ package struct ModelProfile: Sendable {
     try Self(
       discovery: Capabilities.klein, cursor: BundleSpec.klein.pipeline, catalog: Catalog(),
       validate: EffectiveSettings.klein,
-      plan: { w, h, _, budget, buffered in try Plan.klein(w, h, budget: budget, buffered: buffered)
+      plan: { w, h, budget, kind in
+        try Plan.klein(w, h, budget: budget, buffered: kind == .bufferedOriginal)
       },
       make: factory)
   }
@@ -135,7 +140,7 @@ final class Slot {
   var inventory: IpcResponse
   var cacheError: StructuredError?
   var identity: Data?, privateIdentity: Data?
-  var buffered = false
+  var kind = SourceKind.mappedOriginal
   var counter: ModelProfile.Counter?
   var loadedIdentity: Data?
   var residentBytes = 0
@@ -151,25 +156,23 @@ final class Slot {
     initial = IpcResponse(ModelSummary(m), m)
     inventory = initial
   }
-  func admission(_ request: GenerationRequest, _ budget: Int) throws -> Plan {
+  func requireSource(_ request: GenerationRequest) throws {
     if let cacheError { throw cacheError }
     guard identity != nil, inventory.reply.model?.state == .available else {
       throw StructuredError(
         .unavailable,
-        "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. Run resut model download "
-          + request.model + " --precision bf16", field: "/parameters/precision")
+        "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. "
+          + (profile.catalog.bundle.localOnly
+            ? profile.catalog.bundle.importHelp
+            : "Run resut model download " + request.model + " --precision bf16"),
+        field: "/parameters/precision")
     }
-    return try plan(request.width, request.height, request.prompt, budget, buffered)
   }
-  func plan(_ w: Int, _ h: Int, _ prompt: String?, _ budget: Int, _ buffered: Bool) throws -> Plan {
-    let base = try profile.plan(w, h, prompt ?? "", budget, buffered)
-    guard profile.tokenizer != nil else { return base }
-    var extra = profile.worstPromptBytes
-    if let prompt {
-      guard let counter else { throw Failure("missing verified tokenizer") }
-      extra = try counter(prompt)
-    }
-    return try Plan.fit(base.resident_bytes, base.activation_bytes + extra, budget)
+  func plan(_ w: Int, _ h: Int, _ budget: Int, _ source: SourceKind, _ allowance: Int) throws
+    -> Plan
+  {
+    let base = try profile.plan(w, h, budget, source)
+    return try Plan.fit(base.resident_bytes, base.activation_bytes + allowance, budget)
   }
 }
 
@@ -187,6 +190,6 @@ extension Plan {
     let peak = max(peak_bytes + keep, current + other)
     return Plan(
       resident_bytes: resident_bytes + keep, activation_bytes: activation_bytes, peak_bytes: peak,
-      headroom_bytes: headroom_bytes - (peak - peak_bytes))
+      headroom_bytes: headroom_bytes - (peak - peak_bytes), other: other, retained: keep)
   }
 }

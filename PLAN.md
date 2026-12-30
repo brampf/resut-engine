@@ -11,9 +11,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 **SW4 Z-Image-Turbo · in progress, 2026-12-30.**
 [Implementation and checks](docs/validation/SW-swift-engine.md#sw4--z-image-turbo).
-The exact CPU checks pass. Next run the small image smoke, compare transformer
-loading strategies and collect the GPU evidence. Admission is provisional.
-SW3 passed the coordinator's host checks and awaits the final independent review.
+The exact CPU checks pass. Trajectory limits and mixed-model admission remain open.
+
+**SW3 Klein service · approved, 2026-12-30.** Independent review 7 approved
+the service after the coordinator’s host checks.
 [ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**

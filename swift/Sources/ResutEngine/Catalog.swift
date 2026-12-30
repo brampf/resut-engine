@@ -49,8 +49,8 @@ package struct Catalog: Sendable {
       throw Failure("missing snapshot roles")
     }
   }
-  init(testAssets: [Asset], roles: [String: [String: Spec]] = [:]) {
-    bundle = .klein
+  init(testAssets: [Asset], bundle: BundleSpec = .klein, roles: [String: [String: Spec]] = [:]) {
+    self.bundle = bundle
     assets = testAssets
     self.roles = roles
     active = Set(roles.values.flatMap { $0.keys })

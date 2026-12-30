@@ -1,6 +1,50 @@
 import Foundation
 import ResutContracts
 
+package func validID(_ s: String) -> Bool {
+  s.count <= 256
+    && s.range(
+      of: #"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\z"#, options: .regularExpression)
+      != nil
+}
+package func resolveBundle(_ source: String, in bundles: [BundleSpec] = BundleSpec.all) throws -> (
+  BundleSpec, Bool
+) {
+  let bad = StructuredError(
+    .invalid_input, "expected owner/name or an https://huggingface.co model URL", field: "/source")
+  let prefix = "https://huggingface.co/"
+  let url = source.hasPrefix(prefix)
+  var path = url ? String(source.dropFirst(prefix.count).prefix { $0 != "?" && $0 != "#" }) : source
+  if url && path.hasSuffix("/") { path.removeLast() }
+  let parts = path.components(separatedBy: "/")
+  guard parts.count >= 2,
+    parts.allSatisfy({
+      $0 != "." && $0 != ".."
+        && $0.range(of: #"^[A-Za-z0-9_.-]+\z"#, options: .regularExpression) != nil
+    })
+  else { throw bad }
+  let model = parts.prefix(2).joined(separator: "/")
+  guard validID(model),
+    parts.count == 2
+      || (url
+        && ((parts.count == 4 && parts[2] == "tree")
+          || (parts.count >= 5 && ["blob", "resolve"].contains(parts[2]))))
+  else { throw bad }
+  let defaulted = parts.count == 2 || parts[3] == "main"
+  guard
+    let bundle = bundles.first(where: { $0.model == model && (defaulted || parts[3] == $0.pin) })
+  else {
+    var e = StructuredError(
+      .unsupported_capability, "repository or revision is outside the pinned model catalog",
+      field: "/source")
+    e.context.supported_models = bundles.map {
+      .init($0.model, $0.pin)
+    }
+    throw e
+  }
+  return (bundle, defaulted)
+}
+
 private func volume(_ path: String) throws -> (device: dev_t, free: UInt64) {
   var url = URL(fileURLWithPath: path)
   while url.path != "/" {
@@ -26,6 +70,13 @@ extension Operation {
 }
 extension ModelStore {
   package func acquire(defaulted: Bool, planOnly: Bool, offline: Bool) throws -> ModelOutput {
+    let bundle = catalog.bundle
+    if bundle.localOnly && !planOnly && !offline {
+      throw failure(
+        .unsupported_capability,
+        "Network download is disabled. A complete authorized local snapshot is required. "
+          + bundle.importHelp, field: "/source")
+    }
     let base = try Dir.root(root)
     let stage = try downloads(base, false)?.child("files")
     let entry = try privateEntry(base)
@@ -64,6 +115,14 @@ extension ModelStore {
       if need {
         if try complete || op.matches(try? source?.open(a), a) {
           cached = size
+        } else if bundle.localOnly {
+          if offline {
+            throw failure(
+              .unavailable, "no verified local copy of " + a.path + ". " + bundle.importHelp,
+              "download_required", field: a.path)
+          }
+          plan.supported = false
+          plan.original_bytes_needed += size
         } else {
           publish = true
           let partial = try? stage?.file(String(i))

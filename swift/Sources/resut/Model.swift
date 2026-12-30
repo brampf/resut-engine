@@ -2,48 +2,6 @@ import Foundation
 import ResutContracts
 import ResutEngine
 
-private func validID(_ s: String) -> Bool {
-  s.count <= 256
-    && s.range(
-      of: #"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\z"#, options: .regularExpression)
-      != nil
-}
-private func resolve(_ source: String) throws -> (BundleSpec, Bool) {
-  let bad = StructuredError(
-    .invalid_input, "expected owner/name or an https://huggingface.co model URL", field: "/source")
-  let prefix = "https://huggingface.co/"
-  let url = source.hasPrefix(prefix)
-  var path = url ? String(source.dropFirst(prefix.count).prefix { $0 != "?" && $0 != "#" }) : source
-  if url && path.hasSuffix("/") { path.removeLast() }
-  let parts = path.components(separatedBy: "/")
-  guard parts.count >= 2,
-    parts.allSatisfy({
-      $0 != "." && $0 != ".."
-        && $0.range(of: #"^[A-Za-z0-9_.-]+\z"#, options: .regularExpression) != nil
-    })
-  else { throw bad }
-  let model = parts.prefix(2).joined(separator: "/")
-  guard validID(model),
-    parts.count == 2
-      || (url
-        && ((parts.count == 4 && parts[2] == "tree")
-          || (parts.count >= 5 && ["blob", "resolve"].contains(parts[2]))))
-  else { throw bad }
-  let defaulted = parts.count == 2 || parts[3] == "main"
-  guard let bundle = BundleSpec.all.first(where: { $0.model == model && !$0.localOnly }),
-    defaulted || parts[3] == bundle.pin
-  else {
-    var e = StructuredError(
-      .unsupported_capability, "repository or revision is outside the pinned model catalog",
-      field: "/source")
-    e.context.supported_models = BundleSpec.all.filter { !$0.localOnly }.map {
-      .init($0.model, $0.pin)
-    }
-    throw e
-  }
-  return (bundle, defaulted)
-}
-
 private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> ModelOutput {
   var args = words.makeIterator()
   guard let action = args.next() else { throw invalid("missing model operation") }
@@ -114,7 +72,7 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
   var defaulted = false
   var bundle = BundleSpec.klein
   if download {
-    (bundle, defaulted) = try resolve(source)
+    (bundle, defaulted) = try resolveBundle(source)
   } else if action == "list" {
     guard let n = UInt64(flags["--limit"] ?? "25"), n > 0 else {
       throw invalid("--limit must be an integer from 1 to 100")

@@ -2650,3 +2650,9 @@ sweeps and independently recomputed the Rust control distances from its
 trajectory dumps and G3a FP32 captures. Benchmarked CPU reads and conversion
 on anonymous clones of the pinned Z-Image and Klein assets. No GPU execution,
 third-party inference source, research corpus or downloads.
+
+SW3 review 7 and SW4 integration, 2026-12-30. Same implementation role.
+Used the independent review, ADR 0023, Engine Rust admission, model store,
+history, telemetry and runtime tests, the Swift implementation and prior
+loader measurements. CPU tests with synthetic stores. No GPU execution,
+third-party inference source, research corpus or downloads.

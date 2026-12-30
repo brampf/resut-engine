@@ -100,8 +100,10 @@ private func shard(_ t: Sandbox) throws -> (ModelStore, Asset, Data) {
   _ = try store.run("convert")
   #expect(phases.contains(.import) && phases.contains(.convert))
   #expect(!phases.contains(.rehash))
-  _ = try store.run("inspect", rehash: true)
+  let inspection = try store.run("inspect", rehash: true)
   #expect(phases.contains(.rehash))
+  let source = try ModelFiles(store, inspection, nil, identity: Data())
+  #expect(source.kind == .converted && source.converted)
 }
 
 @Test func incompleteSnapshot() throws {

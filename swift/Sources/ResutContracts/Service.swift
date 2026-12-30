@@ -158,8 +158,8 @@ extension EffectiveSettings {
     }
     let precision = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"].map {
       ComponentPrecision(
-        component: $0, weights: b.fp32Components.contains($0) ? .f32 : .bf16,
-        arithmetic: ["scheduler", "pixels"].contains($0) || b.fp32Components.contains($0)
+        component: $0, weights: b.fp32Weights.contains($0) ? .f32 : .bf16,
+        arithmetic: b.fp32Arithmetic.contains($0)
           ? .f32 : .bf16, accumulator: .f32)
     }
     return Self(

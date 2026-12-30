@@ -225,8 +225,43 @@ let asset = Asset(
 
 @Test func zBufferedCastPeak() throws {
   let profile = try ModelProfile.z { _ in throw Failure("unexpected load") }
-  let mapped = try profile.plan(512, 512, "", Int.max, false)
-  let owned = try profile.plan(512, 512, "", Int.max, true)
-  #expect(owned.peak_bytes > mapped.resident_bytes + (11 << 30))
-  #expect(throws: StructuredError.self) { try profile.plan(512, 512, "", mapped.peak_bytes, true) }
+  let mapped = try profile.plan(512, 512, 40 << 30, .mappedOriginal)
+  let converted = try profile.plan(512, 512, 40 << 30, .converted)
+  #expect(converted.resident_bytes < 21_000_000_000)
+  #expect(mapped.peak_bytes == converted.peak_bytes + (32 << 20))
+  #expect(throws: StructuredError.self) { try profile.plan(512, 512, 40 << 30, .bufferedOriginal) }
+  let owned = try profile.plan(512, 512, Int.max, .bufferedOriginal)
+  #expect(owned.activation_bytes > 24_619_000_000)
+}
+
+@Test func localOnlyResolutionAndAcquisition() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var b = BundleSpec.klein
+  b.localOnly = true
+  let url = "https://huggingface.co/" + b.model + "/tree/" + b.pin
+  #expect(try resolveBundle(url, in: [b]).0 == b)
+  #expect(try resolveBundle(b.model, in: [b]).1)
+  var store = try t.store()
+  store.catalog = Catalog(testAssets: [asset], bundle: b)
+  guard case .plan(let plan) = try store.acquire(defaulted: false, planOnly: true, offline: false)
+  else {
+    Issue.record("missing local plan")
+    return
+  }
+  #expect(
+    !plan.supported && plan.transfer_bytes == 0 && plan.original_bytes_needed == UInt64(bytes.count)
+  )
+  do {
+    _ = try store.acquire(defaulted: false, planOnly: false, offline: true)
+    Issue.record("accepted missing local files")
+  } catch let e as StructuredError {
+    #expect(e.context.resource == "download_required" && e.message.contains(b.license))
+  }
+  try t.dir(store.snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  _ = try store.acquire(defaulted: false, planOnly: false, offline: true)
+  do {
+    _ = try store.acquire(defaulted: false, planOnly: false, offline: false)
+    Issue.record("accepted online local-only request")
+  } catch let e as StructuredError { #expect(e.code == .unsupported_capability) }
 }

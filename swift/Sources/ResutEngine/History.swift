@@ -5,7 +5,20 @@ import SQLite3
 
 func nowMS() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
 struct Plan: Codable, Sendable {
-  let resident_bytes: Int, activation_bytes: Int, peak_bytes: Int, headroom_bytes: Int
+  var resident_bytes: Int
+  let activation_bytes: Int, peak_bytes: Int, headroom_bytes: Int
+  // Rust keeps dispatch metadata outside the Codable job record.
+  enum CodingKeys: String, CodingKey {
+    case resident_bytes, activation_bytes, peak_bytes, headroom_bytes
+  }
+  var other = 0, retained = 0
+  var decision: String {
+    other == 0 ? "no_other_model" : retained == other ? "retain_other" : "unload_other"
+  }
+  mutating func reclaimed(_ bytes: Int) {
+    retained -= bytes
+    resident_bytes -= bytes
+  }
 
 }
 struct Record: Codable, Sendable {
@@ -133,16 +146,14 @@ final class History {
     guard r.sequence >= 0, r.sequence < Int.max - 2 else { throw Failure("invalid job sequence") }
     return r
   }
-  func save(_ r: Record, insert: Bool = false, otherBytes: Int? = nil) throws {
+  func save(_ r: Record, insert: Bool = false, dispatch: Bool = false) throws {
     let json = String(decoding: try JSONEncoder().encode(r), as: UTF8.self)
     if insert {
       try sql("INSERT INTO jobs(id,record) VALUES(?,?)", [r.id, json])
       return
     }
-    let decision = otherBytes.map { bytes in
-      let policy = bytes == 0 ? "no_other_model" : "unload_other"
-      return #"{"decision":"\#(policy)","other_weights_bytes":\#(bytes)}"#
-    }
+    let decision =
+      dispatch ? #"{"decision":"\#(r.plan.decision)","other_weights_bytes":\#(r.plan.other)}"# : nil
     try sql(
       "UPDATE jobs SET record=?,completed=?,artifact=?,bytes=?,residency_plan=coalesce(?,residency_plan) WHERE id=?",
       [
