@@ -225,7 +225,9 @@ under `src/unicode_tables/LICENSE-UNICODE`.
 | zmij | 1.0.23 | MIT |
 
 The separate [G3 reference tooling](docs/provenance/license-inventory.md#g3-reference-stack)
-has its own Python dependency inventory. GitHub CI uses the upstream
+has its own Python dependency inventory. The Turbo reference replay uses
+the existing [Qwen reference dependencies](docs/provenance/license-inventory.md#t2--qwen-image-21-turbo-reference-replay).
+GitHub CI uses the upstream
 [actions/checkout](https://github.com/actions/checkout) action (MIT) at
 the commit in the [workflow](.github/workflows/ci.yml).
 

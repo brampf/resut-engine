@@ -9,6 +9,27 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**Engine 0.5.1 — review, 2026-12-30.** The source candidate is the
+first release commit on `release/0.5.1` over `4438be3`. It was prepared
+as 0.6.0. The user chose 0.5.1 on 2026-12-30 because every change since
+0.5.0 is compatible under REL-002.
+The [release notes](docs/validation/0.5.1-release-notes.md) cover the
+Z-Image speedup, APFS cache-load recovery and Turbo qualification.
+
+Headless formatting and both locked all-target Clippy feature sets
+passed. Locked workspace tests with an empty Hub passed with defaults
+(178 passed) and without defaults (176 passed). Both had zero failures
+and 39 opt-ins ignored. Both schema exports matched all 22 checked-in
+documents byte for byte. CLI, IPC, discovery and the checked-in schemas
+match `v0.5.0`. These checks ran before the version number changed from
+0.6.0 to 0.5.1. The known `store_in_use` test flake did not recur.
+The sandbox denied the priority adjustment requested through `nice`.
+The checks ran at their inherited priority.
+
+**Next action** Claude reviews the source candidate and runs the
+[final release checks](docs/validation/0.5.1-release-notes.md#final-release-checks).
+Merge, tag and push still require the user's authorization.
+
 **T2 Qwen-Image-2.1-Turbo numerical qualification — done, 2026-12-30.**
 The user approved the Turbo-only rule on 2026-12-30 after reviewing
 the results. The FP32 trajectory and isolated BF16 gates use the
@@ -39,13 +60,11 @@ passed. Locked workspace tests with an empty Hub passed with defaults
 (156 passed) and without defaults (154 passed). Both had zero failures
 and 35 opt-ins ignored. Both schema exports matched all 22 checked-in
 documents byte for byte. The checked-in schemas match `v0.4.0`.
-Turbo's independent numerical qualification and other hardware remain
-open.
+Turbo's independent numerical qualification was open at 0.5.0 and
+completed in T2. Other hardware remains unverified.
 
 The [final release checks](docs/validation/0.5.0-release-notes.md#final-release-checks)
 passed on a clean clone and on the reference GPU.
-
-**Next action** The user decides on publication.
 
 **P7 repeat jobs as fast as the first — done, 2026-12-29.**
 Claude accepted candidate `8a22322` on `m/p7-repeat-jobs` with no
@@ -85,9 +104,9 @@ test passed with both pinned processor files.
 Claude repeated formatting and the default workspace suite (151 passed).
 The Turbo GPU smoke and five-model switch passed, including identical
 repeat PNGs, cancellation and recovery. Cold Turbo runs took 39.9 s and
-40.3 s at 1024² and 183.1 s at native 2048². Independent Turbo reference
-captures and numerical qualification remain open. P7 identified mapped
-page refaults as the main startup cost in the same-daemon slowdown.
+40.3 s at 1024² and 183.1 s at native 2048². T2 later completed independent
+reference captures and numerical qualification. P7 identified mapped page
+refaults as the main startup cost in the same-daemon slowdown.
 [T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
 
 **E7 full models only — done, 2026-12-29.**
@@ -1503,7 +1522,8 @@ user's own account is untouched.
 ### Not scheduled here
 
 Seed-to-noise parity (open item 7) stays a documented limit unless a client needs it.
-Physical memory-pressure and disk-full stress (open item 8) are part of G9b.
+Deliberate physical memory-pressure refusal remains open after G9b
+(open item 8).
 P1 features and further Studio work are planned later.
 
 ## Open items
@@ -1561,6 +1581,10 @@ Still-open review follow-ups and limits (details in the linked records):
     The G6c external measurement (2026-12-06) finished before the concurrent R2
     round 2 started, so it is unaffected. Fix: always `lockf -k "$RESUT_GPU_LOCK"`
     and never delete the lock file.
+11. The arithmetic source of Turbo's native BF16 step-1 offset remains
+    open. The isolated stage gate accepts four capped values for this
+    case under the Turbo-only rule.
+    [T2 qualification](docs/validation/T2-qwen-turbo-qualification.md#acceptance-decision).
 
 ## Retained local inputs (ignored, not in Git)
 

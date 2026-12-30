@@ -166,7 +166,7 @@ the agreement name, research and evaluation restriction and pinned link.
 Earlier model entries omit the field. Strict readers upgrading from
 before 0.4.0 should refresh
 `capabilities`, `server-hello`, `ipc-response`, `model-download-result` and
-`model-operation-event` for this field. The exports for 0.5.0 match 0.4.0.
+`model-operation-event` for this field. The exports for 0.5.1 match both 0.5.0 and 0.4.0.
 Turbo appears as its own model and revision.
 
 Read the desired `installed_precisions` row for each pin. Its `state`
