@@ -9,8 +9,8 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**Engine 0.5.1 — review, 2026-12-30.** The source candidate is the
-first release commit on `release/0.5.1` over `4438be3`. It was prepared
+**Engine 0.5.1 — done, 2026-12-30.** Merged through `release/0.5.1`
+into `main` and tagged `v0.5.1`, as the user approved. It was prepared
 as 0.6.0. The user chose 0.5.1 on 2026-12-30 because every change since
 0.5.0 is compatible under REL-002.
 The [release notes](docs/validation/0.5.1-release-notes.md) cover the
@@ -29,8 +29,6 @@ The checks ran at their inherited priority.
 Claude reviewed the candidate without findings. The
 [final release checks](docs/validation/0.5.1-release-notes.md#final-release-checks)
 passed on a clean clone of `6e17158` and on the reference GPU.
-
-**Next action** Merge, tag and push require the user's authorization.
 
 **T2 Qwen-Image-2.1-Turbo numerical qualification — done, 2026-12-30.**
 The user approved the Turbo-only rule on 2026-12-30 after reviewing
