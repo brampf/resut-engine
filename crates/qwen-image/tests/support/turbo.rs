@@ -11,30 +11,6 @@ const CAPTURE_FILES: [&str; 5] = [
     "trajectory.safetensors",
 ];
 
-pub(super) fn manifest() -> (PathBuf, Value) {
-    let expected = std::env::var("RESUT_T2_MANIFEST_SHA256")
-        .expect("set RESUT_T2_MANIFEST_SHA256 to the reviewed Turbo manifest digest");
-    let dir = repo()
-        .join("artifacts/t2-reference")
-        .join(QWEN_IMAGE_TURBO.pipeline);
-    let bytes = fs::read(dir.join("manifest.json")).expect("copy the complete T2 summary first");
-    let files = parse_manifest(&bytes, &expected);
-    println!("T2 manifest SHA-256 {expected}");
-    (dir, files)
-}
-
-fn parse_manifest(bytes: &[u8], expected: &str) -> Value {
-    assert_eq!(digest(bytes), expected, "T2 manifest SHA-256");
-    let files: Value = serde_json::from_slice(bytes).unwrap();
-    for path in files.as_object().unwrap().keys() {
-        assert!(
-            path.split('/').all(|part| !matches!(part, "" | "." | "..")),
-            "invalid manifest path {path}"
-        );
-    }
-    files
-}
-
 fn has_repeat(files: &Value, name: &str) -> bool {
     name != "native"
         || files
@@ -226,23 +202,6 @@ fn turbo_inputs_match_independent_fixture_at_all_sizes() {
             fixture_input(&inputs["cases"][name]);
         }
     });
-}
-
-#[test]
-fn turbo_manifest_requires_exact_digest_and_relative_paths() {
-    let bytes = br#"{"bf16/pear/image.png":{"bytes":10}}"#;
-    let expected = digest(bytes);
-    assert_eq!(
-        parse_manifest(bytes, &expected)["bf16/pear/image.png"]["bytes"],
-        10
-    );
-    for wrong in ["", "other digest"] {
-        assert!(std::panic::catch_unwind(|| parse_manifest(bytes, wrong)).is_err());
-    }
-    for path in ["../image.png", "/image.png", "bf16/../image.png"] {
-        let bytes = serde_json::to_vec(&json!({path: {"bytes":10}})).unwrap();
-        assert!(std::panic::catch_unwind(|| parse_manifest(&bytes, &digest(&bytes))).is_err());
-    }
 }
 
 fn synthetic_summary() -> (Value, Value, Value, Value) {

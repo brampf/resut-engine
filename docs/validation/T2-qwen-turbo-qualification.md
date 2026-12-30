@@ -51,15 +51,15 @@ export RESUT_CPU_ONLY=1 CARGO_TARGET_DIR="$PWD/build/target-cpu"
 mkdir -p build/empty-hub
 export HF_HUB_CACHE="$PWD/build/empty-hub"
 . ./tools/native/env.sh
-cargo test --locked -p resut-qwen-image --test model t2_evidence -- --exact --ignored --nocapture
+lockf -k "${RESUT_GPU_LOCK:?set the shared GPU lock}" \
+  cargo test --locked -p resut-qwen-image --test model t2_evidence -- --exact --ignored --nocapture
 ```
 
 ## Model tier on the reference Mac
 
 Use a fresh shell with the completed summary, its expected digest, the
 authorized full Turbo snapshot in the configured Hugging Face cache and
-the shared GPU lock. Prepare the separate Metal build before taking the
-lock. Run each case on its own and check its log and image before
+the shared GPU lock. Prepare the separate Metal build under the shared lock. Run each case on its own and check its log and image before
 starting the next one.
 
 ```sh
@@ -70,7 +70,8 @@ unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
 export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
 . ./tools/native/env.sh
 mkdir -p build/t2
-cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --test model --no-run
+lockf -k "${RESUT_GPU_LOCK:?}" \
+  cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --test model --no-run
 
 run_turbo_case() {
   RESUT_QWEN_CASE="$1" lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l \
@@ -95,6 +96,95 @@ before advancing. Run native after reviewing all four smaller cases.
 Retain each log and record the Engine commit, manifest digest, platform
 versions, numerical counts, visual observations and memory usage.
 
-## Results
+## Reference replay results
 
-Pending reviewed reference evidence and model-tier runs.
+Candidate `87d59ab` ran against manifest SHA-256
+`92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
+The CPU evidence check passed. All 112 recorded Euler updates had zero
+bit mismatches across primary, witness and available repeat passes.
+The native reference has two passes.
+
+Each finished Engine case produced all 95 proposed comparisons and
+matched its own repeat bit for bit at every tensor boundary and in the
+PNG. The table shows the larger allocator peak across the two runs.
+Wall time includes both runs and the diagnostic replays.
+
+| Case | Within proposal | Above proposal | MLX peak bytes | Plan bytes | Wall seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pear | 53 | 42 | 15,154,431,007 | 33,256,567,672 | 25.41 |
+| boat | 87 | 8 | 15,156,431,624 | 33,299,297,144 | 15.46 |
+| pitcher | 92 | 3 | 15,252,080,796 | 35,777,082,232 | 117.18 |
+| repairs | 50 | 45 | 15,337,854,411 | 35,883,250,552 | 104.24 |
+
+The four logs contain 98 exceedances in 380 comparisons. Isolated
+denoiser cosine distances to BF16 ranged from 6.36e-6 to 4.91e-5.
+The isolated Euler updates had zero distance, and decoder cosine
+distances ranged from 2.54e-13 to 1.37e-12. For repairs, the largest
+distance relative to the reference baseline was cosine at
+`denoiser_04`. The free run measured 8.94e-3 to the FP32 witness, or
+8.26 times the BF16-to-FP32 baseline of 1.08e-3, against a proposed
+limit of 1.35e-3. Claude observed that the bicycle in the Engine
+image faces the opposite direction from both reference images.
+The diagnosis and native Engine replay are pending.
+
+## Sensitivity diagnostics
+
+Each test process runs one case and one control selected by
+`RESUT_T2_VARIANT`. Run the weight-free evidence check first.
+
+- `text` uses the recorded primary BF16 text and noise with the served
+  BF16 denoiser, scheduler and decoder.
+- `noise1` through `noise4` use the Engine's own text and the served
+  pipeline. SplitMix64 seeds 1 through 4 choose a move of −1, 0 or +1
+  BF16 ULP per packed element of the recorded noise.
+- `fp32` starts with the witness text and FP32 noise. It reuses Q3's
+  widened denoiser path with the Engine's prefix cache and 512-query
+  strips, evaluates eight FP32 Euler updates and unpacks the final
+  sample directly in FP32 before using the served FP32 decoder. Its
+  plan charges both denoiser weight copies and twice the per-pixel
+  and text allowances, using the larger of that plan and the
+  served plan. The FP32 plans are 42.14 GiB for pear and 47.03 GiB
+  for repairs. A plan above 48 GiB stops the control. This excludes
+  the native case from FP32.
+
+Each run reports five metrics at all 19 stages against both captures.
+The ratios use the stage and metric's measured BF16-to-FP32 distance
+as their denominator. A zero denominator yields `undefined` for zero
+distance and `inf` for positive distance. The exceedance count uses
+the FP32-target comparisons and the existing proposal. Each image
+goes to `build/t2/sensitivity/<case>-<variant>.png`.
+
+Compare the text control with the original free run to assess the
+effect of text conditioning. The four noise controls sample how
+single-ULP input changes propagate. Compare the FP32 control with the
+witness across all stages and inspect the first large discrepancy.
+The controls help distinguish sensitivity to perturbations from a
+systematic Engine discrepancy. The diagnosis remains pending.
+
+From the checkout root on the reference Mac, use the authorized
+Turbo cache and completed summary. Review the pear runs before starting repairs.
+
+```sh
+export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
+unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
+export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
+. ./tools/native/env.sh
+mkdir -p build/t2/sensitivity
+lockf -k ../../logs/gpu.lock cargo test --locked --release --target aarch64-apple-darwin \
+  -p resut-qwen-image --lib --no-run
+
+run_t2_control() {
+  RESUT_QWEN_CASE="$1" RESUT_T2_VARIANT="$2" lockf -k ../../logs/gpu.lock /usr/bin/time -l \
+    cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
+    denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
+    >"build/t2/sensitivity/$1-$2.log" 2>&1
+}
+
+for control in text noise1 noise2 noise3 noise4 fp32; do
+  run_t2_control pear "$control" || break
+done
+# Review the pear logs and images before starting repairs.
+for control in text noise1 noise2 noise3 noise4 fp32; do
+  run_t2_control repairs "$control" || break
+done
+```

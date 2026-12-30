@@ -18,7 +18,7 @@ use std::{
     io::{self, Write},
     path::PathBuf,
 };
-use support::{allocator, common::digest, reference, repo};
+use support::{allocator, checked_bytes, common::digest, reference, repo};
 
 const CASES: [&str; 5] = ["pear", "boat", "pitcher", "repairs", "native"];
 const BASE_INPUTS: &str =
@@ -87,7 +87,7 @@ impl Evidence {
         let bundle = variant.bundle();
         let (dir, files) = match variant {
             Variant::Base => support::manifest(),
-            Variant::Turbo => turbo::manifest(),
+            Variant::Turbo => support::turbo_manifest(),
         };
         let read =
             |name| serde_json::from_slice::<Value>(&checked_bytes(&dir, &files, name)).unwrap();
@@ -169,13 +169,6 @@ impl Evidence {
         }
         data
     }
-}
-
-fn checked_bytes(dir: &std::path::Path, files: &Value, name: &str) -> Vec<u8> {
-    let bytes = fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
-    assert_eq!(files[name]["bytes"], bytes.len(), "{name}");
-    assert_eq!(files[name]["sha256"], digest(&bytes), "{name}");
-    bytes
 }
 
 fn dtype(stage: &str) -> Dtype {

@@ -2548,3 +2548,17 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 - **Exposure and disposition** No Oracle tooling, research corpus or
   third-party implementation source consulted. No model weights or GPU
   execution used in this implementation session. No accidental exposure.
+
+### T2 sensitivity follow-up (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from replay candidate `87d59ab`. Added test-only controls for the
+  reported trajectory differences.
+- **Inputs** Used the same reviewed handoff and input hashes recorded
+  above, the Engine's Q3 diagnostic and served arithmetic, the Turbo
+  summary, and the CPU evidence and four Engine replay logs. Verified
+  the reviewed manifest digest
+  `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
+  The repairs visual observation is Claude's.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.

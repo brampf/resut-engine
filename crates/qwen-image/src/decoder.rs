@@ -243,6 +243,25 @@ pub(crate) fn rgb(raw: &Array) -> Result<Array> {
 }
 
 #[cfg(test)]
+impl Decoder {
+    /// Diagnostic counterpart to unpack, retaining the FP32 trajectory.
+    pub(crate) fn unpack_fp32_control(&self, x: &Array, g: Geometry) -> Result<Array> {
+        check(
+            x,
+            &[1, g.tokens() as i32, 64],
+            Dtype::Float32,
+            "FP32 packed decoder sample",
+        )?;
+        let scaled = x.multiply(Array::from_slice(&self.stats.std, &[64]))?;
+        scaled.eval()?;
+        Ok(scaled
+            .add(Array::from_slice(&self.stats.mean, &[64]))?
+            .reshape(&[1, 1, g.rows() as i32, g.columns() as i32, 64])?
+            .transpose_axes(&[0, 4, 1, 2, 3])?)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::{miniature, random};
