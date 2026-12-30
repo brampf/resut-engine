@@ -9,23 +9,18 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**T2 Qwen-Image-2.1-Turbo numerical qualification — in-progress.**
-The user approved closing the qualification gap on 2026-12-30.
-The reviewed handoff is `a312e9f`. The implementation on
-`m/t2-turbo-qualification` adds CPU evidence verification and per-case
-model-tier replay alongside Q3. The five Turbo cases have 95 proposed
-trajectory comparisons each. [T2 replay](docs/validation/T2-qwen-turbo-qualification.md)
+**T2 Qwen-Image-2.1-Turbo numerical qualification — review.**
+The user approved the Turbo-only rule on 2026-12-30 after reviewing
+the results. The FP32 trajectory and isolated BF16 gates use the
+pinned T2 evidence and capped native step-1 exception. All five
+earlier FP32 controls were within the new ceiling. The BF16 free
+trajectory exceeded 128 of 475 historical proposed limits and
+remains report-only. The arithmetic source of the native BF16
+offset remains open.
+[T2 decision, results and replay commands](docs/validation/T2-qwen-turbo-qualification.md)
 
-The empty-Hub CPU tier passed formatting, both all-target Clippy
-configurations with warnings denied, 30 focused tests and 162 workspace
-tests. The corrected Q1 evidence replay passed. On candidate `87d59ab`,
-T2 CPU evidence passed. The five Engine GPU cases recorded 128 of 475
-comparisons above the proposal. The four FP32 sensitivity controls on
-`362c405` stayed within the proposal. [T2 replay results](docs/validation/T2-qwen-turbo-qualification.md#reference-replay-results)
-
-**Next T2 action** Claude runs the full native FP32 trajectory against
-the witness. The same-input FP32 controls agree at steps 1 and 2.
-The arithmetic source of the step-1 BF16 offset remains open.
+**Next T2 action** Review the enforced gates on the reference GPU for
+all five cases and inspect the BF16 images and repeat verdicts.
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
 CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0

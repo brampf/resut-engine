@@ -254,8 +254,17 @@ fn turbo_summary_requires_every_stage_and_complete_repeats_when_present() {
 
 #[test]
 fn turbo_report_counts_all_proposals_without_treating_exceedances_as_frozen_failures() {
-    let (_, _, _, proposal) = synthetic_summary();
-    let mut report = Report::new("pear", Limits::Proposed(&proposal));
+    let (_, _, measurements, proposal) = synthetic_summary();
+    let gate = support::turbo_gate::Limits::load();
+    let mut report = Report::new(
+        "pear",
+        Limits::Turbo {
+            proposal: &proposal,
+            measurements: &measurements,
+            gate: &gate,
+        },
+    );
+    report.teacher = 95;
     for stage in Variant::Turbo.stages() {
         for metric in METRICS {
             let at_limit = 0.125_f64;
@@ -268,7 +277,7 @@ fn turbo_report_counts_all_proposals_without_treating_exceedances_as_frozen_fail
         }
     }
     assert_eq!(
-        (report.trajectory, report.failures, report.exceptions),
+        (report.trajectory, report.above_proposal, report.failures),
         (95, 1, 0)
     );
     report.finish(2);

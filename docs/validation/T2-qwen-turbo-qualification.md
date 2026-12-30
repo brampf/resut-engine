@@ -6,11 +6,10 @@ model pin, capture stack, five inputs and reference procedure.
 
 ## Method
 
-The Turbo replay uses the completed summary at
-`artifacts/t2-reference/qwen-image-2.1-turbo/`. Obtain the expected SHA-256
-of `manifest.json` from the reviewed reference handoff and export it as
-`RESUT_T2_MANIFEST_SHA256`. The tests require the expected digest and all
-four summary files. Keep the captures private.
+The Turbo tests pin the reviewed manifest SHA-256 and read the complete
+summary at `artifacts/t2-reference/qwen-image-2.1-turbo/`. The tracked
+[tolerance fixture](tolerances-qwen-turbo.toml) binds the decision to that
+manifest. Keep the captures private.
 
 The weight-free CPU test checks each manifest entry's size and digest.
 It verifies the prompt inputs, token IDs, validity, positions, packed
@@ -21,23 +20,47 @@ to BF16. FP32 uses separate FP32 multiply and add. Repeat trajectory
 tensors, completed tensors and PNGs must be byte-identical to the
 primary. The native reference repeat is optional.
 
-Each model-tier process runs one case with the authorized pinned
-Turbo checkpoint. It first replays recorded primary inputs for
-diagnostic comparisons. It then runs the full Engine pipeline from
-the realized BF16 noise and compares to the FP32 witness at all 19 stages.
-The five metrics from the [verification strategy](verification-strategy.md#2-metrics-per-channel-each-relative-to-its-own-norm)
-give 95 proposed comparisons per case. The four smaller cases repeat the
-Engine run and require identical tensors and PNG bytes. Each run checks
-the measured MLX allocator peak against the Turbo memory plan. Record the
-external peak physical footprint from `time -l` alongside it.
+### Acceptance decision
 
-Each trajectory line reports `PASS` or `EXCEEDS` against `proposal.json`.
-The final line counts both outcomes and prints `qualification=pending`.
-A successful test exit confirms that the comparisons ran and the
-structural checks passed. Review every exceedance under
-[§§4–5](verification-strategy.md#4-release-blockers) before any freeze.
-Qualification requires a separate user decision on the limits and the
-manifest pin.
+The user set this Turbo-only rule on 2026-12-30 after seeing the results.
+The five metrics are defined in the [verification strategy](verification-strategy.md#2-metrics-per-channel-each-relative-to-its-own-norm).
+Each model-tier process runs one selected case.
+
+- **A · FP32 trajectory.** Start from the witness text and noise. The
+  Engine's FP32 trajectory must stay within 0.05 times the recorded
+  BF16-to-FP32 distance at every stage and metric. A zero baseline
+  requires zero distance. The gate checks 95 values per case.
+- **B · Isolated BF16 stages.** Replay each stage from recorded primary
+  inputs. The text encoder, eight denoisers, eight scheduler updates and
+  decoder must stay within 1.25 times the recorded BF16-to-FP32 distance.
+  This gate checks 90 values per case. The four capped exceptions below
+  apply only to native `denoiser_01`. Anything above those caps fails
+  and requires a new decision.
+- **C · BF16 free trajectory.** Measure and report the full BF16 run
+  against the witness and review the images visually. The `teacher`
+  comparison at `final_image` reports the free-run image against BF16.
+  These distances carry no pass/fail verdict. Repeat determinism remains
+  a hard check. The four smaller cases repeat and require identical
+  tensors and PNG bytes. Each run checks the measured MLX allocator
+  peak against the memory plan.
+
+| Native `denoiser_01` metric | Accepted observed cap | Ratio to BF16-to-FP32 baseline |
+| --- | ---: | ---: |
+| `max_absolute` | 3.2109375 | 2.66 |
+| `cosine_distance` | 1.534378108815737e-3 | 1.32 |
+| `max_channel_relative_l2` | 0.10677959610270629 | 1.47 |
+| `p99_channel_relative_l2` | 0.10523451920295386 | 1.53 |
+
+The decision removes the BF16 free-run pass/fail check under which
+Turbo exceeded 128 of 475 historical proposed limits. The original
+also exceeded those same ceilings in all eight one-ULP initial-noise
+runs. Free-run distances remain recorded against the historical
+proposal. [Original sensitivity results](T2-qwen-turbo-reference.md#measured-sensitivity-results)
+
+The arithmetic source of the native step-1 BF16 offset remains open.
+The FP32 trajectory and same-input step control cover that step in
+FP32. Gate A takes its text from the witness, so only gate B exercises
+and gates the Engine's text encoder.
 
 ## CPU evidence
 
@@ -45,8 +68,6 @@ From the checkout root with [native inputs prepared](engine-development.md#devel
 and the completed reference summary in place:
 
 ```sh
-: "${RESUT_T2_MANIFEST_SHA256:?set the reviewed Turbo manifest digest}"
-export RESUT_T2_MANIFEST_SHA256
 export RESUT_CPU_ONLY=1 CARGO_TARGET_DIR="$PWD/build/target-cpu"
 mkdir -p build/empty-hub
 export HF_HUB_CACHE="$PWD/build/empty-hub"
@@ -57,35 +78,36 @@ lockf -k "${RESUT_GPU_LOCK:?set the shared GPU lock}" \
 
 ## Model tier on the reference Mac
 
-Use a fresh shell with the completed summary, its expected digest, the
-authorized full Turbo snapshot in the configured Hugging Face cache and
-the shared GPU lock. Prepare the separate Metal build under the shared lock. Run each case on its own and check its log and image before
-starting the next one.
+Use the completed summary and the authorized Turbo snapshot in the
+configured Hugging Face cache. Run each case under its own lock. Inspect
+the logs and images before moving to the next case.
 
 ```sh
-: "${RESUT_T2_MANIFEST_SHA256:?set the reviewed Turbo manifest digest}"
-export RESUT_T2_MANIFEST_SHA256
-: "${RESUT_GPU_LOCK:?set the shared GPU lock}"
 unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
 export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
 . ./tools/native/env.sh
 mkdir -p build/t2
-lockf -k "${RESUT_GPU_LOCK:?}" \
-  cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --test model --no-run
-
-run_turbo_case() {
+run_turbo_gates() {
   RESUT_QWEN_CASE="$1" lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l \
     cargo test --locked --release --target aarch64-apple-darwin \
-    -p resut-qwen-image --test model t2_reference -- --exact --ignored --nocapture \
-    >"build/t2/$1.log" 2>&1
+    -p resut-qwen-image --lib denoiser::sensitivity::t2_fp32_gate \
+    -- --exact --ignored --nocapture >"build/t2/$1-gate-a.log" 2>&1 || return
+  RESUT_QWEN_CASE="$1" lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l \
+    cargo test --locked --release --target aarch64-apple-darwin \
+    -p resut-qwen-image --test model t2_reference \
+    -- --exact --ignored --nocapture >"build/t2/$1-gate-b.log" 2>&1
 }
-
-run_turbo_case pear
-run_turbo_case boat
-run_turbo_case pitcher
-run_turbo_case repairs
-run_turbo_case native
+run_turbo_gates pear
+run_turbo_gates boat
+run_turbo_gates pitcher
+run_turbo_gates repairs
+run_turbo_gates native
 ```
+
+The final verdicts are `fp32_gate=PASS` and `isolated_bf16_gate=PASS`
+when the respective checks pass. Both tests also check structural
+invariants and allocator peaks. Record the external peak physical
+footprint from `time -l` when available.
 
 Start with pear and boat and compare each `build/t2/<case>.png` with
 both captured PNGs in `{bf16,fp32}/<case>/image.png` under the evidence
@@ -147,66 +169,17 @@ zero failed and 38 ignored. The model-store code and test match main.
 
 ## Sensitivity diagnostics
 
-Each test process runs one case and one control selected by
-`RESUT_T2_VARIANT`. Run the weight-free evidence check first.
+Run the weight-free evidence check first. Select one case with
+`RESUT_QWEN_CASE` and one of `noise1` through `noise4` with
+`RESUT_T2_VARIANT` for `denoiser::sensitivity::t2_sensitivity`.
+SplitMix64 seeds 1 through 4 choose a move of −1, 0 or +1 BF16 ULP
+per packed latent element. Each run uses the Engine's text and served
+pipeline. It reports five metrics at all 19 stages against both
+captures and writes `build/t2/sensitivity/<case>-<variant>.png`.
 
-- `text` uses the recorded primary BF16 text and noise with the served
-  BF16 denoiser, scheduler and decoder.
-- `noise1` through `noise4` use the Engine's own text and the served
-  pipeline. SplitMix64 seeds 1 through 4 choose a move of −1, 0 or +1
-  BF16 ULP per packed element of the recorded noise.
-- `fp32` starts with the witness text and FP32 noise. It reuses Q3's
-  widened denoiser path with the Engine's prefix cache and 512-query
-  strips, evaluates eight FP32 Euler updates and unpacks the final
-  sample directly in FP32 before using the served FP32 decoder. Its
-  plan charges both denoiser weight copies and twice the per-pixel
-  and text allowances, using the larger of that plan and the
-  served plan. The FP32 plans are 42.14 GiB for pear and 47.03 GiB
-  for repairs. A plan above 48 GiB stops the control. This excludes
-  the native case from FP32. Since the text is supplied by the
-  witness, the FP32 control does not exercise the Engine text encoder.
-
-Each run reports five metrics at all 19 stages against both captures.
-The ratios use the stage and metric's measured BF16-to-FP32 distance
-as their denominator. A zero denominator yields `undefined` for zero
-distance and `inf` for positive distance. The exceedance count uses
-the FP32-target comparisons and the existing proposal. Each image
-goes to `build/t2/sensitivity/<case>-<variant>.png`.
-
-Compare the text control with the original free run to assess the
-effect of text conditioning. The four noise controls sample how
-single-ULP input changes propagate. Compare the FP32 control with the
-witness across all stages and inspect the first large discrepancy.
-The controls help distinguish sensitivity to perturbations from a
-systematic Engine discrepancy.
-
-From the checkout root on the reference Mac, use the authorized
-Turbo cache and completed summary. Review the pear runs before starting repairs.
-
-```sh
-export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
-unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
-export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
-. ./tools/native/env.sh
-mkdir -p build/t2/sensitivity
-lockf -k ../../logs/gpu.lock cargo test --locked --release --target aarch64-apple-darwin \
-  -p resut-qwen-image --lib --no-run
-
-run_t2_control() {
-  RESUT_QWEN_CASE="$1" RESUT_T2_VARIANT="$2" lockf -k ../../logs/gpu.lock /usr/bin/time -l \
-    cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
-    denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
-    >"build/t2/sensitivity/$1-$2.log" 2>&1
-}
-
-for control in text noise1 noise2 noise3 noise4 fp32; do
-  run_t2_control pear "$control" || break
-done
-# Review the pear logs and images before starting repairs.
-for control in text noise1 noise2 noise3 noise4 fp32; do
-  run_t2_control repairs "$control" || break
-done
-```
+The table also preserves the historical text substitution and
+full-weight FP32 controls. Gate A now provides the FP32 trajectory
+replay for all five cases.
 
 ### Sensitivity results
 
@@ -255,7 +228,7 @@ shared lock.
 mkdir -p build/t2/step
 run_t2_step() {
   RESUT_QWEN_CASE=native RESUT_T2_VARIANT=step RESUT_T2_STEP="$1" \
-    lockf -k ../../logs/gpu.lock /usr/bin/time -l \
+    lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l \
     cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
     denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
     >"build/t2/step/native-step-0$1.log" 2>&1
@@ -339,49 +312,37 @@ containing one F32 `velocity` tensor of shape `[1, 16384, 64]`.
 Use a file for the selected step.
 
 ```sh
-export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
 unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
 export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
 . ./tools/native/env.sh
 mkdir -p build/t2/step
 RESUT_QWEN_CASE=native RESUT_T2_VARIANT=step-fp32 RESUT_T2_STEP=1 \
-  lockf -k ../../logs/gpu.lock /usr/bin/time -l \
+  lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l \
   cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
   denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
   >build/t2/step/native-step-01-fp32.log 2>&1
 ```
 
 
-### Full native FP32 trajectory control
+### Full native FP32 trajectory result
 
-Set `RESUT_T2_VARIANT=fp32-blockwise` for the witness text and initial
-noise, eight FP32 denoiser and Euler updates, and FP32 decode. The
-control prepares the FP32 text prefix once and reuses it across the
-eight steps. The transformer keeps BF16 weights and widens one group
-at a time. The transformer and prefix are released before decoder
-loading. The existing sensitivity report compares all 19 stages to
-the witness, records the existing proposal comparisons, and writes
-`build/t2/sensitivity/native-fp32-blockwise.png`.
+The native blockwise FP32 run on `f578604` recorded 0 of 95 above the
+historical proposal. The worst ratio to the recorded BF16-to-FP32
+distance was 0.0029. The MLX allocator peaked at 20,338,845,016 bytes
+against a 45,977,629,560-byte plan. Wall time was 643.79 seconds.
 
-The native plan is 45,977,629,560 bytes (42.82 GiB) under the 48 GiB
-ceiling. It takes the larger of the blockwise transformer plan and
-the conservative served decode allowance, with 2 GiB total reserved
-in each phase for captures and host reporting. The FP32 prefix fits
-within the doubled text allowance. Allow roughly 8–14 minutes on the
-reference host. This estimate uses the roughly 81-second native
-single-step invocations, with one shared prefix and transformer load
-for the trajectory and one final decode. Runtime and peak memory are
-pending for the full native run.
+| Case | Worst FP32 ratio to recorded BF16-to-FP32 distance |
+| --- | ---: |
+| pear | 0.0003 |
+| boat | 0.0025 |
+| pitcher | 0.0009 |
+| repairs | 0.0104 |
+| native | 0.0029 |
 
-```sh
-export RESUT_T2_MANIFEST_SHA256=92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730
-unset RESUT_CPU_ONLY RESUT_MEMORY_BUDGET_BYTES
-export RESUT_GPU_TESTS=1 CARGO_TARGET_DIR="$PWD/build/target"
-. ./tools/native/env.sh
-mkdir -p build/t2/sensitivity
-RESUT_QWEN_CASE=native RESUT_T2_VARIANT=fp32-blockwise \
-  lockf -k ../../logs/gpu.lock /usr/bin/time -l \
-  cargo test --locked --release --target aarch64-apple-darwin -p resut-qwen-image --lib \
-  denoiser::sensitivity::t2_sensitivity -- --exact --ignored --nocapture \
-  >build/t2/sensitivity/native-fp32-blockwise.log 2>&1
-```
+These are results from the earlier GPU runs. Gate A uses the blockwise
+path for all five cases, including native. The CPU miniature matches
+the full-weight FP32 path bit for bit through the eight denoiser and
+Euler boundaries. The FP32 prefix fits within the doubled text
+allowance and is released with the transformer before decoder loading.
+The native plan is 42.82 GiB under the 48 GiB ceiling. Review replays
+of the enforced gates are pending.

@@ -2,9 +2,9 @@
 
 Claude accepted candidate `0d7154a` on 2026-12-29 with no blocking
 findings. The GPU review covered the Turbo smoke test, five-model
-switching and the public sizes through native 2048². Independent Turbo
-reference captures and numerical qualification remain open. The frozen
-base tolerances apply only to the base checkpoint.
+switching and the public sizes through native 2048². T2 later captured
+the independent Turbo reference and records the Turbo-only numerical
+acceptance rule. [T2 qualification](T2-qwen-turbo-qualification.md)
 
 [ADR 0036](../adr/0036-qwen-image-turbo.md) records the decision and the
 [spec delta](../specs/qwen-image-2.1-turbo.md) records the profile.
@@ -114,8 +114,8 @@ Turbo did well on lettering, portraits and hands. Direction and object
 arrangement were weaker. At magnification, one gray wall showed a faint
 woven texture. Three MFLUX 0.24 Turbo images with different initial noise
 looked comparable and shared the cyclist direction error. This was a
-qualitative cross-check. Independent Turbo reference captures and
-numerical qualification remain open.
+qualitative cross-check. The independent captures and numerical
+follow-up are recorded in [T2](T2-qwen-turbo-qualification.md).
 
 ### Later jobs in the same daemon
 

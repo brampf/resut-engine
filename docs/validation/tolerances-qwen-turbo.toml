@@ -1,0 +1,13 @@
+manifest_sha256 = "92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730"
+fp32_multiplier = 0.05
+isolated_bf16_multiplier = 1.25
+
+[isolated_exception]
+case = "native"
+stage = "denoiser_01"
+
+[isolated_exception.ceilings]
+max_absolute = 3.2109375
+cosine_distance = 1.534378108815737e-3
+max_channel_relative_l2 = 0.10677959610270629
+p99_channel_relative_l2 = 0.10523451920295386

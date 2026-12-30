@@ -35,6 +35,20 @@ Quantized modes (G8) are judged per stage against the BF16 pipeline with their o
 predeclared bars; their final image is checked for validity and quality review, not
 for numerical closeness, because low-bit trajectories legitimately diverge.
 
+### Qwen-Image-2.1-Turbo
+
+The user set the Turbo-only rule on 2026-12-30 after reviewing the
+measurements. The FP32 Engine trajectory starts from the witness text
+and noise and stays within 0.05 times the recorded BF16-to-FP32
+distance at every stage and metric. Zero baseline requires zero
+distance. The BF16 isolated stages on recorded inputs stay within
+1.25 times that baseline, subject to the four case-, step- and
+metric-specific caps in the pinned tolerance fixture. The isolated
+gate exercises the Engine text encoder. Complete BF16 free trajectories
+are measured and visually reviewed. Their numerical distances are
+report-only. Repeat determinism remains required.
+[Decision and exception](T2-qwen-turbo-qualification.md#acceptance-decision)
+
 ## 4. Release blockers
 
 Any of these blocks a release (and a milestone acceptance):
@@ -123,6 +137,11 @@ toolchain update on the reference Mac, can change kernel rounding or
 behavior. After any such change, run the two smallest cases of every
 catalog model against its existing references and inspect the images.
 Before the next Engine release, run every case of every catalog model.
+For Turbo, verify the pinned CPU evidence, then run both the FP32 and
+isolated BF16 gates for each selected case. Review the report-only BF16
+trajectory and images and check the repeat verdict where applicable.
+[Turbo replay procedure](T2-qwen-turbo-qualification.md#model-tier-on-the-reference-mac)
+
 Record the macOS, MLX and toolchain versions with the results. Apply
 [§4](#4-release-blockers) and [§5](#5-borderline-results-are-published-the-bar-does-not-move)
 to exceedances. A platform change leaves the limits in force. Capture the

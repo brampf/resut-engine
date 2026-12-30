@@ -1,5 +1,5 @@
 //! Q1 replay enforces [frozen trajectory limits](../../../docs/validation/tolerances-qwen.toml).
-//! T2 reports the proposed trajectory limits. Teacher-forced observations remain diagnostic.
+//! T2 gates isolated BF16 stages and reports the BF16 free trajectory.
 #[path = "../../../tests/support/fp32_products.rs"]
 mod fp32_products;
 pub mod support;
@@ -79,6 +79,7 @@ struct Evidence {
     manifest: Value,
     fixtures: Value,
     proposal: Value,
+    measurements: Value,
     frozen: Option<toml::Value>,
 }
 
@@ -96,6 +97,10 @@ impl Evidence {
         assert_eq!(proposal["teacher_forced"], "pending");
         assert_eq!(proposal["status"], "proposed");
         assert_eq!(proposal["model"], bundle.pipeline);
+        let measurements = match variant {
+            Variant::Base => Value::Null,
+            Variant::Turbo => read("measurements.json"),
+        };
         let (inputs, frozen) = match variant {
             Variant::Base => {
                 let frozen = frozen_limits();
@@ -107,7 +112,7 @@ impl Evidence {
                 (BASE_INPUTS, Some(frozen))
             }
             Variant::Turbo => {
-                turbo::validate_summary(&files, &fixtures, &read("measurements.json"), &proposal);
+                turbo::validate_summary(&files, &fixtures, &measurements, &proposal);
                 (turbo::INPUTS, None)
             }
         };
@@ -144,6 +149,7 @@ impl Evidence {
             manifest: json!({"files":files}),
             fixtures,
             proposal,
+            measurements,
             frozen,
         }
     }
@@ -248,7 +254,11 @@ enum Mode {
 
 enum Limits<'a> {
     Frozen(&'a toml::Value, &'static str),
-    Proposed(&'a Value),
+    Turbo {
+        proposal: &'a Value,
+        measurements: &'a Value,
+        gate: &'a support::turbo_gate::Limits,
+    },
 }
 
 struct Report<'a> {
@@ -258,6 +268,7 @@ struct Report<'a> {
     trajectory: usize,
     exceptions: usize,
     failures: usize,
+    above_proposal: usize,
 }
 impl<'a> Report<'a> {
     fn new(name: &'a str, limits: Limits<'a>) -> Self {
@@ -268,6 +279,7 @@ impl<'a> Report<'a> {
             trajectory: 0,
             exceptions: 0,
             failures: 0,
+            above_proposal: 0,
         }
     }
 
@@ -276,14 +288,14 @@ impl<'a> Report<'a> {
         self.trajectory += 1;
         let (frozen, pipeline) = match self.limits {
             Limits::Frozen(frozen, pipeline) => (frozen, pipeline),
-            Limits::Proposed(proposal) => {
+            Limits::Turbo { proposal, .. } => {
                 let limit = proposal["trajectory"][name][stage][metric]
                     .as_f64()
                     .unwrap();
                 let status = if value <= limit {
-                    "PASS"
+                    "WITHIN"
                 } else {
-                    self.failures += 1;
+                    self.above_proposal += 1;
                     "EXCEEDS"
                 };
                 println!(
@@ -317,16 +329,23 @@ impl<'a> Report<'a> {
     }
 
     fn finish(&self, runs: usize) {
-        if matches!(self.limits, Limits::Proposed(_)) {
+        if matches!(self.limits, Limits::Turbo { .. }) {
             println!(
-                "case={} teacher_pending={} trajectory_proposed={} pass={} exceeds={} free_runs={runs} qualification=pending",
+                "case={} isolated_bf16_gate={} comparisons={} exceptions={} failures={} bf16_free_comparisons={} above_historical_proposal={} free_runs={runs}",
                 self.name,
-                self.teacher,
+                if self.failures == 0 { "PASS" } else { "FAIL" },
+                self.teacher - METRICS.len(),
+                self.exceptions,
+                self.failures,
                 self.trajectory,
-                self.trajectory - self.failures,
-                self.failures
+                self.above_proposal
             );
             io::stdout().flush().unwrap();
+            assert_eq!(
+                self.failures, 0,
+                "{} failed isolated BF16 comparisons",
+                self.name
+            );
             return;
         }
         println!(
@@ -355,7 +374,7 @@ impl<'a> Report<'a> {
         };
         let floor = match self.limits {
             Limits::Frozen(frozen, _) => frozen["channel_norm_floor"].as_float().unwrap(),
-            Limits::Proposed(proposal) => proposal["channel_norm_floor"].as_f64().unwrap(),
+            Limits::Turbo { proposal, .. } => proposal["channel_norm_floor"].as_f64().unwrap(),
         };
         let distances = distances(x, target, axis, floor, Some(floor));
         assert!(distances.iter().all(|x| x.is_finite()));
@@ -364,7 +383,33 @@ impl<'a> Report<'a> {
             Mode::Teacher => {
                 for (metric, value) in METRICS.into_iter().zip(distances) {
                     self.teacher += 1;
-                    println!("teacher {name} {stage} {metric} observed={value:e} limit=pending");
+                    if let Limits::Turbo {
+                        measurements, gate, ..
+                    } = self.limits
+                    {
+                        if stage == "final_image" {
+                            println!(
+                                "teacher {name} {stage} {metric} observed={value:e} report_only"
+                            );
+                        } else {
+                            use support::turbo_gate::Verdict;
+                            let baseline = measurements["cases"][name]["metrics"][stage]["witness"]
+                                [metric]
+                                .as_f64()
+                                .unwrap();
+                            let (limit, verdict) =
+                                gate.isolated(name, stage, metric, value, baseline);
+                            self.exceptions += usize::from(verdict == Verdict::Exception);
+                            self.failures += usize::from(verdict == Verdict::Fail);
+                            println!(
+                                "teacher {name} {stage} {metric} observed={value:e} limit={limit:e} {verdict:?}"
+                            );
+                        }
+                    } else {
+                        println!(
+                            "teacher {name} {stage} {metric} observed={value:e} limit=pending"
+                        );
+                    }
                 }
             }
             Mode::Trajectory => {
@@ -668,9 +713,14 @@ fn gpu_reference(variant: Variant) {
             + resut_model_mlx::service::CACHE_BYTES;
         assert!(plan <= 48 << 30);
         memory::reset_peak_memory().unwrap();
+        let turbo_gate = (variant == Variant::Turbo).then(support::turbo_gate::Limits::load);
         let limits = match &e.frozen {
             Some(frozen) => Limits::Frozen(frozen, bundle.pipeline),
-            None => Limits::Proposed(&e.proposal),
+            None => Limits::Turbo {
+                proposal: &e.proposal,
+                measurements: &e.measurements,
+                gate: turbo_gate.as_ref().unwrap(),
+            },
         };
         let mut report = Report::new(name, limits);
         isolated(variant, &p, &input, g, &primary, teacher, &mut report);

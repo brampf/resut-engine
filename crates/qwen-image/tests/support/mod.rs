@@ -9,6 +9,7 @@ use std::{
 pub mod allocator;
 #[path = "../../../../tests/support/reference.rs"]
 pub mod reference;
+pub mod turbo_gate;
 pub mod common {
     use sha2::{Digest, Sha256};
     pub fn digest(bytes: impl AsRef<[u8]>) -> String {
@@ -50,15 +51,16 @@ pub fn checked_bytes(dir: &Path, files: &Value, name: &str) -> Vec<u8> {
     bytes
 }
 
+pub const TURBO_MANIFEST_SHA256: &str =
+    "92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730";
+
 pub fn turbo_manifest() -> (PathBuf, Value) {
-    let expected = std::env::var("RESUT_T2_MANIFEST_SHA256")
-        .expect("set RESUT_T2_MANIFEST_SHA256 to the reviewed Turbo manifest digest");
     let dir = repo()
         .join("artifacts/t2-reference")
         .join(QWEN_IMAGE_TURBO.pipeline);
     let bytes = fs::read(dir.join("manifest.json")).expect("copy the complete T2 summary first");
-    let files = parse_manifest(&bytes, &expected);
-    println!("T2 manifest SHA-256 {expected}");
+    let files = parse_manifest(&bytes, TURBO_MANIFEST_SHA256);
+    println!("T2 manifest SHA-256 {TURBO_MANIFEST_SHA256}");
     (dir, files)
 }
 

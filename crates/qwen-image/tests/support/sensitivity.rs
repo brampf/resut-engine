@@ -11,7 +11,7 @@ use crate::{
         allocator, checked_bytes,
         common::digest,
         reference::{METRICS, Tensors, checked_load, distances, values},
-        repo, turbo_manifest,
+        repo, turbo_gate, turbo_manifest,
     },
     turbo,
 };
@@ -28,9 +28,7 @@ use std::{
 
 #[derive(Debug, PartialEq, Eq)]
 enum Control {
-    Text,
     Noise(u64),
-    Fp32,
     BlockwiseFp32,
     Step,
     StepFp32,
@@ -39,18 +37,15 @@ enum Control {
 impl Control {
     fn parse(name: &str) -> Result<Self> {
         Ok(match name {
-            "text" => Self::Text,
             "noise1" => Self::Noise(1),
             "noise2" => Self::Noise(2),
             "noise3" => Self::Noise(3),
             "noise4" => Self::Noise(4),
-            "fp32" => Self::Fp32,
-            "fp32-blockwise" => Self::BlockwiseFp32,
             "step" => Self::Step,
             "step-fp32" => Self::StepFp32,
             _ => {
                 return Err(
-                    "RESUT_T2_VARIANT must be text, noise1, noise2, noise3, noise4, fp32, fp32-blockwise, step or step-fp32"
+                    "RESUT_T2_VARIANT must be noise1, noise2, noise3, noise4, step or step-fp32"
                         .into(),
                 );
             }
@@ -106,67 +101,31 @@ fn fp32_trajectory(
     Ok(sample)
 }
 
-fn run_with_recorded_text(
+fn run_fp32(
     pipeline: &Pipeline,
     input: &ConditioningInput,
     geometry: Geometry,
-    reference: &Tensors,
-    control: &Control,
+    witness: &Tensors,
     mut observe: impl FnMut(Boundary<'_>),
 ) -> Result<Array> {
-    let caption = &reference["text_encoder"];
+    let caption = &witness["text_encoder"];
     observe(Boundary::TextEncoder(caption));
-    let initial = reference["initial_noise"].clone();
-    let fp32 = matches!(control, Control::Fp32 | Control::BlockwiseFp32);
-    let sample = match control {
-        Control::Fp32 => {
-            let weights = pipeline
-                .component(ComponentRole::Transformer, || Ok(()))?
-                .widen_bf16(|| Ok(()))?;
-            let denoiser = Denoiser::prepare(
-                weights,
-                caption,
-                &input.joint_positions(geometry),
-                32,
-                || Ok(()),
-            )?;
-            fp32_trajectory(
-                initial,
-                |x, t| denoiser.predict_chunked(x, t, 512, || Ok(())),
-                &mut observe,
-            )?
-        }
-        Control::BlockwiseFp32 => {
-            let weights = pipeline.component(ComponentRole::Transformer, || Ok(()))?;
-            let denoiser = step_fp32::BlockwiseDenoiser::prepare(
-                &weights,
-                caption,
-                &input.joint_positions(geometry),
-                32,
-            )?;
-            fp32_trajectory(initial, |x, t| denoiser.predict(x, t), &mut observe)?
-        }
-        Control::Text => {
-            let schedule = Schedule::turbo();
-            let denoiser = pipeline.denoiser(caption, input, geometry, || Ok(()))?;
-            let mut sample = initial;
-            for (i, &time) in schedule.model_times.iter().enumerate() {
-                let velocity = denoiser.predict(&sample, time, || Ok(()))?;
-                observe(Boundary::Denoiser(i, &velocity));
-                sample = schedule.update(i, &sample, &velocity)?;
-                sample.eval()?;
-                observe(Boundary::Scheduler(i, &sample));
-            }
-            sample
-        }
-        _ => unreachable!("expected a recorded-text control"),
+    let sample = {
+        let weights = pipeline.component(ComponentRole::Transformer, || Ok(()))?;
+        let denoiser = step_fp32::BlockwiseDenoiser::prepare(
+            &weights,
+            caption,
+            &input.joint_positions(geometry),
+            32,
+        )?;
+        fp32_trajectory(
+            witness["initial_noise"].clone(),
+            |x, t| denoiser.predict(x, t),
+            &mut observe,
+        )?
     };
     let decoder = pipeline.decoder(|| Ok(()))?;
-    let latent = if fp32 {
-        decoder.unpack_fp32_control(&sample, geometry)?
-    } else {
-        decoder.unpack(&sample, geometry)?
-    };
+    let latent = decoder.unpack_fp32_control(&sample, geometry)?;
     let raw = decoder.decode(&latent, || Ok(()))?;
     observe(Boundary::VaeDecode(&raw));
     decoder::rgb(&raw)
@@ -181,6 +140,8 @@ struct Comparison<'a> {
     trajectory_dtype: Dtype,
     seen: BTreeSet<String>,
     exceeds: usize,
+    gate: Option<(&'a turbo_gate::Limits, &'a Value)>,
+    failures: usize,
 }
 
 impl Comparison<'_> {
@@ -204,7 +165,11 @@ impl Comparison<'_> {
         let measure = |x, y| distances(x, y, axis, floor, Some(floor));
         let to_primary = measure(observed, primary);
         let to_witness = measure(observed, witness);
-        let baseline = measure(primary, witness);
+        let baseline = if let Some((_, measured)) = self.gate {
+            METRICS.map(|metric| measured[stage]["witness"][metric].as_f64().unwrap())
+        } else {
+            measure(primary, witness)
+        };
         let case = self.case;
         let variant = self.variant;
         for (i, metric) in METRICS.into_iter().enumerate() {
@@ -223,6 +188,13 @@ impl Comparison<'_> {
             assert!(limit.is_finite() && limit >= 0.);
             let exceeds = fp32 > limit;
             self.exceeds += usize::from(exceeds);
+            if let Some((gate, _)) = self.gate {
+                let (limit, verdict) = gate.fp32(fp32, reference);
+                self.failures += usize::from(verdict == turbo_gate::Verdict::Fail);
+                println!(
+                    "fp32 gate {case} {stage} {metric} observed={fp32:e} limit={limit:e} {verdict:?}"
+                );
+            }
             println!(
                 "sensitivity {case} {variant} {stage} {metric} to_bf16={bf16:e} to_fp32={fp32:e} bf16_to_fp32={reference:e} ratio_bf16={} ratio_fp32={} proposed_limit={limit:e} above_proposal={exceeds}",
                 ratio(bf16),
@@ -236,14 +208,27 @@ impl Comparison<'_> {
 #[test]
 #[ignore = "RESUT_GPU_TESTS=1, one RESUT_QWEN_CASE and RESUT_T2_VARIANT, Turbo summary and authorized cache"]
 fn t2_sensitivity() -> Result<()> {
-    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
-    let case = std::env::var("RESUT_QWEN_CASE")?;
-    assert!(matches!(
-        case.as_str(),
-        "pear" | "boat" | "pitcher" | "repairs" | "native"
-    ));
     let variant = std::env::var("RESUT_T2_VARIANT")?;
     let control = Control::parse(&variant)?;
+    run_case(control, &variant)
+}
+
+#[test]
+#[ignore = "RESUT_GPU_TESTS=1, one RESUT_QWEN_CASE, Turbo summary and authorized cache"]
+fn t2_fp32_gate() -> Result<()> {
+    run_case(Control::BlockwiseFp32, "fp32-blockwise")
+}
+
+fn run_case(control: Control, variant: &str) -> Result<()> {
+    assert_eq!(std::env::var("RESUT_GPU_TESTS").as_deref(), Ok("1"));
+    let case = std::env::var("RESUT_QWEN_CASE").expect("set RESUT_QWEN_CASE to exactly one case");
+    assert!(
+        matches!(
+            case.as_str(),
+            "pear" | "boat" | "pitcher" | "repairs" | "native"
+        ),
+        "RESUT_QWEN_CASE must be one of pear, boat, pitcher, repairs, native"
+    );
     let step_index = if matches!(control, Control::Step | Control::StepFp32) {
         Some(step::index(&std::env::var("RESUT_T2_STEP")?)?)
     } else {
@@ -269,16 +254,13 @@ fn t2_sensitivity() -> Result<()> {
         + turbo::service::PROFILE.activation_bytes(w, h)
         + service::text_allowance(input.retained())
         + resut_model_mlx::service::CACHE_BYTES;
-    let fp32 = matches!(control, Control::Fp32 | Control::BlockwiseFp32);
+    let fp32 = control == Control::BlockwiseFp32;
     let plan = if control == Control::StepFp32 {
         step_fp32::plan(geometry, input.retained())
     } else if control == Control::BlockwiseFp32 {
         // Only one phase is resident. Reserve space for both loaded captures
         // and host comparisons in addition to the phase budgets.
         (served_plan + (2 << 30)).max(step_fp32::plan(geometry, input.retained()) + (1 << 30))
-    } else if fp32 {
-        // The decoder loads after the widened denoiser and its prefix are dropped.
-        served_plan.max(diagnostic::plan(geometry, input.retained()))
     } else {
         served_plan
     };
@@ -318,11 +300,13 @@ fn t2_sensitivity() -> Result<()> {
         assert_eq!(proposal["model"], QWEN_IMAGE_TURBO.pipeline);
         assert_eq!(proposal["status"], "proposed");
         let witness = capture("fp32");
+        let measured = fp32.then(|| read("measurements.json")).transpose()?;
+        let gate = fp32.then(turbo_gate::Limits::load);
         let images = out.join("sensitivity");
         fs::create_dir_all(&images)?;
         let mut comparison = Comparison {
             case: &case,
-            variant: &variant,
+            variant,
             primary: &primary,
             witness: &witness,
             proposal: &proposal,
@@ -333,6 +317,10 @@ fn t2_sensitivity() -> Result<()> {
             },
             seen: BTreeSet::new(),
             exceeds: 0,
+            gate: gate
+                .as_ref()
+                .zip(measured.as_ref().map(|m| &m["cases"][&case]["metrics"])),
+            failures: 0,
         };
         let mut observe = |event: Boundary<'_>| match event {
             Boundary::Checkpoint => (),
@@ -344,12 +332,7 @@ fn t2_sensitivity() -> Result<()> {
         let noise = &primary["initial_noise"];
         let image = match control {
             Control::Step | Control::StepFp32 => unreachable!("step control already returned"),
-            Control::Text => {
-                run_with_recorded_text(&pipeline, &input, geometry, &primary, &control, observe)?
-            }
-            Control::Fp32 | Control::BlockwiseFp32 => {
-                run_with_recorded_text(&pipeline, &input, geometry, &witness, &control, observe)?
-            }
+            Control::BlockwiseFp32 => run_fp32(&pipeline, &input, geometry, &witness, observe)?,
             Control::Noise(seed) => {
                 let perturbed = perturb(noise.as_slice::<bf16>(), seed);
                 pipeline.run(
@@ -389,6 +372,19 @@ fn t2_sensitivity() -> Result<()> {
             digest(png)
         );
         assert!(peak <= plan);
+        if fp32 {
+            println!(
+                "case={case} fp32_gate={} comparisons={} failures={}",
+                if comparison.failures == 0 {
+                    "PASS"
+                } else {
+                    "FAIL"
+                },
+                comparison.seen.len() * METRICS.len(),
+                comparison.failures
+            );
+            assert_eq!(comparison.failures, 0, "{case} failed FP32 comparisons");
+        }
         Ok(())
     })
 }
@@ -396,13 +392,10 @@ fn t2_sensitivity() -> Result<()> {
 #[test]
 fn selects_exactly_one_control() {
     for (name, control) in [
-        ("text", Control::Text),
         ("noise1", Control::Noise(1)),
         ("noise2", Control::Noise(2)),
         ("noise3", Control::Noise(3)),
         ("noise4", Control::Noise(4)),
-        ("fp32", Control::Fp32),
-        ("fp32-blockwise", Control::BlockwiseFp32),
         ("step", Control::Step),
         ("step-fp32", Control::StepFp32),
     ] {

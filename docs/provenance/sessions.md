@@ -2597,16 +2597,6 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 - **Exposure and disposition** No Oracle tooling, research corpus or
   third-party implementation source consulted. No accidental exposure.
 
-## Delayed cache ctime repair · 2026-12-30
-
-- **Role and inputs** Codex implementer and tester on `m/fix-delayed-ctime`
-  from `97fccd1`. Read the user report, repository instructions,
-  requirements MOD-001–007 and AT-06, ADRs 0009, 0031 and 0037, E4 and E5
-  validation, and the Engine's loader, adapters and test fixtures.
-- **Boundary** Used prepared native inputs, synthetic shards and an empty
-  Hub. No research corpus, third-party target source, real weights or GPU
-  tests. No accidental exposure observed. No research handoff.
-
 ### T2 sensitivity follow-up, 2026-12-30
 
 - **Role and scope** Same researcher / specifier context, based on the
@@ -2662,3 +2652,25 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   accidental exposure. The existing oracle scripts and artifacts
   remain unchanged. Native replay and the diagnosis of the Engine
   deviation remain pending.
+
+### T2 Turbo acceptance decision (2026-12-30)
+
+- **Role and scope** Implementer / tester on `m/t2-turbo-qualification`
+  from the merged candidate `aef61a5`. Implemented the user-approved
+  FP32 trajectory and isolated BF16 gates for Turbo.
+- **Inputs** Used the prior reviewed handoff, the merged T2 reference
+  report, manifest-bound measurements, historical Engine logs and the
+  user decision supplied in the follow-up. Checked the merged
+  `WeightShard::read_tensor` API against the Qwen call site.
+- **Exposure and disposition** No Oracle tooling, research corpus or
+  third-party implementation source consulted. No accidental exposure.
+
+## Delayed cache ctime repair · 2026-12-30
+
+- **Role and inputs** Codex implementer and tester on `m/fix-delayed-ctime`
+  from `97fccd1`. Read the user report, repository instructions,
+  requirements MOD-001–007 and AT-06, ADRs 0009, 0031 and 0037, E4 and E5
+  validation, and the Engine's loader, adapters and test fixtures.
+- **Boundary** Used prepared native inputs, synthetic shards and an empty
+  Hub. No research corpus, third-party target source, real weights or GPU
+  tests. No accidental exposure observed. No research handoff.
