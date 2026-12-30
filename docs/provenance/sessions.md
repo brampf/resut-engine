@@ -2527,3 +2527,31 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   the assigned T2 area. Keep the candidate out of implementation
   inputs until Claude reviews the handoff and the user records any
   applicable decision.
+
+### T2 sensitivity follow-up, 2026-12-30
+
+- **Role and scope** Same researcher / specifier context, based on the
+  committed reference candidate `a312e9f`. Prepared a separate
+  initial-noise diagnostic. Claude owns the GPU variants. The original
+  oracle and completed reference evidence were opened read-only and
+  remain unchanged.
+- **Inputs and verification** Read the original oracle, the installed
+  Diffusers 0.43.0 latent preparation entry point, reference captures
+  and receipts, decode-control artifacts, private timing and review
+  records, and Claude's Engine findings supplied by the user. Rehashed
+  all 76 reference manifest entries, compared repeat and decoder control
+  output bytes, checked the full proposal arithmetic and reviewed the
+  reference images. The locked miniature passed seed-zero byte parity
+  and the nonzero capture check. All planned input draws passed the
+  deterministic one-ULP bound. Original manifest SHA-256
+  `92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730`.
+- **Follow-up handoff SHA-256**
+  - `tools/oracle/qwen_turbo_sensitivity.py` (research execution only)
+    `d912bd2a191bb6e6b788a392802f933e12448122686393d2158c8fc2a339b9f6`
+  - `docs/validation/T2-qwen-turbo-reference.md`
+    `c94178abaa260365d48428d8ceb6e9ddca35781d9de837b66cc19b67adc3e79b`
+- **Exposure and disposition** No additional product code, client
+  inputs, login, downloads or GPU execution in this context. No
+  accidental exposure. The Engine findings remain reviewer input.
+  Sensitivity measurements, their interpretation and any qualification
+  decision remain pending.
