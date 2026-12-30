@@ -458,9 +458,145 @@ repairs variant, roughly 17–25 minutes total excluding lock waits.
 These are estimates including the extra evidence checks. Reserve 0.5 GiB
 for variants and logs. Review the separate worker footprint reports.
 
-**Sensitivity results pending.** Compare stage divergence and the
-bicycle direction with the Engine observations. Comparable divergence
-within the pinned reference would demonstrate sensitivity to this
-perturbation family. It would leave the cause of the Engine differences
-open. Limited variation in these eight variants would leave other
-rounding perturbations and an Engine-specific defect as possibilities.
+### Measured sensitivity results
+
+All eight variants completed. The maximum initial-noise displacement
+was one BF16 ULP in every variant. Each count was recomputed from
+the individual FP32 distances and the original proposal. The PNG and
+tensor hashes match each variant receipt.
+
+| Case | Seed | Noise cosine distance | Noise RMSE | RGB cosine to BF16 | RGB cosine to FP32 | Above proposal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pear | 1 | 1.09430e-5 | 0.00463632 | 1.90296e-5 | 6.12853e-5 | 47/95 |
+| pear | 2 | 1.07820e-5 | 0.00460205 | 3.26102e-5 | 4.82952e-5 | 36/95 |
+| pear | 3 | 1.10635e-5 | 0.00466280 | 1.43447e-5 | 4.72190e-5 | 34/95 |
+| pear | 4 | 1.10390e-5 | 0.00465654 | 1.79711e-5 | 8.40255e-5 | 62/95 |
+| repairs | 1 | 1.10194e-5 | 0.00466690 | 0.00223775 | 0.00302820 | 13/95 |
+| repairs | 2 | 1.10411e-5 | 0.00467170 | 0.00159662 | 0.00269642 | 9/95 |
+| repairs | 3 | 1.10656e-5 | 0.00467674 | 0.00306508 | 0.00222658 | 11/95 |
+| repairs | 4 | 1.10873e-5 | 0.00468137 | 0.00261942 | 0.00239137 | 10/95 |
+
+The pinned reference exceeded its own proposed 1.25× free-run
+ceilings after a one-ULP initial-noise change in every tested variant.
+These ceilings were derived for identical input noise. Claude inspected
+all four repairs variants and found that the bicycle kept its reference
+direction. None reproduced the flip or the extent of the Engine's
+repairs deviation, which exceeded 45 of 95 metrics. The cause of the
+Engine difference remains open.
+
+## Native denoiser step replay
+
+Claude reported that the Engine's isolated native prediction at step
+index 1 differs from the BF16 reference by cosine distance
+`1.534e-3` and maximum absolute error `3.21`. Claude reported cosine
+distances of about `5e-6` to `2e-5` at other native steps and
+`3e-5` to `5e-5` at step 1 in the smaller cases. These are review
+findings. The archived free-run native BF16-to-FP32 denoiser cosine
+distance is `1.160913e-3` at step 1 and `8.660835e-4` at step 2.
+In the free runs the denoiser inputs can already differ. The replay
+compares evaluations of one recorded input and its nearest BF16 variants.
+
+The [step replay](../../tools/oracle/qwen_turbo_step.py) reads the pinned
+BF16 native trajectory under its verified manifest. It rebuilds the
+conditioned prefix cache with the recorded step-zero input at the
+chosen precision, using the original transformer's extract path.
+It then runs the requested step in cached mode, with the original
+query slicing and CPU rotary arithmetic. It does not encode the
+prompt again, advance Euler or decode an image. Each run starts with
+a fresh prefix cache. For the zero-based steps 1 and 2, run:
+
+- **BF16 control.** The saved velocity must match the recorded BF16
+  velocity bit for bit. If this fails, investigate replay fidelity
+  before interpreting the other variants.
+- **BF16 seeds 1–3.** Move only the selected step's recorded latent by
+  one BF16 ULP at most per element. The prefix prefill, conditioning,
+  time, slot mask and geometry use the original recorded values.
+- **FP32 on the BF16 input.** Widen the original weights and each
+  recorded BF16 floating-point input exactly, including the rounded
+  model time and conditioning. Rebuild the prefix in FP32 and retain
+  FP32 output. This supplies a higher-precision target for the fixed
+  BF16 inputs.
+
+The locked CPU miniature reproduced recorded velocity bytes at
+indices 0, 1 and 2. It also checked the perturbed and FP32 replay paths
+and verified the ranking and elimination on a synthetic localized
+error. A native-shape synthetic Engine export exercised all 15 pair
+comparisons and located the injected token at row 1, column 1.
+Native MPS equality remains to be demonstrated.
+
+Each variant writes `velocity.safetensors` and a receipt under
+`artifacts/t2-step/step-<index>/<variant>/`. The output file has
+one tensor named `velocity`. The compare command covers all pairs.
+Optionally pass an external safetensors file with exactly one finite
+BF16 tensor named `velocity`, shape `[1,16384,64]`. Each comparison
+gives the five metrics with the denominator taken from the named
+target. It ranks image tokens by their sum of squared channel errors
+and reports the shares in the top 1, 10, 100 and 1000 tokens. The
+ordered list gives their zero-based 128×128 latent rows and columns.
+The five metrics are recomputed after removing each listed prefix
+of ranked tokens from both tensors.
+
+### Native replay commands
+
+Run from the root with the prepared Q1 environment. Use the same
+reference stack and a fresh private log directory. Review the
+unperturbed replay and worker footprints before continuing per step.
+
+```sh
+P=build/oracle-q1/env/bin/python
+S=tools/oracle/qwen_turbo_step.py
+LOG="${T2_STEP_LOG:?set a private research log directory}"
+mkdir -p "$LOG"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" self-test
+t2_step() {
+  lockf -k "${RESUT_GPU_LOCK:?}" /usr/bin/time -l "$P" -u "$S" replay \
+    --step "$1" --variant "$2" >"$LOG/step-$1-$2.log" 2>&1
+}
+t2_step 1 bf16
+t2_step 1 seed-1
+t2_step 1 seed-2
+t2_step 1 seed-3
+t2_step 1 fp32
+t2_step 2 bf16
+t2_step 2 seed-1
+t2_step 2 seed-2
+t2_step 2 seed-3
+t2_step 2 fp32
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 1 >"$LOG/step-1-compare.json"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 2 >"$LOG/step-2-compare.json"
+```
+
+With matching Engine exports, include them in separate reports:
+
+```sh
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 1 --engine "${T2_ENGINE_STEP1:?}" >"$LOG/step-1-engine.json"
+lockf -k "${RESUT_GPU_LOCK:?}" "$P" "$S" compare --step 2 --engine "${T2_ENGINE_STEP2:?}" >"$LOG/step-2-engine.json"
+```
+
+The original native logs took 271.23 s in BF16 and 364.57 s in FP32
+through their first two forwards, including text and model setup.
+Each replay runs two forwards and rechecks the snapshot. Allow
+4.5–6.5 minutes per BF16 variant and 6–8 minutes per FP32 variant,
+roughly **50–70 minutes** total, excluding lock waits. Allow up to
+a minute per comparison and 40 MiB for all velocities and receipts.
+The original native trajectory footprints were 24.29 GiB BF16 and
+15.09 GiB FP32. Audit the replay footprint separately with the
+original 32 GiB allocator cap, 44 GiB peak RSS guard and 48 GiB stage
+sample cap. Require the measured worker physical footprint below
+48 GiB.
+
+### Native step 1 results
+
+Pending.
+
+### Native step 2 control results
+
+Pending.
+
+### Engine velocity comparison
+
+Pending. Compare the selected step with the step 2 control, then
+check whether the Engine's distance and spatial error concentration
+fall within the tested reference variation. These trials test one
+perturbation family. Their outcome alone cannot establish or rule
+out an Engine defect.
