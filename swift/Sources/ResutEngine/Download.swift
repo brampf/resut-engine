@@ -7,7 +7,7 @@ private func volume(_ path: String) throws -> (device: dev_t, free: UInt64) {
     if let d = try Dir.root(url.path, privateRoot: false) {
       var s = statfs()
       guard fstatfs(d.fd, &s) == 0 else {
-        throw failure(.execution_failed, "cannot check disk space")
+        throw storeIO("check disk space")
       }
       return (try d.handle.metadata().st_dev, s.f_bavail * UInt64(s.f_bsize))
     }
@@ -175,25 +175,30 @@ extension ModelStore {
           try out.synchronize()
           try op.check()
           try blobs.publish(temp, to: blobs, as: a.blob)
-          unlinkat(files.fd, index, 0)
+          try files.unlink(index)
         }
-        _ = fsync(files.fd)
       }
       try op.check()
       let (parent, leaf) = try dest.parent(a.path, create: true, secure: false)
       if symlinkat(a.link + a.blob, parent.fd, leaf) != 0 {
+        guard errno == EEXIST else { throw storeIO("publish " + a.path) }
         guard try op.matches(try? source.open(a), a) else { throw conflict }
       }
-      _ = fsync(parent.fd)
+      try parent.sync()
     }
+    _ = try shared()
+    try stage.discard("files")
   }
 }
 extension Dir {
   func reclaim(_ a: Asset) throws {
     let name = a.blob + ".resutenginev1.incomplete"
     var s = stat()
-    if fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT { return }
+    if fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) != 0 {
+      if errno == ENOENT { return }
+      throw storeIO("check abandoned Engine copy", field: a.path)
+    }
     _ = try file(name)
-    guard unlinkat(fd, name, 0) == 0 else { throw corrupt(a.path, "cannot reclaim abandoned copy") }
+    try unlink(name)
   }
 }

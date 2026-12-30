@@ -5,10 +5,10 @@ import ResutContracts
 extension Dir {
   func seal(_ file: FileHandle) throws {
     guard fchmod(file.fileDescriptor, 0o400) == 0 else {
-      throw failure(.execution_failed, "cannot seal model file")
+      throw storeIO("seal model file")
     }
     try file.synchronize()
-    guard fsync(fd) == 0 else { throw failure(.execution_failed, "cannot sync model directory") }
+    try sync()
   }
   func write(_ manifest: ModelManifest) throws {
     let f = try file("manifest.json", O_CREAT | O_EXCL | O_WRONLY)
@@ -29,7 +29,7 @@ extension Dir {
   }
 }
 extension ModelStore {
-  func copy(_ input: FileHandle, _ a: Asset, _ directory: Dir) throws {
+  @discardableResult func copy(_ input: FileHandle, _ a: Asset, _ directory: Dir) throws -> Data {
     let (parent, name) = try directory.parent(a.path, create: true)
     let out: FileHandle
     if fclonefileat(input.fileDescriptor, parent.fd, name, 0) == 0 {
@@ -37,12 +37,16 @@ extension ModelStore {
       guard try out.metadata().st_size == a.bytes else { throw corrupt(a.path, "size mismatch") }
       try a.check(op.hash(out, a, .import))
     } else {
+      guard [EXDEV, ENOTSUP, ENOSYS].contains(errno) else { throw storeIO("clone asset") }
       out = try parent.file(name, O_WRONLY | O_CREAT | O_EXCL)
       try a.check(op.hash(input, a, .import, copy: out))
     }
     try parent.seal(out)
+    return try fingerprint(out.metadata())
   }
-  func importFiles(_ path: String, _ parent: Dir, _ entry: Dir?) throws {
+  func importFiles(_ path: String, _ parent: Dir, _ entry: Dir?, verified: inout [String: Data])
+    throws
+  {
     let source = try SnapshotFiles(path)
     let inputs = try catalog.assets.map { try source.open($0) }
     for (a, f) in zip(catalog.assets, inputs) {
@@ -51,7 +55,11 @@ extension ModelStore {
         throw corrupt(a.path, "size mismatch (expected \(a.bytes) bytes, found \(n))")
       }
     }
-    func fill(_ d: Dir) throws { for (a, f) in zip(catalog.assets, inputs) { try copy(f, a, d) } }
+    func fill(_ d: Dir) throws {
+      for (a, f) in zip(catalog.assets, inputs) {
+        verified["original/" + a.path] = try copy(f, a, d)
+      }
+    }
     let expected = try catalog.manifest()
     if let entry {
       guard try Wire.encode(entry.manifest()) == Wire.encode(expected) else {
@@ -81,7 +89,7 @@ extension ModelStore {
       }
     }
   }
-  func convert(_ entry: Dir) throws {
+  func convert(_ entry: Dir, verified: inout [String: Data]) throws {
     let name = try entry.child("converted") == nil ? "converted" : "converted-bf16"
     var manifest = try catalog.manifest()
     guard try Wire.encode(entry.manifest()) == Wire.encode(manifest) else {
@@ -94,14 +102,22 @@ extension ModelStore {
         guard try input.metadata().st_size == a.bytes else {
           throw corrupt(a.path, "size mismatch")
         }
-        try a.check(op.hash(input, a, .convert))
-        guard let specs = catalog.roles[a.path] else { continue }
-        let source = try SafeFile(
-          IsolatedFile(input, a.path, expectedSize: a.bytes), expected: specs)
+        let original = "original/" + a.path
+        guard let specs = catalog.roles[a.path] else {
+          let before = try fingerprint(input.metadata())
+          try a.check(op.hash(input, a, .convert))
+          verified[original] = before
+          continue
+        }
+        let isolated = try IsolatedFile(input, a.path, expectedSize: a.bytes)
+        try a.check(isolated.hash { try op.progress(.convert, a, $0) })
+        verified[original] = isolated.identity
+        let source = try SafeFile(isolated, expected: specs)
         let (parent, leaf) = try stage.parent(a.path, create: true)
         let output = try parent.file(leaf, O_WRONLY | O_CREAT | O_EXCL)
         let (size, digest) = try project(source, catalog.active, output, op)
         try parent.seal(output)
+        verified[name + "/" + a.path] = try fingerprint(output.metadata())
         files.append(try catalog.file(a, name, size, digest))
       }
       manifest.converted(files)

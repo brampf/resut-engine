@@ -225,6 +225,15 @@ selects Klein because the other four Rust pipelines are outside this slice.
 Download plans omit volatile free space from comparison. The coordinator also verified
 loopback transfers and interoperation with Rust.
 
+The comparison scripts clear inherited Engine and Hub settings, check
+resolved roots and seed separate stores. Only interoperability checks share
+temporary state. During each private rehash, the other implementation must
+refuse removal with `store_in_use` and preserve staged data. Both directions
+passed. Rehash clears the locked receipt first. Conversion hashes the
+isolated shard it projects. Publication reuses those checks only when file
+identities still match. Download attempts use a 30-second low-speed window
+at 1 KiB/s. Locking and verification retain bounded deadlines.
+
 ### 3c · Klein service
 
 One worker owns the Klein adapter, its mapped weights and at most one
@@ -251,7 +260,9 @@ Run `sh swift/compare-service.sh` for the private listener with an empty
 cache. With `RESUT_GPU_TESTS=1` and `RESUT_SNAPSHOT` pointing to the pinned
 Hub snapshot, the script holds the GPU lock, exercises both CLIs against
 both daemons, reopens the same database in each direction and compares
-Swift pixels with `resut-dev`. Live socket and GPU results are pending.
+Swift pixels with `resut-dev`. The coordinator verified both service runs
+on the 3c commit, including shared history and identical Swift pixels.
+The revised script also checks refusal of private mutations while live.
 
 ## Sharing the Mac
 

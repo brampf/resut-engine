@@ -207,8 +207,7 @@ func modelCommand(_ args: [String]) throws {
       }
     }
   } catch {
-    let e =
-      error as? StructuredError ?? StructuredError(.execution_failed, String(describing: error))
+    let e = storeError(error)
     if started {
       try output(ModelOperationEvent(error: e))
     } else if json || events {

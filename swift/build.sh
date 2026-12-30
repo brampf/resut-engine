@@ -10,6 +10,12 @@ mkdir -p "$root"
 export CLANG_MODULE_CACHE_PATH="$root/modules" SWIFTPM_MODULECACHE_OVERRIDE="$root/modules"
 command=${1:-build}
 if [ "$#" -gt 0 ]; then shift; fi
+if [ "$command" = test ]; then
+  for key in $(env | sed -nE 's/^((RESUT|HF)_[a-zA-Z0-9_]+)=.*/\1/p'); do
+    case "$key" in RESUT_LOOPBACK_TESTS|RESUT_GPU_TESTS|RESUT_SNAPSHOT|RESUT_TEACHER_STAGE|RESUT_TEACHER_CASE|RESUT_REFERENCE|RESUT_TEACHER_RUN) continue;; esac
+    unset "$key"
+  done
+fi
 nice swift "$command" -c release --build-system native -debug-info-format none -j 4 --disable-sandbox \
   --scratch-path "$root" --cache-path "$root/cache" \
   --config-path "$root/config" --security-path "$root/security" "$@"

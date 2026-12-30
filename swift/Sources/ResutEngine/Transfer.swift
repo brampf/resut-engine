@@ -128,16 +128,16 @@ extension Operation {
       }
       try progress(.download, a, n)
       let attempt = Transfer(out, a, n)
-      try attempt.run(url, self, testPort: testPort, transport: transport)
+      try transferring { try attempt.run(url, self, testPort: testPort, transport: transport) }
       try out.synchronize()
       let end = Int(try out.metadata().st_size)
       if end == a.bytes {
         if try hash(out, a) == a.sha256 { return out }
-        unlinkat(dir.fd, index, 0)
+        try dir.unlink(index)
         throw corrupt(a.path, "download SHA-256 mismatch; retry from the beginning")
       }
       if attempt.success {
-        unlinkat(dir.fd, index, 0)
+        try dir.unlink(index)
         throw corrupt(a.path, "download size mismatch")
       }
       if attempt.restart && !restarted {

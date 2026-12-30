@@ -48,7 +48,11 @@ package struct Catalog {
     }
     guard roles.count == 4 else { throw Failure("missing snapshot roles") }
   }
-  init(testAssets: [Asset]) { assets = testAssets }
+  init(testAssets: [Asset], roles: [String: [String: Spec]] = [:]) {
+    assets = testAssets
+    self.roles = roles
+    active = Set(roles.values.flatMap { $0.keys })
+  }
   func file(_ a: Asset, _ prefix: String, _ size: Int, _ hash: String) throws -> ModelFile {
     let tensors = try (roles[a.path] ?? [:]).sorted { $0.key < $1.key }.compactMap {
       key, spec -> (String, [Int], DType)? in
@@ -128,6 +132,10 @@ struct Receipt {
     file = f
   }
   func matches(_ data: Data) -> Bool { (try? file.read(upToCount: 33)) == data }
+  func invalidate() throws {
+    try file.truncate(atOffset: 0)
+    try file.synchronize()
+  }
   func record(_ data: Data) {
     try? file.truncate(atOffset: 0)
     try? file.seek(toOffset: 0)
@@ -159,10 +167,7 @@ package struct VerifiedSnapshot {
       var h = SHA256()
       h.update(data: Data(pin.utf8))
       for a in catalog.assets {
-        let f: FileHandle
-        do { f = try source.open(a) } catch let e as StructuredError
-          where e.message.hasSuffix("required file is missing")
-        { throw failure(.not_found, e.message) }
+        let f = try source.open(a)
         let s = try f.metadata()
         guard s.st_size == a.bytes else {
           throw corrupt(a.path, "size mismatch (expected \(a.bytes) bytes, found \(s.st_size))")
@@ -182,7 +187,8 @@ package struct VerifiedSnapshot {
       self = first
       return
     }
-    if receiptOnly {throw failure(.not_found,"no matching verification receipt")}
+    if receiptOnly { throw failure(.not_found, "no matching verification receipt") }
+    try receipt?.invalidate()
     for _ in 0..<2 {
       for asset in catalog.assets {
         guard let (file, _, _) = first.files[asset.path] else { throw Failure("missing pin") }

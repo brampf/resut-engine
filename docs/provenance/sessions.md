@@ -2605,3 +2605,9 @@ model store, Klein service and PNG encoder, repository schemas and fixtures,
 the SW2 measurements and Apple system APIs. CPU checks used temporary
 roots, local Rust binaries, socket pairs and a fake generator. No GPU,
 third-party inference source, research corpus or external download was used.
+
+SW3a and SW3b review fixes on `d72dd6b` used the independent review,
+Engine store and daemon sources, system APIs, synthetic fixtures and
+the Rust 0.5.0 CLI. Offline interoperability used the pinned Hub as a
+read-only source and temporary stores for all mutations. No third-party
+inference source, research corpus, GPU or public download was used.

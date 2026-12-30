@@ -85,8 +85,7 @@ final class Service: @unchecked Sendable {
         }
       }
     } catch {
-      let e =
-        error as? StructuredError ?? StructuredError(.integrity_failed, String(describing: error))
+      let e = storeError(error)
       changed.withLock {
         cacheError = e
         reclaim = true

@@ -161,3 +161,19 @@ private final class Stub: URLProtocol, @unchecked Sendable {
   } catch let e as StructuredError { #expect(e.code == .cancelled) }
   #expect(try dir.file("cancel").metadata().st_size == 4)
 }
+
+@Test func longDownloadResumes() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var now = 0.0
+  let op = ResutEngine.Operation(clock: { now })
+  op.report = { event in
+    if event.event.phase == .download && event.event.completed_bytes == 0 { now += 1900 }
+  }
+  let a = Asset(
+    path: "resume", bytes: bytes.count, sha256: asset.sha256, blob: asset.blob, role: .tokenizer,
+    xet: nil)
+  let f = try op.fetch(t.dir(t.root), "0", a, testPort: 1, transport: Stub.self)
+  #expect(now > 1800)
+  #expect(try op.hash(f, a) == a.sha256)
+}

@@ -89,8 +89,9 @@ package struct ModelStore {
       }
       try entry?.discard("pending-conversion")
     }
+    var verified = [String: Data]()
     if action == "import", let parent, let source {
-      try importFiles(source, parent, entry)
+      try importFiles(source, parent, entry, verified: &verified)
       entry = try parent.child(pin)
     }
     if action == "remove", let parent, let current = entry {
@@ -120,11 +121,11 @@ package struct ModelStore {
     if action == "convert", let entry, try entry.child("original") != nil,
       try !entry.slots().contains(where: { $0.1 == .bf16 })
     {
-      try convert(entry)
+      try convert(entry, verified: &verified)
     }
     var manifest = try catalog.manifest()
     var summary = ModelSummary(manifest)
-    if let entry { try inspect(entry, &summary, &manifest, rehash: rehash || action == "convert") }
+    if let entry { try inspect(entry, &summary, &manifest, rehash: rehash, verified: verified) }
     if !(summary.installed_precisions ?? []).contains(where: { $0.precision == .bf16 }) {
       do {
         _ = try shared(rehash, receiptOnly: receiptOnly)
@@ -199,7 +200,8 @@ extension Dir {
 }
 extension ModelStore {
   func inspect(
-    _ entry: Dir, _ summary: inout ModelSummary, _ manifest: inout ModelManifest, rehash: Bool
+    _ entry: Dir, _ summary: inout ModelSummary, _ manifest: inout ModelManifest, rehash: Bool,
+    verified: [String: Data]
   ) throws {
     let expected = manifest
     let original = try entry.child("original") != nil
@@ -275,8 +277,10 @@ extension ModelStore {
     for _ in 0..<2 {
       let before = try stamp()
       if !rehash, entry.handle.localAPFS, receipt?.matches(before) == true { return }
+      try receipt?.invalidate()
       for (path, a) in checks {
         let f = try entry.file(path)
+        if let id = verified[path], try fingerprint(f.metadata()) == id { continue }
         guard try f.metadata().st_size == a.bytes else { throw corrupt(path, "size mismatch") }
         if path.hasPrefix("converted"),
           let specs = catalog.roles[String(path.drop(while: { $0 != "/" }).dropFirst())]

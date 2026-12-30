@@ -23,7 +23,8 @@ package struct IsolatedFile {
     defer { withExtendedLifetime(source) {} }
     func stamp() throws -> (size: Int, stable: String, change: String, id: Data) {
       var s = stat()
-      guard fstat(fd, &s) == 0, (s.st_mode & S_IFMT) == S_IFREG,
+      guard fstat(fd, &s) == 0 else { throw storeIO("stat asset") }
+      guard (s.st_mode & S_IFMT) == S_IFREG,
         s.st_size > 0, s.st_size < Int.max - 65536,
         expectedSize == nil || expectedSize == Int(s.st_size)
       else { throw Failure("invalid size or file type for " + label) }
@@ -61,21 +62,24 @@ package struct IsolatedFile {
   private static func isolate(_ fd: Int32) throws -> FileHandle? {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     guard mkdir(folder.path, 0o700) == 0 else {
-      throw Failure("cannot create private clone directory")
+      throw storeIO("create private clone directory")
     }
     defer { rmdir(folder.path) }
     let dir = open(folder.path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-    guard dir >= 0 else { throw Failure("cannot open clone directory") }
+    guard dir >= 0 else { throw storeIO("open clone directory") }
     defer { close(dir) }
     guard fclonefileat(fd, dir, "asset", 0) == 0 else {
       if [EXDEV, ENOTSUP, ENOSYS, EINVAL, EPERM, EACCES].contains(errno) { return nil }
-      throw Failure("clone failed (errno \(errno))")
+      throw storeIO("clone file")
     }
     let copy = openat(dir, "asset", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-    guard unlinkat(dir, "asset", 0) == 0, copy >= 0 else {
+    let openError = errno
+    guard unlinkat(dir, "asset", 0) == 0 else {
+      let error = storeIO("unlink private clone")
       if copy >= 0 { close(copy) }
-      throw Failure("cannot open and unlink clone")
+      throw error
     }
+    guard copy >= 0 else { throw storeIO("open private clone", openError) }
     return FileHandle(fileDescriptor: copy, closeOnDealloc: true)
   }
   private static func read(_ fd: Int32, _ start: Int, _ count: Int) throws -> Data {
@@ -86,6 +90,7 @@ package struct IsolatedFile {
       while i < count {
         let n = pread(fd, p + i, min(count - i, 8 << 20), off_t(start + i))
         if n < 0 && errno == EINTR { continue }
+        if n < 0 { throw storeIO("read file") }
         guard n > 0 else { throw Failure("short file read") }
         i += n
       }
@@ -100,13 +105,14 @@ package struct IsolatedFile {
     guard let clone else { throw Failure("missing backing") }
     return try Self.read(clone.fileDescriptor, start, count)
   }
-  package func hash() throws -> String {
-    if let owned { return hex(SHA256.hash(data: owned)) }
+  package func hash(progress: (Int) throws -> Void = { _ in }) throws -> String {
     var h = SHA256()
     for i in stride(from: 0, to: size, by: 8 << 20) {
+      try progress(i)
       h.update(data: try read(i, min(size - i, 8 << 20)))
     }
-    return h.finalize().map { String(format: "%02x", $0) }.joined()
+    try progress(size)
+    return hex(h.finalize())
   }
 }
 

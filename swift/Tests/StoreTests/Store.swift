@@ -14,10 +14,21 @@ struct Sandbox {
     ["RESUT_DATA_ROOT": root, "RESUT_RUNTIME_ROOT": base.path + "/r", "HF_HUB_CACHE": hub]
   }
   func store(_ op: ResutEngine.Operation = ResutEngine.Operation()) throws -> ModelStore {
-    try ModelStore(root: nil, readOnly: false, operation: op, environment: env)
+    try check(root)
+    try check(hub)
+    return try ModelStore(root: nil, readOnly: false, operation: op, environment: env)
   }
   func clean() { try? FileManager.default.removeItem(at: base) }
-  func dir(_ path: String) throws -> Dir { try #require(try Dir.root(path, create: true)) }
+  func check(_ path: String) throws {
+    let candidate = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    guard candidate.path.hasPrefix(base.resolvingSymlinksInPath().path + "/") else {
+      throw Failure("test path escapes sandbox")
+    }
+  }
+  func dir(_ path: String) throws -> Dir {
+    try check(path)
+    return try #require(try Dir.root(path, create: true))
+  }
 }
 let bytes = Data("synthetic file".utf8)
 let asset = Asset(
@@ -45,7 +56,12 @@ let asset = Asset(
   h.update(data: Data((pin + asset.path + asset.sha256).utf8))
   h.update(data: fingerprint(try f.metadata()))
   try #require(Receipt(t.root, t.hub, shared: true)).record(Data(h.finalize()))
-  #expect(throws: StructuredError.self) { try verified().isolate(asset.path, buffered: true) }
+  let hit = try verified()
+  #expect(throws: StructuredError.self) { try hit.isolate(asset.path, buffered: true) }
+  #expect(throws: StructuredError.self) {
+    try VerifiedSnapshot(t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), true)
+  }
+  #expect(throws: StructuredError.self) { try verified() }
 }
 @Test func scopedRemoval() throws {
   let t = Sandbox()
@@ -157,4 +173,12 @@ let asset = Asset(
     #expect(e.code == .unavailable)
     #expect(e.context.resource == "store_in_use")
   }
+}
+
+@Test func refuseExternalTestRoots() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  _ = try t.dir(t.root)
+  try FileManager.default.createSymbolicLink(atPath: t.hub, withDestinationPath: "..")
+  #expect(throws: Failure.self) { try t.store() }
 }
