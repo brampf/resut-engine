@@ -4,6 +4,8 @@
 
 - Skip the terminal zero-length Euler step in Z-Image-Turbo. The default
   schedule still has nine steps. Progress and timing cover eight evaluations.
+- Recover from delayed APFS ctime updates during Hugging Face weight
+  loading by rechecking the affected shard against its catalog digest.
 
 ## 0.5.0 (2026-12-29)
 

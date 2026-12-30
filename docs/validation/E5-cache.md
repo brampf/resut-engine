@@ -183,3 +183,34 @@ Figures are as printed by `vmmap`. MLX peak counters differ by less than
 5 MB. The footprint of the two retained models is 0.4–0.9 GB higher. The
 cause was not investigated. These are single runs, without a timing or
 memory distribution. Private stores stayed empty.
+
+## Delayed APFS ctime during weight loading
+
+The instrumented `97fccd1` baseline failed in 4 of 60 model-store
+library runs at default parallelism. Two failures were in the FLUX 3
+decoder test and two in the snapshot layout test. Only ctime changed.
+Device, inode, size, mode and mtime were equal. A controlled clone
+release with unchanged shard bytes reproduced the same error at load
+and at the late shared direct read. A subprocess probe observed
+ctime-only updates 309–554 ms after release in five of six trials.
+All six held-clone controls stayed stable for 600 ms.
+
+A cold cache load can race with a previous load releasing a sibling
+clone, including when separate processes share the Hub. The buffered
+fallback can also race after the header has been parsed, including
+during a late decoder read. Mapped and buffered private clones are
+independent after isolation. Store conversions write their active
+shards into new inodes and retain their strict identity checks.
+
+The loader retains all receipt fields. On a ctime-only mismatch it
+hashes the replacement clone or the shared descriptor once against the
+catalog, under the existing deadline. A shared read restarts under the
+verified identity before publishing any data. Unchanged identities
+require no additional hash or copy.
+
+The candidate passed all 60 model-store library runs (48 tests per
+run, five opt-ins ignored). The headless workspace passed 160 tests
+with defaults and 158 without defaults, with 35 opt-ins ignored in
+each. Formatting and all four Clippy configurations above passed.
+Both regenerated schema sets matched. The tests used synthetic shards
+and an empty Hub.

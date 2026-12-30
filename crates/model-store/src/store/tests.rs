@@ -1100,12 +1100,12 @@ fn snapshot_layouts_and_clone_survive_shared_file_changes() {
     fs::remove_file(&shared).unwrap();
     if let Some(file) = held.mapped_file() {
         assert_eq!(file.metadata().unwrap().nlink(), 0);
-        let mut bytes = Vec::new();
-        held.read_tensor(0, |part| bytes.extend_from_slice(part))
+        let bytes = held
+            .read_tensor(0, Vec::new(), Vec::extend_from_slice)
             .unwrap();
         assert_eq!(bytes, &PAYLOAD[2..]);
     } else {
-        assert!(held.read_tensor(0, |_| {}).is_err());
+        assert!(held.read_tensor(0, Vec::<u8>::new(), |_, _| {}).is_err());
     }
     assert_ne!(f.discover(false).unwrap().state, ModelState::Available);
 }
@@ -1172,7 +1172,8 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
     let mut changed = fs::read(&path).unwrap();
     *changed.last_mut().unwrap() ^= 1;
     assert!(
-        held.read_tensor(0, |_| fs::write(&path, &changed).unwrap())
+        held.read_tensor(0, Vec::<u8>::new(), |_, _| fs::write(&path, &changed)
+            .unwrap())
             .is_err()
     );
     let changed = held.read_tensor_into(0, &mut dst).unwrap_err();
@@ -1186,7 +1187,125 @@ fn buffered_shard_rejects_changes_during_and_before_tensor_read() {
     assert_eq!(short.structured().code, ErrorCode::IntegrityFailed);
     assert!(short.to_string().contains("unexpected end of file"));
     file.set_len(0).unwrap();
-    assert!(held.read_tensor(0, |_| panic!("truncated tensor")).is_err());
+    assert!(
+        held.read_tensor(0, Vec::<u8>::new(), |_, _| panic!("truncated tensor"))
+            .is_err()
+    );
+}
+
+fn with_verified_cache(test: impl FnOnce(Fixture, crate::hub::Snapshot)) {
+    let f = Fixture::new();
+    fs::create_dir_all(f.snapshot().parent().unwrap()).unwrap();
+    fs::rename(&f.source, f.snapshot()).unwrap();
+    let cache = Cache {
+        root: &f.root,
+        store: &f.root,
+        hub: Some(&f.hub()),
+        rehash: false,
+    };
+    let verified = crate::hub::Snapshot::verified(&cache, &f.catalog, Deadline::start()).unwrap();
+    test(f, verified);
+}
+
+fn update_ctime(path: &Path, edit: bool) {
+    use std::{fs::FileTimes, os::unix::fs::FileExt};
+    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    let before = verification::identity(&file.metadata().unwrap());
+    let mtime = file.metadata().unwrap().modified().unwrap();
+    if edit {
+        file.write_all_at(&[0xff], file.metadata().unwrap().len() - 1)
+            .unwrap();
+    }
+    file.set_times(FileTimes::new().set_modified(mtime))
+        .unwrap();
+    let after = verification::identity(&file.metadata().unwrap());
+    assert_eq!(before[..40], after[..40]);
+    assert_eq!(before[56..], after[56..]);
+    assert_ne!(before, after);
+}
+
+#[test]
+fn cache_load_rechecks_ctime_only_changes_on_the_used_descriptor() {
+    use std::{
+        cell::Cell,
+        io::{Seek, Write},
+    };
+    for (edit_source, edit_clone) in [(false, false), (true, false), (false, true)] {
+        with_verified_cache(|f, verified| {
+            let path = f.snapshot().join(SHARD);
+            let calls = Cell::new(0);
+            let result = verified.weights_with(&f.catalog, |_| {
+                let mut bytes = fs::read(&path).unwrap();
+                if calls.get() == 0 {
+                    // Inject the change after taking the first isolated snapshot.
+                    update_ctime(&path, edit_source);
+                } else if edit_clone {
+                    *bytes.last_mut().unwrap() ^= 1;
+                }
+                calls.set(calls.get() + 1);
+                let mut clone = tempfile::tempfile().unwrap();
+                clone.write_all(&bytes).unwrap();
+                clone.rewind().unwrap();
+                Ok(Some(clone))
+            });
+            assert_eq!(calls.get(), 2);
+            if edit_source || edit_clone {
+                let error = result.err().unwrap();
+                assert_eq!(error.code, ErrorCode::IntegrityFailed);
+                assert!(error.message.contains("shared file changed"));
+            } else {
+                let weights = result.unwrap();
+                let shard = weights.shards(ComponentRole::Transformer).next().unwrap();
+                let bytes = shard
+                    .read_tensor(0, Vec::new(), Vec::extend_from_slice)
+                    .unwrap();
+                assert_eq!(bytes, &PAYLOAD[2..]);
+            }
+        });
+    }
+}
+
+#[test]
+fn shared_load_and_tensor_reads_recover_from_ctime_only_changes() {
+    with_verified_cache(|f, verified| {
+        let path = f.snapshot().join(SHARD);
+        update_ctime(&path, false);
+        let weights = verified.weights_with(&f.catalog, |_| Ok(None)).unwrap();
+        let shard = weights.shards(ComponentRole::Transformer).next().unwrap();
+        let mut reads = 0;
+        let bytes = shard
+            .read_tensor(0, Vec::new(), |values, bytes| {
+                if reads == 0 {
+                    update_ctime(&path, false);
+                }
+                reads += 1;
+                values.extend_from_slice(bytes);
+            })
+            .unwrap();
+        assert_eq!(bytes, &PAYLOAD[2..]);
+        assert_eq!(reads, 2);
+
+        // A later read uses the refreshed identity and avoids another hash.
+        use crate::progress::{Observer, observe};
+        static CANCELLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let mut dst = [std::mem::MaybeUninit::uninit(); 4];
+        observe(
+            Observer {
+                cancelled: &CANCELLED,
+                report: |_, _, _, _| panic!("unchanged shard was hashed"),
+            },
+            || shard.read_tensor_into(0, &mut dst),
+        )
+        .unwrap();
+
+        update_ctime(&path, false);
+        shard.read_tensor_into(0, &mut dst).unwrap();
+        update_ctime(&path, true);
+        assert_eq!(
+            shard.read_tensor_into(0, &mut dst).unwrap_err().code,
+            ErrorCode::IntegrityFailed
+        );
+    });
 }
 
 #[test]
@@ -1241,11 +1360,9 @@ fn flux3_buffered_decoder_survives_chmod_and_deletion_after_isolation() {
     for (source, isolated) in [(&weights, can_clone), (&fallback, false)] {
         let decoder = source.shards(ComponentRole::Vae).next().unwrap();
         assert!(decoder.mapped_file().is_none());
-        let mut bytes = vec![];
-        let result = decoder.read_tensor(0, |chunk| bytes.extend_from_slice(chunk));
+        let result = decoder.read_tensor(0, Vec::new(), Vec::extend_from_slice);
         if isolated {
-            result.unwrap();
-            assert_eq!(bytes, payload);
+            assert_eq!(result.unwrap(), payload);
         } else {
             assert_eq!(result.unwrap_err().code, ErrorCode::IntegrityFailed);
         }
@@ -1508,20 +1625,18 @@ fn qwen_pins_share_a_hub_without_accepting_each_others_shards() {
         let text_shards: Vec<_> = cached.shards(ComponentRole::TextEncoder).collect();
         if f.catalog.bundle.model == QWEN_IMAGE_TURBO.model {
             assert_eq!(text_shards.len(), 1);
-            let mut actual = Vec::new();
-            text_shards[0]
-                .read_tensor(0, |bytes| actual.extend_from_slice(bytes))
+            let actual = text_shards[0]
+                .read_tensor(0, Vec::new(), Vec::extend_from_slice)
                 .unwrap();
             assert_eq!(actual, payload[payload.len() - 4..]);
         } else {
             assert!(text_shards.is_empty());
         }
         let mut shards = cached.shards(ComponentRole::Transformer);
-        let mut actual = Vec::new();
-        shards
+        let actual = shards
             .next()
             .unwrap()
-            .read_tensor(0, |bytes| actual.extend_from_slice(bytes))
+            .read_tensor(0, Vec::new(), Vec::extend_from_slice)
             .unwrap();
         assert!(shards.next().is_none());
         assert_eq!(actual, payload[payload.len() - 4..]);
