@@ -3,6 +3,8 @@ set -eu
 root="$PWD/build/swift/product"
 mkdir -p "$root"
 export CLANG_MODULE_CACHE_PATH="$root/modules" SWIFTPM_MODULECACHE_OVERRIDE="$root/modules"
-exec lockf -k "$RESUT_GPU_LOCK" nice swift "${1:-build}" -c release --build-system native -debug-info-format none -j 4 --disable-sandbox \
+command=${1:-build}
+if [ "$#" -gt 0 ]; then shift; fi
+exec lockf -k "$RESUT_GPU_LOCK" nice swift "$command" -c release --build-system native -debug-info-format none -j 4 --disable-sandbox \
   --scratch-path "$root" --cache-path "$root/cache" \
-  --config-path "$root/config" --security-path "$root/security"
+  --config-path "$root/config" --security-path "$root/security" "$@"

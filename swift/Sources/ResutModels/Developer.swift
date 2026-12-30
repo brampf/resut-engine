@@ -28,14 +28,13 @@ struct Request: Decodable {
   }
 }
 
-func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ variant: Variant) throws {
+func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int) throws {
   let cold = milliseconds()
   let request = try JSONDecoder().decode(Request.self, from: Data(contentsOf: requestURL))
   let (geo, seed, steps) = try request.validate()
   let schedule = try Schedule(geo, steps)
   let snapshot = try Snapshot(root)
   let p = try Pipeline(snapshot, geo)
-  p.roundStageOutputs = true
   let tokenizer = try Tokenizer(root.appendingPathComponent("tokenizer/tokenizer.json"))
   let rng = try Noise()
   let tokens = tokenizer.encode(request.prompt)
@@ -46,7 +45,6 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ variant
       p.timings = [:]
       p.maxMetal = 0
       p.timings["inputs_wall_ms"] = milliseconds() - start
-      p.precision = variant.text
       let conditioning = try p.text(tokens) {
         try p.prepare("transformer")
         _ = try p.rotary(text: false)
@@ -56,9 +54,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ variant
         }
       }
       guard let initial = noise else { throw Failure("missing noise") }
-      p.precision = variant.denoiser
       let (latent, _) = try p.denoise(initial, conditioning, schedule) { try p.prepare("vae") }
-      p.precision = []
       let decoded = try p.decode(latent, packed: true)
       let pngStart = milliseconds()
       let rgb = try RGB(geo, pixels(floats(decoded.data(), "BF16")))
@@ -70,7 +66,6 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ variant
       fields["png_wall_ms"] = milliseconds() - pngStart
       fields["png_gpu_ms"] = 0
       fields["inputs_gpu_ms"] = 0
-      fields["variant"] = variant.name
       fields["job"] = i + 1
       fields["png_sha256"] = pngHash
       fields["pixel_sha256"] = pixelHash
@@ -86,20 +81,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ variant
 
 public func developer(_ args: [String]) throws {
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR --out FILE --jobs N [--variant NAME] | verify --snapshot DIR --reference DIR --case pear|boat|pitcher [--stage exact|teacher|trajectory|NAME] | probe --snapshot DIR --reference DIR --case pear|boat --stage text_encoder|denoiser_03 [--blocks DIR] | sweep --snapshot DIR --reference DIR --case pear|boat|pitcher --variants LIST | precision [--small|--size N] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR --out FILE --jobs N | verify --snapshot DIR --reference DIR --case pear|boat|pitcher [--stage exact|teacher|trajectory|NAME] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
-  if args == ["precision", "--small"] {
-    try precisionCheck(small: true)
-    return
-  }
-  if args == ["precision"] {
-    try precisionCheck()
-    return
-  }
-  if args.count == 3, args[0] == "precision", args[1] == "--size", let n = Int(args[2]) {
-    try precisionCheck(size: n)
-    return
-  }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
     return
@@ -112,27 +95,11 @@ public func developer(_ args: [String]) throws {
   guard let root = flags["--snapshot"] else { throw Failure(usage) }
   switch command {
   case "generate":
-    let variants = try Variant.parse(flags["--variant"] ?? "baseline")
-    guard variants.count == 1, let variant = variants.first,
-      flags.count == (flags["--variant"] == nil ? 4 : 5), let request = flags["--request"],
+    guard flags.count == 4, let request = flags["--request"],
       let out = flags["--out"],
       let jobs = Int(flags["--jobs"] ?? ""), jobs > 0
     else { throw Failure(usage) }
-    try generate(url(request), url(root), url(out), jobs, variant)
-  case "sweep":
-    guard flags.count == 4, let ref = flags["--reference"], let name = flags["--case"],
-      let list = flags["--variants"]
-    else { throw Failure(usage) }
-    try verify(
-      snapshot: Snapshot(url(root)), root: url(ref), name: name, stage: nil,
-      variants: Variant.parse(list))
-  case "probe":
-    guard let ref = flags["--reference"], let name = flags["--case"], let stage = flags["--stage"],
-      flags.count == (flags["--blocks"] == nil ? 4 : 5)
-    else { throw Failure(usage) }
-    try probe(
-      snapshot: Snapshot(url(root)), root: url(ref), name: name, stage: stage,
-      blocks: flags["--blocks"].map(url))
+    try generate(url(request), url(root), url(out), jobs)
   case "verify":
     guard let ref = flags["--reference"], let name = flags["--case"],
       flags.count == (flags["--stage"] == nil ? 3 : 4)

@@ -5,25 +5,6 @@ kernel void euler(device const bfloat *x,device const bfloat *v,device bfloat *y
     bfloat term=bfloat(float(v[i])*delta);
     y[i]=bfloat(float(x[i])+float(term));
 }
-kernel void widenSample(device const bfloat *x,device float *out,constant uint &unused,
-                        uint i [[thread_position_in_grid]]) {
-    out[i]=float(x[i]);
-}
-kernel void euler32(device const float *x,device const bfloat *v,device float *y,
-                    constant float &delta,uint i [[thread_position_in_grid]]) {
-    y[i]=x[i]+float(v[i])*delta;
-}
-kernel void unpack32(device const float *x,device const bfloat *mean,device const bfloat *variance,
-                     device bfloat *out,constant uint &w,uint i [[thread_position_in_grid]]) {
-    uint token=i/128, f=i%128;
-    uint y=2*(token/w)+(f%4)/2, col=2*(token%w)+f%2;
-    float stddev=sqrt(float(variance[f])+0.0001f);
-    out[(y*2*w+col)*32+f/4]=bfloat(x[i]*stddev+float(mean[f]));
-}
-kernel void embedding(device const bfloat *table,device const uint *ids,device bfloat *out,
-                       constant uint &width,uint i [[thread_position_in_grid]]) {
-    out[i]=table[ids[i/width]*width+i%width];
-}
 kernel void unpack(device const bfloat *x,device const bfloat *mean,device const bfloat *variance,
                    device bfloat *out,constant uint &w,uint i [[thread_position_in_grid]]) {
     uint token=i/128, f=i%128;

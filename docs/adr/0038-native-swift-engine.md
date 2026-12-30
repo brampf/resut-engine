@@ -13,7 +13,19 @@ Map the original text and transformer shards read-only. Bind byte offsets
 through shared no-copy Metal buffers and MPSNDArray. Check aliasing and
 results on the reference GPU. Copy only active VAE coefficients into
 aligned buffers because some start at two-byte alignment. Reuse compiled
-graphs with per-layer feeds and release weights at stage boundaries.
+graphs with per-layer feeds and retain validated mappings across jobs
+in a session. Explicit residency gave no warm-job benefit.
+
+For SW1 the owner chose FP32 residual state, small products and modulation
+with BF16 large products, attention and stage boundaries. Small BF16
+products already matched rounded FP64 closely. Retaining modulation
+results avoids an early rounding. This choice passed the three measured
+trajectories at 2.9% additional warm 512² denoiser GPU time.
+
+Teacher limits remain **needs-user**. Text and late denoising exceed
+some Rust-calibrated BF16 limits. Compare both engines and the capture
+against independent FP32 evaluations on identical inputs before deciding
+how those limits apply. SW1 remains open.
 
 This decision covers Klein development only. Keep the Rust control,
 public interfaces and frozen quality bars unchanged. Replacement still

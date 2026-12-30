@@ -158,3 +158,28 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(hash(c) == "b6778a60a45517cbaedaafd7db39da99fe7acebb91b18caaca37bb896d4b46d0")
   #expect(hash(s) == "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2")
 }
+
+@Test func kleinReferenceCoverage() throws {
+  let fixtures = try Fixtures.load()
+  let bars = try Bars()
+  for name in ["pear", "boat", "pitcher"] {
+    let f = try #require(fixtures.cases[name])
+    let trajectory = f.stages.filter { $0.value.channel_axis != nil }
+    #expect(trajectory.count == 9)
+    for (stage, meta) in trajectory {
+      #expect(meta.witness_dtype == "float32")
+      #expect(meta.sha256 != nil)
+      #expect(bars.values["flux2-klein-4b." + name + "." + stage]?.count == 5)
+    }
+    for key in ["text_encoder", "denoiser_00", "denoiser_02", "denoiser_03", "vae_decode"] {
+      let teacher = try #require(fixtures.teacher_forced[key])
+      #expect(teacher.expected == key)
+      #expect(trajectory[key]?.dtype == "bfloat16")
+      #expect(bars.values["teacher_forced.flux2-klein-4b." + key]?.count == 5)
+      for input in teacher.inputs.values {
+        let meta = try #require(f.stages[input])
+        #expect(meta.dtype == "int64" || meta.dtype == "bfloat16")
+      }
+    }
+  }
+}

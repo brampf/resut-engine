@@ -40,7 +40,6 @@ public final class Runtime {
   public let device: MTLDevice
   private let queue: MTLCommandQueue
   private let library: MTLLibrary
-  private var products: MTLLibrary?
   private var kernels = [String: MTLComputePipelineState]()
   public init() throws {
     guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else {
@@ -105,35 +104,11 @@ public final class Runtime {
       return (last.gpuEndTime - first.gpuStartTime) * 1000
     }
   }
-  public func linear(_ cb: MPSCommandBuffer, _ x: Tensor, _ w: Tensor, _ y: Tensor) throws {
-    guard x.shape.count == 2, w.shape.count == 2, x.shape[1] == w.shape[1],
-      y.shape == [x.shape[0], w.shape[0]],
-      [x, w, y].allSatisfy({ $0.type == .bFloat16 && $0.count <= Int(Int32.max) })
-    else { throw Failure("invalid MPP linear tensors") }
-    let m = x.shape[0]
-    let n = w.shape[0]
-    let k = x.shape[1]
-    try dispatch(
-      cb, "linearProduct", [x, w, y], [UInt32(m), UInt32(n), UInt32(k)], count: 0,
-      groups: MTLSize(width: (n + 63) / 64, height: (m + 63) / 64, depth: 1))
-  }
   public func dispatch(
-    _ cb: MPSCommandBuffer, _ name: String, _ args: [Tensor], _ params: [UInt32], count: Int,
-    groups: MTLSize? = nil
+    _ cb: MPSCommandBuffer, _ name: String, _ args: [Tensor], _ params: [UInt32], count: Int
   ) throws {
     if kernels[name] == nil {
-      if groups != nil && products == nil {
-        guard let url = Bundle.module.url(forResource: "Products", withExtension: "metal") else {
-          throw Failure("missing Products.metal")
-        }
-        let options = MTLCompileOptions()
-        options.languageVersion = .version4_0
-        options.mathMode = .safe
-        products = try device.makeLibrary(
-          source: String(contentsOf: url, encoding: .utf8), options: options)
-      }
-      let source = groups == nil ? library : products
-      guard let fn = source?.makeFunction(name: name) else {
+      guard let fn = library.makeFunction(name: name) else {
         throw Failure("unknown kernel \(name)")
       }
       kernels[name] = try device.makeComputePipelineState(function: fn)
@@ -144,16 +119,10 @@ public final class Runtime {
     e.setComputePipelineState(p)
     for (i, t) in args.enumerated() { e.setBuffer(t.buffer, offset: t.offset, index: i) }
     e.setBytes(params, length: params.count * 4, index: args.count)
-    if let groups {
-      e.dispatchThreadgroups(
-        groups,
-        threadsPerThreadgroup: MTLSize(width: 2 * p.threadExecutionWidth, height: 1, depth: 1))
-    } else {
-      e.dispatchThreads(
-        MTLSize(width: count, height: 1, depth: 1),
-        threadsPerThreadgroup: MTLSize(
-          width: min(256, p.maxTotalThreadsPerThreadgroup), height: 1, depth: 1))
-    }
+    e.dispatchThreads(
+      MTLSize(width: count, height: 1, depth: 1),
+      threadsPerThreadgroup: MTLSize(
+        width: min(256, p.maxTotalThreadsPerThreadgroup), height: 1, depth: 1))
     e.endEncoding()
   }
 }

@@ -2552,3 +2552,12 @@ and sweep measurements, the Engine's G6b bisect in RESULTS, FLUX model
 test and fixture index, and schema 8 frozen tolerances. Pitcher stage
 metadata and exact inputs were checked locally. Its external tensor files
 and all GPU measurements for the new variants require the coordinator.
+
+SW1-impl-1 continued at `6100b7c` with coordinator round 4 trajectory,
+small-product and timing results and the owner's core decision. Reviewed
+the Engine Klein and Qwen/VAE specs, tensor roles, G3a fixture index,
+schema 8 limits, Swift pipeline, Rust FLUX predictor and model tests,
+and shared Engine MLX operations. Built the isolated Rust control offline
+and checked Swift graph dtypes, cached inputs, exact stages and Metal
+compilation locally. No third-party inference source or research workspace
+was used. Same-input GPU evidence and the teacher decision remain open.

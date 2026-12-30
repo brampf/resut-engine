@@ -122,7 +122,7 @@ extension Pipeline {
         if packed {
           latent = try gpu.tensor(shape)
           try gpu.dispatch(
-            cb, source.type == .float32 ? "unpack32" : "unpack",
+            cb, "unpack",
             [source, w.get("bn.running_mean"), w.get("bn.running_var"), latent],
             [UInt32(geometry.w)], count: latent.count)
         } else {

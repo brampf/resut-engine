@@ -193,7 +193,7 @@ sh swift/build.sh test
 dev=build/swift/product/release/resut-dev
 "$dev" verify --snapshot "$RESUT_SNAPSHOT" --reference "$REFERENCE" --case pear --stage exact
 RESUT_GPU_TESTS=1 sh swift/build.sh test
-for case_name in pear boat; do
+for case_name in pear boat pitcher; do
   lockf -k "$RESUT_GPU_LOCK" "$dev" verify --snapshot "$RESUT_SNAPSHOT" \
     --reference "$REFERENCE" --case "$case_name"
 done
@@ -229,135 +229,88 @@ plausible pear image and bit-identical repeats on M5 Pro. MPSNDArray required
 packed rows for the FP32 rotary factors. The regression test also exercises
 three-channel BF16 output.
 
-#### SW1 first GPU pass · accuracy still blocking
+#### SW1 arithmetic decision · 2026-12-30
 
-Both cases missed teacher text and denoiser step 03. Pear missed trajectory
-prediction and Euler step 00. Boat missed both at 00, 02 and 03, then VAE
-and final image. No tolerance changed. Qwen now computes reciprocal positive
-powers. Both complete BF16 phase hashes match the R1 index on CPU. Negative
-exponents missed both. The effect on model accuracy remains unmeasured.
+The decision owner selected **core** (round 4 `small32+residual32+mod32`)
+for witness distance and cost. It is the only generation and verification
+path. The table uses the coordinator's M5 Pro results against all nine
+frozen trajectory stages per case, including schema 8 pitcher. Ratios
+below one are better than the bar. The geometric mean uses cosine distance
+ratios. The worst ratio covers all 45 comparisons.
 
-```sh
-lockf -k "$RESUT_GPU_LOCK" "$dev" probe --snapshot "$RESUT_SNAPSHOT" \
-  --reference "$REFERENCE" --case pear --stage text_encoder --blocks "$R1_BF16"
-```
+| Case | Baseline misses | Baseline worst | Core misses | Core worst | Cosine geomean, baseline → core | Core teacher misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Pear | 2 | 1.19 | 0 | 0.964 | 0.53 → 0.241 | 4 |
+| Boat | 23 | 1.60 | 0 | 0.794 | 1.24 → 0.479 | 6 |
+| Pitcher | 0 | 0.92 | 0 | 0.796 | 0.35 → 0.232 | 12 |
 
-Probe either teacher stage (`text_encoder` or `denoiser_03`) for pear or boat.
-The optional pear-only directory is the root containing
-`flux2-klein-4b/{text_encoder,transformer}.safetensors`. It adds cumulative
-text errors at layers 0, 8, 17 and 26 or an isolated replay of the captured
-rotary factors. The step 00 capture has the same positions as step 03.
-No step 00 hidden states enter the teacher call. Layer errors have no bars.
+Qwen and transformer residual streams, gated additions and modulation
+vectors stay FP32. Layer normalization and scale/shift stay FP32 until the
+projection input. Large projections and attention use BF16. The time MLP,
+image and context embedders, modulation heads and output projection use
+FP32 products. Only the modulation heads retain the FP32 result. Time MLP
+outputs, image/context projections, text taps at handoff, velocity and
+Euler state round to BF16. Phase construction, tap order, group sizes,
+epsilons and final scale-before-shift order follow the Klein and Qwen/VAE
+specs. Pitcher noise is checked against its digest and the promoted
+witness since its bytes are external.
 
-Each row compares one variant against the BF16 teacher using all five frozen
-bars. Baseline includes the phase fix. `oldQwen` restores the previous
-formula. Other rows vary SDPA precision, linear precision, RMS/modulation
-and residual arithmetic, explicit BF16 rounding of elementwise operations,
-explicit FP32 attention, Qwen rotation, FP64 phase construction and MPP
-linear projections. `all32` widens the pinned BF16 inputs and
-weights and retains FP32 block states and outputs. The probe reports misses
-without gating. Use verify for acceptance. Wall times include compilation
-and the first variant also loads weights.
+Small BF16 products were effectively correctly rounded (0–5 differences
+per sampled shape against rounded FP64). The benefit of the combined
+choice is retaining results through later arithmetic, especially modulation.
+There is no evidence for a better accumulator. Large products differed
+at 0–9 of 8192 samples. BF16 graph attention differed at about 13% of
+samples, but the sampled-exact MPP alternative took 2.7–3.5× as long.
+Wider Q/K lost margin on boat. Full FP32 cost about 4.6× on its denoiser.
 
-Coordinator timings before session caching and decoder reuse, four steps,
-wall milliseconds and peak process footprint in GiB:
-
-| Size | Job | Swift | Rust | Swift peak | Rust peak |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 512² | warm | 2940 | 2690–2830 | 1.14 | 9.34 |
-| 1024² | warm | 8119 | 10380–10660 | 3.52 | 12.6 |
-| 2560×1440 | first | 37148 | 54124 | 10.55 | 23.5 |
-
-The revised decoder aliases three buffers across resolutions (1280 bytes
-per output pixel in total, excluding graph temporaries, RGB and weights).
-#### SW1 session reuse and precision diagnostics
-
-The coordinator measured bit-stable generation after caching and overlap.
-Warm 512² and 1024² took 2154 and 7458 ms. First-job QHD took 37211 ms.
+Warm four-step 512² denoiser GPU time rose from 1806 to 1858 ms (+2.9%),
+with 2188 ms total wall time. Earlier session reuse gave bit-stable warm
+512² and 1024² totals of 2154 and 7458 ms and a QHD first job of 37211 ms.
 Peak footprints were 1.15, 3.6 and 10.65 GiB. Explicit residency requests
-only shifted the initial wait, so they were removed. The level-zero compiler
-and finite-mask probes were also removed after yielding identical outputs.
+only moved the initial wait. Those earlier timings precede core.
 
-Teacher results alone do not pick the production path. On boat, FP32 Qwen
-rotation still exceeded the text cosine bar by 12%. FP32 linears passed
-boat denoiser step 03 but exceeded pear cosine by 6%. The R1 text reader
-now decodes only the text index, avoiding tuple-valued transformer outputs.
+#### Teacher bars · needs-user
+
+SW1 remains open. The frozen teacher limits were calibrated at 1.25×
+the Rust Engine's measured distance to the BF16 capture, rounded upward.
+Core misses text on all three cases (cosine up to 1.405×, max absolute
+1.766×) and late denoiser limits (up to 1.481× on pitcher step 02).
+All scheduler errors are zero. The decoder and denoiser step 00 pass.
+The owner must decide how to treat these misses after comparing isolated
+stage accuracy. No gate has been relaxed. Full `verify` reports all
+misses and exits nonzero.
+
+The draft runs the Engine Qwen, predictor and VAE on the recorded teacher
+inputs, then repeats with `Weights::widen_bf16`. A build-only copy of
+the predictor widens its three dtype checks and Fourier feature conversion.
+Swift Testing runs core and a separate FP32 graph evaluation. Both FP32
+runs promote the recorded floating inputs and checkpoint coefficients
+exactly. Positions and masks are unchanged. Neither takes inputs from
+the FP32 trajectory. The VAE starts at its recorded unpacked latent.
+Each comparison uses the fixture shape and channel axis and frozen norm
+floor. Treat differing witness rankings as unresolved.
+
+Run from the root with the approved G3a manifest directory in `REFERENCE`.
+Build once, then invoke any case/stage pair separately. Each helper takes
+the GPU lock. The 15 pairs are independent.
 
 ```sh
-lockf -k "$RESUT_GPU_LOCK" "$dev" precision --size 1536
-lockf -k "$RESUT_GPU_LOCK" "$dev" sweep --snapshot "$RESUT_SNAPSHOT" \
-  --reference "$REFERENCE" --case boat \
-  --variants 'text:rope32+linear32/denoiser:linear32,rope32+mpp,baseline'
+export RESUT_REFERENCE="$REFERENCE" RESUT_SNAPSHOT
+sh swift/build.sh test
+sh drafts/swift/teacher/build.sh
+for c in pear boat pitcher; do
+  for s in vae_decode text_encoder denoiser_00 denoiser_02 denoiser_03; do
+    sh drafts/swift/teacher/run.sh "$c" "$s" || exit 1
+  done
+done
+sh drafts/swift/teacher/table.sh > build/teacher/closest.md
 ```
 
-A comma starts another variant, except that a following `denoiser:` can
-complete a `text:` selection in place of the slash. Missing stages use the
-baseline. Unqualified flags apply to both where meaningful. Sweep uses BF16 text and velocity handoffs. The decoder takes BF16
-features after latent unpacking. Each row gives all five ratios per stage. `worst_ratio`,
-`misses` (metric count) and `pass` cover only the FP32-witness trajectory.
-Teacher ratios and misses are separate. Exact scheduler bars report zero
-on equality and "infinity" on a miss. Verify retains both sets of gates.
-Teacher predictions are reused per denoiser configuration and excluded
-from trajectory GPU times. The probe keeps unrounded `all32` outputs.
-
-`precision` runs all four sequence lengths or just `--size` 512, 1536,
-4608 or 14912. Inputs vary signs, exponents and all seven BF16 fraction
-bits. Each path times the full workload (median of three GPU durations
-after warmup). Shapes are M,N,K for linears and B,H,N,D for SDPA. CPU
-FP64 checks cover up to 8192 output positions per linear and a complete query
-row per head for SDPA, each with full reductions. Report errors against
-FP64, mismatches against directly rounded BF16 and differences from the
-FP32 graph. Text uses a causal mask. The largest FP32 SDPA runs one head
-per graph call to bound possible score storage. Its timing includes those
-24 calls. These comparisons cannot establish an internal accumulation order.
-
-`mpp` selects 64×64 two-SIMD-group cooperative FP32 destinations with
-one BF16 store for all Qwen linears and both large joint projections.
-Dual, input and final projections remain in graph and can independently
-use FP32 via `denoiser:mpp+linear32`. Splits reuse scratch and command
-buffers. No SW2 claim.
-
-#### SW1 targeted precision sweep
-
-Round 3 on M5 Pro found 0–9 differences per 8192 sampled large-product
-outputs between BF16 graph or MPP and rounded FP64. BF16 graph SDPA
-differed at about 13% of positions. Online MPP attention matched all
-sampled positions but cost 2.7–3.5 times as much. These data do not
-establish the source of drift on real activations.
-
-For boat / pear the baseline worst trajectory ratios were 1.60 / 1.19.
-Widening all internal arithmetic gave 0.51 / 0.42, with **seven teacher
-metric misses on each case** and a roughly 4.6× boat denoiser GPU cost.
-Holding FP32 denoiser linears fixed and changing only text from `rope32`
-to `rope32+linear32` moved boat from 29 misses to zero. This is evidence
-of conditioning sensitivity. The single-row map bisect in RESULTS was
-for Z-Image. It motivates a separate Klein measurement.
-
-- `precision --small` isolates the two time projections, three modulation
-  widths, context projection, image input and output projections. The latter
-  two run at 256, 320, 1024, 4096 and 14400 image tokens.
-- `small32` widens just those products, keeping BF16 outputs unless another
-  flag requests FP32. `residual32` retains both block streams and adds
-  gated updates in FP32. Large products still consume BF16.
-- `mod32` produces FP32 modulation vectors and keeps normalization, scale,
-  shift and gate arithmetic wide. `qk32` keeps query/key RMS gains and
-  rotation wide until SDPA. Add `attention32` to widen SDPA itself.
-- `solver32` keeps Euler state and latent unpacking in FP32. The teacher
-  scheduler uses the same FP32 update. Any nonzero error against its frozen
-  zero bar is reported as "infinity", including expected rounding departures.
-- `generate --variant NAME` applies one sweep setting to a repeated request.
-  Compare warm 512² stage GPU times with baseline for the 10% denoiser and
-  100 ms text budgets. The default remains baseline.
-
-Rank by `cosine_geomean_ratio` across the nine trajectory stages and inspect
-`worst_ratio` over all 45 metrics. Aim for at most 0.7 on each case. Pitcher
-has nine frozen Klein sections in schema 8 and runs in the Rust model test.
-Its top-level ratios use these same bars. `diagnostic_1_25x_capture` reports
-a second comparison using 1.25 times each captured BF16-run error against
-the FP32 witness, computed in memory. The final image in the BF16 run is
-stored as FP32. For pitcher, validate initial noise against the fixture hash
-and FP32 witness since its bytes are external. Keep pitcher held out until
-candidate selection. No bar or default arithmetic change is implied.
+Each `build/teacher/CASE/STAGE/metrics.json` contains all five distances
+for the recorded BF16 output, Rust and Swift against each FP32 evaluation,
+Swift32 against MLX32, and the original teacher comparisons and limits.
+The table reports closest candidates per metric and FP32 agreement.
+New GPU measurements and independent review are pending.
 
 ### SW0 handoff · 2026-12-30
 

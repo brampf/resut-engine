@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "sw1-teacher"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+resut-model-mlx = { path = "../../../crates/model-mlx" }
+mlx-rs = { version = "=0.34.0", default-features = false, features = ["accelerate", "metal"] }
+serde_json = "1"
+sha2 = "0.11"

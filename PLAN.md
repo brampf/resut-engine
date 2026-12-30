@@ -11,8 +11,10 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 **SW1 Native Swift Engine · FLUX.2 Klein — in-progress, 2026-12-30.**
 [Plan, findings and GPU handoff](docs/validation/SW-swift-engine.md#results).
-SW0 denoiser GO. Next run mapped-offset and scheduler tests, then pear and boat
-against G3a before timing. [ADR 0038](docs/adr/0038-native-swift-engine.md).
+The owner selected core after all three trajectories passed. **Teacher
+bars · needs-user.** Text and late denoising still miss frozen limits.
+Next run the isolated FP32 comparisons and independent review. SW1 remains
+open. [ADR 0038](docs/adr/0038-native-swift-engine.md).
 
 **P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
 CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0
