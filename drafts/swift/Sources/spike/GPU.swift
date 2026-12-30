@@ -31,9 +31,21 @@ func memory(_ d: MTLDevice) throws -> [String: Any] {
   ]
 }
 
+enum Attention: String, CaseIterable { case slab, online }
+
 struct Options {
   var tiles = Options.defaults
   var chunk = 256
+  var attention = Attention.slab
+  var concurrent = true
+  func padded(_ size: Int, _ key: String) -> Int {
+    let tile = tiles[key]!
+    return ((size + tile - 1) / tile) * tile + 2
+  }
+  func scratchBytes(_ s: Shape, _ design: Attention) -> Int {
+    if s.conv { return 2 * s.k * padded(s.m, "CW") * padded(s.m, "CH") }
+    return s.attention && design == .slab ? 2 * s.heads * min(s.m, chunk) * s.n : 0
+  }
   var library: String?, archive: String?
   init(_ args: [String]) throws {
     for arg in args {
@@ -42,6 +54,16 @@ struct Options {
       let key = pair[0]
       let value = pair[1]
       switch key {
+      case "--attention":
+        guard let design = Attention(rawValue: value) else {
+          throw Failure("expected slab or online")
+        }
+        attention = design
+      case "--encoder":
+        guard ["serial", "concurrent"].contains(value) else {
+          throw Failure("expected serial or concurrent")
+        }
+        concurrent = value == "concurrent"
       case "--library": library = value
       case "--archive": archive = value
       default:
@@ -65,7 +87,11 @@ struct Options {
 
 final class GPU {
   let device: MTLDevice, queue: MTLCommandQueue, options: Options
-  var pipelines = [String: MTLComputePipelineState]()
+  private var pipelines = [String: Result<MTLComputePipelineState, Error>]()
+  func pipeline(_ name: String) throws -> MTLComputePipelineState {
+    guard let result = pipelines[name] else { throw Failure("unknown kernel \(name)") }
+    return try result.get()
+  }
   init(_ options: Options) throws {
     guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else {
       throw Failure("no Metal device or command queue available")
@@ -88,15 +114,20 @@ final class GPU {
       if FileManager.default.fileExists(atPath: file) { desc.url = URL(fileURLWithPath: file) }
       return try d.makeBinaryArchive(descriptor: desc)
     }
-    for name in ["product", "normalize", "weighted", "convolution", "checksum"] {
-      let descriptor = MTLComputePipelineDescriptor()
-      descriptor.computeFunction = lib.makeFunction(name: name)
-      if let archive {
-        descriptor.binaryArchives = [archive]
-        try archive.addComputePipelineFunctions(descriptor: descriptor)
+    for name in ["product", "normalize", "weighted", "online", "halo", "convolution", "checksum"] {
+      pipelines[name] = Result {
+        guard let function = lib.makeFunction(name: name) else {
+          throw Failure("missing kernel \(name), rebuild the metallib")
+        }
+        let descriptor = MTLComputePipelineDescriptor()
+        descriptor.computeFunction = function
+        if let archive {
+          descriptor.binaryArchives = [archive]
+          try archive.addComputePipelineFunctions(descriptor: descriptor)
+        }
+        return try d.makeComputePipelineState(
+          descriptor: descriptor, options: [], reflection: nil)
       }
-      pipelines[name] = try d.makeComputePipelineState(
-        descriptor: descriptor, options: [], reflection: nil)
     }
     if let archive, let file = options.archive {
       try archive.serialize(to: URL(fileURLWithPath: file))
@@ -127,7 +158,9 @@ final class GPU {
     _ cb: MPSCommandBuffer, _ s: Shape, _ inputs: [MTLBuffer], _ out: MTLBuffer,
     _ scratch: MTLBuffer?
   ) throws {
-    guard let e = cb.makeComputeCommandEncoder() else {
+    guard
+      let e = cb.makeComputeCommandEncoder(dispatchType: options.concurrent ? .concurrent : .serial)
+    else {
       throw Failure("compute encoder unavailable")
     }
     defer { e.endEncoding() }
@@ -137,7 +170,7 @@ final class GPU {
       let rows = s.attention ? min(options.chunk, s.m - first) : s.m
       let params = [s.m, s.n, s.k, first, rows, s.group, s.group > 1 ? 1 : 0].map(Int32.init)
       func dispatch(_ name: String, _ buffers: [MTLBuffer], _ w: Int, _ h: Int, _ z: Int) throws {
-        let p = pipelines[name]!
+        let p = try pipeline(name)
         let threads = p.threadExecutionWidth * (name == "normalize" ? 1 : t["SG"]!)
         guard threads <= p.maxTotalThreadsPerThreadgroup else {
           throw Failure("too many SIMD groups")
@@ -150,14 +183,25 @@ final class GPU {
           threadsPerThreadgroup: .init(width: threads, height: 1, depth: 1))
       }
       if s.conv {
+        guard let scratch else { throw Failure("missing halo storage") }
         try dispatch(
-          "convolution", inputs + [out], groups(s.m, "CW"), groups(s.m, "CH"), groups(s.k, "TN"))
+          "halo", [inputs[0], scratch], options.padded(s.m, "CW"), options.padded(s.m, "CH"), 1)
+        e.memoryBarrier(scope: .buffers)
+        try dispatch(
+          "convolution", [scratch, inputs[1], out], groups(s.m, "CW"), groups(s.m, "CH"),
+          groups(s.k, "TN"))
+      } else if s.attention && scratch == nil {
+        // Chunks share read-only Q/K/V and write disjoint rows. No inter-chunk fence.
+        try dispatch("online", inputs + [out], 1, (rows + 31) / 32, s.heads)
       } else {
+        if first > 0 { e.memoryBarrier(scope: .buffers) }  // PV still reads the reused slab.
         try dispatch(
           "product", [inputs[0], inputs[1], scratch ?? out], groups(s.n, "TN"), groups(rows, "TM"),
           s.heads)
         if let scratch {
+          e.memoryBarrier(scope: .buffers)
           try dispatch("normalize", [scratch], rows * s.heads, 1, 1)
+          e.memoryBarrier(scope: .buffers)
           try dispatch(
             "weighted", [scratch, inputs[2], out], groups(128, "TN"), groups(rows, "TM"), s.heads)
         }

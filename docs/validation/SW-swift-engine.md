@@ -153,8 +153,6 @@ looks fundamental, stop and give the decision owner the numbers.
 
 ### SW0 handoff · 2026-12-30
 
-No GPU results yet. Keep SW1 on hold. The following are build findings and
-measurement procedures, with no change to the frozen model bars.
 
 #### S1
 

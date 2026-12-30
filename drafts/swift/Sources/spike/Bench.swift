@@ -53,7 +53,7 @@ func graphRun(_ s: Shape, _ buffers: [MTLBuffer], _ output: MTLBuffer) -> (MPSCo
   }
 }
 
-func bench(_ gpu: GPU, _ s: Shape, small: Bool) throws {
+func bench(_ gpu: GPU, _ s: Shape, small: Bool, design: Attention) throws {
   let inputs = try s.inputs.enumerated().map { seed, dims in
     let b = try gpu.buffer(dims.reduce(1, *) * 2)
     let ptr = words(b)
@@ -63,7 +63,8 @@ func bench(_ gpu: GPU, _ s: Shape, small: Bool) throws {
   let count = s.output.reduce(1, *)
   let a = try gpu.buffer(count * 2)
   let b = try gpu.buffer(count * 2)
-  let scratch = try s.attention ? gpu.buffer(2 * s.heads * min(s.m, gpu.options.chunk) * s.n) : nil
+  let bytes = gpu.options.scratchBytes(s, design)
+  let scratch = try bytes > 0 ? gpu.buffer(bytes) : nil
   let graph = graphRun(s, inputs, b)
   let mpp: (MPSCommandBuffer) throws -> Void = { try gpu.encode($0, s, inputs, a, scratch) }
   _ = try gpu.run(mpp)
@@ -112,7 +113,12 @@ func bench(_ gpu: GPU, _ s: Shape, small: Bool) throws {
     row["pair_relative_l2"] = relative
     if index == 0 {
       row["tiles"] = gpu.options.tiles
-      row["score_bytes"] = scratch?.length ?? 0
+      row["encoder"] = gpu.options.concurrent ? "concurrent" : "serial"
+      if s.conv { row["halo_bytes"] = bytes }
+      if s.attention {
+        row["attention"] = design.rawValue
+        row["score_bytes"] = bytes
+      }
       row["chunk_rows"] = gpu.options.chunk
     }
     try emit(row)

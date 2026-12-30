@@ -70,3 +70,76 @@ import Testing
       input == 0 ? (i == 10 * 32 + 7 ? 2 : 0) : (i == (8 * 32 + 7) * 32 + 5 ? 3 : 0)
     } == 6)
 }
+
+@Test func selftestCollectsFailures() throws {
+  var cases = [String]()
+  do {
+    try selftest { name, design in
+      cases.append(name + "/" + design.rawValue)
+      if name == "mmap" || name == "conv" || design == .online { throw Failure("failed") }
+    }
+    Issue.record("selftest accepted failures")
+  } catch let error as Failure {
+    #expect(
+      error.description.split(separator: "\n").map(String.init) == [
+        "mmap: failed", "conv: failed", "text/online: failed", "attention/online: failed",
+      ])
+  }
+  #expect(cases.count == 9)
+  #expect(cases.contains("text/slab") && cases.contains("attention/slab"))
+}
+
+@Test func tileStorageAndOptions() throws {
+  let s = try Shape("attention", 14912)
+  let opts = try Options(["--encoder=serial", "--attention=online"])
+  #expect(!opts.concurrent && opts.attention == .online)
+  #expect(opts.scratchBytes(s, .online) == 0)
+  #expect(opts.scratchBytes(s, .slab) == 183_238_656)
+  #expect(throws: Failure.self) { try Options(["--attention=other"]) }
+  #expect(throws: Failure.self) { try Options(["--encoder=other"]) }
+  let image = try Shape("conv", 0, small: true)
+  for w in [1, 4, 8, 16] {
+    for h in [1, 4, 8, 16] {
+      let o = try Options(["--cw=\(w)", "--ch=\(h)"])
+      let pitch = o.padded(image.m, "CW")
+      let height = o.padded(image.m, "CH")
+      #expect(o.scratchBytes(image, .slab) == pitch * height * 32 * 2)
+      #expect((pitch - 2) % w == 0 && (height - 2) % h == 0)
+      #expect(pitch >= image.m + 2 && height >= image.m + 2)
+    }
+  }
+}
+
+@Test func onlineRescaling() throws {
+  // Independent scalar recurrence, including a new maximum after the 64-key boundary.
+  for name in ["attention", "text"] {
+    let shape = try Shape(name, 0, small: true)
+    let read: (Int, Int) -> Float = { input, i in
+      if input == 0 { return 1 }
+      if input == 1 && (i / 128) % 67 == 65 { return 0.75 }
+      return sample(i, input)
+    }
+    for row in [0, 63, 64, 65, 66] {
+      let end = name == "text" ? row + 1 : shape.m
+      var high = -Float.infinity
+      var sum: Float = 0
+      var acc: Float = 0
+      for base in stride(from: 0, to: end, by: 64) {
+        let scores = (base..<min(base + 64, end)).map { key in
+          (0..<128).reduce(Float(0)) { $0 + read(1, key * 128 + $1) } / sqrt(Float(128))
+        }
+        let next = max(high, scores.max()!)
+        let scale = exp(high - next)
+        acc *= scale
+        sum *= scale
+        high = next
+        for (i, score) in scores.enumerated() {
+          let weight = exp(score - high)
+          acc += weight * read(2, (base + i) * 128)
+          sum += weight
+        }
+      }
+      #expect(abs(acc / sum - reference(shape, row * 128, read)) < 0.00001)
+    }
+  }
+}

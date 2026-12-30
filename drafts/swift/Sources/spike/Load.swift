@@ -26,6 +26,7 @@ func parallelRead(_ fd: Int32, _ address: UnsafeMutableRawPointer, _ size: Int) 
 }
 
 func load(_ gpu: GPU, _ route: String, _ file: String, expected: UInt64? = nil) throws {
+  let checksum = try gpu.pipeline("checksum")
   let fd = open(file, O_RDONLY)
   guard fd >= 0 else { throw Failure("cannot open weights read-only (errno \(errno))") }
   defer { close(fd) }
@@ -64,7 +65,7 @@ func load(_ gpu: GPU, _ route: String, _ file: String, expected: UInt64? = nil) 
   for pass in 1...2 {
     let times = try gpu.run { cb in
       guard let e = cb.makeComputeCommandEncoder() else { throw Failure("no checksum encoder") }
-      e.setComputePipelineState(gpu.pipelines["checksum"]!)
+      e.setComputePipelineState(checksum)
       e.setBuffer(weights, offset: 0, index: 0)
       e.setBuffer(sums, offset: 0, index: 1)
       var length = UInt64(size)
