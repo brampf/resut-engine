@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import ResutMetal
 import UniformTypeIdentifiers
+import zlib
 
 func pixels(_ raw: [Float]) -> [Float] { raw.map { min(1, max(0, ($0 + 1) * 0.5)) } }
 func nchw(_ raw: [Float]) -> [Float] {
@@ -20,18 +21,40 @@ struct RGB {
     data = Data(values.map { UInt8(($0 * 255).rounded()) })
   }
   func png() throws -> Data {
-    let out = NSMutableData()
-    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-      let source = CGDataProvider(data: data as CFData),
-      let image = CGImage(
-        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: width * 3,
-        space: space, bitmapInfo: CGBitmapInfo(rawValue: 0), provider: source, decode: nil,
-        shouldInterpolate: false, intent: .defaultIntent),
-      let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)
-    else { throw Failure("cannot create PNG") }
-    CGImageDestinationAddImage(dest, image, nil)
-    guard CGImageDestinationFinalize(dest) else { throw Failure("PNG encoding failed") }
-    return out as Data
+    // Rust writes RGB8, filter zero, one level-six zlib stream, no ancillary chunks.
+    var scans = Data(capacity: data.count + height)
+    for row in stride(from: 0, to: data.count, by: width * 3) {
+      scans.append(0)
+      scans.append(data[row..<(row + width * 3)])
+    }
+    var n = compressBound(UInt(scans.count))
+    var compressed = Data(count: Int(n))
+    let status = compressed.withUnsafeMutableBytes { dst in
+      scans.withUnsafeBytes { src in
+        compress2(
+          dst.bindMemory(to: UInt8.self).baseAddress, &n,
+          src.bindMemory(to: UInt8.self).baseAddress, UInt(src.count), 6)
+      }
+    }
+    guard status == Z_OK else { throw Failure("PNG compression failed") }
+    compressed.count = Int(n)
+    func word(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
+    var png = Data([137, 80, 78, 71, 13, 10, 26, 10])
+    func chunk(_ tag: String, _ payload: Data) {
+      let bytes = Data(tag.utf8) + payload
+      png.append(word(payload.count))
+      png.append(bytes)
+      png.append(
+        word(
+          Int(
+            bytes.withUnsafeBytes {
+              crc32(0, $0.bindMemory(to: UInt8.self).baseAddress, UInt32($0.count))
+            })))
+    }
+    chunk("IHDR", word(width) + word(height) + Data([8, 2, 0, 0, 0]))
+    chunk("IDAT", compressed)
+    chunk("IEND", Data())
+    return png
   }
   init(_ url: URL) throws {
     guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),

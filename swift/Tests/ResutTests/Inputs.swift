@@ -104,7 +104,18 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   let rgb = try RGB(g, (0..<1536).map { Float(($0 * 37) % 256) / 255 })
   let file = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString + ".png")
-  try rgb.png().write(to: file)
+  let png = try rgb.png()
+  var offset = 8, chunks = [String]()
+  while offset < png.count {
+    try #require(offset + 12 <= png.count)
+    let size = png[offset..<(offset+4)].reduce(0) { $0 * 256 + Int($1) }
+    chunks.append(String(decoding: png[(offset+4)..<(offset+8)], as: UTF8.self))
+    offset += size + 12
+  }
+  #expect(offset == png.count)
+  #expect(chunks == ["IHDR","IDAT","IEND"])
+  #expect(Array(png[24...28]) == [8,2,0,0,0])
+  try png.write(to: file)
   defer { try? FileManager.default.removeItem(at: file) }
   let decoded = try RGB(file)
   #expect(decoded.data == rgb.data)

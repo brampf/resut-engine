@@ -17,6 +17,8 @@ let package = Package(
       name: "StoreTests", dependencies: ["ResutEngine", "ResutContracts"],
       path: "swift/Tests/StoreTests"),
     .executableTarget(
+      name: "resutd", dependencies: ["ResutEngine", "ResutModels"], path: "swift/Sources/resutd"),
+    .executableTarget(
       name: "resut", dependencies: ["ResutContracts", "ResutEngine"], path: "swift/Sources/resut"),
     .testTarget(
       name: "ContractTests", dependencies: ["ResutContracts"], path: "swift/Tests/ContractTests"),

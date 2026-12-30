@@ -4,25 +4,31 @@ import ResutEngine
 import ResutMetal
 
 struct Snapshot {
-  let root: URL
   let catalog: Catalog
-  let source: VerifiedSnapshot
+  let asset: (String) throws -> IsolatedFile
+  let converted: Bool
   var active: Set<String> { catalog.active }
   var roles: [String: [String: Spec]] { catalog.roles }
   static let manifest = "crates/model-store/src/flux-assets.json"
   init(_ url: URL, receipts location: URL = URL(fileURLWithPath: "build/swift-receipts")) throws {
-    root = url
+    converted = false
     catalog = try Catalog()
-    source = try VerifiedSnapshot(url, receipts: location, catalog: catalog)
+    let source = try VerifiedSnapshot(url, receipts: location, catalog: catalog)
+    asset = { try source.isolate($0) }
   }
-  private func asset(_ path: String) throws -> IsolatedFile { try source.isolate(path) }
+  init(_ files: ModelFiles) {
+    catalog = files.catalog
+    asset = files.isolate
+    converted = files.converted
+  }
   func tokenizer() throws -> Tokenizer {
     let file = try asset("tokenizer/tokenizer.json")
     return try Tokenizer(data: file.read(0, file.size))
   }
   func files(_ component: String) throws -> [SafeFile] {
     try roles.keys.sorted().filter { $0.hasPrefix(component + "/") }.map {
-      try SafeFile(asset($0), expected: roles[$0])
+      try SafeFile(
+        asset($0), expected: converted ? roles[$0]?.filter { active.contains($0.key) } : roles[$0])
     }
   }
 }

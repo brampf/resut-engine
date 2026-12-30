@@ -2599,3 +2599,9 @@ APIs and the local Rust 0.5.0 binaries. Read the cached snapshot for CPU
 verification and used isolated test roots for all writes. Checked release
 changes on main through `932c76b` without merging. No third-party inference
 source, research corpus or external download was used.
+
+SW3c implementation on `552fa65` used the Engine daemon, CLI, contracts,
+model store, Klein service and PNG encoder, repository schemas and fixtures,
+the SW2 measurements and Apple system APIs. CPU checks used temporary
+roots, local Rust binaries, socket pairs and a fake generator. No GPU,
+third-party inference source, research corpus or external download was used.

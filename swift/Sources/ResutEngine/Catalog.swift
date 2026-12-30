@@ -151,7 +151,7 @@ package struct VerifiedSnapshot {
   }
   init(
     _ path: String, _ root: String, _ key: String, _ catalog: Catalog, _ op: Operation,
-    _ rehash: Bool
+    _ rehash: Bool, receiptOnly: Bool = false
   ) throws {
     func open() throws -> Self {
       let source = try SnapshotFiles(path)
@@ -182,6 +182,7 @@ package struct VerifiedSnapshot {
       self = first
       return
     }
+    if receiptOnly {throw failure(.not_found,"no matching verification receipt")}
     for _ in 0..<2 {
       for asset in catalog.assets {
         guard let (file, _, _) = first.files[asset.path] else { throw Failure("missing pin") }

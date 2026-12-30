@@ -222,8 +222,36 @@ original removal and reinspection. This needs APFS cloning and room for
 a private conversion. The full exercise passed against Rust 0.5.0, including
 identical converted manifests and payload digests. The list comparison
 selects Klein because the other four Rust pipelines are outside this slice.
-Download plans omit volatile free space from comparison. The socket test
-still needs a run outside the implementation sandbox.
+Download plans omit volatile free space from comparison. The coordinator also verified
+loopback transfers and interoperation with Rust.
+
+### 3c · Klein service
+
+One worker owns the Klein adapter, its mapped weights and at most one
+geometry's graphs. Connection handlers can query and cancel while it runs.
+A cancellation or failed job releases the adapter. Denoising checks before
+submitting each evaluation and reports completed steps after draining the
+corresponding buffers. The queue drains on stop. Startup reconciles
+unfinished jobs as interrupted before accepting work. As in Rust, the
+live daemon handles inventory and rejects model mutation RPCs. The CLI
+guards private changes with the stopped endpoint lock.
+
+Admission charges 14,078,577,094 bytes for active Klein coefficients and
+packed headers, including mapped weights that do not appear in footprint.
+Add 2 GiB plus 3,072 bytes per output pixel for workspace including allocator
+overhead. This gives 2.75, 5 and 12.55 GiB of workspace at 512², 1024² and
+2560×1440. Margins over SW2 warm peaks are 0.47, 1.08 and 1.09 GiB
+(at least 9% at those sizes). Other geometries are estimates. Headroom is
+the budget less both charges. The budget defaults to 75% of physical memory.
+Pressure triggers idle unloading and a two-second grace period with 100 ms
+rechecks at admission and execution checkpoints.
+
+CPU coverage uses a fake generator, socket pairs and temporary roots.
+Run `sh swift/compare-service.sh` for the private listener with an empty
+cache. With `RESUT_GPU_TESTS=1` and `RESUT_SNAPSHOT` pointing to the pinned
+Hub snapshot, the script holds the GPU lock, exercises both CLIs against
+both daemons, reopens the same database in each direction and compares
+Swift pixels with `resut-dev`. Live socket and GPU results are pending.
 
 ## Sharing the Mac
 

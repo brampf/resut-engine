@@ -52,8 +52,8 @@ package struct ModelStore {
     catalog = try Catalog()
     op = operation
   }
-  func shared(_ rehash: Bool = false) throws -> VerifiedSnapshot {
-    try VerifiedSnapshot(snapshot, data, hub, catalog, op, rehash)
+  func shared(_ rehash: Bool = false, receiptOnly: Bool = false) throws -> VerifiedSnapshot {
+    try VerifiedSnapshot(snapshot, data, hub, catalog, op, rehash, receiptOnly: receiptOnly)
   }
   func privateEntry(_ root: Dir?) throws -> Dir? {
     try root?.child("models")?.child(pipeline)?.child(pin)
@@ -63,7 +63,7 @@ package struct ModelStore {
   }
   package func run(
     _ action: String, source: String? = nil, removal: Removal = .all, rehash: Bool = false,
-    after: Bool = false
+    after: Bool = false, receiptOnly: Bool = false
   ) throws -> IpcResponse {
     let reading = action == "list" || action == "inspect"
     guard reading || action == "import" || action == "convert" || action == "remove" else {
@@ -127,7 +127,7 @@ package struct ModelStore {
     if let entry { try inspect(entry, &summary, &manifest, rehash: rehash || action == "convert") }
     if !(summary.installed_precisions ?? []).contains(where: { $0.precision == .bf16 }) {
       do {
-        _ = try shared(rehash)
+        _ = try shared(rehash, receiptOnly: receiptOnly)
         summary.install(.bf16, bytes: catalog.assets.reduce(0) { $0 + $1.bytes }, shared: true)
         if reading || action == "convert" { manifest = try catalog.manifest() }
       } catch let e as StructuredError {

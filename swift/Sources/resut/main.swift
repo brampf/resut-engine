@@ -1,5 +1,6 @@
 import Foundation
 import ResutContracts
+import ResutEngine
 
 let usage = """
   Usage:
@@ -58,12 +59,48 @@ func run(_ args: [String]) throws {
   guard args.count - words.count <= 1 else { throw invalid("duplicate --json") }
   switch words {
   case ["--version"]: try output(BuildIdentity.current())
-  case ["capabilities"]: try output(Capabilities.offline())
-  case ["hardware"]: try output(IpcResponse.hardware())
-  case ["status"], ["stop"]: try output(DaemonStatus.stopped())
+  case ["start"], ["stop"], ["status"]: try output(Client.lifecycle(words[0]))
+  case ["capabilities"]:
+    var command = Command(.model_list)
+    command.page = Page(100, after: nil)
+    _ = try Client.connect().call(command)
+    try output(Client.connect().capabilities)
   default:
-    _ = try serviceCommand(words)
-    throw StructuredError(.unavailable, "daemon is stopped; run resut start")
+    let command = try words == ["hardware"] ? Command(.hardware) : serviceCommand(words)
+    let client = try Client.connect()
+    let delivery: Delivery? =
+      command.op == .job_wait ? (command.events == true ? .events : .wait) : command.delivery
+    guard let delivery else {
+      let r = try client.call(command)
+      if let status = r.reply.status { try output(status) } else { try output(r) }
+      return
+    }
+    try client.request(command)
+    var streaming = false
+    do {
+      while true {
+        let reply = try client.receive(
+          timeout: delivery == .detach ? 1800 : Double.infinity, events: delivery == .events
+        ).reply
+        if let submission = reply.submission, delivery == .detach {
+          try output(submission)
+          return
+        }
+        if let result = reply.result, delivery == .wait {
+          try output(result)
+          exit(result.outcome.exitCode)
+        }
+        guard let event = reply.event, delivery == .events else {
+          throw StructuredError(.incompatible_version, "unexpected generation response")
+        }
+        streaming = true
+        try output(event)
+        if let result = event.event.result { exit(result.outcome.exitCode) }
+      }
+    } catch let e as StructuredError where streaming {
+      FileHandle.standardError.write(Data((e.message + "\n").utf8))
+      exit(e.code.exitCode)
+    }
   }
 }
 

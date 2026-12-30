@@ -104,6 +104,9 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
   let plan = flags["--plan"] != nil
   let offline = flags["--offline"] != nil
   if plan && offline { throw invalid("--plan and --offline are mutually exclusive") }
+  let live =
+    read && flags["--events"] == nil && flags["--rehash"] == nil && flags["--store-root"] == nil
+    ? try? Client.connect() : nil
   var defaulted = false
   if download {
     defaulted = try resolve(source)
@@ -117,7 +120,7 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
     {
       throw invalid("invalid --cursor")
     }
-    guard n <= 100, cursor == nil || cursor == "flux2-klein-4b" else {
+    guard live != nil || (n <= 100 && (cursor == nil || cursor == "flux2-klein-4b")) else {
       throw invalid("model list requires a limit from 1 to 100 and a cursor issued by this store")
     }
   } else {
@@ -133,7 +136,8 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
       guard let dir = flags["--directory"] else { throw invalid("missing --directory") }
       guard validPath(dir) else { throw invalid("--directory must be an absolute path") }
     }
-    guard source == GenerationRequest.klein, revision == GenerationRequest.pin else {
+    guard live != nil || (source == GenerationRequest.klein && revision == GenerationRequest.pin)
+    else {
       throw StructuredError(
         .unsupported_capability, "model and revision are not a pinned bundle; use resut model list")
     }
@@ -144,6 +148,16 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
       .unsupported_capability,
       GenerationRequest.klein + " does not support precision " + type.rawValue.uppercased(),
       field: "/precision")
+  }
+  if let client = live {
+    var command = Command(action == "list" ? .model_list : .model_inspect)
+    if action == "list" {
+      command.page = Page(Int(flags["--limit"] ?? "25") ?? Int.max, after: flags["--cursor"])
+    } else {
+      command.model = source
+      command.revision = flags["--revision"]
+    }
+    return try .model(client.call(command))
   }
   let store = try ModelStore(root: flags["--store-root"], readOnly: read, operation: op)
   if download { return try store.acquire(defaulted: defaulted, planOnly: plan, offline: offline) }

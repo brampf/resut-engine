@@ -5,7 +5,8 @@ rust=build/baseline/resut
 swift=${SWIFT_RESUT:-build/swift/product/release/resut}
 dir=$(mktemp -d "$PWD/build/cli.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
-export RESUT_RUNTIME_ROOT="$dir/r"
+unset RESUT_MODEL_STORE_ROOT
+export RESUT_RUNTIME_ROOT="$dir/r" RESUT_DATA_ROOT="$dir/data" HF_HUB_CACHE="$dir/hub"
 count=0
 compare() {
   r=0; s=0
@@ -60,18 +61,13 @@ for cmd in --version status stop; do
   done
   cmp "$dir/baseline" "$dir/release"
 done
-# These two Rust operations require a daemon. Check Swift independently.
-"$swift" hardware --json >"$dir/host"
-jq -e --arg os "$(sw_vers -productVersion)" \
-  '.reply.kind == "hardware" and (.reply.environment | .os_version == $os and .memory_bytes > 0 and (.hardware|length) > 0)' "$dir/host" >/dev/null
-"$swift" capabilities --json >"$dir/caps"
-jq -e --slurpfile request tests/fixtures/g5c/pear.json   '.interfaces.ipc == [1] and .models[0].model == $request[0].model and .models[0].revision == $request[0].revision and .limits.request_bytes == 65536' "$dir/caps" >/dev/null
-echo "$count byte comparisons, version and status projections, hardware and capabilities passed"
+compare hardware --json
+compare capabilities --json
+echo "$count byte comparisons, version and status projections passed"
 
 # No model operation below can contact the network. All managed state,
 # including the runtime guard and verification receipts, lives under dir.
 umask 077
-export RESUT_DATA_ROOT="$dir/data" HF_HUB_CACHE="$dir/hub"
 model=black-forest-labs/FLUX.2-klein-4B
 pin=e7b7dc27f91deacad38e78976d1f2b499d76a294
 inspect() { compare model inspect "$model" --revision "$pin" "$@"; }

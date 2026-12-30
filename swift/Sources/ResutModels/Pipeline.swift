@@ -199,6 +199,7 @@ final class Pipeline {
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
     forced: [Int: Prediction] = [:], trajectory: Bool = true,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
+    completed: () throws -> Void = {},
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
     try stage("denoiser", "transformer") { w in
@@ -261,7 +262,7 @@ final class Pipeline {
         // single tracked queue orders reuse of states, mods and samples.
         let prior = pending
         pending = next
-        if let prior { try drain(prior) }
+        if let prior { try drain(prior); try completed() }
       }
       do {
         for i in schedule.times.indices {
@@ -292,7 +293,7 @@ final class Pipeline {
         if let pending { try drain(pending) }
         throw error
       }
-      if let pending { try drain(pending) }
+      if let pending { try drain(pending); try completed() }
       try checkpoint()
       return (current, observed)
     }
