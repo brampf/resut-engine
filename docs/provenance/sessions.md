@@ -2492,3 +2492,20 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
 - **Boundary** Used prepared native inputs, synthetic shards and an empty
   Hub. No research corpus, third-party target source, real weights or GPU
   tests. No accidental exposure observed. No research handoff.
+
+## 2026-12-30 · SW0 Swift implementation
+
+Session SW0-impl-1, implementation and CPU testing on `m/swift-engine` at
+`4e4aa29`. Inputs were the assignment, AGENTS, PLAN, README build instructions,
+G1/G10 build notes, native build scripts and pins, workspace manifests, Engine
+model-mlx ops, tests, VAE, Qwen3 and service excerpts, installed Apple SDK and
+Metal headers, Swift interfaces and local Apple documentation (release 2236).
+Received SHA-256 digests before edits:
+
+- SW plan `17da6a0afbb1a259254fd75668df03eca96cf358ea6ef4e27177b73eb189aca0`
+- flux2-klein-4b.md `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d`
+- qwen3-and-vae.md `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea`
+
+Sandboxed, offline. No research workspace, third-party inference source, client
+or model contents opened. Dependency build diagnostics only. No known exposure.
+Outgoing draft source and findings in Git for separate GPU execution and review.
