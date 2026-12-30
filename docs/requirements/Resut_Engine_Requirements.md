@@ -3,7 +3,7 @@
 
 | Field | Value |
 |---|---|
-| Document revision | 1.1 |
+| Document revision | 1.2 |
 | Date | 2026-12-05 |
 | Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2026-12-18: source-only releases (section 13.1) |
 | Product name | Resut Engine; claim: “Dreams made visible.” |
@@ -150,7 +150,7 @@ A job is `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled` o
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
 | OPT-001 | P0 | C | Advertise implemented profiles and report effective optimizations. Reserve historical or future profile identifiers in the contract. | Capability discovery lists usable profiles and a result identifies the actual execution settings. *(amended 2026-12-29)* |
-| OPT-002 | P0 | D | Classify optimizations as numerically preserving within declared tolerance, precision-changing or algorithmically approximate; do not equate diffusion feature reuse with exact LLM speculative decoding. | Every optimization has classification, reference tests, memory/time/quality results and rollback flag. |
+| OPT-002 | P0 | C | Optimize for the best possible image quality at the highest speed the reference machine allows. An optimization that visibly damages images or exceeds a frozen tolerance MUST NOT be accepted, whatever it saves. Classify each optimization as numerically preserving within declared tolerance, precision-changing or algorithmically approximate; do not equate diffusion feature reuse with exact LLM speculative decoding. | Every optimization has a classification, reference tests, image comparisons and time/memory results. An external benchmark can measure improvements by running the same workload against different Engine versions or tags through the public CLI. No per-optimization switch is required. *(user, amended 2026-12-30)* |
 | OPT-003 | P1 | C/G | Investigate model-specific Metal kernels, fusion, mixed precision and conditioning reuse after measuring bottlenecks. Feature caching/forecasting and alternate schedulers remain experimental until validated. | Ablation isolates each change and rejects regressions outside predeclared budgets. |
 | OPT-004 | P0 | D | Future training should be possible through model math/parameter interfaces; optimize inference without permanently binding model architecture to packed immutable inference-only weights. | Design review documents differentiable operations, non-differentiable kernels and fallback/extension approach. |
 
@@ -480,3 +480,4 @@ Derived defaults include macOS 27, proposed command/state/exit-code and feature 
 |---|---|---|
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |
 | 1.1 | 2026-12-29 | E7 retires Engine-produced 8-bit and 4-bit variants and preserves revision 1 document compatibility. |
+| 1.2 | 2026-12-30 | The user confirmed and corrected OPT-002: optimizations never damage images, and improvements are measurable across Engine versions. The rollback switch, a derived default, is dropped. |
