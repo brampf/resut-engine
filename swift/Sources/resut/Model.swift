@@ -216,6 +216,7 @@ private func show(_ response: IpcResponse) {
   for m in r.models ?? [r.model].compactMap({ $0 }) {
     let state = m.state == .absent && m.store_bytes > 0 ? "imported" : m.state.rawValue
     print("\(m.model) @ \(m.revision)  \(state)  \(m.store_bytes) bytes in store")
+    if let license = m.license { print("  License " + license) }
     if let n = m.cache_bytes, n > 0 {
       print(
         "  \(n) bytes belong to the shared Hugging Face cache. Engine removal leaves these files intact."
@@ -231,7 +232,7 @@ private func show(_ response: IpcResponse) {
   }
   if let c = r.next_cursor { print("Next page --cursor " + c) }
   if let m = r.manifest {
-    print("License " + m.license)
+    if r.model?.license == nil { print("License " + m.license) }
     for f in m.files + (m.conversion?.files ?? []) {
       print("\(f.path)  \(f.size_bytes) bytes  \(f.sha256)")
     }

@@ -3,7 +3,15 @@ import ResutMetal
 
 extension Graph {
   func convolution(_ xShape: [Int], _ kernel: Int, _ up: Bool) throws -> [Node] {
-    var x = input("x", xShape)
+    return try [convolutionNode(input("x", xShape), kernel, up, weight("weight"), weight("bias"))]
+  }
+  func convolutionNode(_ source: Node, _ kernel: Int, _ up: Bool, _ filter: Node, _ bias: Node)
+    throws -> Node
+  {
+    var x = source
+    guard let xShape = x.shape?.map({ $0.intValue }) else {
+      throw Failure("invalid convolution shape")
+    }
     if up {
       let h = xShape[1]
       let w = xShape[2]
@@ -19,8 +27,8 @@ extension Graph {
         paddingLeft: p, paddingRight: p, paddingTop: p, paddingBottom: p, paddingStyle: .explicit,
         dataLayout: .NHWC, weightsLayout: .HWIO)
     else { throw Failure("invalid convolution") }
-    let w = try perm(weight("weight"), [2, 3, 1, 0])
-    return try [add(g.convolution2D(x, weights: w, descriptor: d, name: nil), weight("bias"))]
+    let w = perm(filter, [2, 3, 1, 0])
+    return add(g.convolution2D(x, weights: w, descriptor: d, name: nil), bias)
   }
   func spatial(_ image: [Int]) throws -> [Node] {
     let x = input("x", image)
@@ -75,8 +83,11 @@ extension Pipeline {
     }
     try out.encode(cb, ["x": x, "context": context], [dst]) { try w.get(prefix + $0) }
   }
-  func decode(_ source: Tensor, packed: Bool) throws -> Tensor {
-    try stage("vae_decode", "vae") { w in
+  func decode(
+    _ source: Tensor, packed: Bool, checkpoint: () throws -> Void = { try Task.checkCancellation() }
+  ) throws -> Tensor {
+    if qwen { return try qDecode(source, packed, checkpoint: checkpoint) }
+    return try stage("vae_decode", "vae") { w in
       let h = geometry.h * 2
       let width = geometry.w * 2
       let stats = try gpu.tensor([32832], .float32)

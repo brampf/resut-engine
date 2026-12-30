@@ -15,7 +15,7 @@ package final class ImageGenerator: Generator {
   package func load(checkpoint: () throws -> Void) throws {
     try checkpoint()
     let model = try ResidentModel(snapshot)
-    for key in ["text_encoder", "transformer"] {
+    for key in ["text_encoder", "transformer"] where !snapshot.qwen {
       try model.prepare(key)
       try checkpoint()
     }
@@ -33,10 +33,13 @@ package final class ImageGenerator: Generator {
     #endif
     guard let model, let tokenizer else { throw Failure("missing image model") }
     let geo = try Geometry(settings.width, settings.height)
-    let steps = settings.steps - (snapshot.z ? 1 : 0)
+    let schedule = try Schedule(geo, settings.steps, z: snapshot.z, qwen: snapshot.qwen)
+    let steps = schedule.evaluations
     guard let seed = UInt64(settings.seed, radix: 16) else { throw Failure("invalid seed") }
     let tokens = tokenizer.encode(prompt)
-    let rows = snapshot.z ? tokens.mask.prefix(while: { $0 == 1 }).count : 512
+    let rows =
+      snapshot.qwen
+      ? tokens.ids.count : snapshot.z ? tokens.mask.prefix(while: { $0 == 1 }).count : 512
     if pipeline?.geometry.width != geo.width || pipeline?.geometry.height != geo.height
       || rows != captionRows
     {
@@ -65,7 +68,6 @@ package final class ImageGenerator: Generator {
           stage, tensor.shape, bf16, values, step: step, last: step == nil || step == steps)
       }
     #endif
-    let schedule = try Schedule(geo, settings.steps, z: snapshot.z)
     try checkpoint(nil)
     var noise: Tensor?
     let text = try p.text(tokens) {
@@ -104,9 +106,9 @@ package final class ImageGenerator: Generator {
         #if Telemetry
           started = milliseconds()
         #endif
-      }, whileRunning: { try p.prepare("vae") })
+      }, whileRunning: { if !snapshot.qwen { try p.prepare("vae") } })
     try checkpoint(nil)
-    let decoded = try p.decode(latent, packed: true)
+    let decoded = try p.decode(latent, packed: true) { try checkpoint(nil) }
     #if Telemetry
       boundary("vae", "vae_decode")
       trace?.allocated(p.gpu.device.currentAllocatedSize)
@@ -117,7 +119,7 @@ package final class ImageGenerator: Generator {
     #if Telemetry
       started = milliseconds()
     #endif
-    let rgb = try RGB(geo, pixels(floats(decoded.data(), "BF16")))
+    let rgb = try RGB(geo, p.imagePixels(decoded))
     #if Telemetry
       boundary("pixels")
     #endif

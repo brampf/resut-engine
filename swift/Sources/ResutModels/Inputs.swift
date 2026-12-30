@@ -30,7 +30,23 @@ struct Geometry {
 }
 struct Schedule {
   let sigmas: [Float], times: [Float]
-  init(_ g: Geometry, _ steps: Int, z: Bool = false) throws {
+  init(_ g: Geometry, _ steps: Int, z: Bool = false, qwen: Bool = false) throws {
+    if qwen {
+      guard steps == 8 || steps == 40 else { throw Failure("invalid Qwen steps") }
+      if steps == 8 {
+        sigmas = [1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0]
+      } else {
+        let shift = Float(exp(0.5 + Double(g.n - 256) * 0.4 / 7936))
+        let raw = (0..<40).map { i -> Float in
+          let u = Float(1 - Double(i) / 40)
+          return shift / (shift + (1 / u - 1))
+        }
+        let stretch = (1 - raw[39]) / 0.98
+        sigmas = raw.map { 1 - (1 - $0) / stretch } + [0]
+      }
+      times = sigmas.dropLast().map { $0 * 1000 }
+      return
+    }
     if z {
       guard (2...50).contains(steps) else { throw Failure("invalid Z-Image schedule") }
       let values = (0..<steps).reversed().map { i -> Float in
@@ -54,6 +70,8 @@ struct Schedule {
     times = values.map { $0 * 1000 }
     sigmas = values + [0]
   }
+  // P8 keeps the published count but skips the terminal equal-sigma interval.
+  var evaluations: Int { times.count - (sigmas[times.count - 1] == sigmas[times.count] ? 1 : 0) }
   func modelTime(_ i: Int) -> UInt16 { bf(rounded(times[i]) / 1000) }
 }
 
@@ -79,8 +97,9 @@ struct Tokenizer {
   let added: [String: Int64], ranks: [UInt64: (Int, Int64)], alphabet: [Int64], pad: Int64,
     nfc: Bool
   static func pair(_ a: Int64, _ b: Int64) -> UInt64 { UInt64(a) << 32 | UInt64(b) }
-  let thinking: Bool
-  init(data: Data, thinking: Bool = false) throws {
+  let thinking, qwen: Bool
+  init(data: Data, thinking: Bool = false, qwen: Bool = false) throws {
+    self.qwen = qwen
     self.thinking = thinking
     let c = try JSONDecoder().decode(Config.self, from: uniqueJSON(data))
     let parts = c.pre_tokenizer.pretokenizers
@@ -157,9 +176,12 @@ struct Tokenizer {
     return ids
   }
   func encode(_ prompt: String) -> Tokens {
+    let limit = qwen ? Int.max : 512
+    let prompt = qwen && prompt.isEmpty ? " " : prompt
     let rendered =
-      ("<|im_start|>user\n\(prompt)<|im_end|>\n<|im_start|>assistant\n"
-      + (thinking ? "" : "<think>\n\n</think>\n\n"))
+      ((qwen ? "<|im_start|>system\nComprehend and analyze the provided prompt.<|im_end|>\n" : "")
+      + "<|im_start|>user\n\(prompt)<|im_end|>\n<|im_start|>assistant\n"
+      + (thinking || qwen ? "" : "<think>\n\n</think>\n\n"))
       as NSString
     var ids = [Int64]()
     var start = 0
@@ -170,19 +192,20 @@ struct Tokenizer {
       for match in split.matches(
         in: normalized as String, range: NSRange(location: 0, length: normalized.length))
       {
-        if ids.count >= 512 { break }
+        if ids.count >= limit { break }
         ids += bpe(normalized.substring(with: match.range))
       }
     }
     for m in special.matches(
       in: rendered as String, range: NSRange(location: 0, length: rendered.length))
     {
-      if ids.count >= 512 { break }
+      if ids.count >= limit { break }
       ordinary(NSRange(location: start, length: m.range.location - start))
       if let id = added[rendered.substring(with: m.range)] { ids.append(id) }
       start = NSMaxRange(m.range)
     }
-    if ids.count < 512 { ordinary(NSRange(location: start, length: rendered.length - start)) }
+    if ids.count < limit { ordinary(NSRange(location: start, length: rendered.length - start)) }
+    if qwen { return Tokens(ids: ids, mask: Array(repeating: 1, count: ids.count)) }
     let valid = min(ids.count, 512)
     return Tokens(
       ids: Array(ids.prefix(512)) + Array(repeating: pad, count: 512 - valid),

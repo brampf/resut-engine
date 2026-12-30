@@ -3,6 +3,7 @@ import ResutMetal
 
 typealias Node = MPSGraphTensor
 class Graph {
+  var decoder32 = false
   let g = MPSGraph()
   var feeds = [String: Node]()
   let shapes: [String: [Int]]
@@ -17,7 +18,7 @@ class Graph {
   }
   func weight(_ name: String) throws -> Node {
     guard let shape = shapes[name] else { throw Failure("missing graph weight \(name)") }
-    return input(name, shape)
+    return input(name, shape, decoder32 ? .float32 : .bFloat16)
   }
   func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node {
     return a.dataType == dst ? a : g.cast(a, to: dst, name: nil)
@@ -56,7 +57,7 @@ class Graph {
   func prediction(_ x: Node) -> Node { cast(x) }
   func silu(_ a: Node) -> Node {
     let f = cast(a, .float32)
-    return cast(mul(f, g.sigmoid(with: f, name: nil)))
+    return cast(mul(f, g.sigmoid(with: f, name: nil)), decoder32 ? .float32 : .bFloat16)
   }
   func normalized(_ a: Node, axes: [NSNumber], center: Bool, epsilon: Double = 1e-6) -> Node {
     let f = cast(a, .float32)
@@ -73,18 +74,28 @@ class Graph {
     perm(shape(x, [1, n, h, 128]), [0, 2, 1, 3])
   }
   func attend(_ q: Node, _ k: Node, _ v: Node, _ n: Int, _ h: Int, mask: Node? = nil) -> Node {
+    // FP32 witness and masked long prompts can take an unfused SDPA path.
+    // Split only query rows. Every slice still sees all the original keys.
+    if n > 512 && h == 32 && (q.dataType == .float32 || mask != nil) {
+      return cat(
+        stride(from: 0, to: n, by: 512).map { start in
+          let rows = min(512, n - start)
+          return attend(
+            slice(q, 2, start, rows), k, v, rows, h, mask: mask.map { slice($0, 2, start, rows) })
+        }, 0)
+    }
     let scale = 1 / sqrt(Float(128))
     let a = g.scaledDotProductAttention(
       query: q, key: k, value: v, mask: mask, scale: scale, name: nil)
     return shape(perm(cast(a), [0, 2, 1, 3]), [n, h * 128])
   }
-  func qwenAttention(_ a: Node) throws -> Node {
-    let mask = input("mask", [1, 1, 512, 512])
-    let c = input("cos", [512, 64])
-    let s = input("sin", [512, 64])
+  func qwenAttention(_ a: Node, _ n: Int) throws -> Node {
+    let mask = input("mask", [1, 1, n, n])
+    let c = input("cos", [n, 64])
+    let s = input("sin", [n, 64])
     func project(_ key: String, _ count: Int) throws -> Node {
       let projection = try linear(a, "self_attn." + key + "_proj")
-      let t = heads(projection, 512, count)
+      let t = heads(projection, n, count)
       if key == "v" { return t }
       let z = try rms(t, "self_attn." + key + "_norm")
       let l = slice(z, 3, 0, 64)
@@ -93,15 +104,15 @@ class Graph {
         cat([sub(mul(l, c), mul(r, s)), add(mul(r, c), mul(l, s))], 3))
     }
     func expand(_ t: Node) -> Node {
-      let repeated = g.broadcast(shape(t, [8, 1, 512, 128]), shape: [8, 4, 512, 128], name: nil)
-      return shape(repeated, [1, 32, 512, 128])
+      let repeated = g.broadcast(shape(t, [8, 1, n, 128]), shape: dims([8, 4, n, 128]), name: nil)
+      return shape(repeated, [1, 32, n, 128])
     }
     return try attend(
-      project("q", 32), expand(project("k", 8)), expand(project("v", 8)), 512, 32, mask: mask)
+      project("q", 32), expand(project("k", 8)), expand(project("v", 8)), n, 32, mask: mask)
   }
-  func qwen() throws -> [Node] {
-    let x = input("x", [512, 2560], .float32)
-    let attention = try qwenAttention(rms(x, "input_layernorm"))
+  func qwen(_ n: Int = 512, _ width: Int = 2560) throws -> [Node] {
+    let x = input("x", [n, width], .float32)
+    let attention = try qwenAttention(rms(x, "input_layernorm"), n)
     let y = try residual(x, linear(attention, "self_attn.o_proj"))
     let f = try rms(y, "post_attention_layernorm")
     let ff = try mul(silu(linear(f, "mlp.gate_proj")), linear(f, "mlp.up_proj"))

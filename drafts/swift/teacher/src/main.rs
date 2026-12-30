@@ -129,8 +129,25 @@ fn load(
 }
 #[cfg(not(test))]
 mod trajectory;
+#[cfg(not(test))]
+use resut_qwen_image::{ConditioningInput, Geometry};
+#[cfg(not(test))]
+#[allow(dead_code)]
+mod qwen_wide {
+    use resut_qwen_image::service;
+    const ROLES: &str =
+        include_str!("../../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv");
+    include!("../../../../crates/qwen-image/src/denoiser.rs");
+    include!(concat!(env!("OUT_DIR"), "/step.rs"));
+}
+#[cfg(not(test))]
+mod qwen;
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    #[cfg(not(test))]
+    if args.first().is_some_and(|s| s == "qwen") {
+        return qwen::run(&args[1..]);
+    }
     let [case, stage, mode] = args.as_slice() else {
         return Err(invalid("expected case stage rust|mlx32"));
     };

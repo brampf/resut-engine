@@ -63,9 +63,12 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
     ("مرحبا بالعالم! 👋", [124122, 29825, 124671, 124476, 129634, 0, 61804, 233]),
   ]
   for (prompt, expected) in samples {
+    let system: [Int64] =
+      snapshot.qwen
+      ? [151644, 8948, 198, 1092, 30782, 408, 323, 23643, 279, 3897, 9934, 13, 151645, 198] : []
     let ids =
-      [151644, 872, 198] + expected + [151645, 198, 151644, 77091, 198]
-      + (snapshot.z ? [] : [151667, 271, 151668, 271])
+      system + [151644, 872, 198] + expected + [151645, 198, 151644, 77091, 198]
+      + (snapshot.z || snapshot.qwen ? [] : [151667, 271, 151668, 271])
     let result = t.encode(prompt)
     #expect(Array(result.ids.prefix(ids.count)) == ids)
     #expect(result.mask.reduce(0, +) == Int64(ids.count))
@@ -75,6 +78,18 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 
 @Test func exactInputs() throws {
   let snapshot = try snapshotPath.map { try Snapshot(URL(fileURLWithPath: $0)) }
+  if let snapshot, snapshot.qwen {
+    let model = snapshot.catalog.bundle
+    let tokenizer = try snapshot.tokenizer()
+    let inputs = try JSONDecoder().decode(
+      QFixtures.self,
+      from: Data(contentsOf: fixtureRoot.appendingPathComponent(model.pipeline + "-inputs.json")))
+    for item in inputs.cases.values {
+      let g = try Geometry(item.inputs.width, item.inputs.height)
+      try item.check(g, Schedule(g, model.steps, qwen: true), tokenizer.encode(item.inputs.prompt))
+    }
+    return
+  }
   let fixtures = try Fixtures.load(snapshot?.catalog.bundle.pipeline ?? "flux2-klein-4b")
   let tokenizer = try snapshot?.tokenizer()
   for (name, f) in fixtures.cases {

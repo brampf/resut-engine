@@ -80,16 +80,23 @@ struct References {
     let files: [String: File]
   }
   let bf16: SafeFile, fp32: SafeFile, fixture: Fixtures.Case
-  init(_ root: URL, _ fixture: Fixtures.Case) throws {
+  init(_ root: URL, _ fixture: Fixtures.Case, qManifest: String? = nil) throws {
     self.fixture = fixture
     let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
-    guard
-      [
-        "7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba",
-        "2f35b67b566b322ca77f7de223eabfa32f5a5b91fe4adbae117e205bc2481264",
-      ].contains(digest(data))
-    else { throw Failure("unapproved G3a manifest") }
-    let m = try JSONDecoder().decode(Manifest.self, from: uniqueJSON(data))
+    let m: Manifest
+    if let qManifest {
+      guard digest(data) == qManifest else { throw Failure("invalid Qwen manifest") }
+      m = Manifest(
+        files: try JSONDecoder().decode([String: Manifest.File].self, from: uniqueJSON(data)))
+    } else {
+      guard
+        [
+          "7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba",
+          "2f35b67b566b322ca77f7de223eabfa32f5a5b91fe4adbae117e205bc2481264",
+        ].contains(digest(data))
+      else { throw Failure("unapproved G3a manifest") }
+      m = try JSONDecoder().decode(Manifest.self, from: uniqueJSON(data))
+    }
     func load(_ path: String) throws -> SafeFile {
       let url = root.appendingPathComponent(path)
       guard let file = m.files[path] else { throw Failure("unknown reference") }
@@ -99,12 +106,15 @@ struct References {
       }
       return try SafeFile(isolated)
     }
-    let path = fixture.reference_tensor_file
+    let path =
+      qManifest == nil
+      ? fixture.reference_tensor_file
+      : fixture.reference_tensor_file.split(separator: "/").dropFirst().joined(separator: "/")
     guard m.files[path]?.sha256 == fixture.reference_tensor_file_sha256 else {
       throw Failure("reference digest mismatch")
     }
     bf16 = try load(path)
-    fp32 = try load(path.replacingOccurrences(of: "/bf16/", with: "/fp32/"))
+    fp32 = try load(path.replacingOccurrences(of: "bf16/", with: "fp32/"))
   }
   func data(_ name: String, witness: Bool = false) throws -> Data {
     let file = witness ? fp32 : bf16
@@ -166,7 +176,10 @@ struct Bars {
   }
 }
 
-func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double, mean: Bool = false)
+func metrics(
+  _ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double, mean: Bool = false,
+  cosineFloor: Bool = false
+)
   throws -> [String:
   Double]
 {
@@ -196,10 +209,11 @@ func metrics(_ a: [Float], _ b: [Float], shape: [Int], axis: Int, floor: Double,
     e[j] += d * d
     n[j] += y * y
   }
-  guard total.isFinite, total == 0 || (xx > 0 && yy > 0) else {
+  guard total.isFinite, total == 0 || cosineFloor || (xx > 0 && yy > 0) else {
     throw Failure("nonfinite or undefined cosine")
   }
-  let cosine = total == 0 ? 0 : max(0, 1 - xy / (sqrt(xx) * sqrt(yy)))
+  let cosine =
+    total == 0 ? 0 : min(2, max(0, 1 - xy / max(cosineFloor ? floor : 0, sqrt(xx) * sqrt(yy))))
   let relative = e.indices.map { sqrt(e[$0]) / max(floor, sqrt(n[$0])) }.sorted()
   let p = Double(channels - 1) * 0.99
   let l = Int(p)

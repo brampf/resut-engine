@@ -64,6 +64,7 @@ func emit(_ fields: [String: Any]) throws {
 func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
   throws
 {
+  if snapshot.qwen { return try qVerify(snapshot, root, name, stage) }
   let z = snapshot.z
   let model = snapshot.catalog.bundle.pipeline
   let fixtures = try Fixtures.load(model)

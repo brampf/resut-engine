@@ -8,6 +8,7 @@ import struct ResutContracts.BundleSpec
 
 struct Snapshot {
   let catalog: Catalog
+  var qwen: Bool { catalog.bundle.qwen }
   var z: Bool { catalog.bundle == .z }
   let asset: (String, AllocateWeights?) throws -> IsolatedFile
   let converted: Bool
@@ -32,7 +33,7 @@ struct Snapshot {
   }
   func tokenizer() throws -> Tokenizer {
     let file = try asset(catalog.bundle.tokenizer, nil)
-    return try Tokenizer(data: file.read(0, file.size), thinking: z)
+    return try Tokenizer(data: file.read(0, file.size), thinking: z, qwen: qwen)
   }
   func files(_ component: String, allocate: AllocateWeights? = nil) throws -> [SafeFile] {
     try roles.keys.sorted().filter { $0.hasPrefix(component + "/") && catalog.used($0) }.map {
@@ -136,6 +137,31 @@ struct Weights {
       let out = try runtime.buffer(WeightCast.length(files))
       conversion = try WeightCast(files, MetalStorage(out)) { key, e, offset in
         tensors[key] = try Tensor(out, e.spec.shape, offset: offset)
+      }
+      return
+    }
+    if snapshot.qwen && component == "vae" {
+      for file in try snapshot.files(component, allocate: HostWeights.init) {
+        let reader = ChunkReader(file.file)
+        for (name, e) in file.entries where snapshot.active.contains(name) {
+          let dst = try runtime.tensor(e.spec.shape, .float32)
+          var offset = 0
+          try reader.chunks(e.offset..<(e.offset + e.length)) { raw in
+            guard let src = raw.baseAddress else { return }
+            if e.spec.dtype == "F32" {
+              dst.pointer.advanced(by: offset).copyMemory(from: src, byteCount: raw.count)
+              offset += raw.count
+            } else {
+              for i in stride(from: 0, to: raw.count, by: 2) {
+                dst.pointer.storeBytes(
+                  of: wide(raw.loadUnaligned(fromByteOffset: i, as: UInt16.self)),
+                  toByteOffset: offset, as: Float.self)
+                offset += 4
+              }
+            }
+          }
+          tensors[name] = dst
+        }
       }
       return
     }

@@ -45,6 +45,11 @@ final class ResidentModel {
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
+    if snapshot.qwen {
+      let w = try Weights(gpu, snapshot, component, readAhead)
+      mappedBytes = max(mappedBytes, w.mapped)
+      return w
+    }
     if let w = weights[component] { return w }
     let w = try Weights(gpu, snapshot, component, readAhead)
     weights[component] = w
@@ -72,8 +77,11 @@ final class Pipeline {
     private(set) var lastDeviceMS: Double?
   #endif
   let model: ResidentModel
+  var qwen: Bool { model.snapshot.qwen }
   var z: Bool { model.snapshot.z }
   var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
+  var qWide: Bool { qVariant == "fp32" }
+  var qVariant = "qk"
   var wideZ = false
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }
@@ -101,16 +109,16 @@ final class Pipeline {
     #endif
     return try model.prepare(component)
   }
-  func rotary(text: Bool) throws -> (Tensor, Tensor) {
-    let type: MPSDataType = text ? .bFloat16 : .float32
+  func rotary(text: Bool, n: Int = 512) throws -> (Tensor, Tensor) {
+    let type: MPSDataType = text && !qWide ? .bFloat16 : .float32
     if let cached = phaseCache[text] { return cached }
-    let positions = text ? (0..<512).map(Int64.init) : geometry.text + geometry.image
+    let positions = text ? (0..<n).map(Int64.init) : geometry.text + geometry.image
     let (c, s) = phases(
-      positions, half: text ? 64 : 16, base: text ? 1e6 : 2000,
+      positions, half: text ? 64 : 16, base: text ? (qwen ? 5e6 : 1e6) : 2000,
       reciprocal: text)
     func tensor(_ a: [Float]) throws -> Tensor {
       try gpu.tensor(
-        text ? [512, 64] : [geometry.n + 512, 64, 1], type,
+        text ? [n, 64] : [geometry.n + 512, 64, 1], type,
         type == .float32 ? bytes(a) : bytes(a.map(bf)))
     }
     let pair = try (tensor(c), tensor(s))
@@ -152,9 +160,9 @@ final class Pipeline {
     whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
     #if Telemetry
-      let spans = try gpu.submit(whileRunning: whileRunning, body)
+      let spans = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
     #else
-      _ = try gpu.submit(whileRunning: whileRunning, body)
+      _ = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
     #endif
     #if Profiling
       lastDeviceMS = spans.isEmpty ? nil : gpuMilliseconds(spans)
@@ -173,7 +181,9 @@ final class Pipeline {
       let name = String(key.dropFirst(prefix.count))
       shapes[name] = t.shape
     }
-    let graph = graphFactory(shapes)
+    let graph =
+      qWide && w.tensors["decoder.conv_in.weight"] == nil ? QWitness(shapes) : graphFactory(shapes)
+    graph.decoder32 = qwen && w.tensors["decoder.conv_in.weight"] != nil
     let targets = try build(graph)
     let b = try Block(gpu, graph.g, graph.feeds, targets)
     blocks[id] = b
@@ -182,50 +192,57 @@ final class Pipeline {
   func text(_ tokens: Tokens, whileRunning: () throws -> Void = {})
     throws -> Tensor
   {
-    guard tokens.ids.count == 512, tokens.mask.count == 512,
+    let n = qwen ? tokens.ids.count : 512
+    let width = qwen ? 4096 : 2560
+    let prefix = qwen ? "model.language_model." : "model."
+    if qwen { _ = try tokens.retained() }
+    guard tokens.ids.count == n, tokens.mask.count == n,
       tokens.ids.allSatisfy({ (0..<151936).contains($0) }), tokens.mask.first == 1,
       tokens.mask.allSatisfy({ $0 == 0 || $0 == 1 }),
       !tokens.mask.drop(while: { $0 == 1 }).contains(1)
     else { throw Failure("invalid conditioning") }
     return try stage("text_encoder", "text_encoder") { w in
       let type: MPSDataType = .float32
-      let layer = try block("qwen", w, "model.layers.0.") { try $0.qwen() }
-      let rows = z ? tokens.mask.reduce(0) { $0 + Int($1) } : 512
+      let layer = try block("qwen", w, prefix + "layers.0.") { try $0.qwen(n, width) }
+      let rows = qwen ? n - 14 : z ? tokens.mask.reduce(0) { $0 + Int($1) } : n
       let join = try block("taps" + String(rows), w, "") { g in
-        if z { return [g.cast(g.slice(g.input("last", [512, 2560], type), 0, 0, rows))] }
+        if z || qwen {
+          return [g.cast(g.slice(g.input("last", [n, width], type), 0, qwen ? 14 : 0, rows))]
+        }
         return [
-          g.cast(g.cat((0..<3).map { g.input("tap\($0)", [512, 2560], type) }, 1), .bFloat16)
+          g.cast(g.cat((0..<3).map { g.input("tap\($0)", [n, width], type) }, 1), .bFloat16)
         ]
       }
-      let (c, s) = try rotary(text: true)
-      let mask: [UInt16] = (0..<512 * 512).map {
-        $0 % 512 <= $0 / 512 && tokens.mask[$0 % 512] == 1
+      let (c, s) = try rotary(text: true, n: n)
+      let mask: [UInt16] = (0..<n * n).map {
+        $0 % n <= $0 / n && tokens.mask[$0 % n] == 1
           ? 0 : 0xff80
       }
       var args = try [
-        "mask": gpu.tensor([1, 1, 512, 512], .bFloat16, bytes(mask)),
+        "mask": gpu.tensor(
+          [1, 1, n, n], qWide ? .float32 : .bFloat16, qWide ? bytes(mask.map(wide)) : bytes(mask)),
         "cos": c, "sin": s,
       ]
-      let ids = try gpu.tensor([512], .uInt32, bytes(tokens.ids.map(UInt32.init)))
-      let output = try gpu.tensor([rows, z ? 2560 : 7680], .bFloat16)
-      let pair = try (0..<2).map { _ in try gpu.tensor([512, 2560], type) }
+      let ids = try gpu.tensor([n], .uInt32, bytes(tokens.ids.map(UInt32.init)))
+      let output = try gpu.tensor([rows, z || qwen ? width : 7680], qWide ? .float32 : .bFloat16)
+      let pair = try (0..<2).map { _ in try gpu.tensor([n, width], type) }
       try submit(whileRunning: whileRunning) { cb in
         try gpu.dispatch(
           cb, "embedding32",
-          [w.get("model.embed_tokens.weight"), ids, pair[0]], [2560],
-          count: 512 * 2560)
+          [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(width)],
+          count: n * width)
         var state = pair[0]
         var taps = [String: Tensor]()
-        for i in 0..<(z ? 35 : 27) {
+        for i in 0..<(qwen ? 36 : z ? 35 : 27) {
           args["x"] = state
-          let tap = !z && (i + 1) % 9 == 0
+          let tap = !qwen && !z && (i + 1) % 9 == 0
           let dst =
-            try tap ? gpu.tensor([512, 2560], type) : pair[(i + 1) % 2]
-          try layer.encode(cb, args, [dst]) { try w.get("model.layers.\(i)." + $0) }
+            try tap ? gpu.tensor([n, width], type) : pair[(i + 1) % 2]
+          try layer.encode(cb, args, [dst]) { try w.get(prefix + "layers.\(i)." + $0) }
           state = dst
           if tap { taps["tap\(i/9)"] = state }
         }
-        try join.encode(cb, z ? ["last": state] : taps, [output], weight: w.get)
+        try join.encode(cb, z || qwen ? ["last": state] : taps, [output], weight: w.get)
       }
       return output
     }
@@ -237,6 +254,7 @@ final class Pipeline {
     let latent: Tensor, text: Tensor, time: UInt16
   }
   func initial(_ rng: Noise, _ seed: UInt64) throws -> Tensor {
+    if qwen { return try gpu.tensor([geometry.n, 64], .bFloat16, bytes(geometry.qNoise(seed))) }
     if z {
       let values = rng.words(seed: seed, count: geometry.n * 64).map(normal32)
       return try gpu.tensor(geometry.sample, .float32, bytes(values))
@@ -252,6 +270,10 @@ final class Pipeline {
     completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
+    if qwen {
+      return try qDenoise(
+        noise, conditioning, schedule, capture, forced, trajectory, checkpoint, completed)
+    }
     if z {
       return try zDenoise(
         noise, conditioning, schedule, capture: capture, forced: zForced, trajectory: trajectory,

@@ -7,7 +7,13 @@ guard CommandLine.arguments.dropFirst().first == "--serve-local" else {
   exit(1)
 }
 umask(0o077)
-do { try serveLocal([.klein { ImageGenerator($0) }, .z { ImageGenerator($0) }]) } catch {
+do {
+  try serveLocal([
+    .klein { ImageGenerator($0) }, .z { ImageGenerator($0) },
+    .image(true, counter: ImageGenerator.counter) { ImageGenerator($0) },
+    .image(false, counter: ImageGenerator.counter) { ImageGenerator($0) },
+  ])
+} catch {
   FileHandle.standardError.write(Data("resutd: \(error)\n".utf8))
   exit(1)
 }

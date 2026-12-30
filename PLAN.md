@@ -9,6 +9,11 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
+**SW5 Qwen-Image-2.1 · in progress, 2026-12-30.**
+[Turbo and base handoff](docs/validation/SW-swift-engine.md#sw5--qwen-image-21).
+The ten exact replays pass on CPU. Next is the Turbo 256² host smoke.
+Swift qualification and the applicability of the T2 gates remain open.
+
 **SW4 Z-Image-Turbo · in progress, 2026-12-30.**
 [Implementation and checks](docs/validation/SW-swift-engine.md#sw4--z-image-turbo).
 The exact CPU checks pass. Trajectory limits and mixed-model admission remain open.

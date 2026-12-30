@@ -174,7 +174,7 @@ extension Pipeline {
         let suffix = String(format: "_%02d", i)
         if let input = forced[i] { outputs["teacher.denoiser" + suffix] = try evaluate(input, nil) }
         // P8 skips the zero interval. The fixed-input teacher still evaluates it.
-        if trajectory && i < schedule.times.count - 1 {
+        if trajectory && i < schedule.evaluations {
           let raw = try evaluate(
             ZInput(latent: frame, text: conditioning, time: (1000 - schedule.times[i]) / 1000), i)
           if capture {

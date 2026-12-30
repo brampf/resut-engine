@@ -265,3 +265,41 @@ let asset = Asset(
     Issue.record("accepted online local-only request")
   } catch let e as StructuredError { #expect(e.code == .unsupported_capability) }
 }
+
+@Test func delayedChangeTimeRechecksShard() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let dir = try t.dir(t.hub)
+  let f = try dir.file(asset.path, O_CREAT | O_RDWR)
+  try f.write(contentsOf: bytes)
+  let verified = try VerifiedSnapshot(
+    t.hub, t.root, t.hub, Catalog(testAssets: [asset]), ResutEngine.Operation(), false)
+  let old = try f.metadata()
+  #expect(fchmod(f.fileDescriptor, 0o400) == 0)
+  let changed = try f.metadata()
+  #expect(old.st_mtimespec.tv_nsec == changed.st_mtimespec.tv_nsec)
+  #expect(fingerprint(old) != fingerprint(changed))
+  #expect(try verified.isolate(asset.path).hash() == asset.sha256)
+  try f.seek(toOffset: 0)
+  try f.write(contentsOf: Data(repeating: 0, count: bytes.count))
+  #expect(throws: StructuredError.self) { try verified.isolate(asset.path) }
+}
+
+@Test func qwenStagedAdmission() throws {
+  for turbo in [true, false] {
+    let profile = try ModelProfile.image(turbo, counter: { _ in { _ in 0 } }) { _ in
+      throw Failure("unexpected load")
+    }
+    let catalog = profile.catalog
+    #expect(catalog.assets.count == (turbo ? 18 : 27))
+    #expect(catalog.assets.filter { catalog.runtime($0.path) }.count == (turbo ? 12 : 17))
+    #expect(catalog.bundle.localOnly && catalog.bundle.conversion == 3)
+    let size = try profile.plan(256, 256, 48 << 30, .mappedOriginal)
+    #expect(size.resident_bytes == 0)
+    #expect(
+      size.peak_bytes == 30_379_334_224 + 1_245_708_288 + (896 << 20) + (turbo ? 506_140_968 : 0)
+        + 256 * 256 * 2560)
+    #expect(profile.worstPromptBytes == 8191 * (768 << 10))
+    #expect(throws: StructuredError.self) { try profile.plan(256, 256, 24 << 30, .mappedOriginal) }
+  }
+}

@@ -124,7 +124,12 @@ extension EffectiveSettings {
         r.model + " does not support precision " + precision.rawValue.uppercased(),
         field: "/parameters/precision")
     }
-    guard r.prompt.unicodeScalars.count <= 16384 else {
+    if b.qwen && p.guidance != nil {
+      throw StructuredError(
+        .unsupported_capability, "This model has no guidance input. Omit guidance.",
+        field: "/parameters/guidance")
+    }
+    guard b.qwen || r.prompt.unicodeScalars.count <= 16384 else {
       throw StructuredError(
         .invalid_input, "Prompt exceeds the maximum of 16384 Unicode scalar values",
         field: "/prompt")
@@ -142,9 +147,11 @@ extension EffectiveSettings {
         field: field)
     }
     for (field, n) in [("/width", r.width), ("/height", r.height)]
-    where !(256...2560).contains(n) || n % 16 != 0 {
+    where !(256...2560).contains(n) || n % b.capability.width.multiple_of != 0 {
       throw StructuredError(
-        .invalid_input, "dimension must be 256 to 2560 and divisible by 16", field: field)
+        .invalid_input,
+        "dimension must be 256 to 2560 and divisible by \(b.capability.width.multiple_of)",
+        field: field)
     }
     guard r.width * r.height <= 4_194_304 else {
       throw StructuredError(

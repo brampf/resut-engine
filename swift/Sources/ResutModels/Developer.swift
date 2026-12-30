@@ -35,10 +35,12 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let bundle = BundleSpec.all.first { $0.model == request.model }
   let snapshot = try Snapshot(
     root, receipts: receipts, bundle: bundle)
-  let schedule = try Schedule(geo, steps, z: snapshot.z)
+  let schedule = try Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
   let p = try Pipeline(snapshot, geo)
-  try p.prepare("text_encoder")
-  try p.prepare("transformer")
+  if !snapshot.qwen {
+    try p.prepare("text_encoder")
+    try p.prepare("transformer")
+  }
   let parseStart = milliseconds()
   let tokenizer = try snapshot.tokenizer()
   p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
@@ -61,10 +63,11 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       }
       guard let initial = noise else { throw Failure("missing noise") }
       let (latent, _) = try p.denoise(
-        initial, conditioning, schedule, whileRunning: { try p.prepare("vae") })
+        initial, conditioning, schedule,
+        whileRunning: { if !snapshot.qwen { try p.prepare("vae") } })
       let decoded = try p.decode(latent, packed: true)
       let pngStart = milliseconds()
-      let rgb = try RGB(geo, pixels(floats(decoded.data(), "BF16")))
+      let rgb = try RGB(geo, p.imagePixels(decoded))
       let png = try rgb.png()
       try png.write(to: out, options: .atomic)
       let pngHash = digest(png)
@@ -121,7 +124,7 @@ public func developer(_ args: [String]) throws {
     return
   }
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher [--stage exact|teacher|trajectory|NAME] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher|repairs|native [--stage exact|teacher|trajectory|A|B|C|sweep|NAME] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))

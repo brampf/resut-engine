@@ -47,7 +47,16 @@ package struct BundleSpec: Sendable, Equatable {
   package var extraRuntime: [String] = []
   package var localOnly = false
   package var importHelp: String {
-    license + ". For local files use resut model import " + model + " --revision " + pin
+    if qwen {
+      let intro =
+        steps == 8
+        ? "\(model) is the recommended Qwen model (8 fixed steps). The Engine requires 18 pinned files (32,451,624,677 bytes). "
+        : "The Engine requires 27 pinned files from \(model) (33,131,616,761 bytes). The full download also includes assets/qr.png, which the Engine ignores. "
+      let exclude = steps == 8 ? " --exclude 'assets/*'" : ""
+      return intro + license
+        + " Review the terms before use. If authorized, use the Hugging Face client.\nhf download \(model) --revision \(pin)\(exclude)\nThe Engine reads the cache directly. For local files use resut model import \(model) --revision \(pin) --directory PATH."
+    }
+    return license + ". For local files use resut model import " + model + " --revision " + pin
       + " --directory PATH."
   }
   package var license = "Apache-2.0"
@@ -59,17 +68,48 @@ package struct BundleSpec: Sendable, Equatable {
     model: "Tongyi-MAI/Z-Image-Turbo", pin: "f332072aa78be7aecdf3ee76d5c247082da564a6",
     pipeline: "z-image-turbo", assets: "z-image", scheduler: "z_image_euler", minSteps: 2, steps: 9,
     guidance: 0, conversion: 2, castComponent: "transformer")
-  package static let all = [klein, z]
+  package var qwen: Bool { scheduler == "qwen_image_euler" }
+  package static func image(_ turbo: Bool) -> Self {
+    let model = "Qwen/Qwen-Image-2.1" + (turbo ? "-Turbo" : "")
+    let pin =
+      turbo
+      ? "fc13ba1986fcb905854dc8de2f52eee395f49b5b" : "d26bb61231c349cf6b7896fa83353113880e1ba3"
+    let count = turbo ? 8 : 40
+    let processor =
+      turbo
+      ? ["processor_config.json"]
+      : [
+        "added_tokens.json", "merges.txt", "preprocessor_config.json", "special_tokens_map.json",
+        "video_preprocessor_config.json", "vocab.json",
+      ]
+    return Self(
+      model: model, pin: pin, pipeline: String(model.dropFirst(5)).lowercased(),
+      assets: turbo ? "qwen-image-turbo" : "qwen-image", scheduler: "qwen_image_euler",
+      minSteps: count, steps: count, guidance: 0, conversion: 3, maxSteps: count,
+      fp32Weights: turbo ? [] : ["vae"], fp32Arithmetic: ["scheduler", "vae", "pixels"],
+      tokenizer: "processor/tokenizer.json",
+      extraRuntime: [
+        "LICENSE", "README.md", "model_index.json", "processor/chat_template.jinja",
+        "processor/tokenizer_config.json", "scheduler/scheduler_config.json",
+        "text_encoder/config.json", "text_encoder/generation_config.json",
+        "transformer/config.json", "vae/config.json",
+      ] + processor.map { "processor/" + $0 }, localOnly: true,
+      license:
+        "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). Research and evaluation use only. https://huggingface.co/\(model)/blob/\(pin)/LICENSE"
+    )
+  }
+  package static let all = [klein, z, image(true), image(false)]
   package var capability: ModelCapability {
-    let size = DimensionLimit(min: 256, max: 2560, multiple_of: 16)
+    let size = DimensionLimit(min: 256, max: 2560, multiple_of: qwen ? 32 : 16)
     return ModelCapability(
       model: model, revision: pin, state: .absent,
       tasks: [.text_to_image], profiles: [.reference], precision: [.bf16],
       schedulers: [scheduler],
       optimizations: [], width: size, height: size, steps: .init(min: minSteps, max: maxSteps),
       admissible_max_square: 0, cache_bytes: 0,
-      guidance: .init(min: Double(guidance), max: Double(guidance)),
-      installed_precisions: [], max_image_area: 4_194_304,
+      guidance: qwen ? nil : .init(min: Double(guidance), max: Double(guidance)),
+      installed_precisions: [], license: qwen ? license : nil, max_image_area: 4_194_304,
+      max_prompt_tokens: qwen ? 8205 : nil,
       original_bytes: 0, partial_bytes: 0, store_bytes: 0)
   }
 }

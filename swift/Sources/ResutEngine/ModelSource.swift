@@ -97,9 +97,23 @@ package struct ModelProfile: Sendable {
 
   // Scalar-limited profiles need no tokenizer at admission. Token-limited
   // profiles build a counter from authenticated bytes outside the service lock.
-  typealias Counter = @Sendable (String) throws -> Int
+  package typealias Counter = @Sendable (String) throws -> Int
   var tokenizer: (@Sendable (Data) throws -> Counter)? = nil
   var worstPromptBytes: Int = 0
+  package static func image(
+    _ turbo: Bool, counter: @escaping @Sendable (Data) throws -> Counter,
+    _ factory: @escaping @Sendable (ModelFiles) throws -> any Generator
+  ) throws -> Self {
+    let b = BundleSpec.image(turbo)
+    // Provisional ADR 0037 charge, including decoder widening, despite staged lifetime.
+    return try Self(
+      discovery: b.capability, cursor: b.pipeline, catalog: Catalog(b),
+      validate: { try EffectiveSettings.reference($0, b) },
+      plan: { w, h, budget, _ in
+        let reserve = 1_245_708_288 + (896 << 20) + (turbo ? 506_140_968 : 0)
+        return try Plan.fit(0, 30_379_334_224 + reserve + w * h * 2560, budget)
+      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10))
+  }
   package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws
     -> Self
   {

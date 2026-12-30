@@ -17,6 +17,10 @@ let package = Package(
       resources: [
         .copy("../../../crates/model-store/src/flux-assets.json"),
         .copy("../../../crates/model-store/src/z-image-assets.json"),
+        .copy("../../../crates/model-store/src/qwen-image-assets.json"),
+        .copy("../../../crates/model-store/src/qwen-image-turbo-assets.json"),
+        .copy("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv"),
+        .copy("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv"),
         .copy("../../../docs/specs/z-image-turbo-tensor-roles.tsv"),
         .copy("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
       ]),

@@ -24,7 +24,9 @@ extension ModelSummary {
   package init(_ m: ModelManifest) {
     self.init(
       model: m.model, revision: m.revision, state: .absent, store_bytes: 0, referenced: false,
-      cache_bytes: 0, installed_precisions: [], original_bytes: 0, partial_bytes: 0)
+      cache_bytes: 0, installed_precisions: [],
+      license: m.pipeline.hasPrefix("qwen-image-") ? m.license : nil, original_bytes: 0,
+      partial_bytes: 0)
   }
   package mutating func install(_ dtype: DType, bytes: Int, shared: Bool = false) {
     if dtype == .bf16 { state = .available } else if state == .absent { state = .error }

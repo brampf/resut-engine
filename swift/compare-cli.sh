@@ -1,7 +1,7 @@
 #!/bin/sh
 # CPU only. Give Rust an absent private endpoint, never the active service.
 set -eu
-rust=build/baseline/resut
+rust=${RUST_RESUT:-build/baseline/resut}
 swift=${SWIFT_RESUT:-build/swift/product/release/resut}
 . swift/test-roots.sh
 trap 'rm -rf "$dir"' EXIT
@@ -58,10 +58,11 @@ printf '%65537s' '' >"$dir/request"
 compare generate --request "$dir/request"
 for cmd in --version status stop; do
   for engine in "$rust" "$swift"; do
+    if [ "$engine" = "$rust" ]; then result=baseline; else result=release; fi
     run "$engine" "$cmd" --json >"$dir/identity"
     jq -e --arg sha "$(shasum -a 256 "$engine" | cut -d' ' -f1)"       '(.engine // .).binary_sha256 == $sha' "$dir/identity" >/dev/null
     jq -c 'def stable: del(.engine_version,.git_commit,.dirty,.toolchain,.variant,.features,.binary_sha256);
-      if .engine then .engine |= stable else stable end' "$dir/identity" >"$dir/$(basename "$(dirname "$engine")")"
+      if .engine then .engine |= stable else stable end' "$dir/identity" >"$dir/$result"
   done
   cmp "$dir/baseline" "$dir/release"
 done
@@ -95,22 +96,27 @@ inspect --rehash
 for precision in bf16 u8 q4 8-bit; do
   compare model remove "$model" --revision "$pin" --precision "$precision" --events jsonl
 done
-# Compare the two shared pipelines.
+# Compare the shared pipelines.
 list() {
-  run "$rust" model list --json | jq -ce '.reply.models|map(select(.model=="black-forest-labs/FLUX.2-klein-4B" or .model=="Tongyi-MAI/Z-Image-Turbo"))' >"$dir/rust"
+  run "$rust" model list --json | jq -ce '.reply.models|map(select(.model=="black-forest-labs/FLUX.2-klein-4B" or .model=="Tongyi-MAI/Z-Image-Turbo" or (.model|startswith("Qwen/"))))' >"$dir/rust"
   run "$swift" model list --json | jq -ce '.reply.models' >"$dir/swift"
   cmp "$dir/rust" "$dir/swift"
 }
 plan() {
   for engine in "$rust" "$swift"; do
+    if [ "$engine" = "$rust" ]; then result=baseline; else result=release; fi
     run "$engine" model download "$@" >"$dir/result"
-    jq -ce 'walk(if type=="object" then del(.free_bytes) else . end)' "$dir/result" >"$dir/$(basename "$(dirname "$engine")")"
+    jq -ce 'walk(if type=="object" then del(.free_bytes) else . end)' "$dir/result" >"$dir/$result"
   done
   cmp "$dir/baseline" "$dir/release"
 }
 list
 compare model inspect Tongyi-MAI/Z-Image-Turbo --revision f332072aa78be7aecdf3ee76d5c247082da564a6 --json
 plan Tongyi-MAI/Z-Image-Turbo --plan --json
+for q in Qwen/Qwen-Image-2.1-Turbo Qwen/Qwen-Image-2.1; do
+  plan "$q" --plan --json
+  compare model download "$q" --offline --json
+done
 plan "$model" --plan --json
 for name in rs sw; do
   roots "$name" "$name" "hub-$name"
@@ -132,7 +138,7 @@ for name in rs sw; do
 done
 inspect --json
 list
-echo "$count cumulative byte comparisons plus Klein and Z-Image list and plan projections passed"
+echo "$count cumulative byte comparisons plus Klein, Z-Image and Qwen list and plan projections passed"
 
 if [ -n "${snapshot:-}" ]; then
   case "$snapshot" in

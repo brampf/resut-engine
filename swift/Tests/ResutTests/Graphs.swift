@@ -221,12 +221,15 @@ func cancelBetweenEvaluations() throws {
   let geo = try Geometry(256, 256)
   let p = Pipeline(model, geo)
   let x = try model.gpu.tensor(
-    snapshot.z ? geo.sample : [geo.n, 128], snapshot.z ? .float32 : .bFloat16)
-  let text = try model.gpu.tensor(snapshot.z ? [23, 2560] : [512, 7680])
+    snapshot.z ? geo.sample : [geo.n, snapshot.qwen ? 64 : 128], snapshot.z ? .float32 : .bFloat16)
+  let text = try model.gpu.tensor(
+    snapshot.z ? [23, 2560] : snapshot.qwen ? [23, 4096] : [512, 7680])
   var checkpoints = 0
   do {
     _ = try p.denoise(
-      x, text, Schedule(geo, 4, z: snapshot.z),
+      x, text,
+      Schedule(
+        geo, snapshot.qwen ? snapshot.catalog.bundle.steps : 4, z: snapshot.z, qwen: snapshot.qwen),
       checkpoint: {
         checkpoints += 1
         if checkpoints == 2 { throw CancellationError() }
@@ -238,6 +241,10 @@ func cancelBetweenEvaluations() throws {
     #expect((p.timings["denoiser_gpu_ms"] ?? 0) > 0)
     #expect(p.timings["denoiser_gap_ms"] == nil)
   #endif
+  if snapshot.qwen {
+    #expect(model.mappedBytes > 0)
+    return
+  }
   let other = Pipeline(model, try Geometry(304, 432))
   let key = snapshot.z ? "all_x_embedder.2-1.weight" : "x_embedder.weight"
   let a = try p.prepare("transformer").get(key)

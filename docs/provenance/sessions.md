@@ -2862,3 +2862,14 @@ third-party inference source, research corpus or downloads.
   model access or downloads. No research corpus, third-party target
   implementation or client source was opened. No accidental exposure.
   [Release notes and verification handoff](../validation/0.5.1-release-notes.md).
+
+## SW5 Qwen implementation, 2026-12-30
+
+Codex implementer on the Swift milestone branch at b0f0dd2. Read the Engine
+contracts and Rust implementations, Q1–Q4, T1–T2, ADRs 0032, 0033, 0036 and
+0037, release notes, integration review, pinned catalogs, tensor roles,
+tokenizers, weight headers, exact fixtures and local Q1/T2 captures. Base spec
+SHA-256 `43cf91889d99718bbc158c861506752dca504c35ef199b8f73c753e89d3cc759`,
+Turbo delta `a015b140086df91839ee041f86654f63dcfd45fa273ce3bbb741ebcc171e532c`.
+CPU tier only. No third-party inference source, research corpus or client
+source opened. No downloads or accidental exposure.

@@ -47,8 +47,14 @@ extension ModelStore {
   func importFiles(_ path: String, _ parent: Dir, _ entry: Dir?, verified: inout [String: Data])
     throws
   {
-    let source = try SnapshotFiles(path, catalog.bundle)
-    let inputs = try catalog.assets.map { try source.open($0) }
+    let inputs: [FileHandle]
+    do {
+      let source = try SnapshotFiles(path, catalog.bundle)
+      inputs = try catalog.assets.map { try source.open($0) }
+    } catch var error as StructuredError where catalog.bundle.qwen {
+      error.message += ". " + catalog.bundle.importHelp
+      throw error
+    }
     for (a, f) in zip(catalog.assets, inputs) {
       let n = try f.metadata().st_size
       guard n == a.bytes else {

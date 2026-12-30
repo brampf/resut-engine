@@ -509,6 +509,59 @@ using its read-ahead pattern followed by one touch per page took 0.762–0.780 s
 on three fresh transformer clones. No evidence connects its isolated 10 s
 delay to Metal wiring.
 
+### SW5 · Qwen-Image-2.1
+
+**Implementation handoff, 2026-12-30.** Turbo precedes base. Both are local-only
+research/evaluation profiles with independent asset manifests and tokenizer pins.
+Both share the tokenizer, causal language graph, rotation, attention, Euler,
+convolution, PNG and service adapter. The new path keeps FP32 running states
+and rotates normalized Q/K in FP32 before BF16 SDPA. Each layer computes the
+causal caption prefix once and caches K and V for image queries. The single-frame
+FP32 decoder processes the last three stages in overlapping bands. Each band keeps
+48 rows at quarter resolution and reads 12 extra rows per side for the convolution
+halo. It retains alpha through verification and emits RGB without compositing.
+
+**Provisional memory.** The product holds one mapped component at a time.
+The largest active payload is 14.10 GiB of language weights. The Turbo text
+mapping spans 16.33 GiB including unused pages. The VAE loads only active
+coefficients into FP32, widening Turbo from bounded host reads. Expect about
+17–22 GiB of Metal allocations for short prompts, with extra graph workspace
+possible at large sizes. This is a forecast. Measure physical footprint separately.
+Following [ADR 0037](../adr/0037-staged-direct-weight-reads.md), admission charges
+30,379,334,224 active bytes across stages, 1,245,708,288 loading bytes, 896 MiB
+fixed and cache reserve, 2,560 bytes/pixel, 768 KiB per retained token and
+506,140,968 more bytes for Turbo widening. No weights remain between jobs.
+For the pear prompt this reserves approximately 31 GiB at 256² and 39.6 GiB at
+2560 × 1440 for Turbo. The standalone MLX FP32 text control can use over 30 GiB.
+
+**Checks.** All five [Q1](Q1-qwen-image-reference.md) and five
+[T2](T2-qwen-turbo-reference.md) exact replays passed with the pinned cache and
+captures. The 0.5.1 CLI comparison includes both Qwen plans and offline errors.
+Synthetic tests check delayed ctime recovery and rejection of changed bytes.
+P8 retains nine scheduled Z-Image steps and runs eight evaluations. No Swift
+GPU results yet.
+
+**Needs user.** The [T2 qualification](T2-qwen-turbo-qualification.md) applies
+to Rust. Swift reports A from FP32 witness text and noise, B from isolated
+primary inputs with the four capped native exceptions, and C as distances only.
+The four smaller Turbo cases repeat C and check identical tensors and PNGs.
+Base uses the frozen Q1 trajectory limits including the scoped pitcher exception.
+The Swift isolated rule compares each candidate and Rust to both Swift32 and
+MLX32 on the same recorded inputs. Both decoders already use FP32, so the MLX
+decoder has zero error against MLX32. Any Swift difference fails that comparison.
+No tolerance or decision has been changed.
+
+Run `sh swift/qwen.sh turbo smoke` before longer jobs. Set `RESUT_REFERENCE`
+to the directory containing the pipeline directory. Use `stages CASE` for both
+controls and the Swift criterion, `B CASE` for standalone Turbo primary replay,
+`sweep CASE` for first-step Q/K rounding and attention comparisons, and
+`A CASE` and `C CASE` for separate Turbo trajectories. Use `base trajectory CASE`
+for the 40-step model. `rounded CASE` and `attention32 CASE` run the full
+alternatives. Outputs and resumable reports live under the model in
+`build/sw5`. A missing case argument runs pear, boat, pitcher, repairs and
+native, taking the GPU lock separately. `512`, `1024` and `2560` run one job
+by default and accept a repeat count. The last size is 2560 × 1440.
+
 ## Sharing the Mac
 
 - Every GPU command runs under `lockf -k "$RESUT_GPU_LOCK"`, one case at a time.
