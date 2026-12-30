@@ -175,3 +175,23 @@ lockf -n -k "$RESUT_GPU_LOCK" env RESUT_QWEN_CASE=pear \
   cargo test --locked --release -p resut-qwen-image --test model q1_reference \
   -- --exact --ignored --nocapture
 ```
+
+## Additional image pairs at 1920×1088, 2026-12-30
+
+Six prompts with seed 42 compared accelerated products (0.5.0 build)
+with exact products (0.4.0 build). Pixel differences use 8-bit channels.
+The reviewer viewed both full images for five pairs and enlarged crops
+of the largest differences. The glass pair was judged from its pixel
+differences alone.
+
+| Scene | Accelerated s | Exact s | Mean | Maximum | Finding |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Cyclists side by side | 133.3 | 311.6 | 0.653 | 208 | One wheel moves by one or two pixels |
+| Shop sign | 130.9 | 309.2 | 0.262 | 34 | Same lettering |
+| Cyclists on a wet street | 145.6 | 319.7 | 0.350 | 124 | Small edge shifts |
+| Potter's hands | 136.3 | 308.9 | 0.614 | 217 | One thumb tip extends about 13 pixels further |
+| Spoon in a water glass | 142.4 | 304.8 | 0.143 | 17 | No difference above 17 |
+| Ticket, Latin and Chinese text | 133.3 | 307.7 | 0.271 | 244 | Same characters, one stroke slightly wider |
+
+No reviewed pair lost a detail or gained a defect. The limit of
+2,088,960 pixels stays. Times are single runs with other work active.

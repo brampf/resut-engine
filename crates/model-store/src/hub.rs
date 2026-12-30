@@ -16,17 +16,18 @@ use crate::{
     files::{Deadline, Source, asset_error},
     progress::{self, Phase},
     safetensors,
-    verification::{self, Cache},
+    verification::{self, Cache, Identity},
 };
 
 pub(crate) struct Snapshot {
     pub files: Vec<File>,
     fingerprint: [u8; 32],
-    identities: Vec<[u8; 64]>,
+    identities: Vec<Identity>,
+    deadline: Deadline,
 }
 
 impl Snapshot {
-    fn open(hub: &Path, catalog: &Catalog) -> Result<Self> {
+    fn open(hub: &Path, catalog: &Catalog, deadline: Deadline) -> Result<Self> {
         let source = Source::cache(hub, catalog.bundle)?;
         let mut files = Vec::new();
         let mut identities = Vec::new();
@@ -43,8 +44,7 @@ impl Snapshot {
             safetensors::require_size(&file, &asset.path, asset.bytes)?;
             hash.update(&asset.path);
             hash.update(asset.sha256.as_str());
-            let identity =
-                verification::identity(&file.metadata().map_err(|e| asset_error(&asset.path, e))?);
+            let identity = verification::file_identity(&file, &asset.path)?;
             hash.update(identity);
             identities.push(identity);
             files.push(file);
@@ -53,6 +53,7 @@ impl Snapshot {
             files,
             identities,
             fingerprint: hash.finalize().into(),
+            deadline,
         })
     }
 
@@ -72,7 +73,7 @@ impl Snapshot {
         let hub = cache
             .hub
             .ok_or_else(|| Failure::new(ErrorCode::NotFound, "no Hugging Face cache configured"))?;
-        let mut snapshot = Self::open(hub, catalog)?;
+        let mut snapshot = Self::open(hub, catalog, deadline)?;
         if !cache.rehash && previous.is_some_and(|info| info.fingerprint == snapshot.fingerprint) {
             return Ok(snapshot);
         }
@@ -108,7 +109,7 @@ impl Snapshot {
                 file.rewind().map_err(|e| asset_error(&asset.path, e))?;
             }
             deadline.check()?;
-            let current = Self::open(hub, catalog)?;
+            let current = Self::open(hub, catalog, deadline)?;
             if current.fingerprint == snapshot.fingerprint {
                 break;
             }
@@ -211,14 +212,41 @@ impl Snapshot {
                 && catalog.bundle.pipeline == crate::FLUX.pipeline;
             // Even buffered shards can be consumed much later, notably the
             // FLUX 3 decoder after denoising. Isolate all active payloads.
-            let isolated = isolate(&file)?;
-            // Compare against the identity from BEFORE the receipt check, not
-            // against a fresh baseline taken after cloning.
-            check_identity(&file, &asset.path, &identity)?;
-            let (file, mode) = match isolated {
-                Some(clone) if map => (clone, ReadMode::Mapped),
-                Some(clone) => (clone, ReadMode::Buffered),
-                None => (file, ReadMode::Shared(identity)),
+            let (file, mode) = match isolate(&file)? {
+                Some(clone) => {
+                    // The initial identity predates the receipt check. If it
+                    // changes, authenticate the clone we will actually use.
+                    let mut replacement = None;
+                    verification::refresh_shared_identity(&file, &asset.path, identity, || {
+                        // Take a fresh clone inside the new identity fence so
+                        // an edit after the first clone is also detected.
+                        self.deadline.check()?;
+                        let fresh = isolate(&file)?
+                            .ok_or_else(|| verification::shared_change(&asset.path))?;
+                        let before = verification::file_identity(&fresh, &asset.path)?;
+                        safetensors::rehash_shared(
+                            &fresh,
+                            &asset.path,
+                            asset.bytes,
+                            &asset.sha256,
+                            self.deadline,
+                        )?;
+                        if verification::file_identity(&fresh, &asset.path)? != before {
+                            return Err(verification::shared_change(&asset.path));
+                        }
+                        replacement = Some(fresh);
+                        Ok(())
+                    })?;
+                    (
+                        replacement.unwrap_or(clone),
+                        if map {
+                            ReadMode::Mapped
+                        } else {
+                            ReadMode::Buffered
+                        },
+                    )
+                }
+                None => (file, ReadMode::shared(identity, asset, self.deadline)),
             };
             let shard = safetensors::WeightShard::original(file, asset, mode)?;
             shards.push((asset.role, shard));
@@ -230,16 +258,6 @@ impl Snapshot {
             shards,
         })
     }
-}
-
-pub(crate) fn check_identity(file: &File, path: &str, identity: &[u8; 64]) -> Result<()> {
-    if verification::identity(&file.metadata().map_err(|e| asset_error(path, e))?) != *identity {
-        return Err(Failure::integrity(
-            path,
-            "shared file changed while loading",
-        ));
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

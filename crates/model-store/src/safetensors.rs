@@ -5,7 +5,8 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     mem::MaybeUninit,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{FileExt, PermissionsExt},
+    sync::Mutex,
 };
 
 use resut_contracts::{DType, Sha256, json::decode_object};
@@ -16,6 +17,8 @@ use crate::{
     Failure, Result,
     catalog::Asset,
     files::{Deadline, asset_error},
+    progress::{self, Phase},
+    verification::{self, Identity},
 };
 
 const HEADER_LIMIT: u64 = 1024 * 1024;
@@ -230,8 +233,52 @@ impl Header {
 pub(crate) enum ReadMode {
     Mapped,
     Buffered,
-    Converted([u8; 64]),
-    Shared([u8; 64]),
+    Converted(Identity),
+    Shared(Box<SharedShard>),
+}
+
+impl ReadMode {
+    pub(crate) fn shared(identity: Identity, asset: &Asset, deadline: Deadline) -> Self {
+        Self::Shared(Box::new(SharedShard {
+            identity: Mutex::new(identity),
+            bytes: asset.bytes,
+            sha256: asset.sha256.clone(),
+            deadline,
+        }))
+    }
+}
+
+pub(crate) struct SharedShard {
+    identity: Mutex<Identity>,
+    bytes: u64,
+    sha256: Sha256,
+    deadline: Deadline,
+}
+
+impl SharedShard {
+    fn read<T>(&self, file: &File, path: &str, mut read: impl FnMut() -> Result<T>) -> Result<T> {
+        let expected = *self.identity.lock().unwrap();
+        let result = read()?;
+        let current = verification::refresh_shared_identity(file, path, expected, || {
+            rehash_shared(file, path, self.bytes, &self.sha256, self.deadline)
+        })?;
+        if current == expected {
+            return Ok(result);
+        }
+
+        // The first read may have overlapped the change. Use only a fresh
+        // read fenced by the identity of the complete verified shard.
+        drop(result);
+        let result = read()?;
+        if verification::file_identity(file, path)? != current {
+            return Err(verification::shared_change(path));
+        }
+        let mut saved = self.identity.lock().unwrap();
+        if *saved == expected {
+            *saved = current;
+        }
+        Ok(result)
+    }
 }
 
 /// Only a sealed store shard or an unlinked private clone exposes a mapping.
@@ -269,30 +316,53 @@ impl WeightShard {
     }
 
     pub(crate) fn converted_buffered(file: File, asset: &Asset) -> Result<Self> {
-        let metadata = file
-            .metadata()
-            .map_err(|error| asset_error(&asset.path, error))?;
-        let identity = crate::verification::identity(&metadata);
+        let identity = verification::file_identity(&file, &asset.path)?;
         let shard = Self::parse(file, asset, true, ReadMode::Converted(identity))?;
-        shard.check_identity()?;
+        shard.check_conversion(identity)?;
         Ok(shard)
     }
 
-    fn parse(mut file: File, asset: &Asset, converted: bool, mode: ReadMode) -> Result<Self> {
+    fn parse(file: File, asset: &Asset, converted: bool, mode: ReadMode) -> Result<Self> {
         let size = file
             .metadata()
             .map_err(|e| asset_error(&asset.path, e))?
             .len();
-        let header = Header::read(&mut file, size, asset, converted)?;
+        let tensors = match &mode {
+            ReadMode::Shared(shared) => shared.read(&file, &asset.path, || {
+                Self::ranges(&mut PositionalReader::new(&file), size, asset, false, false)
+            })?,
+            _ => Self::ranges(
+                &mut &file,
+                size,
+                asset,
+                converted,
+                matches!(mode, ReadMode::Mapped),
+            )?,
+        };
+        Ok(Self {
+            file,
+            tensors,
+            mode,
+            path: asset.path.clone(),
+        })
+    }
+
+    fn ranges(
+        input: &mut impl Read,
+        size: u64,
+        asset: &Asset,
+        converted: bool,
+        mapped: bool,
+    ) -> Result<Vec<WeightRange>> {
+        let header = Header::read(input, size, asset, converted)?;
         let payload = 8 + header.json.len() as u64;
-        let tensors = header
+        header
             .tensors
             .into_iter()
             .filter(|t| t.active)
             .map(|tensor| {
                 let start = payload + tensor.header.data_offsets[0];
-                if matches!(mode, ReadMode::Mapped)
-                    && (tensor.header.dtype != StoredDType::Bf16 || !start.is_multiple_of(2))
+                if mapped && (tensor.header.dtype != StoredDType::Bf16 || !start.is_multiple_of(2))
                 {
                     return Err(Failure::integrity(&asset.path, "invalid mapped BF16 range"));
                 }
@@ -313,13 +383,7 @@ impl WeightShard {
                     cast: !converted && tensor.cast_to_bf16,
                 })
             })
-            .collect::<Result<_>>()?;
-        Ok(Self {
-            file,
-            tensors,
-            mode,
-            path: asset.path.clone(),
-        })
+            .collect()
     }
 
     pub fn mapped_file(&self) -> Option<&File> {
@@ -330,31 +394,42 @@ impl WeightShard {
         &self.tensors
     }
 
-    /// The caller accumulates one tensor privately and must discard it on error.
-    pub fn read_tensor(&self, index: usize, mut append: impl FnMut(&[u8])) -> Result<()> {
-        use std::os::unix::fs::FileExt;
+    /// Accumulate privately, reusing the supplied capacity if a read must restart.
+    pub fn read_tensor<T>(
+        &self,
+        index: usize,
+        mut values: Vec<T>,
+        mut append: impl FnMut(&mut Vec<T>, &[u8]),
+    ) -> Result<Vec<T>> {
         let tensor = &self.tensors[index];
         let mut chunk = vec![0; tensor.len.min(BUFFER_BYTES as u64) as usize];
-        let mut at = 0;
-        while at < tensor.len {
-            let n = (tensor.len - at).min(chunk.len() as u64) as usize;
-            let bytes = &mut chunk[..n];
-            self.file
-                .read_exact_at(bytes, tensor.start + at)
-                .map_err(|e| asset_error(&self.path, e))?;
-            append(if tensor.cast {
-                cast_f32_to_bf16(bytes)
-            } else {
-                bytes
-            });
-            at += n as u64;
-        }
-        self.check_identity()
+        self.read_checked(|| {
+            values.clear();
+            let mut at = 0;
+            while at < tensor.len {
+                let n = (tensor.len - at).min(chunk.len() as u64) as usize;
+                let bytes = &mut chunk[..n];
+                self.file
+                    .read_exact_at(bytes, tensor.start + at)
+                    .map_err(|e| asset_error(&self.path, e))?;
+                append(
+                    &mut values,
+                    if tensor.cast {
+                        cast_f32_to_bf16(bytes)
+                    } else {
+                        bytes
+                    },
+                );
+                at += n as u64;
+            }
+            Ok(())
+        })?;
+        Ok(values)
     }
 
     /// Fill a private, potentially uninitialized allocation with the exact source bits.
     /// The caller must discard the whole destination on error.
-    pub fn read_tensor_into(&self, index: usize, mut dst: &mut [MaybeUninit<u8>]) -> Result<()> {
+    pub fn read_tensor_into(&self, index: usize, dst: &mut [MaybeUninit<u8>]) -> Result<()> {
         let tensor = &self.tensors[index];
         if tensor.cast || dst.len() as u64 != tensor.len {
             return Err(Failure::integrity(
@@ -362,7 +437,10 @@ impl WeightShard {
                 "invalid direct weight destination",
             ));
         }
-        let mut offset = tensor.start;
+        self.read_checked(|| self.fill(tensor.start, dst))
+    }
+
+    fn fill(&self, mut offset: u64, mut dst: &mut [MaybeUninit<u8>]) -> Result<()> {
         while !dst.is_empty() {
             let count = dst.len().min(8 << 20);
             let read = match rustix::io::pread(&self.file, &mut dst[..count], offset) {
@@ -379,29 +457,28 @@ impl WeightShard {
             dst = &mut dst[read..];
             offset += read as u64;
         }
-        self.check_identity()
+        Ok(())
     }
 
-    fn check_identity(&self) -> Result<()> {
+    fn read_checked(&self, mut read: impl FnMut() -> Result<()>) -> Result<()> {
         match &self.mode {
-            ReadMode::Shared(identity) => {
-                crate::hub::check_identity(&self.file, &self.path, identity)
-            }
+            ReadMode::Shared(shared) => shared.read(&self.file, &self.path, read),
             ReadMode::Converted(identity) => {
-                let metadata = self
-                    .file
-                    .metadata()
-                    .map_err(|error| asset_error(&self.path, error))?;
-                if crate::verification::identity(&metadata) != *identity {
-                    return Err(Failure::integrity(
-                        &self.path,
-                        "conversion changed while loading",
-                    ));
-                }
-                Ok(())
+                read()?;
+                self.check_conversion(*identity)
             }
-            ReadMode::Mapped | ReadMode::Buffered => Ok(()),
+            ReadMode::Mapped | ReadMode::Buffered => read(),
         }
+    }
+
+    fn check_conversion(&self, identity: Identity) -> Result<()> {
+        if verification::file_identity(&self.file, &self.path)? != identity {
+            return Err(Failure::integrity(
+                &self.path,
+                "conversion changed while loading",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -506,6 +583,44 @@ pub(crate) fn verify(
     deadline: Deadline,
 ) -> Result<()> {
     require_size(input, path, bytes)?;
+    verify_bytes(input, path, bytes, hash, converted, deadline)
+}
+
+pub(crate) fn rehash_shared(
+    file: &File,
+    path: &str,
+    bytes: u64,
+    hash: &Sha256,
+    deadline: Deadline,
+) -> Result<()> {
+    deadline.check()?;
+    progress::begin(Phase::Rehash, path, bytes);
+    let result = verify_bytes(
+        PositionalReader::new(file),
+        path,
+        bytes,
+        hash,
+        None,
+        deadline,
+    );
+    result.map_err(|error| {
+        if error.code == resut_contracts::ErrorCode::IntegrityFailed {
+            verification::shared_change(path)
+        } else {
+            error
+        }
+    })?;
+    deadline.check()
+}
+
+fn verify_bytes(
+    input: impl Read,
+    path: &str,
+    bytes: u64,
+    hash: &Sha256,
+    converted: Option<&Asset>,
+    deadline: Deadline,
+) -> Result<()> {
     let mut input = HashReader::new(input);
     let header_bytes = if let Some(asset) = converted {
         let header = Header::read(&mut input, bytes, asset, true)?;
@@ -588,6 +703,25 @@ fn write(output: &mut (impl Write + ?Sized), bytes: &[u8], path: &str) -> Result
 struct HashReader<R> {
     inner: R,
     digest: Hasher,
+}
+
+struct PositionalReader<'a> {
+    file: &'a File,
+    offset: u64,
+}
+
+impl<'a> PositionalReader<'a> {
+    fn new(file: &'a File) -> Self {
+        Self { file, offset: 0 }
+    }
+}
+
+impl Read for PositionalReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let bytes = self.file.read_at(buf, self.offset)?;
+        self.offset += bytes as u64;
+        Ok(bytes)
+    }
 }
 
 impl<R: Read> HashReader<R> {
@@ -783,7 +917,7 @@ pub(crate) fn compare_to_conversion(
             let start = 8 + header.json.len() as u64 + tensor.header.data_offsets[0];
             converted.seek(SeekFrom::Start(start)).unwrap();
             shard
-                .read_tensor(index, |bytes| {
+                .read_tensor(index, Vec::<u8>::new(), |_, bytes| {
                     let expected = &mut buffer[..bytes.len()];
                     converted.read_exact(expected).unwrap();
                     assert!(expected == bytes, "{}: {} differs", asset.path, range.name);

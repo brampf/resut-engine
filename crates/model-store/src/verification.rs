@@ -131,7 +131,9 @@ pub(crate) fn fingerprint(
     Ok(hash.finalize().into())
 }
 
-pub(crate) fn identity(metadata: &std::fs::Metadata) -> [u8; 64] {
+pub(crate) type Identity = [u8; 64];
+
+pub(crate) fn identity(metadata: &std::fs::Metadata) -> Identity {
     let components = [
         metadata.dev(),
         metadata.ino(),
@@ -149,9 +151,73 @@ pub(crate) fn identity(metadata: &std::fs::Metadata) -> [u8; 64] {
     bytes
 }
 
+pub(crate) fn file_identity(file: &File, path: &str) -> Result<Identity> {
+    Ok(identity(
+        &file.metadata().map_err(|e| asset_error(path, e))?,
+    ))
+}
+
+pub(crate) fn shared_change(path: &str) -> Failure {
+    Failure::integrity(path, "shared file changed while loading")
+}
+
+/// Keep the full receipt identity. A ctime-only mismatch gets one hash of
+/// the descriptor supplying the weights, bounded by the new source identity.
+pub(crate) fn refresh_shared_identity(
+    source: &File,
+    path: &str,
+    expected: Identity,
+    rehash: impl FnOnce() -> Result<()>,
+) -> Result<Identity> {
+    let current = file_identity(source, path)?;
+    if current == expected {
+        return Ok(current);
+    }
+    // The fingerprint encodes ctime seconds and nanoseconds at bytes 40..56.
+    if current[..40] != expected[..40] || current[56..] != expected[56..] {
+        return Err(shared_change(path));
+    }
+    rehash()?;
+    if file_identity(source, path)? != current {
+        return Err(shared_change(path));
+    }
+    Ok(current)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn shared_identity_fast_path_and_second_change() {
+        use crate::{files::Deadline, safetensors};
+        let mut file = tempfile::tempfile().unwrap();
+        let path = "shard";
+        let bytes = b"pinned bytes";
+        file.write_all(bytes).unwrap();
+        let expected = file_identity(&file, path).unwrap();
+        assert_eq!(
+            refresh_shared_identity(&file, path, expected, || panic!(
+                "unchanged shard was hashed"
+            ))
+            .unwrap(),
+            expected,
+        );
+
+        // Inject a stale ctime, then change mode inside the rehash fence.
+        let mut stale = expected;
+        stale[40] ^= 1;
+        let hash = safetensors::finish_hash(Sha256::new_with_prefix(bytes));
+        let error = refresh_shared_identity(&file, path, stale, || {
+            file.set_permissions(std::fs::Permissions::from_mode(0o400))
+                .unwrap();
+            safetensors::rehash_shared(&file, path, bytes.len() as u64, &hash, Deadline::start())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, resut_contracts::ErrorCode::IntegrityFailed);
+        assert!(error.message.contains("shared file changed"));
+    }
 
     #[test]
     fn retries_with_a_fresh_fingerprint_and_refuses_a_second_change() {
