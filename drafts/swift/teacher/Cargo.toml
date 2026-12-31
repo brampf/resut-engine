@@ -20,3 +20,4 @@ resut-model-mapped = { path = "../../../crates/model-mapped" }
 resut-contracts = { path = "../../../crates/contracts" }
 resut-flux = { path = "../../../crates/flux" }
 resut-z-image = { path = "../../../crates/z-image" }
+resut-flux3 = { path = "../../../crates/flux3" }

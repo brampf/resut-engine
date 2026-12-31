@@ -71,3 +71,44 @@ kernel void euler32(device const float *x,device const float *v,device float *y,
     float term=v[i]*delta;
     y[i]=x[i]+term;
 }
+
+kernel void fluxPack(device const float *x,device bfloat *y,constant uint2 &p,uint i [[thread_position_in_grid]]) {
+    bfloat hi=bfloat(x[i]); y[i]=hi;
+    if(p.y) y[i+p.x]=bfloat(x[i]-float(hi));
+}
+kernel void fluxSum(device const float *x,device float *y,constant uint &n,uint i [[thread_position_in_grid]]) {
+    y[i]=x[i]+x[i+n];
+}
+kernel void fluxTap(device float *a,device float *b,constant uint &tap,uint i [[thread_position_in_grid]]) {
+    b[(i/2560*8+tap)*2560+i%2560]=a[i];
+}
+
+kernel void partial32(device const float *x,device float *scratch,constant uint4 &p,
+                    uint i [[thread_position_in_grid]]) {
+    uint group=i/1024, channels=p.y/32;
+    float sum=0;
+    for (uint j=i%1024;j<p.x*channels;j+=1024) {
+        float a=float(x[(j/channels)*p.y+group*channels+j%channels]);
+        if(p.z) {float d=a-scratch[32768+group];sum+=d*d;} else sum+=a;
+    }
+    scratch[i]=sum;
+}
+inline float activated32(float value,device const float *gain,device const float *bias,
+                        device const float *stats,uint channels,uint i) {
+    uint c=i%channels,g=c/(channels/32);
+    float z=(float(value)-stats[32768+g])*stats[32800+g];
+    float f=float(float(z*float(gain[c])+float(bias[c])));
+    return float(f/(1.f+exp(-f)));
+}
+kernel void activate32(device const float *x,device const float *gain,device const float *bias,
+                     device const float *stats,device float *y,constant uint &channels,
+                     uint i [[thread_position_in_grid]]) {
+    y[i]=activated32(x[i],gain,bias,stats,channels,i);
+}
+kernel void activateInPlace32(device float *x,device const float *gain,device const float *bias,
+                            device const float *stats,constant uint &channels,
+                            uint i [[thread_position_in_grid]]) {
+    x[i]=activated32(x[i],gain,bias,stats,channels,i);
+}
+kernel void residual32(device const float *x,device float *y,constant uint &unused,
+                     uint i [[thread_position_in_grid]]) {y[i]=float(x[i]+y[i]);}

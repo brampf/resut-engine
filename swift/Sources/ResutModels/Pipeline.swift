@@ -52,7 +52,7 @@ final class ResidentModel {
     for key in Array(weights.keys) where key != active && key != "vae" {
       weights[key]?.releaseBindings()
       // The buffered fallback owns its pages. Discard and reauthenticate on next use.
-      if snapshot.qwen && weights[key]?.tensors.isEmpty == false { weights[key] = nil }
+      if snapshot.stagedMapping && weights[key]?.tensors.isEmpty == false { weights[key] = nil }
     }
   }
   deinit { for w in weights.values { try? w.wait() } }
@@ -60,7 +60,7 @@ final class ResidentModel {
     self.snapshot = snapshot
     readAhead = ReadAhead(foreground: snapshot.qwen)
     gpu = try Runtime()
-    if snapshot.qwen { gpu.useTransientHeaps() }
+    if snapshot.stagedMapping { gpu.useTransientHeaps() }
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
@@ -117,6 +117,7 @@ final class Pipeline {
   init(_ model: ResidentModel, _ geometry: Geometry) {
     self.model = model
     self.geometry = geometry
+    staged = model.snapshot.catalog.bundle.flux3
   }
   convenience init(_ snapshot: Snapshot, _ geometry: Geometry) throws {
     try self.init(ResidentModel(snapshot), geometry)
@@ -196,7 +197,7 @@ final class Pipeline {
         #endif
         return value
       }
-      if qwen {
+      if model.snapshot.stagedMapping {
         #if Telemetry
           timings[name + "_owned_before_trim_bytes"] = Double(
             max(0, gpu.device.currentAllocatedSize - mappedBytes))
@@ -213,7 +214,7 @@ final class Pipeline {
       return result
     } catch {
       qScratch = nil
-      if qwen {
+      if model.snapshot.stagedMapping {
         blocks.removeAll()
         model.releaseBindings()
       }
@@ -235,7 +236,7 @@ final class Pipeline {
   ) throws {
     #if Telemetry
       let spans = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
-      if qwen {
+      if model.snapshot.stagedMapping {
         if currentStage == "text_encoder" {
           for (key, value) in gpu.scheduling { timings["text_encoder_" + key] = value }
           timings["text_encoder_read_ahead_ms"] = model.readAhead.takeTextHints()
@@ -266,7 +267,7 @@ final class Pipeline {
     }
     let graph =
       qWide && w.tensors["decoder.conv_in.weight"] == nil ? QWitness(shapes) : graphFactory(shapes)
-    graph.decoder32 = qwen && w.tensors["decoder.conv_in.weight"] != nil
+    graph.decoder32 = model.snapshot.stagedMapping && w.tensors["decoder.conv_in.weight"] != nil
     let targets = try build(graph)
     let b = try Block(gpu, graph.g, graph.feeds, targets)
     blocks[id] = b

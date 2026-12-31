@@ -20,17 +20,20 @@ pub fn run(args: &[String]) -> Result<()> {
         return Err("invalid control case or precision".into());
     }
     let wide = mode == "mlx32";
+    let flux = model == resut_model_store::FLUX3.pipeline;
     let fast = model == QWEN_IMAGE_TURBO.pipeline;
     let b = match model.as_str() {
         "z-image-turbo" => &resut_model_store::Z_IMAGE,
         "flux2-klein-4b" => &resut_model_store::FLUX,
+        _ if flux => &resut_model_store::FLUX3,
         _ if fast => &QWEN_IMAGE_TURBO,
         _ => &QWEN_IMAGE,
     };
     let q = model.starts_with("qwen-");
     let full = group == "trajectory";
     if model != b.pipeline
-        || !(full && !wide || q && ["text", "denoiser", "decoder"].contains(&group.as_str()))
+        || !(full && (!wide || flux)
+            || (q || flux) && ["text", "denoiser", "decoder"].contains(&group.as_str()))
     {
         return Err("invalid control".into());
     }
@@ -41,7 +44,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let build = hex(&Sha256::digest(&manifest));
     let reference = PathBuf::from(env::var("RESUT_REFERENCE")?).join(model);
-    let meta = fs::read(if q {
+    let meta = fs::read(if q || flux {
         reference.join("fixtures.json")
     } else {
         PathBuf::from(format!("tests/fixtures/reference/{model}.json"))
@@ -51,18 +54,18 @@ pub fn run(args: &[String]) -> Result<()> {
     let input = &row["inputs"];
     let width = serde_json::from_value(input["width"].clone())?;
     let height = serde_json::from_value(input["height"].clone())?;
-    let decoder = group == "decoder";
+    let fp_capture = group == "decoder" || flux;
     let work = tempfile::tempdir_in("build")?;
     let file = isolate(
         work.path(),
         "data.safetensors",
         &reference
-            .join(if decoder { "fp32" } else { "bf16" })
+            .join(if fp_capture { "fp32" } else { "bf16" })
             .join(case)
             .join("tensors.safetensors"),
     )?;
     let capture = hash(&file)?;
-    let expected = if decoder {
+    let expected = if fp_capture {
         let manifest: Value = serde_json::from_slice(&fs::read(reference.join("manifest.json"))?)?;
         manifest[format!("fp32/{case}/tensors.safetensors")]["sha256"].clone()
     } else {
@@ -72,7 +75,7 @@ pub fn run(args: &[String]) -> Result<()> {
         return Err("capture mismatch".into());
     }
     let data = with_device(Device::cpu(), || Array::load_safetensors(file))?;
-    let out = Path::new("build/sw5").join(model);
+    let out = Path::new(if flux { "build/sw6" } else { "build/sw5" }).join(model);
     let (store, lease) = lease(&out)?;
     let cache = Some(
         lease
@@ -106,6 +109,85 @@ pub fn run(args: &[String]) -> Result<()> {
         Ok(())
     };
     let text = input["prompt"].as_str().ok_or("prompt")?;
+    if flux {
+        use resut_flux3::{Boundary::*, Geometry, Schedule, service};
+        use resut_model_mlx::precision::{Fp32Products, with_fp32_products};
+        let policy = if wide {
+            Fp32Products::Exact
+        } else {
+            service::PROFILE.fp32_products(width as u64, height as u64)
+        };
+        return with_fp32_products(Device::gpu(), policy, || {
+            let g = Geometry::new(width, height)?;
+            let p = service::load(cache, &store, || Ok(()))?;
+            let tokens = p.tokenize(text)?;
+            let get = |key: &str| -> Result<Array> {
+                Ok(data
+                    .get(key)
+                    .ok_or("missing capture")?
+                    .as_dtype(Dtype::Float32)?)
+            };
+            match group.as_str() {
+                "text" => save("text_encoder", p.encode(&tokens, || Ok(()))?),
+                "decoder" => save(
+                    "vae_decode",
+                    p.decoder()?.decode(&get("vae_input")?, || Ok(()))?,
+                ),
+                "trajectory" => {
+                    let image = p.run(
+                        &tokens,
+                        g,
+                        &get("initial_noise")?,
+                        |boundary| match boundary {
+                            TextEncoder(x) => save("text_encoder", x.clone()),
+                            Denoiser(i, x) => save(&format!("denoiser_{i:02}"), x.clone()),
+                            Scheduler(i, x) => save(&format!("scheduler_{i:02}"), x.clone()),
+                            VaeDecode(x) => save("vae_decode", x.clone()),
+                            Checkpoint => Ok(()),
+                        },
+                    )?;
+                    save("final_image", image)
+                }
+                _ => {
+                    let schedule = Schedule::new(16)?;
+                    let first = get("denoiser_input_encoder_hidden_states_00")?;
+                    let den = p.denoiser(
+                        &first,
+                        &tokens.text_positions(),
+                        &g.image_positions(),
+                        || Ok(()),
+                    )?;
+                    for i in [0, 4, 8, 12, 15] {
+                        let at = |key: &str| get(&format!("{key}_{i:02}"));
+                        if data[&format!("denoiser_input_encoder_hidden_states_{i:02}")]
+                            .as_slice::<f32>()
+                            != data["denoiser_input_encoder_hidden_states_00"].as_slice::<f32>()
+                        {
+                            return Err(invalid("changed caption"));
+                        }
+                        let time = (
+                            at("model_time")?.as_slice::<f32>()[0],
+                            at("target_time")?.as_slice::<f32>()[0],
+                        );
+                        save(
+                            &format!("denoiser_{i:02}"),
+                            den.predict(&at("denoiser_input_hidden_states")?, time, || Ok(()))?,
+                        )?;
+                        save(
+                            &format!("scheduler_{i:02}"),
+                            schedule.update(
+                                i,
+                                schedule.timesteps[i],
+                                &at("scheduler_input")?,
+                                &at("velocity")?,
+                            )?,
+                        )?;
+                    }
+                    Ok(())
+                }
+            }
+        });
+    }
     if !q {
         let steps = serde_json::from_value(row["steps"].clone())?;
         let noise = &data["initial_noise"];

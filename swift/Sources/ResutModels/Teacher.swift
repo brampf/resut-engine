@@ -23,6 +23,7 @@ enum TeacherBuild {
     "swift": "swift/product/release/ResutPackageTests.xctest/Contents/MacOS/ResutPackageTests",
     "rust": "target/release/sw1-teacher",
     "metal": "swift/product/release/Resut_ResutMetal.bundle/Ops.metal",
+    "fluxMetal": "swift/product/release/Resut_ResutMetal.bundle/Flux.metal",
     "mlx": "target/release/mlx.metallib",
   ]
   static func binaries(_ base: URL = root) throws -> [String: String] {

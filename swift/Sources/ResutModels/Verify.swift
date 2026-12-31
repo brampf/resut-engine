@@ -65,8 +65,9 @@ func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
   throws
 {
   if snapshot.catalog.bundle.flux3 {
-    guard stage == "exact" else { throw Failure("FLUX 3 supports exact verification only") }
-    return try fluxExact(snapshot, root, name)
+    try fluxExact(snapshot, root, name)
+    if stage != "exact" { try fluxVerify(snapshot, root, name, stage) }
+    return
   }
   if snapshot.qwen { return try qVerify(snapshot, root, name, stage) }
   let z = snapshot.z

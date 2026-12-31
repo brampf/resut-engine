@@ -41,7 +41,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let bundle = BundleSpec.all.first { $0.model == request.model }
   let snapshot = try Snapshot(
     root, receipts: receipts, bundle: bundle)
-  guard !snapshot.catalog.bundle.flux3 else { throw Failure("FLUX 3 inference is not qualified") }
+  let flux = snapshot.catalog.bundle.flux3
+  let mode = try FluxMode(flux ? fluxVariant : "fp32", geo.width * geo.height)
   let schedule = try Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
   let p = try Pipeline(snapshot, geo)
   if snapshot.qwen, let raw = ProcessInfo.processInfo.environment["RESUT_MEMORY_BUDGET_BYTES"] {
@@ -50,8 +51,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
     }
     p.model.budget = bytes
   }
-  try p.prepare("text_encoder")
-  if !snapshot.qwen { try p.prepare("transformer") }
+  if !flux { try p.prepare("text_encoder") }
+  if !snapshot.stagedMapping { try p.prepare("transformer") }
   let parseStart = milliseconds()
   let tokenizer = try snapshot.tokenizer()
   p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
@@ -61,29 +62,44 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       let start = i == 0 ? cold : milliseconds()
       if i > 0 { p.timings = [:] }
       p.maxMetal = 0
-      let tokens = tokenizer.encode(request.prompt)
-      var noise: Tensor?
       var noiseHash = ""
-      p.timings["inputs_wall_ms"] = milliseconds() - start
-      let conditioning = try p.text(tokens, generating: true) {
-        let begin = milliseconds()
-        let tensor = try p.initial(rng, seed)
-        noiseHash = digest(tensor.data())
-        noise = tensor
-        p.timings["inputs_wall_ms", default: 0] += milliseconds() - begin
+      let latent: Tensor
+      if flux {
+        let input = try FluxInput(tokenizer.encode(request.prompt, flux3: true).ids)
+        let noise = geo.qNoise(seed, flux3: true)
+        noiseHash = digest(bytes(noise))
+        let initial = try p.gpu.tensor([geo.n, 128], .float32, bytes(noise.map(wide)))
+        p.timings["inputs_wall_ms"] = milliseconds() - start
+        let caption = try p.fluxText(input)
+        latent = try p.fluxRun(input, caption, initial, mode)
+      } else {
+        let tokens = tokenizer.encode(request.prompt)
+        var noise: Tensor?
+        p.timings["inputs_wall_ms"] = milliseconds() - start
+        let conditioning = try p.text(tokens, generating: true) {
+          let begin = milliseconds()
+          let tensor = try p.initial(rng, seed)
+          noiseHash = digest(tensor.data())
+          noise = tensor
+          p.timings["inputs_wall_ms", default: 0] += milliseconds() - begin
+        }
+        guard let initial = noise else { throw Failure("missing noise") }
+        (latent, _) = try p.denoise(
+          initial, conditioning, schedule,
+          whileRunning: { try p.prepare("vae") })
       }
-      guard let initial = noise else { throw Failure("missing noise") }
-      let (latent, _) = try p.denoise(
-        initial, conditioning, schedule,
-        whileRunning: { try p.prepare("vae") })
       let decoded = try p.decode(latent, packed: true)
       let pngStart = milliseconds()
-      let rgb = try RGB(geo, p.imagePixels(decoded), qwen: p.qwen)
+      let rgb =
+        try flux
+        ? RGB(flux3: geo, floats(decoded.data(), "F32"))
+        : RGB(geo, p.imagePixels(decoded), qwen: p.qwen)
       let png = try rgb.png()
       try png.write(to: out, options: .atomic)
       let pngHash = digest(png)
       let pixelHash = digest(rgb.data)
       var fields = try memory(p.gpu.device)
+      if flux { fields["products"] = mode.name }
       fields["png_wall_ms"] = milliseconds() - pngStart
       fields["png_gpu_ms"] = 0
       fields["inputs_gpu_ms"] = 0

@@ -312,3 +312,16 @@ public func memory(_ d: MTLDevice) throws -> [String: Any] {
     "resident_bytes": task.resident_size, "metal_allocated_bytes": d.currentAllocatedSize,
   ]
 }
+
+extension Runtime {
+  package func fluxLibrary() throws -> MTLLibrary {
+    guard let url = Bundle.module.url(forResource: "Flux", withExtension: "metal") else {
+      throw Failure("missing Flux.metal")
+    }
+    let options = MTLCompileOptions()
+    options.languageVersion = .version4_0
+    options.mathMode = .safe
+    return try device.makeLibrary(
+      source: String(contentsOf: url, encoding: .utf8), options: options)
+  }
+}

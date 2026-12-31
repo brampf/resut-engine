@@ -1,4 +1,4 @@
-# SW6 · FLUX 3 Image Klein · block decision pending
+# SW6 · FLUX 3 Image Klein · arithmetic decision pending
 
 ## Contract and exact replay
 
@@ -19,7 +19,7 @@ acquisition instructions. No automatic acceptance or transfer.
 | Admission | 17,192,461,452 active bytes from cache or 17,192,561,420 converted, plus 13 GiB, 3,584 bytes/pixel, 512 KiB/padded slot and 384 MiB reserve |
 
 Swift withholds installed precisions and reports absent even after
-authenticating a complete cache. Generation is disabled. The nominal
+authenticating a complete cache. Service generation is disabled. The nominal
 FP32 profile has no measured Swift acceleration policy yet. Rust uses
 MLX accelerated FP32 products through 2,088,960 pixels and exact products
 above it ([P6](P6-flux3-accelerated.md)). The Swift reserve includes
@@ -72,25 +72,98 @@ delta with the witness still live. The strict run is a repeatability
 control. The block comparison cannot detect common SDPA error or replace
 full FP32 qualification. Swift must still match or beat Rust on mean
 absolute error, RMSE and cosine distance to the independent FP32 witness
-for every isolated stage and trajectory stage. No GPU results yet.
+for every isolated stage and trajectory stage. The first block measurements follow below.
 
-## Memory and reuse
+## SW6b · developer pipeline, pending GPU checks
 
-Keep authenticated isolated mappings across jobs. Bind only the active
-component under pressure. The language and denoiser active ranges occupy
-7.24 and 9.76 GB respectively. The decoder uses its own 198 MB of FP32
-weights and statistics. Never widen a whole component. Reuse the Qwen
-arena and transient heaps across drained stages. Budget decoder bands
-from the actual FP32 channel widths and halos. The 1024² spike should
-fit in roughly 16 GiB including mapped transformer shards and two sets
-of intermediates. This is a planning estimate. Target single-digit GiB
-owned at 1024² for the integrated path, to be measured against Rust's
-19.4 GiB.
+The host measured these 1024² pitcher blocks at `2221213`. Each pair
+lists early image block 0 followed by joint block 0. Errors are relative
+to strict MPP on the same captured or derived inputs.
 
-Reuse Qwen causal attention and RMS with width 2560, the padded key mask
-and eight taps through block 31. Reuse Klein's adjacent-pair rotary,
-the FLUX.2 decoder topology with native FP32 coefficients and arithmetic,
-and the existing service and verification harness. New work after the
-block decision is roughly 500–800 production lines for the two time
-embedders, stream-specific modulation, early and joint graphs, output
-head, integration and stage capture. Evidence tooling is additional.
+| Products | GPU ms | Mean absolute | RMSE | Cosine distance |
+| --- | --- | --- | --- | --- |
+| strict | 228 / 231 | 0 / 0 | 0 / 0 | 0 / 0 |
+| w | 60 / 63 | .003974 / .003295 | .008501 / .137796 | 3.35e-7 / 8.99e-9 |
+| relaxed | 113 / 116 | .000886 / .000979 | .006858 / .021893 | 7.75e-9 / 5.65e-10 |
+| attention32 | 126 / 134 | .001142 / .001129 | .001799 / .025209 | 1.72e-8 / 7.94e-10 |
+| ff32 | 153 / 159 | .003786 / .002875 | .008311 / .134790 | 3.18e-7 / 7.81e-9 |
+| fp32 | 222 / 232 | 6.08e-7 / 6.82e-7 | 1.28e-6 / 1.94e-5 | 3.22e-14 / 0 |
+
+Keeping attention wide helped more than widening only the MLP on these
+two blocks. No trajectory conclusion follows. The developer default is
+provisionally `relaxed`. Above 2,088,960 pixels all selections use strict
+products and FP32 attention. The service remains disabled.
+
+The spike and developer path now share one layer implementation.
+`wideout` rounds the input to BF16 and writes an FP32 product.
+`split` stacks BF16(x) and BF16(x − BF16(x)) as rows, multiplies by
+the same BF16 matrix, then sums the FP32 results. Both default to
+FP32 graph attention. Use `projection+sdpa+ff`, for example
+`split+mpp+wideout`. SDPA accepts `bf16`, `fp32` or `mpp`. The latter
+rounds normalized rotated Q/K at the score product, uses FP32 scores
+and softmax, then multiplies BF16 probabilities and V into FP32.
+Each band covers up to 512 queries and all keys. Part timings use
+separate submissions and include boundary overhead. The isolated
+SDPA and output projection errors use strict upstream values.
+
+The language graph processes 32 blocks with padded positions, a causal
+key mask and eight FP32 taps. The denoiser advances both early streams
+and 28 joint blocks, then projects image rows only. Each of 16 submissions
+uses the unrounded FP32 source and destination and an FP32 Euler update.
+The decoder uses the FLUX topology with native FP32 weights. Group
+statistics span the whole image. Each convolution crops its source halo
+after filtering, including after nearest-neighbor expansion.
+
+### Explicit allocation plan
+
+MiB, 80 padded text rows, one request. These are tensor sizes calculated
+from code. They exclude graph temporaries, allocator rounding and CPU
+copies. The named arena slots are shared across all three block shapes.
+They die after the last submission drains, before decoding. The decoder's
+three reusable planes survive across levels only. Do not sum stages.
+
+| Owned buffers | 512² | 1024² | 2560×1440 |
+| --- | ---: | ---: | ---: |
+| Language pair, taps, IDs, phases and mask | 7.88 | 7.88 | 7.88 |
+| Denoiser arena, all variants | 219.94 | 831.94 | 2884.69 |
+| State, caption, base, times, gates, phases, latent pair, noise and velocity | 23.37 | 68.37 | 219.31 |
+| Extra for wideout | 25.88 | 97.88 | — |
+| Extra for split | 232.88 | 880.88 | — |
+| Extra for MPP SDPA | 109.97 | 415.97 | — |
+| Decoder A, B and scratch | 512 | 2048 | 7200 |
+| Spatial QKV and context | 32 | 128 | 450 |
+| RGB result | 3 | 12 | 42.19 |
+| Retained decoder and statistics weights | 189.29 | 189.29 | 189.29 |
+
+For U = 12,288 × (image tokens + text slots) bytes, the arena holds
+17 U across modulated state, Q/K/V, context, two branch outputs,
+6 U expansion, 3 U hidden and updated state. Full wideout adds 2 U,
+split adds 18 U. MPP attention adds 2.5 U plus 144 bytes per query-key
+pair in one band. Decoder planes cost 2,048 bytes per pixel. The
+decoder also has two 32-channel latent views (up to 14.1 MiB together
+at QHD), the incoming packed sample and 128 KiB reduction scratch.
+Convolution bands target 64 MiB of valid output before halos. The
+7.24 GB and 9.76 GB active language and transformer weights are mapped
+in turn. Retained isolated mappings are evictable after unbinding.
+The checked buffered fallback must instead own source bytes for the
+active component. No component-wide FP32 expansion is retained.
+
+### Evidence
+
+Run `sh drafts/swift/teacher/build.sh`, set `RESUT_REFERENCE` to the N1
+parent, then `sh swift/flux3.sh PART CASE [rust|mlx32|swift]`. Omit the
+last argument to run all producers. Use `exact`, `text`, `decoder`,
+`denoiser` or `trajectory`. Set `RESUT_FLUX_PRODUCTS` for the developer
+variant. `sweep pear 'wideout split'` runs the five captured evaluations
+per choice. Timings and measurements are under `build/sw6`.
+The two controls share a manifest and are reused across choices.
+
+As in Rust N1, isolated replays use FP32 captures, including the recorded
+time pair. For text, denoiser and scheduler compare Swift and Rust as
+served against both strict Swift and exact MLX. Report N1 distances too.
+For the all-FP32 decoder and free trajectory compare both engines against
+N1 directly. No Qwen decoder allowance applies. The exact MLX run is
+reported independently. All three deciding metrics must pass at every
+selected stage. The script binds success to the actual report, controls,
+PNG where applicable, script, variant, binaries, assets catalog, fixture,
+capture files, manifests and frozen limits.

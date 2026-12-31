@@ -35,7 +35,7 @@ let package = Package(
       name: "resut", dependencies: ["ResutContracts", "ResutEngine"], path: "swift/Sources/resut"),
     .testTarget(
       name: "ContractTests", dependencies: ["ResutContracts"], path: "swift/Tests/ContractTests"),
-    .target(name: "ResutMetal", path: "swift/Sources/ResutMetal", resources: [.copy("Ops.metal")]),
+    .target(name: "ResutMetal", path: "swift/Sources/ResutMetal", resources: [.copy("Ops.metal"), .copy("Flux.metal")]),
     .target(
       name: "ResutModels", dependencies: ["ResutMetal", "ResutContracts", "ResutEngine"],
       path: "swift/Sources/ResutModels",
@@ -44,7 +44,7 @@ let package = Package(
       name: "resut-dev", dependencies: ["ResutModels"], path: "swift/Sources/resut-dev"),
     .testTarget(
       name: "FluxSpike", dependencies: ["ResutModels", "ResutMetal"],
-      path: "drafts/swift/flux3", exclude: ["run.sh", "Product.metal"]),
+      path: "drafts/swift/flux3", exclude: ["run.sh"]),
     .testTarget(
       name: "ResutTests", dependencies: ["ResutModels", "ResutMetal", "ResutEngine"],
       path: "swift/Tests/ResutTests"),

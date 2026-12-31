@@ -42,9 +42,16 @@ struct FluxSchedule {
 extension Geometry {
   var fluxImage: [Float] { (0..<n).flatMap { [0, Float($0 / w) * 0.5, Float($0 % w) * 0.5, 0] } }
   func fluxUnpack(_ sample: [Float], _ stats: SafeFile, primary: Bool) throws -> [Float] {
+    try fluxUnpack(
+      sample, mean: floats(stats.read("bn.running_mean"), "F32"),
+      variance: floats(stats.read("bn.running_var"), "F32"), primary: primary)
+  }
+  func fluxUnpack(_ sample: [Float], mean raw: [Float], variance: [Float], primary: Bool) throws
+    -> [Float]
+  {
     func cast(_ x: Float) -> Float { primary ? rounded(x) : x }
-    let mean = try floats(stats.read("bn.running_mean"), "F32").map(cast)
-    let scale = try floats(stats.read("bn.running_var"), "F32").map { cast(sqrt($0 + 0.0001)) }
+    let mean = raw.map(cast)
+    let scale = variance.map { cast(sqrt($0 + 0.0001)) }
     guard sample.count == n * 128, mean.count == 128, scale.count == 128 else {
       throw Failure("invalid latent shape")
     }
@@ -73,10 +80,12 @@ struct FluxFixtures: Decodable {
   }
 }
 
+let fluxFixtureHash = "af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6"
+
 func fluxReferences(_ root: URL, _ name: String) throws -> References {
   let dir = root.appendingPathComponent("flux3-image-klein")
   let data = try Data(contentsOf: dir.appendingPathComponent("fixtures.json"))
-  guard digest(data) == "af58d09f8d47de5330a256db8295f374ff8a0b084d5dd1fcfca4c804f69572c6",
+  guard digest(data) == fluxFixtureHash,
     let f = try JSONDecoder().decode(Fixtures.self, from: data).cases[name], f.steps == 16
   else {
     throw Failure("invalid N1 fixture")

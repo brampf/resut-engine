@@ -8,6 +8,7 @@ import struct ResutContracts.BundleSpec
 
 struct Snapshot {
   let catalog: Catalog
+  var stagedMapping: Bool { qwen || catalog.bundle.flux3 }
   var qwen: Bool { catalog.bundle.qwen }
   var z: Bool { catalog.bundle == .z }
   let asset: (String, AllocateWeights?) throws -> IsolatedFile
@@ -162,7 +163,7 @@ struct Weights {
       }
       return
     }
-    if snapshot.qwen && component == "vae" {
+    if snapshot.stagedMapping && component == "vae" {
       for file in try snapshot.files(component, allocate: HostWeights.init) {
         let reader = ChunkReader(file.file)
         for (name, e) in file.entries where snapshot.active.contains(name) {
@@ -192,7 +193,7 @@ struct Weights {
       let active = file.entries.filter { snapshot.active.contains($0.key) }
       let ranges = active.values.map { $0.offset..<($0.offset + $0.length) }
       if active.isEmpty { continue }
-      if snapshot.qwen, let clone = file.file.clone {
+      if snapshot.stagedMapping, let clone = file.file.clone {
         guard active.values.allSatisfy({ $0.spec.dtype == "BF16" && $0.offset % 4 == 0 }) else {
           throw Failure("unexpected Qwen mapped coefficient")
         }
