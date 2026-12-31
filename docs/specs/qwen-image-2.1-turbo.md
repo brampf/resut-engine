@@ -2,7 +2,7 @@
 
 Use the [base text-to-image contract](qwen-image-2.1.md) for geometry, text
 rendering, language encoding, transformer, Euler update, and decoding.
-Turbo has its own [checkpoint receipt](../../crates/model-store/src/qwen-image-turbo-assets.json)
+Turbo has its own [checkpoint receipt](../../swift/Sources/ResutEngine/Assets/qwen-image-turbo-assets.json)
 and [tensor roles](qwen-image-2.1-turbo-tensor-roles.tsv) for
 `Qwen/Qwen-Image-2.1-Turbo@fc13ba1986fcb905854dc8de2f52eee395f49b5b`.
 The two pins have the same tensor names and shapes. Verify file identity

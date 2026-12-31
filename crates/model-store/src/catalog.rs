@@ -35,7 +35,7 @@ pub static FLUX: Bundle = Bundle {
     cache_repository: "models--black-forest-labs--FLUX.2-klein-4B",
     conversion_revision: 1,
     license: "Apache-2.0",
-    receipt: include_bytes!("flux-assets.json"),
+    receipt: include_bytes!("../../../swift/Sources/ResutEngine/Assets/flux-assets.json"),
     roles: include_str!("../../../docs/specs/flux2-klein-4b-tensor-roles.tsv"),
     indexes: &[TEXT_INDEX],
     cast_component: None,
@@ -51,7 +51,7 @@ pub static Z_IMAGE: Bundle = Bundle {
     cache_repository: "models--Tongyi-MAI--Z-Image-Turbo",
     conversion_revision: 2,
     license: "Apache-2.0",
-    receipt: include_bytes!("z-image-assets.json"),
+    receipt: include_bytes!("../../../swift/Sources/ResutEngine/Assets/z-image-assets.json"),
     roles: include_str!("../../../docs/specs/z-image-turbo-tensor-roles.tsv"),
     indexes: &[
         TEXT_INDEX,
@@ -89,7 +89,7 @@ pub static FLUX3: Bundle = Bundle {
         "Notice https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/NOTICE.md ",
         "Acceptable Use Policy https://bfl.ai/legal/usage-policy",
     ),
-    receipt: include_bytes!("flux3-assets.json"),
+    receipt: include_bytes!("../../../swift/Sources/ResutEngine/Assets/flux3-assets.json"),
     roles: include_str!("../../../docs/specs/flux3-image-klein-tensor-roles.tsv"),
     indexes: &[
         TEXT_INDEX,
@@ -133,7 +133,7 @@ pub static QWEN_IMAGE: Bundle = Bundle {
         "Research and evaluation use only. ",
         "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE"
     ),
-    receipt: include_bytes!("qwen-image-assets.json"),
+    receipt: include_bytes!("../../../swift/Sources/ResutEngine/Assets/qwen-image-assets.json"),
     roles: include_str!("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv"),
     indexes: &[
         TEXT_INDEX,
@@ -172,7 +172,9 @@ pub static QWEN_IMAGE_TURBO: Bundle = Bundle {
         "Research and evaluation use only. ",
         "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE"
     ),
-    receipt: include_bytes!("qwen-image-turbo-assets.json"),
+    receipt: include_bytes!(
+        "../../../swift/Sources/ResutEngine/Assets/qwen-image-turbo-assets.json"
+    ),
     roles: include_str!("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv"),
     indexes: &["transformer/diffusion_pytorch_model.safetensors.index.json"],
     cast_component: None,

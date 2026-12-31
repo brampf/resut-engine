@@ -43,7 +43,7 @@ separate terms. The FLUX.2 publisher's autoencoder statement does not extend
 Apache-2.0 to those transformers. [Apache-2.0 text][apache], [BFL documentation][bfl-docs].
 
 G6a registers the 19-file Z-Image-Turbo bundle under its recorded Apache-2.0
-license. The store uses the pinned [asset receipt](../../crates/model-store/src/z-image-assets.json)
+license. The store uses the pinned [asset receipt](../../swift/Sources/ResutEngine/Assets/z-image-assets.json)
 and copies the assets only from an explicitly supplied local directory.
 The store and conversion use the existing Rust dependencies.
 

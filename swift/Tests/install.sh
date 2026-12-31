@@ -14,6 +14,9 @@ for item in resut resutd resut.build-info Resut_ResutContracts.bundle Resut_Resu
   diff -r "build/swift/product/release/$item" "$dest/$item"
 done
 (cd "$tmp" && "$dest/resut" --version | grep -q '"engine_version"')
+expected=$(shasum -a 256 Package.swift | cut -d' ' -f1)
+actual=$(cd "$tmp" && "$dest/resut" --version --json | plutil -extract cargo_lock_sha256 raw -)
+test "$actual" = "$expected"
 # Exercise resource loading outside the checkout with an empty private store.
 mkdir "$tmp/data" "$tmp/hub" "$tmp/r"
 (cd "$tmp" && env -i HOME="$tmp" TMPDIR="$tmp" PATH="$PATH" RESUT_DATA_ROOT="$tmp/data" \

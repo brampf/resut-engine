@@ -26,7 +26,7 @@ if [ -x "$root/release/resut" ] && [ "$command" != clean ]; then
     git rev-parse HEAD
     if [ -n "$(git status --porcelain)" ]; then echo dirty; else echo clean; fi
     xcrun swift --version 2>/dev/null | head -1
-    shasum -a 256 Cargo.lock | cut -d" " -f1
+    shasum -a 256 Package.swift | cut -d" " -f1
   } >"$root/release/resut.build-info.tmp"
   mv "$root/release/resut.build-info.tmp" "$root/release/resut.build-info"
 fi

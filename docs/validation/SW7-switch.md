@@ -1,6 +1,6 @@
 # SW7 · Source switch to 0.7.0
 
-Preparation only. Keep the evidence checkout intact through qualification.
+The dual-engine tree is preserved at `swift-migration-evidence`.
 Each numbered step below is a separate commit. Stop on any failed check.
 
 1. **Freeze the comparison.** Record the candidate SHA, both toolchains,
@@ -16,7 +16,7 @@ Each numbered step below is a separate commit. Stop on any failed check.
    `sh drafts/swift/teacher/build.sh`, regenerate all receipts and rerun the
    per-model commands in the SW reports. A tag contains neither captures nor
    accepted receipts. A new build cannot inherit an old pass.
-2. **Detach data and build identity.** Move exactly these five files from
+2. **Detach data and build identity — done.** Moved these five files from
    `crates/model-store/src/` to `swift/Sources/ResutEngine/Assets/`, unchanged.
 
    ```text
@@ -27,20 +27,17 @@ Each numbered step below is a separate commit. Stop on any failed check.
    qwen-image-turbo-assets.json
    ```
 
-   Use individual `.copy("Assets/…")` entries in Package.swift so bundle
-   lookup stays flat. Update `Snapshot.manifest` in Tensors.swift, the Z path
-   in Teacher.swift, swift/compare-cli.sh and tools/oracle/qwen_image_21.py.
-   Compare each new file with `git show "$tag:crates/model-store/src/$name"`
-   using `cmp`. Leave role tables under docs/specs, normal data and Metal
-   sources in their targets, and both schema directories in place.
-   Replace the Cargo.lock read in swift/build.sh. Proposed v1 convention
-   pending owner agreement: use SHA-256 of Package.swift in the required
-   legacy `cargo_lock_sha256` slot for Swift-only builds. Document the
-   meaning, test it against the installed CLI and check both clients.
-   Do not change published schemas. Remove this intermediate commit's Rust
-   build dependency on the old asset paths by updating any compile-time
-   includes in crates/model-store/src/catalog.rs and drafts/swift/teacher/src/main.rs.
-   Run interop one last time.
+   Each file matched `git show "swift-migration-evidence:crates/model-store/src/$name"`
+   byte for byte with `cmp`. Individual SwiftPM copies preserve flat bundle
+   lookup. Rust catalog and teacher includes, verification tools, scripts
+   and live documentation links use the new paths. Historical digest logs
+   retain the paths at capture time.
+
+   Swift builds put the SHA-256 of Package.swift in v1’s legacy
+   `cargo_lock_sha256` field. `sh swift/Tests/install.sh` checks the installed
+   CLI against the manifest. Rust still hashes Cargo.lock. Schemas are unchanged.
+   Before retiring the tooling, rerun interop and check both clients.
+
 3. **Retire migration tooling.** Remove the FluxSpike test target and all
    of drafts/ (including g1-mlx, g8b and swift/{control,teacher,flux3}).
    Retain production kernel tests, CPU exact replays, independent reference

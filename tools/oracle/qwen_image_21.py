@@ -64,7 +64,7 @@ REQUESTS = dict(CASES, repairs=dict(prompt=C6, width=1024, height=1024, seed=867
 def select_turbo():
     global MODEL, ASSET_FILE, FIXTURE, ASSETS, SNAPSHOT, STEPS, STEP_COUNT
     MODEL = TURBO
-    ASSET_FILE = ROOT / "crates/model-store/src/qwen-image-turbo-assets.json"
+    ASSET_FILE = ROOT / "swift/Sources/ResutEngine/Assets/qwen-image-turbo-assets.json"
     FIXTURE = BASE_FIXTURE.with_name(f"{MODEL}-inputs.json")
     ASSETS = dict(model="Qwen/Qwen-Image-2.1-Turbo", revision="fc13ba1986fcb905854dc8de2f52eee395f49b5b",
                   assets={row["path"]: row for row in read_json(ASSET_FILE)["assets"]})

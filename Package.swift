@@ -15,12 +15,12 @@ let package = Package(
     .target(
       name: "ResutEngine", dependencies: ["ResutContracts"], path: "swift/Sources/ResutEngine",
       resources: [
-        .copy("../../../crates/model-store/src/flux-assets.json"),
-        .copy("../../../crates/model-store/src/flux3-assets.json"),
+        .copy("Assets/flux-assets.json"),
+        .copy("Assets/flux3-assets.json"),
         .copy("../../../docs/specs/flux3-image-klein-tensor-roles.tsv"),
-        .copy("../../../crates/model-store/src/z-image-assets.json"),
-        .copy("../../../crates/model-store/src/qwen-image-assets.json"),
-        .copy("../../../crates/model-store/src/qwen-image-turbo-assets.json"),
+        .copy("Assets/z-image-assets.json"),
+        .copy("Assets/qwen-image-assets.json"),
+        .copy("Assets/qwen-image-turbo-assets.json"),
         .copy("../../../docs/specs/qwen-image-2.1-turbo-tensor-roles.tsv"),
         .copy("../../../docs/specs/qwen-image-2.1-tensor-roles.tsv"),
         .copy("../../../docs/specs/z-image-turbo-tensor-roles.tsv"),

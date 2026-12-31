@@ -11,7 +11,7 @@ existing models. No FLUX 3 inference or public acquisition is available in N3.
 
 MOD-001–007 and GOV-001–004/006. [ADR 0026](../adr/0026-flux3-local-store.md)
 records the local-only policy and conversion revision. The
-[receipt](../../crates/model-store/src/flux3-assets.json) matches all 26
+[receipt](../../swift/Sources/ResutEngine/Assets/flux3-assets.json) matches all 26
 [N1 files](../specs/flux3-image-klein-assets.json) and adds the verified
 snapshot link names. Both indexes, the sizes and SHA-256 values of the
 21 small files, and the five weight headers passed. Deliberately changing

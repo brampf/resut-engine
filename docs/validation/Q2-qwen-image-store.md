@@ -19,7 +19,7 @@ dependency or reference tolerance was added.
 
 ## Store
 
-The [catalog receipt](../../crates/model-store/src/qwen-image-assets.json)
+The [catalog receipt](../../swift/Sources/ResutEngine/Assets/qwen-image-assets.json)
 binds the [27 Q1 assets](../specs/qwen-image-2.1-assets.json) to their
 roles and includes eight shared Xet backing names observed on the pinned
 cache links. The 33,131,616,761 bytes include all inactive payloads.

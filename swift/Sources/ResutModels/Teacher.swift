@@ -60,7 +60,7 @@ struct TeacherEvidence {
       "snapshot": digest(
         Data(
           contentsOf: URL(
-            fileURLWithPath: f.z ? "crates/model-store/src/z-image-assets.json" : Snapshot.manifest)
+            fileURLWithPath: f.z ? "swift/Sources/ResutEngine/Assets/z-image-assets.json" : Snapshot.manifest)
         )),
       "fixture": digest(
         Data(contentsOf: fixtureRoot.appendingPathComponent(f.pipeline + ".json"))),

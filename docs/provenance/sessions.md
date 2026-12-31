@@ -2055,7 +2055,7 @@ a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenanc
   exposure. This record does not certify the research session.
 - **Local checks** Read the pinned snapshot's link names, license heading,
   indexes, seven weight headers and 20 non-weight files for integrity and
-  tokenizer tests. The [store receipt](../../crates/model-store/src/qwen-image-assets.json)
+  tokenizer tests. The [store receipt](../../swift/Sources/ResutEngine/Assets/qwen-image-assets.json)
   adds the eight shared Xet names to the Q1 content pins. No weight
   payloads, login, inference or GPU access. [Checks and limits](../validation/Q2-qwen-image-store.md).
 
@@ -2392,7 +2392,7 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   the comparison.
 - **Outputs** Turbo spec delta SHA-256
   `a015b140086df91839ee041f86654f63dcfd45fa273ce3bbb741ebcc171e532c`.
-  [Turbo receipt](../../crates/model-store/src/qwen-image-turbo-assets.json)
+  [Turbo receipt](../../swift/Sources/ResutEngine/Assets/qwen-image-turbo-assets.json)
   SHA-256 `01242f419ee9a1d0a426d1777d9c6013a0750fa2977292fc9b433cc9d89f36dd`.
   [Turbo roles](../specs/qwen-image-2.1-turbo-tensor-roles.tsv) SHA-256
   `41014c9b1d8ec64f948f73e7e87716906cbf7f5dac83e4c9ff51c5202c7f2472`.

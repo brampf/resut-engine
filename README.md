@@ -98,6 +98,9 @@ The native environment makes Cargo and CMake FetchContent offline after setup.
 
 Check that `engine_version` is `0.5.1`. For a clean release checkout,
 `dirty` should be `false`. Use the commit to identify the exact build.
+The v1 build identity field `cargo_lock_sha256` hashes `Cargo.lock` for Rust
+builds and `Package.swift` for the Swift 0.7.0 build.
+
 Run the next block now to select the built CLI and Klein revision. Run
 it again in every new terminal before continuing the quickstart. The
 checkout, installed tools, cached inputs, built files, downloaded models,

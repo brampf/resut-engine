@@ -201,7 +201,7 @@ if [ "${interop:-0}" = 1 ]; then
   hub=synthetic
   roots a a synthetic
   copy="$HF_HUB_CACHE/models--black-forest-labs--FLUX.2-klein-4B/snapshots/$pin"
-  jq -r '.assets[].path' crates/model-store/src/flux-assets.json >"$dir/assets"
+  jq -r '.assets[].path' swift/Sources/ResutEngine/Assets/flux-assets.json >"$dir/assets"
   while IFS= read -r file; do
     [ "$file" != model_index.json ] || continue
     mkdir -p "$copy/$(dirname "$file")"

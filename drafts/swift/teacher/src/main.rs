@@ -9,7 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const ASSETS: &[u8] = include_bytes!("../../../../crates/model-store/src/flux-assets.json");
+const ASSETS: &[u8] =
+    include_bytes!("../../../../swift/Sources/ResutEngine/Assets/flux-assets.json");
 fn hex(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -164,7 +165,7 @@ fn run() -> Result<()> {
         include_bytes!("../../../../tests/fixtures/reference/flux2-klein-4b.json")
     };
     let assets: &[u8] = if z {
-        include_bytes!("../../../../crates/model-store/src/z-image-assets.json")
+        include_bytes!("../../../../swift/Sources/ResutEngine/Assets/z-image-assets.json")
     } else {
         ASSETS
     };

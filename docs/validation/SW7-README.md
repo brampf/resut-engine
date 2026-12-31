@@ -24,6 +24,10 @@ sh swift/install.sh "$release"
 "$release/resut" --version
 ```
 
+In `resut --version --json`, the legacy v1 field `cargo_lock_sha256` is the
+SHA-256 of the exact bytes of `Package.swift` used for the Swift build.
+Rust 0.5.x reports the SHA-256 of `Cargo.lock` in that field.
+
 The installer stages all seven entries beside the destination and renames the
 directory atomically. Its parent must exist. Keep `resut`, `resutd`,
 `resut.build-info` and the four bundles together, including when moving the
