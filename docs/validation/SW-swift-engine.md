@@ -1313,3 +1313,22 @@ Accuracy: 93 of 93 checks pass, including the FP32 rule for single stages and fu
 Images: 1024² and 2560×1440 match in composition and detail (PSNR 43.8 and 38.7 dB),
 including the lower right corner mark that Rust shows too. At 512² the subject matches,
 but blurred background objects differ (22.3 dB); both images are clean.
+
+### SW5 gate · Qwen-Image-2.1-Turbo, final comparison (2026-12-31)
+
+Swift `9e3cf9e` against Rust `4e4aa29` (later Rust changes to this model are test-only).
+Same method as SW4, other sessions paused. Median (range) wall seconds.
+
+| Size | Rust warm | Swift warm | Change | Warm jobs | Rust first | Swift first | Rust peak | Swift peak | MLX peak / Swift Metal |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512² | 9.56 (9.23–9.62) | 6.90 (6.71–9.80) | −28% | 9 / 8 | 10.24 | 14.16 | 14.64 GiB | 5.38 GiB | 15.1 / 36.8 GB |
+| 1024² | 37.71 (35.63–39.04) | 32.52 (31.82–37.27) | −14% | 3 / 4 | 36.18 | 36.92 | 14.50 GiB | 5.07 GiB | 15.1 / 36.6 GB |
+| 2560×1440 | 152.07 (150.02–152.41) | 139.31 (137.81–140.00) | −8% | 3 / 4 | 148.61 | 145.70 | 15.80 GiB | 14.62 GiB | 16.5 / 47.7 GB |
+
+"First" is a fresh process with verified files: two Rust runs, one Swift run. Swift is
+slower there at 512² and 1024². Swift's Metal figure includes 31.8 GB of mapped files that
+the system may evict. The first comparison (`5efb51c`) lost at 2560×1440 with 181.3 s and
+28.1 GiB; retained graph memory caused swapping.
+Images are clean. PSNR 42.9, 27.4 and 36.1 dB; at 1024² the stem has a different shape.
+Accuracy passed in all five cases at `8c7db77`, the isolated decoder of pear and boat under
+the allowance of 2026-12-31. It must be repeated on the final build.
