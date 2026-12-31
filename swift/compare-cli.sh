@@ -98,9 +98,7 @@ for precision in bf16 u8 q4 8-bit; do
 done
 # Compare the shared pipelines.
 list() {
-  # Swift reports installed FLUX 3 bytes but withholds availability until SW6 qualification.
-  run "$rust" model list --json | jq -ce '.reply.models | map(if .model=="black-forest-labs/flux-3-image-klein" and .state=="available"
-    then .state="absent" | .installed_precisions=[] else . end)' >"$dir/rust"
+  run "$rust" model list --json | jq -ce '.reply.models' >"$dir/rust"
   run "$swift" model list --json | jq -ce '.reply.models' >"$dir/swift"
   cmp "$dir/rust" "$dir/swift"
 }
@@ -150,10 +148,11 @@ case "$snapshot" in
     run "$rust" model inspect "$f3" --revision "$fpin" --rehash --json >"$dir/rs.json"
     run "$swift" model inspect "$f3" --revision "$fpin" --rehash --json >"$dir/sw.json"
     jq -e '.reply.model | .state=="available" and .cache_bytes==20321000992' "$dir/rs.json" >/dev/null
-    jq -S '.reply.model |= (.state="absent" | .installed_precisions=[])' "$dir/rs.json" >"$dir/expected"
+    jq -S . "$dir/rs.json" >"$dir/expected"
+    compare model list --cursor z-image-turbo --limit 1 --json
     jq -S . "$dir/sw.json" >"$dir/actual"
     diff -u "$dir/expected" "$dir/actual"
-    echo "FLUX 3 pinned manifest and gated availability passed"
+    echo "FLUX 3 pinned manifest and availability passed"
     exit ;;
 esac
 if [ -n "${snapshot:-}" ]; then

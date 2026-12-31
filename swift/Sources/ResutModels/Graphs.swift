@@ -193,3 +193,15 @@ class Graph {
     return try [cast(project32(modulate(img, 15, final: true), "proj_out"))]
   }
 }
+
+// Qwen conditioning and FP32 witnesses widen only the current graph’s feeds.
+final class QWitness: Graph {
+  override func input(_ name: String, _ shape: [Int], _ type: MPSDataType = .bFloat16) -> Node {
+    super.input(name, shape, .float32)
+  }
+  override func weight(_ name: String) throws -> Node {
+    guard let dims = shapes[name] else { throw Failure("missing weight " + name) }
+    return super.cast(super.input(name, dims, .bFloat16), .float32)
+  }
+  override func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node { super.cast(a, .float32) }
+}

@@ -74,6 +74,7 @@ package struct BundleSpec: Sendable, Equatable {
     model: "Tongyi-MAI/Z-Image-Turbo", pin: "f332072aa78be7aecdf3ee76d5c247082da564a6",
     pipeline: "z-image-turbo", assets: "z-image", scheduler: "z_image_euler", minSteps: 2, steps: 9,
     guidance: 0, conversion: 2, castComponent: "transformer")
+  package var fp32Text: Bool { fp32Arithmetic.contains("text_encoder") }
   package var qwen: Bool { scheduler == "qwen_image_euler" }
   package static func image(_ turbo: Bool) -> Self {
     let model = "Qwen/Qwen-Image-2.1" + (turbo ? "-Turbo" : "")
@@ -93,7 +94,7 @@ package struct BundleSpec: Sendable, Equatable {
       assets: turbo ? "qwen-image-turbo" : "qwen-image", scheduler: "qwen_image_euler",
       minSteps: count, steps: count, guidance: 0, conversion: 3, maxSteps: count,
       fp32Weights: turbo ? ["pixels"] : ["vae", "pixels"],
-      fp32Arithmetic: ["scheduler", "vae", "pixels"],
+      fp32Arithmetic: turbo ? ["scheduler", "vae", "pixels"] : ["text_encoder", "scheduler", "vae", "pixels"],
       tokenizer: "processor/tokenizer.json",
       extraRuntime: [
         "LICENSE", "README.md", "model_index.json", "processor/chat_template.jinja",

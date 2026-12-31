@@ -1,5 +1,6 @@
 import Foundation
 import MetalPerformanceShadersGraph
+import ResutMetal
 import Testing
 
 import struct ResutContracts.BundleSpec
@@ -25,6 +26,7 @@ import struct ResutEngine.Catalog
     #expect(b.capability.license == b.license)
     #expect(b.fp32Weights.contains("vae") != turbo)
     #expect(b.fp32Arithmetic.contains("vae"))
+    #expect(b.fp32Text == !turbo)
   }
 }
 @Test func retainedLimit() throws {
@@ -54,20 +56,24 @@ import struct ResutEngine.Catalog
         #expect(nodes.map { $0.shape?.map(\.intValue) ?? [] } == dims)
       }
       try check(graph("model.language_model.layers.0.").qwen(37, 4096), [[37, 4096]])
-      try check(graph().qStart(23, true), [[23, 4096], [4, 4096]])
-      try check(graph().qStart(256, false), [[256, 4096], [4, 4096], [1, 4096]])
+      let captionType: MPSDataType = wide || !fast ? .float32 : .bFloat16
+      try check(graph().qStart(23, true, captionType), [[23, 4096], [4, 4096]])
+      try check(graph().qStart(256, false, captionType), [[256, 4096], [4, 4096], [1, 4096]])
       try check(
         graph("transformer_blocks.0.").qBlock(23, 0),
         [[23, 4096], [1, 32, 23, 128], [1, 32, 23, 128]])
       try check(graph("transformer_blocks.0.").qBlock(256, 23), [[256, 4096]])
       try check(graph("transformer_blocks.0.").qBlock(544, 23), [[544, 4096]])
       try check(graph("model.language_model.layers.0.").qwen(513, 4096), [[513, 4096]])
-      if fast && !wide {
+      if !wide {
+        let caption = (fast ? Graph([:]) : QWitness([:])).qConditioning(37)
+        #expect(caption.dataType == captionType)
+        check([caption], [[23, 4096]])
         for text in [true, false] {
           let start = graph()
-          let entry = try start.qStart(23, text)
+          let entry = try start.qStart(23, text, captionType)
           #expect(start.feeds["time"]?.dataType == .float32)
-          #expect(start.feeds["x"]?.dataType == (text ? .bFloat16 : .float32))
+          #expect(start.feeds["x"]?.dataType == (text ? captionType : .float32))
           #expect(entry.allSatisfy { $0.dataType == .float32 })
           let layer = graph("transformer_blocks.0.")
           let outputs = try layer.qBlock(23, text ? 0 : 17)
@@ -175,4 +181,52 @@ import struct ResutEngine.Catalog
   #expect(try passes())
   swift["cosine_distance"] = .nan
   #expect(throws: (any Error).self) { try passes() }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func qwenUnroundedConditioning() throws {
+  let gpu = try Runtime()
+  // Halfway between adjacent BF16 values. Base retains it and Turbo rounds to one.
+  let row = [Float](repeating: 1.00390625, count: 4096)
+  let input = try gpu.tensor([15, 4096], .float32, bytes([Float](repeating: 0, count: 14 * 4096) + row))
+  for turbo in [false, true] {
+    let graph = BundleSpec.image(turbo).fp32Text ? QWitness([:]) : Graph([:])
+    let tap = graph.qConditioning(15)
+    let block = try Block(gpu, graph.g, graph.feeds, [tap])
+    let caption = try gpu.tensor([1, 4096], tap.dataType)
+    _ = try gpu.submit { cb in
+      try block.encode(cb, ["last": input], [caption]) { throw Failure("unexpected weight " + $0) }
+    }
+    let expected = turbo ? bytes([UInt16](repeating: bf(1), count: 4096)) : bytes(row)
+    #expect(caption.data() == expected)
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"
+  && snapshotPath?.hasSuffix(BundleSpec.image(false).pin) == true))
+func qwenProductionConditioning() throws {
+  let caption = try productionCaption()
+  try #require(caption.type == .float32)
+  let x = try floats(caption.data(), "F32")
+  #expect(x.allSatisfy(\.isFinite) && x.contains { $0 != wide(bf($0)) })
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"
+  && snapshotPath?.hasSuffix(BundleSpec.image(true).pin) == true))
+func qwenTurboProductionConditioning() throws {
+  let caption = try productionCaption()
+  try #require(caption.type == .bFloat16)
+  let x = try floats(caption.data(), "BF16")
+  #expect(x.contains { $0 != 0 } && x.allSatisfy { $0.isFinite && $0 == wide(bf($0)) })
+}
+
+private func productionCaption() throws -> Tensor {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let snapshot = try Snapshot(URL(fileURLWithPath: #require(snapshotPath)), receipts: dir)
+  let p = try Pipeline(snapshot, Geometry(256, 256))
+  let tokens = try snapshot.tokenizer().encode("A green pear on a white ceramic plate.")
+  let caption = try p.text(tokens, generating: true)
+  #expect(!p.qWide)
+  return caption
 }

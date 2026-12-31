@@ -6,6 +6,22 @@ import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.GenerationRequest
 import enum ResutContracts.Wire
 
+extension Pipeline {
+  // Arithmetic is evidence even in builds without stage instrumentation.
+  func reportTimings(fluxProducts: Bool) -> [String: Double] {
+    #if Telemetry
+      var report = timings
+    #else
+      var report = [String: Double]()
+    #endif
+    if fluxProducts {
+      report["flux_operand_gain"] = Double(fluxCalibration?.gain ?? 1)
+      report["flux_strict_fallback"] = fluxCalibration == .fallback ? 1 : 0
+    }
+    return report
+  }
+}
+
 func totalGPU(_ timings: [String: Double]) -> Double? {
   let stages = ["text_encoder_gpu_ms", "denoiser_gpu_ms", "vae_decode_gpu_ms"]
   let values = stages.compactMap { timings[$0] }
@@ -42,8 +58,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let snapshot = try Snapshot(
     root, receipts: receipts, bundle: bundle)
   let flux = snapshot.catalog.bundle.flux3
-  let mode = try FluxMode(flux ? fluxVariant : "fp32", geo.width * geo.height)
-  let schedule = try Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
+  let mode = try flux ? FluxMode.developer(geo.width * geo.height) : .strict
+  let schedule = try flux ? nil : Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
   let p = try Pipeline(snapshot, geo)
   if snapshot.qwen, let raw = ProcessInfo.processInfo.environment["RESUT_MEMORY_BUDGET_BYTES"] {
     guard let bytes = Int(raw), bytes > 0, bytes <= ProcessInfo.processInfo.physicalMemory else {
@@ -55,13 +71,16 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   if !snapshot.stagedMapping { try p.prepare("transformer") }
   let parseStart = milliseconds()
   let tokenizer = try snapshot.tokenizer()
-  p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
-  let rng = try Noise()
+  let setup = milliseconds() - parseStart
+  let rng = try flux ? nil : Noise()
   for i in 0..<jobs {
     var fields = try autoreleasepool {
       let start = i == 0 ? cold : milliseconds()
-      if i > 0 { p.timings = [:] }
-      p.maxMetal = 0
+      #if Telemetry
+        if i > 0 { p.timings = [:] }
+        p.maxMetal = 0
+      #endif
+      var inputsMS: Double
       var noiseHash = ""
       let latent: Tensor
       if flux {
@@ -69,19 +88,20 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
         let noise = geo.qNoise(seed, flux3: true)
         noiseHash = digest(bytes(noise))
         let initial = try p.gpu.tensor([geo.n, 128], .float32, bytes(noise.map(wide)))
-        p.timings["inputs_wall_ms"] = milliseconds() - start
+        inputsMS = milliseconds() - start
         let caption = try p.fluxText(input)
         latent = try p.fluxRun(input, caption, initial, mode)
       } else {
+        guard let rng, let schedule else { throw Failure("missing inputs") }
         let tokens = tokenizer.encode(request.prompt)
         var noise: Tensor?
-        p.timings["inputs_wall_ms"] = milliseconds() - start
-        let conditioning = try p.text(tokens, generating: true) {
+        inputsMS = milliseconds() - start
+        let conditioning = try p.text(tokens, generating: true, checkpoint: {}) {
           let begin = milliseconds()
           let tensor = try p.initial(rng, seed)
           noiseHash = digest(tensor.data())
           noise = tensor
-          p.timings["inputs_wall_ms", default: 0] += milliseconds() - begin
+          inputsMS += milliseconds() - begin
         }
         guard let initial = noise else { throw Failure("missing noise") }
         (latent, _) = try p.denoise(
@@ -99,7 +119,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       let pngHash = digest(png)
       let pixelHash = digest(rgb.data)
       var fields = try memory(p.gpu.device)
-      if flux { fields["products"] = mode.name }
+      if flux { fields["products"] = mode.effective(p.fluxCalibration) }
       fields["png_wall_ms"] = milliseconds() - pngStart
       fields["png_gpu_ms"] = 0
       fields["inputs_gpu_ms"] = 0
@@ -108,9 +128,14 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       fields["png_sha256"] = pngHash
       fields["pixel_sha256"] = pixelHash
       fields["file_backed_bytes"] = p.mappedBytes
-      fields["max_sampled_metal_bytes"] = p.maxMetal
-      for (key, value) in p.timings { fields[key] = value }
-      fields["total_gpu_ms"] = totalGPU(p.timings) ?? NSNull()
+      #if Telemetry
+        fields["max_sampled_metal_bytes"] = p.maxMetal
+      #endif
+      if i == 0 { fields["tokenizer_setup_ms"] = setup }
+      fields["inputs_wall_ms"] = inputsMS
+      let report = p.reportTimings(fluxProducts: flux)
+      for (key, value) in report { fields[key] = value }
+      fields["total_gpu_ms"] = totalGPU(report) ?? NSNull()
       fields["total_wall_ms"] = milliseconds() - start
       return fields
     }

@@ -163,6 +163,12 @@ final class History {
       ])
     guard sqlite3_changes(db) == 1 else { throw Failure("inconsistent job index") }
   }
+  func resolve(_ id: String, _ settings: EffectiveSettings) throws {
+    // Cancellation may have changed state while calibration was running.
+    var current = try get(id)
+    current.snapshot.effective_settings = settings
+    try save(current)
+  }
   func get(_ id: String) throws -> Record {
     guard let raw = try sql("SELECT record FROM jobs WHERE id=?", [id]).first else {
       throw StructuredError(.not_found, "unknown or expired job ID")

@@ -76,9 +76,6 @@ kernel void fluxPack(device const float *x,device bfloat *y,constant uint2 &p,ui
     bfloat hi=bfloat(x[i]); y[i]=hi;
     if(p.y) y[i+p.x]=bfloat(x[i]-float(hi));
 }
-kernel void fluxSum(device const float *x,device float *y,constant uint &n,uint i [[thread_position_in_grid]]) {
-    y[i]=x[i]+x[i+n];
-}
 kernel void fluxTap(device float *a,device float *b,constant uint &tap,uint i [[thread_position_in_grid]]) {
     b[(i/2560*8+tap)*2560+i%2560]=a[i];
 }

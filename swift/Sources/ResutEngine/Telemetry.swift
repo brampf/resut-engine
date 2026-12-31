@@ -56,14 +56,25 @@ import struct ResutContracts.Measurement
     private func push(_ event: Measurement, covering: Int = 1) {
       if events.count < sampling.capacity { events.append(event) } else { dropped += covering }
     }
+    package func fluxProducts(_ gain: Float, fallback: Bool) {
+      guard sampling.telemetry else { return }
+      push(Measurement("flux_operand_gain", "resut_profile", .ratio, Double(gain), stage: "denoiser"))
+      push(Measurement("flux_strict_fallback", "resut_profile", .count, fallback ? 1 : 0, stage: "denoiser"))
+    }
     func precision(_ settings: EffectiveSettings) {
-      guard sampling.telemetry, settings.scheduler == "qwen_image_euler" else { return }
+      guard sampling.telemetry, ["qwen_image_euler", "flux3_flow_map"].contains(settings.scheduler) else { return }
       for row in settings.precision {
         func record(_ metric: String) {
           push(Measurement(metric, "resut_profile", .count, 1, stage: row.component))
         }
-        record("arithmetic_dtype_" + row.arithmetic.rawValue)
-        if ["text_encoder", "denoiser", "vae"].contains(row.component) {
+        let learned = ["text_encoder", "denoiser", "vae"].contains(row.component)
+        let fast = row.component == "denoiser" && settings.optimizations[EffectiveSettings.accelerated] == true
+        if row.component == "denoiser" && settings.optimizations[EffectiveSettings.splitProducts] == true {
+          record(EffectiveSettings.splitProducts)
+        } else {
+          record(fast ? EffectiveSettings.accelerated : "arithmetic_dtype_" + row.arithmetic.rawValue)
+        }
+        if learned {
           record("stored_weights_" + row.weights.rawValue)
         }
       }

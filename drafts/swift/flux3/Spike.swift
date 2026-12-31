@@ -12,23 +12,11 @@ extension FluxLayer {
   fileprivate func run(_ prefix: String) throws -> Double {
     try gpuMilliseconds(gpu.submit { try encode($0, prefix) })
   }
-  fileprivate func parts(_ prefix: String) throws -> [String: Double] {
-    var times = [String: Double]()
-    for (i, op) in work.enumerated() {
-      let key =
-        i == 0 || i == work.count - 1
-        ? "residual"
-        : i <= 3 || i == work.count - 5 ? "projections" : i < work.count - 5 ? "sdpa" : "ff"
-      times[key, default: 0] += try gpuMilliseconds(gpu.submit { try op($0, prefix) })
-    }
-    return times
-  }
 }
 @Test(
   .enabled(if: env["RESUT_GPU_TESTS"] == "1" && env["RESUT_TEACHER_MODEL"] == "flux3-image-klein"))
 func fluxBlock() throws {
   let name = try #require(env["RESUT_TEACHER_CASE"])
-  let mode = try #require(env["RESUT_SWEEP"])
   let ref = try fluxReferences(URL(fileURLWithPath: #require(env["RESUT_REFERENCE"])), name)
   let sample = try #require(FluxFixtures.load().cases[name])
   let g = try Geometry(sample.inputs.width, sample.inputs.height)
@@ -43,7 +31,7 @@ func fluxBlock() throws {
   let shapes = w.tensors.mapValues(\.shape)
   func capture(_ key: String) throws -> Data { try ref.data(key + "_00", witness: true) }
   func start(text: Bool) throws -> (Tensor, Tensor, Tensor) {
-    var initLayer = try FluxLayer(arena: FluxArena(gpu), n: 1, mode: FluxMode("fp32", 0))
+    var initLayer = FluxLayer(arena: FluxArena(gpu), n: 1, mode: .reference)
     let stream = text ? "txt" : "image"
     let a = Graph(shapes)
     var args = [String: Tensor]()
@@ -75,73 +63,49 @@ func fluxBlock() throws {
     return (out[0], out[1], out[2])
   }
 
-  func evaluate(
-    _ x: Tensor, _ mods: [Tensor], _ split: Int, _ coords: [Float], _ prefix: String, _ timed: Bool
-  ) throws -> Tensor {
-    var exact = try FluxLayer(arena: FluxArena(gpu), n: x.shape[0], mode: FluxMode("strict", 0))
-    let ref = try exact.build(w, x, mods, split, coords)
-    _ = try exact.run(prefix + "0.")
-    if timed {
-      let baseline = gpu.device.currentAllocatedSize
-      var candidate = try FluxLayer(arena: FluxArena(gpu), n: x.shape[0], mode: FluxMode(mode, 0))
-      let y = try candidate.build(w, x, mods, split, coords)
-      _ = try candidate.run(prefix + "0.")
-      let times = try (0..<3).map { _ in try candidate.run(prefix + "0.") }
-      var row = try memory(gpu.device)
-      row["candidate_metal_delta_bytes"] = gpu.device.currentAllocatedSize - baseline
-      row["gpu_ms"] = times.sorted()[1]
-      row["variant"] = mode
-      row["case"] = name
-      row["layer"] = prefix + "0"
-      row["mapped_bytes"] = model.mappedBytes
-      row["error"] = try metrics(
-        floats(y.data(), "F32"), floats(ref.data(), "F32"), shape: x.shape, axis: 1, floor: 1e-12,
-        mean: true)
-      row["parts_gpu_ms"] = try candidate.parts(prefix + "0.")
-      var errors = [String: Distances]()
-      for (key, t) in candidate.observations {
-        let expected = try #require(exact.observations[key])
-        errors[key] = try metrics(
-          floats(t.data(), "F32"), floats(expected.data(), "F32"), shape: t.shape, axis: 1,
-          floor: 1e-12, mean: true)
-      }
-      // Feed the reference projection outputs to isolate SDPA and the output map.
-      func restore(_ key: String) throws {
-        let a = try #require(candidate.observations[key])
-        let b = try #require(exact.observations[key])
-        memcpy(a.pointer, b.pointer, a.length)
-      }
-      for key in ["q", "k", "v"] { try restore(key) }
-      let projection = candidate.work.count - 5
-      for (key, range) in [("sdpa", 4..<projection), ("attention", projection..<(projection + 1))] {
-        _ = try gpu.submit { cb in
-          for j in range { try candidate.work[j](cb, prefix + "0.") }
-        }
-        let a = try #require(candidate.observations[key])
-        let b = try #require(exact.observations[key])
-        errors[key + "_isolated"] = try metrics(
-          floats(a.data(), "F32"), floats(b.data(), "F32"), shape: a.shape, axis: 1, floor: 1e-12,
-          mean: true)
-        try restore(key)
-      }
-      row["parts_error"] = errors
-      try emit(row)
+  func early(_ x: Tensor, _ mod: Tensor, _ positions: [Float], _ prefix: String) throws -> Tensor {
+    var layer = FluxLayer(arena: FluxArena(gpu), n: x.shape[0], mode: .reference)
+    let out = try layer.build(w, x, [mod], 0, positions)
+    for i in 0..<5 {
+      _ = try layer.run(prefix + "\(i).")
+      memcpy(x.pointer, out.pointer, x.length)
     }
-    if split == 0 {
-      for i in 1..<5 {
-        memcpy(x.pointer, ref.pointer, x.length)
-        _ = try exact.run(prefix + "\(i).")
-      }
-    }
-    return ref
+    return out
   }
   let image = try start(text: false)
   let text = try start(text: true)
   let ip = try floats(capture("denoiser_input_img_ids"), "F32")
   let tp = try floats(capture("denoiser_input_txt_ids"), "F32")
-  let i = try evaluate(image.0, [image.1], 0, ip, "mode_blocks.image.", true)
-  let t = try evaluate(text.0, [text.1], 0, tp, "txt_mode_blocks.", false)
-  let joint = try gpu.tensor([t.shape[0] + g.n, d], .float32, t.data() + i.data())
-  _ = try evaluate(
-    joint, [text.2, image.2], t.shape[0], tp + ip, "single_transformer_blocks.", true)
+  let i = try early(image.0, image.1, ip, "mode_blocks.image.")
+  let t = try early(text.0, text.1, tp, "txt_mode_blocks.")
+  if env["RESUT_SWEEP"] == "large" {
+    return try largeBlock(gpu, w, t, i, [text.2, image.2], tp)
+  }
+  let n = t.shape[0] + g.n
+  let joint = try gpu.tensor([n, d], .float32, t.data() + i.data())
+  let mods = [text.2, image.2]
+  let coords = tp + ip
+  var exact = FluxLayer(arena: FluxArena(gpu), n: n, mode: .reference, dump: true)
+  let out = try exact.build(w, joint, mods, t.shape[0], coords)
+  let arena = FluxArena(gpu)
+  guard try arena.calibrated(.corrected) == .corrected else { throw Failure("strict fallback") }
+  let gain = arena.gain
+  let before = try arena.probe(3072, "positive", seed: 8128).relative
+  let after = try arena.probe(3072, "positive", seed: 8128, gain: gain).relative
+  try tuneRow(["gain": gain, "synthetic_before": before, "synthetic_after": after])
+  #expect(after * 3 <= before && before > 0)
+  for j in 0...27 {
+    let prefix = "single_transformer_blocks.\(j)."
+    _ = try exact.run(prefix)
+    if j == 0 || j == 27 {
+      let inputs = try ["rq", "rk", "rv", "z"].map { try exact.arena.tensor($0, [n, d]) }
+      for g in [1, gain] {
+        arena.gain = g
+        var layer = FluxLayer(arena: arena, n: n, mode: .corrected)
+        _ = try layer.build(w, joint, mods, t.shape[0], coords)
+        try biasReport(layer, exact, inputs, j, prefix, w)
+      }
+    }
+    memcpy(joint.pointer, out.pointer, out.length)
+  }
 }

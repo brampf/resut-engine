@@ -172,11 +172,6 @@ package struct ModelStore {
         "The verified BF16 source disappeared. Check the pinned snapshot in the shared Hugging Face cache."
       )
     }
-    // Keep verified files inspectable, but do not advertise a serving adapter during SW6.
-    if catalog.bundle.flux3 && summary.state == .available {
-      summary.state = .absent
-      summary.installed_precisions = []
-    }
     if action == "list" { return .init(models: after ? [] : [summary], cursor: nil) }
     return .init(summary, action == "remove" && entry == nil ? nil : manifest)
   }

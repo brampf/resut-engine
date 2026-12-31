@@ -47,6 +47,10 @@ private func run(_ s: Service, _ command: Command) throws -> [Reply] {
   return replies
 }
 private final class Fake: Generator {
+  var strictFallback = false
+  func resolve(_ settings: inout EffectiveSettings) {
+    if strictFallback { settings.optimizations = [:] }
+  }
   var onRelease: (() -> Void)?
   deinit { onRelease?() }
   let started: DispatchSemaphore
@@ -1369,12 +1373,13 @@ private struct Mixed {
     r.parameters.steps = nil
     r.parameters.scheduler = nil
     let s = try EffectiveSettings.reference(r, b)
+    let text = b.qwen && b.steps == 40 ? "f32" : "bf16"
     let vae = b.qwen && b.steps == 40 ? "f32" : "bf16"
     #expect(
       s.precision.map(\.weights.rawValue) == ["bf16", "bf16", "bf16", vae, b.qwen ? "f32" : "bf16"])
     #expect(
       s.precision.map(\.arithmetic.rawValue) == [
-        "bf16", "bf16", "f32", b.qwen ? "f32" : "bf16", "f32",
+        text, "bf16", "f32", b.qwen ? "f32" : "bf16", "f32",
       ])
     #expect(s.precision.allSatisfy { $0.accumulator == .f32 })
     #if Telemetry
@@ -1384,7 +1389,7 @@ private struct Mixed {
         $0.source == "resut_profile"
       }
       let expected = [
-        "text_encoder/arithmetic_dtype_bf16", "text_encoder/stored_weights_bf16",
+        "text_encoder/arithmetic_dtype_" + text, "text_encoder/stored_weights_bf16",
         "denoiser/arithmetic_dtype_bf16", "denoiser/stored_weights_bf16",
         "scheduler/arithmetic_dtype_f32",
         "vae/arithmetic_dtype_f32", "vae/stored_weights_" + vae, "pixels/arithmetic_dtype_f32",
@@ -1398,4 +1403,102 @@ private struct Mixed {
       }
     #endif
   }
+}
+
+@Test func interruptedFluxFallback() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var req = try #require(generation().request)
+  let b = BundleSpec.fluxThree
+  req.model = b.model
+  req.revision = b.pin
+  req.parameters.steps = nil
+  req.parameters.scheduler = nil
+  req.parameters.guidance = nil
+  var settings = try EffectiveSettings.reference(req, b)
+  let id = "job-" + String(repeating: "1", count: 32)
+  do {
+    let history = try History(t.root)
+    var record = try Record(snapshot: JobSnapshot(config(t).caps.engine, id, req, settings),
+      plan: Plan.klein(256, 256, budget: Int.max))
+    record.snapshot.state = .cancelling
+    try history.save(record, insert: true)
+    #expect(settings.optimizations.removeValue(forKey: EffectiveSettings.accelerated) == true)
+    try history.resolve(id, settings)
+    #expect(try history.get(id).snapshot.state == .cancelling)
+  }
+  let recovered = try History(t.root).get(id).snapshot
+  #expect(recovered.state == .interrupted && recovered.effective_settings?.optimizations.isEmpty == true)
+  #if Telemetry
+    let trace = try Trace(Sampling([:]) { _, d, _ in d }, uptime())
+    trace.fluxProducts(1, fallback: true)
+    let rows = try trace.finish(Plan.klein(256, 256, budget: Int.max), false, 1)
+    #expect(rows.first { $0.metric == "flux_strict_fallback" }?.observation.value == 1)
+  #endif
+}
+
+@Test func fluxServiceLifecycle() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var b = BundleSpec.fluxThree
+  b.tokenizer = asset.path
+  let started = DispatchSemaphore(value: 0)
+  var profile = try ModelProfile.fluxThree(counter: { data in
+    #expect(data == bytes)
+    return { prompt in
+      if prompt == "long" { throw StructuredError(.invalid_input, "too long", field: "/prompt") }
+      return 80 << 19
+    }
+  }) { _ in
+    let adapter = Fake(started)
+    adapter.strictFallback = true
+    return adapter
+  }
+  profile.catalog = Catalog(testAssets: [asset], bundle: b)
+  var store = try t.store()
+  store.catalog = profile.catalog
+  try t.dir(store.snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  var cfg = try config(t)
+  cfg.caps.models = [b.capability]
+  let s = try Service(cfg, t.root, profiles: [profile])
+  let done = DispatchSemaphore(value: 0)
+  Thread.detachNewThread { s.worker(); done.signal() }
+  defer {
+    s.shutdown()
+    #expect(done.wait(timeout: .now() + 7) == .success)
+  }
+  var c = try generation(.wait, "long")
+  c.request?.model = b.model
+  c.request?.revision = b.pin
+  c.request?.parameters.steps = nil
+  c.request?.parameters.scheduler = nil
+  c.request?.parameters.guidance = nil
+  do {
+    _ = try run(s, c)
+    Issue.record("prompt limit ignored")
+  } catch let e as StructuredError { #expect(e.code == .invalid_input) }
+  #expect(s.capabilities().models.first?.state == .available)
+  c.request?.prompt = "ok"
+  let job = try #require(run(s, c).first?.result)
+  #expect(job.outcome.state == .succeeded)
+  #expect(job.outcome.effective_settings?.steps == 16)
+  #expect(job.outcome.effective_settings?.optimizations.isEmpty == true)
+  #expect(s.capabilities().models.first?.state == .resident)
+  var status = Command(.job_status)
+  status.job_id = job.job_id
+  #expect(try run(s, status).first?.job?.effective_settings?.optimizations.isEmpty == true)
+  c.delivery = .detach
+  c.request?.prompt = "hold"
+  let id = try #require(run(s, c).first?.submission?.job_id)
+  try #require(started.wait(timeout: .now() + 5) == .success)
+  status.job_id = id
+  let live = try #require(run(s, status).first?.job)
+  #expect(live.state == .running && live.effective_settings?.optimizations.isEmpty == true)
+  var cancel = Command(.job_cancel)
+  cancel.job_id = id
+  _ = try run(s, cancel)
+  var wait = Command(.job_wait)
+  wait.job_id = id
+  wait.events = false
+  #expect(try run(s, wait).first?.result?.outcome.state == .cancelled)
 }

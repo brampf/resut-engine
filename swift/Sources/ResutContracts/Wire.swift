@@ -101,7 +101,11 @@ private struct Schema {
   let root: Object
   let defs: [String: Object]
   init(_ name: String) throws {
-    let url = Bundle.module.bundleURL.appendingPathComponent(name + ".schema.json")
+    let path = name as NSString
+    guard let url = Bundle.module.url(
+      forResource: path.lastPathComponent + ".schema", withExtension: "json",
+      subdirectory: path.deletingLastPathComponent)
+    else { throw WireError("missing schema " + name) }
     guard let doc = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? Object
     else { throw WireError("invalid schema") }
     root = doc

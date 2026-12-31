@@ -244,24 +244,54 @@ public final class Runtime {
   public func submit(
     whileRunning: () throws -> Void = {}, _ encode: (Submission) throws -> Void
   ) throws -> [ClosedRange<Double>] {
+    try groups(1, checkpoint: {}, whileRunning: whileRunning) { cb, _ in try encode(cb) }
+  }
+
+  // At most one successor behind a running group, including on cancellation.
+  package func groups(
+    _ count: Int, checkpoint: () throws -> Void, whileRunning: () throws -> Void = {},
+    _ encode: (Submission, Int) throws -> Void
+  ) throws -> [ClosedRange<Double>] {
+    var pending = [Submission]()
+    defer { for cb in pending { _ = try? cb.drain() } }
+    var spans = [ClosedRange<Double>]()
+    var missing = false
     #if Telemetry
       let start = milliseconds()
+      var wait = 0.0
+      scheduling = [:]
     #endif
-    let cb = try enqueue(encode)
+    func retire() throws {
+      let cb = pending.removeFirst()
+      #if Telemetry
+        let begin = milliseconds()
+      #endif
+      let times = try cb.drain()
+      #if Telemetry
+        wait += milliseconds() - begin
+        if scheduling.isEmpty { scheduling = cb.schedule(since: start) }
+      #endif
+      if times.isEmpty { missing = true }
+      spans += times
+    }
+    for i in 0..<count {
+      if pending.count == 2 { try retire() }
+      try checkpoint()
+      pending.append(try enqueue { try encode($0, i) })
+    }
     #if Telemetry
       let ready = milliseconds()
+      let encoding = ready - start - wait
     #endif
-    let preparation = Result { try whileRunning() }
+    try whileRunning()
     #if Telemetry
-      let wait = milliseconds()
+      let overlap = milliseconds() - ready
     #endif
-    let elapsed = try cb.drain()
+    while !pending.isEmpty { try retire() }
     #if Telemetry
-      scheduling = cb.schedule(since: start)
-      lastSubmit = (ready - start, wait - ready, milliseconds() - wait)
+      lastSubmit = (encoding, overlap, wait)
     #endif
-    try preparation.get()
-    return elapsed
+    return missing ? [] : spans
   }
   public func dispatch(
     _ cb: MPSCommandBuffer, _ name: String, _ args: [Tensor], _ params: [UInt32], count: Int

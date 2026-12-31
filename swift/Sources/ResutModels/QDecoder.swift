@@ -77,19 +77,22 @@ extension Pipeline {
         defer { batch.removeAll(keepingCapacity: true) }
         #if Telemetry
           let start = milliseconds()
-          var encoded = start
+          var encoded = 0.0
         #endif
-        try submit { cb in
-          for encode in batch { try encode(cb) }
+        try groups(batch.count, checkpoint: checkpoint) { cb, i in
           #if Telemetry
-            encoded = milliseconds()
+            let begin = milliseconds()
+          #endif
+          try batch[i](cb)
+          #if Telemetry
+            encoded += milliseconds() - begin
             timings["decoder_graph_ms", default: 0] += cb.graphMS
             timings["decoder_feeds_ms", default: 0] += cb.feedsMS
           #endif
         }
         #if Telemetry
-          timings["decoder_encode_ms", default: 0] += encoded - start
-          timings["decoder_drain_ms", default: 0] += milliseconds() - encoded
+          timings["decoder_encode_ms", default: 0] += encoded
+          timings["decoder_drain_ms", default: 0] += milliseconds() - start - encoded
           timings["decoder_batches", default: 0] += 1
         #endif
       }
@@ -97,7 +100,6 @@ extension Pipeline {
         _ slot: Int, _ key: String, _ prefix: String, _ x: Tensor, _ shape: [Int],
         _ extra: [String: Tensor] = [:], _ build: (Graph) throws -> [Node]
       ) throws -> Tensor {
-        try checkpoint()
         let op = try block(key + String(describing: x.shape), w, prefix, build)
         let dst = try view(slot, shape)
         for t in [x] + Array(extra.values) where t.buffer === arena {
@@ -129,8 +131,8 @@ extension Pipeline {
         return [b.perm(b.shape(a, [g.n, 3, 1152]), [1, 0, 2])]
       }
       let context = try view(0, dims)
-      batch.append { [self] cb in
-        for i in stride(from: 0, to: g.n, by: 512) {
+      for i in stride(from: 0, to: g.n, by: 512) {
+        batch.append { [self] cb in
           let count = min(512, g.n - i)
           let query = [1, 1, count, 1152]
           let all = [1, 1, g.n, 1152]

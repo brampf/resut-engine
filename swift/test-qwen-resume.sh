@@ -5,7 +5,11 @@ for key in $(env | sed -nE 's/^((RESUT|HF)_[a-zA-Z0-9_]+)=.*/\1/p'); do unset "$
 unset MODE
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp swift/qwen.sh "$tmp"
+cp "${1:-swift/qwen.sh}" "$tmp/qwen.sh"
+mkdir "$tmp/swift"
+cp "${2:-swift/evidence.jq}" "$tmp/swift/evidence.jq"
+mkdir -p "$tmp/docs/validation"
+cp docs/validation/tolerances-qwen.toml "$tmp/docs/validation/"
 cd "$tmp"
 model=qwen-image-2.1-turbo
 export RESUT_REFERENCE=$tmp/ref RESUT_GPU_LOCK=$tmp/lock HF_HUB_CACHE=$tmp/hub
@@ -22,13 +26,22 @@ touch "$resources/$model-tensor-roles.tsv" "$resources/qwen-image-assets.json" \
   "$resources/qwen-image-turbo-assets.json" "${bin%/*}/Resut_ResutMetal.bundle/Ops.metal"
 cat >"$bin" <<'VERIFY'
 #!/bin/sh
+if [ "$1" = teacher-manifest ]; then exit; fi
+if [ "${9-}" = decoder ]; then
+  echo '{"case":"pear","stage":"exact","checks":19,"pass":true}'
+  jq -nc --argjson limits "$LIMITS" '
+    {rmse:0,mean_absolute:0,max_absolute:0,cosine_distance:0,max_channel_relative_l2:0,p99_channel_relative_l2:0} as $d |
+    {case:"pear",stage:"vae_decode",variant:"product",teacher_pass:true,metrics:$d,
+     distance_to_fp32:{gate_b_limits:$limits,pass:true,rust:$d,swift:($d+{rmse:(env.RMSE|tonumber)})}}'
+  exit
+fi
 echo ran >>calls
-echo '{"case":"pear","stage":"exact","pass":true}'
+echo '{"case":"pear","stage":"exact","checks":25,"pass":true}'
 if [ "${9-}" = A ]; then
   mkdir -p build/sw5/qwen-image-2.1-turbo/pear
   echo image >build/sw5/qwen-image-2.1-turbo/pear/fp32.png
   jq -nc '("text_encoder","vae_decode","final_image",(range(8)|("scheduler_0","denoiser_0")+tostring)) as $s |
-    {case:"pear",stage:$s,gate:"A"}'
+    {case:"pear",stage:$s,gate:"A",variant:"fp32",metrics:{rmse:0,max_absolute:0,cosine_distance:0,max_channel_relative_l2:0,p99_channel_relative_l2:0}} | if env.MODE=="missing" then del(.metrics) else . end'
   exit
 fi
 case ${MODE-} in
@@ -36,7 +49,7 @@ case ${MODE-} in
   interrupt) kill -TERM "$PPID"; exit 1 ;;
   partial) exit 0 ;;
 esac
-echo '{"case":"pear","stage":"fp32_model_times","pass":true}'
+jq -nc '{case:"pear",stage:"fp32_model_times",captured:[range(8)],fp32:[range(8)],bf16:[range(8)],pass:true}'
 VERIFY
 chmod +x "$bin"
 check() { sh qwen.sh turbo exact pear >/dev/null; }
@@ -67,3 +80,33 @@ test "$(cat "$image")" = image
 rm "$image"
 sh qwen.sh turbo A pear >/dev/null
 test -s "$image"
+echo changed >>"$input"
+if MODE=missing sh qwen.sh turbo A pear >/dev/null || test -e build/sw5/$model/pear-A.jsonl.ok; then exit 1; fi
+
+# A successful decoder report cannot grant itself an allowance.
+model=qwen-image-2.1
+ref=$RESUT_REFERENCE/$model
+mkdir -p "$ref/bf16/pear" "$ref/fp32/pear" build/teacher build/target/release
+touch "$ref/manifest.json" "$ref/fixtures.json" "$ref/bf16/pear/tensors.safetensors" \
+  "$ref/fp32/pear/tensors.safetensors" tests/fixtures/reference/$model-inputs.json \
+  "$resources/$model-tensor-roles.tsv" build/teacher/manifest.json
+cat >build/target/release/sw1-teacher <<'CONTROL'
+#!/bin/sh
+mkdir -p "build/sw5/$2/$3"
+touch "build/sw5/$2/$3/$4.vae_decode.$5.bin" "build/sw5/$2/$3/$4.vae_decode.$5.json"
+CONTROL
+chmod +x build/target/release/sw1-teacher
+report=build/sw5/$model/pear-decoder.jsonl
+decoder() {
+  echo changed >>tests/fixtures/reference/$model-inputs.json
+  LIMITS=$1 RMSE=$2 sh qwen.sh base decoder pear >/dev/null
+}
+bars() {
+  sed -n "/^\\[\\\"qwen-image-2.1\\\"\\.$1\\.vae_decode\\]$/,/^$/p" docs/validation/tolerances-qwen.toml |
+    jq -Rn '[inputs|select(contains(" = "))|split(" = ")|{key:.[0],value:(.[1]|tonumber)}]|from_entries'
+}
+pear=$(bars pear)
+decoder "$pear" 0.0001
+test -s "$report.ok"
+if decoder "$(echo "$pear"|jq '.rmse=2')" 0.001 || test -e "$report.ok"; then exit 1; fi
+if decoder "$(bars boat)" 0 || test -e "$report.ok"; then exit 1; fi

@@ -213,15 +213,17 @@ extension Pipeline {
         let rows = state.shape[1]
         let cols = state.shape[2]
         let shape = [1, rows, cols, channels]
-        try submit { cb in
-          let tmp = try Tensor(scratchBuffer, shape, dtype)
-          var alt = try Tensor(bBuffer, shape, dtype)
-          for i in 0..<3 {
+        let tmp = try Tensor(scratchBuffer, shape, dtype)
+        var alt = try Tensor(bBuffer, shape, dtype)
+        try groups(full ? 4 : 1, checkpoint: { if full { try checkpoint() } }) { cb, group in
+          let blocks = full ? group..<min(group + 1, 3) : 0..<3
+          for i in blocks {
             try resnet(cb, prefix + "resnets.\(i)", state, tmp, alt)
             let next = try Tensor(state.buffer, shape, dtype)
             state = alt
             alt = next
           }
+          if full && group < 3 { return }
           if level < 3 {
             let next = try Tensor(aBuffer, [1, rows * 2, cols * 2, channels], dtype)
             try conv(cb, w, prefix + "upsamplers.0.conv", state, next, up: true)

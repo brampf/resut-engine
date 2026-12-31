@@ -108,6 +108,12 @@ extension Artifact {
   }
 }
 extension EffectiveSettings {
+  package static let accelerated = "accelerated_fp32_products"
+  package static let splitProducts = "split_bf16_products"
+  package static let accelerationLimit = 2_088_960
+  package static func fluxProducts(_ pixels: Int) -> String {
+    pixels > accelerationLimit ? splitProducts : accelerated
+  }
   package static func klein(_ r: GenerationRequest) throws -> Self {
     try reference(r, .klein)
   }
@@ -172,7 +178,8 @@ extension EffectiveSettings {
     return Self(
       model: r.model, revision: r.revision, width: r.width, height: r.height, seed: r.seed,
       profile: r.profile, steps: steps, guidance: Double(b.guidance), scheduler: b.scheduler,
-      hardware_path: "apple_metal_mpsgraph", precision: precision, optimizations: [:])
+      hardware_path: "apple_metal_mpsgraph", precision: precision,
+      optimizations: b.flux3 ? [fluxProducts(r.width * r.height): true] : [:])
   }
 }
 

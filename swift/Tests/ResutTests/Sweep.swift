@@ -227,10 +227,12 @@ func zSweep() throws {
       record["case"] = name
       record["stages"] = rows
       record["solver_gpu_ms"] = solverMS
-      record["max_sampled_metal_bytes"] = p.maxMetal
-      record["gpu_ms"] =
-        solverMS + p.timings.filter { $0.key.hasSuffix("_gpu_ms") }.values.reduce(0, +)
-      record["times"] = p.timings
+      #if Telemetry
+        record["max_sampled_metal_bytes"] = p.maxMetal
+        record["gpu_ms"] =
+          solverMS + p.timings.filter { $0.key.hasSuffix("_gpu_ms") }.values.reduce(0, +)
+        record["times"] = p.timings
+      #endif
       record["worst_ratio"] = worst
       record["fp32_cosine_geomean"] = exp(score / Double(rows.count))
       try JSONSerialization.data(withJSONObject: record, options: .sortedKeys).write(

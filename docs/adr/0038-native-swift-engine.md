@@ -76,3 +76,36 @@ beat Rust or stay at or below 0.001 of the frozen gate B decoder limit
 for that case and metric. Neither model has a frozen mean limit. Report
 the ratios to Rust and fractions of the limits. Full-run decode and
 final image, other models, Rust limits and tolerance files are unchanged.
+
+### Qwen-Image conditioning
+
+On 2026-12-31 we restricted FP32 text conditioning to the 40-step base
+model after seeing the results. Base passed five full trajectories.
+Turbo with FP32 text passed pear but failed boat at decode and final
+image (final RMSE and cosine distance 1.129 and 1.366 times Rust's).
+Turbo returns to the previously passing BF16 projections, attention
+and caption with FP32 residuals and normalization reductions. The choice
+is empirical. These small-image trajectories can be chaotic. Each model
+has a fixed rule independent of the prompt and evaluation case.
+
+### FLUX 3 relaxed products
+
+On the reference device, relaxed FP32 products systematically shrink
+outputs. Negligible error on short-mantissa operands and a smaller bias
+with dominant exactly representable inputs support multiplier truncation
+as the explanation. Through 2,088,960 pixels the denoiser measures one
+inverse gain from **synthetic products only**, without fitting to pictures,
+captures or FP32 witnesses. It applies the gain once per FP32 operand,
+including correction of attention scores before softmax. Independent
+synthetic checks must confirm improvement or the denoiser falls back to
+strict products. On 2026-12-31 the decision owner selected split linear
+products above the cutoff after the captured cases and QHD comparisons.
+This sums two BF16-input products in FP32 and keeps strict fused FP32
+attention. Record `split_bf16_products` separately from Rust's
+`accelerated_fp32_products`. The accuracy rule is unchanged.
+
+Validate the gain and its square at device precision, including a held-out
+synthetic comparison through fused attention. Persist fallback before
+inference. Effective settings and telemetry distinguish
+text arithmetic from stored weights. These are candidate implementation
+choices. Current-build qualification remains separate.

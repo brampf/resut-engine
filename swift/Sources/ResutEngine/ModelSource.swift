@@ -71,12 +71,14 @@ extension Plan {
     let workspace = (2 << 30) + width * height * 3072 + (buffered ? 168_120_878 : 0)
     return try fit(weights, workspace, budget)
   }
-  static func fit(_ weights: Int, _ workspace: Int, _ budget: Int) throws -> Plan {
-    let peak = weights + workspace
+  static func fit(_ weights: Int, _ workspace: Int, _ budget: Int, cache: Int = 0, other: Int = 0)
+    throws -> Plan
+  {
+    let peak = weights + workspace + cache
     guard peak <= budget else {
       var e = StructuredError(
         .resource_refused,
-        "estimated peak \(peak) bytes with requested model alone (resident weights \(weights), activations \(workspace), allocator cache 0) exceeds budget \(budget); retaining the other model would require \(peak) bytes (additional resident weights 0); reduce image size or review the daemon memory budget"
+        "estimated peak \(peak) bytes with requested model alone (resident weights \(weights), activations \(workspace), allocator cache \(cache)) exceeds budget \(budget); retaining the other model would require \(peak + other) bytes (additional resident weights \(other)); reduce image size or review the daemon memory budget"
       )
       e.context.resource = "unified_memory"
       e.context.limit = budget
@@ -100,6 +102,7 @@ package struct ModelProfile: Sendable {
   package typealias Counter = @Sendable (String) throws -> Int
   var tokenizer: (@Sendable (Data) throws -> Counter)? = nil
   var worstPromptBytes: Int = 0
+  var allocatorReserve: Int = 0
   var bindings: (@Sendable (GenerationRequest, Int, Plan, Int, Int) -> Plan)? = nil
   package static func image(
     _ turbo: Bool, counter: @escaping @Sendable (Data) throws -> Counter,
@@ -200,14 +203,17 @@ final class Slot {
     }
   }
   func plan(
-    _ w: Int, _ h: Int, _ budget: Int, _ source: SourceKind, _ allowance: Int, warm: Bool = false
+    _ w: Int, _ h: Int, _ budget: Int, _ source: SourceKind, _ allowance: Int,
+    warm: Bool = false, other: Int = 0
   ) throws
     -> Plan
   {
     // A completed cast has the same load cost as a private conversion.
     let cast = profile.catalog.bundle.castComponent != nil
-    let base = try profile.plan(w, h, budget, warm && cast ? .converted : source)
-    return try Plan.fit(base.resident_bytes, base.activation_bytes + allowance, budget)
+    let base = try profile.plan(w, h, Int.max, warm && cast ? .converted : source)
+    return try Plan.fit(
+      base.resident_bytes, base.activation_bytes + allowance, budget,
+      cache: profile.allocatorReserve, other: other)
   }
 }
 
@@ -222,7 +228,9 @@ extension Plan {
       e.context.limit = limit
       throw e
     }
-    let peak = max(peak_bytes + keep, current + other)
+    // Placement starts with a solo estimate, before any retained weights.
+    let reserve = peak_bytes - resident_bytes - activation_bytes
+    let peak = max(peak_bytes + keep, current + other + reserve)
     return Plan(
       resident_bytes: resident_bytes + keep, activation_bytes: activation_bytes, peak_bytes: peak,
       headroom_bytes: headroom_bytes - (peak - peak_bytes), other: other, retained: keep)

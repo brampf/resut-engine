@@ -101,7 +101,7 @@ final class Pipeline {
   var z: Bool { model.snapshot.z }
   var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
   private var staged = false
-  var qWide = false  // FP32 verification witness only.
+  var qWide = false  // FP32 text encoder and verification graphs.
   var wideZ = false
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }
@@ -112,8 +112,11 @@ final class Pipeline {
   // latent never aliases the state pair in this buffer.
   var qScratch: MTLBuffer?
   func dropGraphs() { blocks.removeAll() }
-  var timings = [String: Double]()
-  var maxMetal = 0
+  var fluxCalibration: FluxCalibration?
+  #if Telemetry
+    var timings = [String: Double]()
+    var maxMetal = 0
+  #endif
   init(_ model: ResidentModel, _ geometry: Geometry) {
     self.model = model
     self.geometry = geometry
@@ -234,8 +237,14 @@ final class Pipeline {
   func submit(
     whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
+    try groups(1, checkpoint: {}, whileRunning: whileRunning) { cb, _ in try body(cb) }
+  }
+  func groups(
+    _ count: Int, checkpoint: () throws -> Void, whileRunning: () throws -> Void = {},
+    _ encode: (Submission, Int) throws -> Void
+  ) throws {
+    let spans = try gpu.groups(count, checkpoint: checkpoint, whileRunning: whileRunning, encode)
     #if Telemetry
-      let spans = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
       if model.snapshot.stagedMapping {
         if currentStage == "text_encoder" {
           for (key, value) in gpu.scheduling { timings["text_encoder_" + key] = value }
@@ -245,8 +254,6 @@ final class Pipeline {
         timings[currentStage + "_overlap_ms", default: 0] += gpu.lastSubmit.overlap
         timings[currentStage + "_wait_ms", default: 0] += gpu.lastSubmit.wait
       }
-    #else
-      _ = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
     #endif
     #if Profiling
       lastDeviceMS = spans.isEmpty ? nil : gpuMilliseconds(spans)
@@ -273,9 +280,12 @@ final class Pipeline {
     blocks[id] = b
     return b
   }
-  func text(_ tokens: Tokens, generating: Bool = false, whileRunning: () throws -> Void = {})
+  func text(_ tokens: Tokens, generating: Bool = false, checkpoint: () throws -> Void = {}, whileRunning: () throws -> Void = {})
     throws -> Tensor
   {
+    let savedWide = qWide
+    if model.snapshot.catalog.bundle.fp32Text { qWide = true }
+    defer { qWide = savedWide }
     let n = qwen ? tokens.ids.count : 512
     let width = qwen ? 4096 : 2560
     let prefix = qwen ? "model.language_model." : "model."
@@ -304,8 +314,9 @@ final class Pipeline {
       let layer = try block("qwen", w, prefix + "layers.0.") { try $0.qwen(n, width) }
       let rows = qwen ? n - 14 : z ? tokens.mask.reduce(0) { $0 + Int($1) } : n
       let join = try block("taps" + String(rows), w, "") { g in
-        if z || qwen {
-          return [g.cast(g.slice(g.input("last", [n, width], type), 0, qwen ? 14 : 0, rows))]
+        if qwen { return [g.qConditioning(n)] }
+        if z {
+          return [g.cast(g.slice(g.input("last", [n, width], type), 0, 0, rows))]
         }
         return [
           g.cast(g.cat((0..<3).map { g.input("tap\($0)", [n, width], type) }, 1), .bFloat16)
@@ -329,14 +340,17 @@ final class Pipeline {
         // MPS may submit and block inside encode, before whileRunning fires.
         if generating && !staged { try prepare("transformer") }
       }
-      try submit(whileRunning: whileRunning) { cb in
-        try gpu.dispatch(
-          cb, "embedding32",
-          [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(width)],
-          count: n * width)
-        var state = pair[0]
-        var taps = [String: Tensor]()
-        for i in 0..<(qwen ? 36 : z ? 35 : 27) {
+      var state = pair[0]
+      var taps = [String: Tensor]()
+      let count = qwen ? 36 : z ? 35 : 27
+      func encode(_ cb: Submission, _ range: Range<Int>) throws {
+        if range.lowerBound == 0 {
+          try gpu.dispatch(
+            cb, "embedding32",
+            [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(width)],
+            count: n * width)
+        }
+        for i in range {
           args["x"] = state
           let tap = !qwen && !z && (i + 1) % 9 == 0
           let dst =
@@ -345,7 +359,16 @@ final class Pipeline {
           state = dst
           if tap { taps["tap\(i/9)"] = state }
         }
-        try join.encode(cb, z || qwen ? ["last": state] : taps, [output], weight: w.get)
+        if range.upperBound == count {
+          try join.encode(cb, z || qwen ? ["last": state] : taps, [output], weight: w.get)
+        }
+      }
+      if qwen {
+        try groups(count, checkpoint: checkpoint, whileRunning: whileRunning) { cb, i in
+          try encode(cb, i..<(i + 1))
+        }
+      } else {
+        try submit(whileRunning: whileRunning) { try encode($0, 0..<count) }
       }
       return output
     }

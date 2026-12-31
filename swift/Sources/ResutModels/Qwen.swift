@@ -79,8 +79,11 @@ extension Geometry {
 }
 
 extension Graph {
-  func qStart(_ n: Int, _ text: Bool) throws -> [Node] {
-    let x = input("x", [n, text ? 4096 : 64], text ? .bFloat16 : .float32)
+  func qConditioning(_ n: Int) -> Node {
+    cast(slice(input("last", [n, 4096], .float32), 0, 14, n - 14))
+  }
+  func qStart(_ n: Int, _ text: Bool, _ captionType: MPSDataType) throws -> [Node] {
+    let x = input("x", [n, text ? 4096 : 64], text ? captionType : .float32)
     let key = "time_text_embed.timestep_embedder."
     func embed(_ v: Node, _ name: String) throws -> Node {
       let y = try project32(v, key + name)
@@ -160,11 +163,13 @@ extension Pipeline {
       }
       let scale = try gpu.tensor([1, 4096], .float32)
       let head = try block("qHead", w, "") { try $0.qHead(n) }
-      func stream(_ text: Bool) throws -> (Tensor, Float, Tensor?, () throws -> Void) throws -> Void
+      func stream(_ text: Bool) throws -> (Tensor, Float, Tensor?, () throws -> Void, () throws -> Void) throws -> Void
       {
         let count = text ? t : n
         let key = text ? "prefix" : "image"
-        let start = try block(key + "Start", w, "") { try $0.qStart(count, text) }
+        let start = try block(key + "Start", w, "") {
+          try $0.qStart(count, text, conditioning.type)
+        }
         let layer = try block(key, w, "transformer_blocks.0.") {
           try $0.qBlock(count, text ? 0 : t)
         }
@@ -199,27 +204,27 @@ extension Pipeline {
           args["mask"] = try gpu.tensor(
             [1, 1, t, t], dtype, qWide ? bytes(mask) : bytes(mask.map(bf)))
         }
-        return { [self] input, time, out, prepare in
+        return { [self] input, time, out, check, prepare in
           let a = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
           let values = a.map(cosf) + a.map(sinf)
           let features = try gpu.tensor([1, 256], .float32, bytes(values))
-          try submit(whileRunning: prepare) { cb in
-            try start.encode(
-              cb, ["time": features, "x": input], [pair[0], mods] + (text ? [] : [scale]),
-              weight: w.get)
-            var state = pair[0]
-            for i in 0..<32 {
-              args["x"] = state
-              state = pair[1 - i % 2]
-              if !text {
-                args["k"] = cache[i][0]
-                args["v"] = cache[i][1]
-              }
-              try layer.encode(cb, args, [state] + (text ? cache[i] : [])) {
-                try w.get("transformer_blocks.\(i)." + $0)
-              }
+          var state = pair[0]
+          try groups(32, checkpoint: check, whileRunning: prepare) { cb, i in
+            if i == 0 {
+              try start.encode(
+                cb, ["time": features, "x": input], [pair[0], mods] + (text ? [] : [scale]),
+                weight: w.get)
             }
-            if let out {
+            args["x"] = state
+            state = pair[1 - i % 2]
+            if !text {
+              args["k"] = cache[i][0]
+              args["v"] = cache[i][1]
+            }
+            try layer.encode(cb, args, [state] + (text ? cache[i] : [])) {
+              try w.get("transformer_blocks.\(i)." + $0)
+            }
+            if i == 31, let out {
               try head.encode(cb, ["x": state, "scale": scale], [out], weight: w.get)
             }
           }
@@ -229,7 +234,7 @@ extension Pipeline {
       let image = try stream(false)
       finishReadAhead("denoiser")
       try checkpoint()
-      try prefix(conditioning, 0, nil, {})
+      try prefix(conditioning, 0, nil, checkpoint, {})
       func promote(_ t: Tensor) throws -> Tensor {
         if t.type == .float32 { return t }
         return try gpu.tensor(t.shape, .float32, bytes(floats(t.data(), "BF16")))
@@ -240,13 +245,13 @@ extension Pipeline {
         let suffix = String(format: "%02d", i)
         if let f = forced[i] {
           let v = try gpu.tensor([n, 64], .float32)
-          try image(promote(f.latent), wide(f.time), v, {})
+          try image(promote(f.latent), wide(f.time), v, checkpoint, {})
           outputs["teacher_" + suffix] = v
         }
         if !trajectory { continue }
         let v = try gpu.tensor([n, 64], .float32)
         let next = try gpu.tensor([n, 64], .float32)
-        try image(x, schedule.qTime(i), v) {
+        try image(x, schedule.qTime(i), v, checkpoint) {
           if i == 0 { try whileRunning() }
         }
         #if Profiling

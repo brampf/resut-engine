@@ -32,12 +32,6 @@ func qDecision(
 ) throws -> [String: Any] {
   let strict = try teacherPass(swift, rust)  // also validates both complete metric sets
   var result: [String: Any] = ["swift": swift, "rust": rust, "pass": strict]
-  guard ["qwen-image-2.1", "qwen-image-2.1-turbo"].contains(model),
-    part == "decoder", stage == "vae_decode"
-  else { return result }
-  guard limits["rmse"] != nil, limits["cosine_distance"] != nil,
-    limits.values.allSatisfy({ $0.isFinite && $0 >= 0 })
-  else { throw Failure("invalid decoder limits") }
   func ratios(_ denominator: Distances) -> [String: Any] {
     var values = [String: Any]()
     for (key, value) in swift {
@@ -50,6 +44,12 @@ func qDecision(
     return values
   }
   result["ratio_to_rust"] = ratios(rust)
+  guard ["qwen-image-2.1", "qwen-image-2.1-turbo"].contains(model),
+    part == "decoder", stage == "vae_decode"
+  else { return result }
+  guard limits["rmse"] != nil, limits["cosine_distance"] != nil,
+    limits.values.allSatisfy({ $0.isFinite && $0 >= 0 })
+  else { throw Failure("invalid decoder limits") }
   result["fraction_of_gate_b"] = ratios(limits)
   result["gate_b_limits"] = limits
   result["pass"] = ["mean_absolute", "rmse", "cosine_distance"].allSatisfy { key in
@@ -135,11 +135,13 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     let p = try Pipeline(snapshot, g)
     let wide = variant == "fp32"
     p.qWide = wide
+    let wideText = wide || bundle.fp32Text
     let trajectory = part == "trajectory"
     func tensor(_ key: String, _ dims: [Int], fp: Bool = false) throws -> Tensor {
       let raw = try ref.data(key, witness: (trajectory && wide) || variant == "reference")
       if !trajectory && !fp
-        && (wide || key.hasPrefix("scheduler_input_") || key.hasPrefix("velocity_"))
+        && (wide || (wideText && key == "text_encoder") || key.hasPrefix("scheduler_input_")
+          || key.hasPrefix("velocity_"))
       {
         return try p.gpu.tensor(dims, .float32, bytes(floats(raw, "BF16")))
       }
@@ -149,8 +151,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     func save(_ key: String, _ x: Tensor) throws {
       let dims = key == "vae_decode" ? [1, 4, g.height, g.width] : [1] + x.shape
       guard dims == f.stages[key]?.shape,
-        x.type
-          == (wide || key != "text_encoder" ? .float32 : .bFloat16)
+        x.type == (wideText || key != "text_encoder" ? .float32 : .bFloat16)
       else { throw Failure("unexpected stage contract " + key) }
       let raw = try floats(x.data(), x.type == .float32 ? "F32" : "BF16")
       let plane = g.width * g.height
@@ -202,10 +203,12 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
         out["final_image"] = try p.imagePixels(rgba)
       }
     }
-    try emit([
-      "case": name, "part": part, "variant": variant, "timings": p.timings,
-      "max_sampled_metal_bytes": p.maxMetal,
-    ])
+    #if Telemetry
+      try emit([
+        "case": name, "part": part, "variant": variant, "timings": p.timings,
+        "max_sampled_metal_bytes": p.maxMetal,
+      ])
+    #endif
     return out
   }
   let build = Result { try TeacherBuild.checked() }
@@ -314,18 +317,6 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
   default: throw Failure("unknown Qwen stage")
   }
   guard failed.isEmpty else { throw Failure("failed Qwen stages " + failed.joined(separator: ",")) }
-}
-
-// Gate A and isolated FP32 witnesses widen only the current graph's feeds.
-final class QWitness: Graph {
-  override func input(_ name: String, _ shape: [Int], _ type: MPSDataType = .bFloat16) -> Node {
-    super.input(name, shape, .float32)
-  }
-  override func weight(_ name: String) throws -> Node {
-    guard let dims = shapes[name] else { throw Failure("missing weight " + name) }
-    return super.cast(super.input(name, dims, .bFloat16), .float32)
-  }
-  override func cast(_ a: Node, _ dst: MPSDataType = .bFloat16) -> Node { super.cast(a, .float32) }
 }
 
 struct QLimits {

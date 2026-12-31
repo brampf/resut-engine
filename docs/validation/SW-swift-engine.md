@@ -590,9 +590,12 @@ survive a job by design. Verification additionally saves captured outputs.
 | Stage and buffer | 512² | 1024² | QHD | Lifetime |
 |---|---:|---:|---:|---|
 | FP32 VAE coefficients | 965.39 | 965.39 | 965.39 | retained after first load |
-| Text cosine and sine | .011 | .011 | .011 | retained per geometry |
-| Text IDs, mask and two states | 1.442 | 1.442 | 1.442 | text |
-| BF16 conditioning | .25 | .25 | .25 | text to denoiser |
+| Turbo text cosine and sine, BF16 | .011 | .011 | .011 | retained per geometry |
+| Base text cosine and sine, FP32 | .022 | .022 | .022 | retained per geometry |
+| Turbo IDs, BF16 mask and two FP32 states | 1.442 | 1.442 | 1.442 | text |
+| Base IDs, FP32 mask and two FP32 states | 1.446 | 1.446 | 1.446 | text |
+| Turbo conditioning, BF16 | .25 | .25 | .25 | text to denoiser |
+| Base conditioning, FP32 | .5 | .5 | .5 | text to denoiser |
 | BF16 noise | .125 | .5 | 1.76 | text to denoiser |
 | K and V, 32 layers | 16 | 16 | 16 | denoiser |
 | Prefix pair, phases and mask | 1.018 | 1.018 | 1.018 | prefix submission |
@@ -608,8 +611,10 @@ survive a job by design. Verification additionally saves captured outputs.
 | RGBA output | 4 | 16 | 56.25 | decoder through PNG |
 | **Arena plus RGBA** | **580** | **787.75** | **2958.75** | released each job |
 
-Text IDs, mask, phases and state pairs cost 4L, 2L², 256L and 32768L
-bytes for L text rows. K/V costs 524288 bytes per retained token. The
+Use only the rows for the selected model. For L text rows and T retained
+tokens, IDs and two residual states cost 4L and 32768L bytes in both.
+Mask, phases and conditioning cost 2L², 256L and 8192T bytes on Turbo,
+or 4L², 512L and 16384T on base. K/V costs 524288 bytes per retained token. The
 decoder reuses the image pair's allocation after Euler drains. Entry,
 mid-block residuals, QKV, context, projection, skips, upsampling and the
 last convolution use non-overlapping views for simultaneous inputs and
@@ -1415,7 +1420,7 @@ storage sizes and installed variants. The admissible square is calculated
 from each backend's memory plan. The empty-store service comparison checks
 every shared capability field, interfaces and limits apart from build identity.
 
-Effective precision now matches all five rows. Qwen pixels have FP32
+At review 9, effective precision matched all five Rust rows. Qwen pixels have FP32
 weights metadata, and the VAE stores BF16 for Turbo and FP32 for base.
 Both report five arithmetic and three stored-weight counts under
 `resut_profile` (instant, no clock). Klein and Z-Image emit none.
@@ -1438,3 +1443,93 @@ the previous 30.53 GiB of bindings through release, even though the next
 job uses a 20.30 GiB staged plan. Resume markers cover the retained product
 and FP32 verification PNGs as well as the numerical reports. Neither fix
 changes image arithmetic.
+
+### SW5 and SW6 · experimental follow-up
+
+Base Qwen native failed the free trajectory from step 10. Five initial
+FP32 evaluations passed all 13 comparisons (worst 0.963). Ten and 40
+gave almost the same ratios. Each exact step cost about 116 s against
+18 s normally. The conditioning comparison below supersedes these trials.
+
+At 4,176 rows Rust accelerated, Rust exact and Swift relaxed blocks took
+87.1, 221.9 and 117 ms respectively. SDPA accounted for 21.0, 46.2 and
+43.8 ms, and expansion 25.0, 78.2 and 31.3 ms. See the [SW6 measurements
+and comparison protocol](SW6-flux3.md) for the different input and block
+boundaries. Fused attention and the 3.3 s step target remain unverified.
+
+
+### SW6j · Qwen-Image-2.1 conditioning
+
+We chose FP32 text after screening several options on the 40-step model.
+Each cell is the worst Swift/Rust distance ratio to FP32 across mean
+absolute error, RMSE and cosine distance for the reported stages.
+
+| Run | Pear | Boat | Repairs | Pitcher | Native |
+|---|---:|---:|---:|---:|---:|
+| Through step 10, FP32 text | .211 | .354 | .483 | .315 | .241 |
+| Also FP32 K/V | .153 | .473 | .714 | .220 | .444 |
+| Both plus relaxed products and BF16 attention on step 0 | .157 | .291 | .806 | .212 | .839 |
+| Full 40 steps, FP32 text only | .211 | .741 | .543 | .315 | .241 |
+
+The all-FP32 screen reached at most .0013. Changing only step 0 with
+rounded text passed pear (.35) and boat (.38) but failed repairs at
+denoiser_10 (mean .91, RMSE 1.59, cosine 2.54). We rejected that option.
+Small changes can send a sample down a different trajectory, so the ranking
+among passing options is partly chance. The full runs decide. FP32 text
+alone passed all 13 stages on all five cases, including native, previously
+at 1.11 RMSE and 1.23 cosine. Text runs once per image. Step time was
+unchanged. The subsequent Turbo experiment is recorded under SW6n.
+
+For base relative to Turbo, with L rendered tokens and T = L − 14 retained tokens, the extra explicit
+Metal storage during text is 8192T bytes of conditioning, 256L bytes of
+rotary tables and 2L² bytes of mask. This totals 278,152 bytes for T = 32
+and 203,845,202 bytes at T = 8191. Only the conditioning and tables
+remain for denoising. Graph temporaries and allocator rounding require
+measurement. The prefix cache and mapped weights keep their existing types.
+
+### SW6l · service and evidence follow-up
+
+In SW6l both Qwen models reported FP32 text arithmetic in effective settings and
+profile measurements. The BF16 stored-weight fields and v1 schemas stay
+unchanged. The generation scripts check repeat identity. Qwen resume also
+checks numerical witness records and the isolated decoder allowance.
+This historical Turbo configuration was superseded in SW6n.
+
+Qwen now checks cancellation and pressure between language, prefix and
+image blocks and decoder operations, including spatial chunks. At most
+two submission groups are outstanding. Klein and Z-Image already follow
+their Rust step boundaries. See [the FLUX 3 candidate](SW6-flux3.md)
+for calibration, fallback and outstanding qualification.
+
+### SW6n · Qwen conditioning decision, 2026-12-31
+
+FP32 text failed Turbo's boat trajectory. Swift/Rust ratios to FP32
+for RMSE and cosine distance were 0.986/0.970 at denoiser_07,
+1.129/1.309 at vae_decode and 1.129/1.366 at final_image. Pear passed
+with a worst ratio of 0.48. The earlier rounded Turbo path passed all
+five cases. These small-image trajectories can be chaotic. The choice
+is empirical and was made after seeing the results.
+
+Keep FP32 text only for the 40-step base model. Turbo restores the
+earlier FP32 residual stream and normalization reductions, BF16 projections
+and attention, and BF16 rounding of the retained caption before the FP32
+prefix normalization. Both use BF16 stored text weights and report FP32
+accumulation. Effective text arithmetic and the corresponding profile
+metric are BF16 for Turbo and FP32 for base. FP32 controls remain wide.
+Current-build qualification is pending. No limits changed.
+
+The [FLUX 3 large-image decision](SW6-flux3.md) selects split linear
+products and strict fused attention above 2,088,960 pixels.
+
+### SW6o · review 12 follow-up
+
+The host reported a passing 148-test suite with GPU and loopback enabled,
+13 passing FLUX tests including the service image, both production Qwen
+conditioning checks and service comparison with Rust 0.5.1. Turbo boat
+passed its trajectory again with rounded conditioning. Full qualification
+remains pending.
+
+Decoder resume validation independently checks the exact model and case
+limits. Base uses the frozen TOML row. Turbo uses the digest-checked T2
+witness row and the isolated multiplier from the pinned TOML. The decoder
+allowance and trajectory rules are unchanged.

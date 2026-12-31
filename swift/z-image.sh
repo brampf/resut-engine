@@ -9,11 +9,16 @@ z="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}/models--Tongyi-MAI-
 out=build/sw4
 mkdir -p "$out"
 run() { lockf -k "$RESUT_GPU_LOCK" nice "$bin" "$@"; }
+validate() {
+  jq -L swift -es --argjson n "$2" --arg sha "$(shasum -a 256 "$out/$1.png" | cut -d" " -f1)" \
+    'include "evidence"; jobs($n;$sha)' "$out/$1.jsonl" >/dev/null
+}
 generate() {
   jq --arg pin "$pin" --argjson w "$1" --argjson h "$2" '
     .model="Tongyi-MAI/Z-Image-Turbo" | .revision=$pin | .parameters={precision:"bf16"} |
     .width=$w | .height=$h' tests/fixtures/g5c/pear.json >"$out/$4.json"
   run generate --request "$out/$4.json" --snapshot "$z" --out "$out/$4.png" --jobs "$3" >"$out/$4.jsonl"
+  validate "$4" "$3"
   cat "$out/$4.jsonl"
 }
 case "$1" in

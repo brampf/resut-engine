@@ -6,11 +6,13 @@ package enum BindingPolicy { case idle, staged, both }
 extension Generator {
   package var bothBound: Bool { false }
   package var loading: Bool { false }
+  package func resolve(_ settings: inout EffectiveSettings) throws {}
   package func setBindings(_ policy: BindingPolicy) {}
 }
 package protocol Generator: AnyObject {
   var bothBound: Bool { get }
   var loading: Bool { get }
+  func resolve(_ settings: inout EffectiveSettings) throws
   func setBindings(_ policy: BindingPolicy)
   func load(checkpoint: () throws -> Void) throws
   func generate(
@@ -572,11 +574,11 @@ final class Service: @unchecked Sendable {
     plan: Plan, victims: [Slot], own: Int
   ) {
     try slot.requireSource(req)
-    let solo = try slot.plan(
-      req.width, req.height, config.budget, kind ?? slot.kind, allowance,
-      warm: protectQueue && slot.adapter != nil && !slot.stale)
     let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 && !$0.stale }
     let other = others.reduce(0) { $0 + $1.residentBytes }
+    let solo = try slot.plan(
+      req.width, req.height, config.budget, kind ?? slot.kind, allowance,
+      warm: protectQueue && slot.adapter != nil && !slot.stale, other: other)
     let limit =
       config.env["RESUT_MEMORY_BUDGET_BYTES"] == nil
       ? Int(ProcessInfo.processInfo.physicalMemory / 2) : config.budget
@@ -695,7 +697,7 @@ final class Service: @unchecked Sendable {
             &record, e.code == .resource_refused ? .resource_refused : .integrity_failed, e.message)
           return
         }
-        guard let settings = record.snapshot.effective_settings else {
+        guard var settings = record.snapshot.effective_settings else {
           throw Failure("missing settings")
         }
         queue.removeFirst()
@@ -754,6 +756,12 @@ final class Service: @unchecked Sendable {
               try check(Event("text_encoder"))
               guard let adapter = slot.adapter else { throw Failure("model not loaded") }
               adapter.setBindings(dispatched.bindings)
+              let planned = settings.optimizations
+              try adapter.resolve(&settings)
+              if planned != settings.optimizations {
+                try changed.withLock { try history.resolve(id, settings) }
+                try check()
+              }
               #if Telemetry
                 trace?.precision(settings)
               #endif
@@ -767,6 +775,7 @@ final class Service: @unchecked Sendable {
         changed.lock()
         if slot.adapter?.bothBound != true { _ = slot.releaseCharge() }
         record = try history.get(id)
+        record.snapshot.effective_settings = settings
         let adjusted = record.plan.resident_bytes != dispatched.resident_bytes
         record.plan = dispatched
         if adjusted { try history.save(record, dispatch: true) }

@@ -22,13 +22,12 @@ package struct Catalog: Sendable {
   package init(_ bundle: BundleSpec = .klein) throws {
     self.bundle = bundle
     struct List: Decodable { let assets: [Asset] }
-    let root = Bundle.module.bundleURL
-    assets = try JSONDecoder().decode(
-      List.self, from: Data(contentsOf: root.appendingPathComponent(bundle.assets + "-assets.json"))
-    ).assets
-    let table = try String(
-      contentsOf: root.appendingPathComponent(bundle.pipeline + "-tensor-roles.tsv"),
-      encoding: .utf8)
+    guard let list = Bundle.module.url(forResource: bundle.assets + "-assets", withExtension: "json"),
+      let rolesURL = Bundle.module.url(
+        forResource: bundle.pipeline + "-tensor-roles", withExtension: "tsv")
+    else { throw Failure("missing model catalog for " + bundle.pipeline) }
+    assets = try JSONDecoder().decode(List.self, from: Data(contentsOf: list)).assets
+    let table = try String(contentsOf: rolesURL, encoding: .utf8)
     for line in table.split(separator: "\n").dropFirst() {
       let p = line.components(separatedBy: "\t")
       guard p.count == 6 else { throw Failure("invalid tensor role") }

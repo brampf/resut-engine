@@ -3,7 +3,7 @@ import MetalPerformanceShadersGraph
 import ResutMetal
 
 extension Pipeline {
-  func fluxText(_ input: FluxInput) throws -> Tensor {
+  func fluxText(_ input: FluxInput, checkpoint: () throws -> Void = {}) throws -> Tensor {
     let n = input.ids.count
     let d = 2560
     let prefix = "model.language_model."
@@ -23,20 +23,18 @@ extension Pipeline {
         "sin": gpu.tensor([n, 64], .float32, bytes(s)),
       ]
       finishReadAhead("text_encoder")
-      for group in 0..<8 {
-        try submit { cb in
-          if group == 0 {
-            try gpu.dispatch(
-              cb, "embedding32", [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(d)],
-              count: n * d)
-          }
-          for i in group * 4..<group * 4 + 4 {
-            args["x"] = pair[i % 2]
-            try layer.encode(cb, args, [pair[1 - i % 2]]) {
-              try w.get(prefix + "layers.\(i)." + $0)
-            }
-          }
-          try gpu.dispatch(cb, "fluxTap", [pair[0], caption], [UInt32(group)], count: n * d)
+      try groups(32, checkpoint: checkpoint) { cb, i in
+        if i == 0 {
+          try gpu.dispatch(
+            cb, "embedding32", [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(d)],
+            count: n * d)
+        }
+        args["x"] = pair[i % 2]
+        try layer.encode(cb, args, [pair[1 - i % 2]]) {
+          try w.get(prefix + "layers.\(i)." + $0)
+        }
+        if i % 4 == 3 {
+          try gpu.dispatch(cb, "fluxTap", [pair[0], caption], [UInt32(i / 4)], count: n * d)
         }
       }
       return caption
@@ -47,7 +45,8 @@ extension Pipeline {
   func fluxRun(
     _ input: FluxInput, _ caption: Tensor, _ initial: Tensor, _ mode: FluxMode,
     isolated: [Int: (Tensor, Float, Float)]? = nil,
-    observe: ((Int, Tensor, Tensor) throws -> Void)? = nil
+    calibration: FluxCalibration? = nil, checkpoint: () throws -> Void = {},
+    observe: (Int, Tensor, Tensor) throws -> Void = { _, _, _ in }
   ) throws -> Tensor {
     try stage("denoiser", "transformer") { w in
       let t = input.ids.count
@@ -55,6 +54,18 @@ extension Pipeline {
       let rows = t + n
       let d = 3072
       let arena = FluxArena(gpu)
+      let requested = mode
+      #if Telemetry
+        let begin = milliseconds()
+      #endif
+      fluxCalibration = try requested == .corrected ? calibration ?? arena.calibrate() : nil
+      #if Telemetry
+        if requested == .corrected && calibration == nil {
+          timings["flux_calibration_ms"] = milliseconds() - begin
+        }
+      #endif
+      arena.gain = fluxCalibration?.gain ?? 1
+      let mode: FluxMode = fluxCalibration == .fallback ? .strict : requested
       let state = try gpu.tensor([rows, d], .float32)
       let text = try Tensor(state.buffer, [t, d], .float32)
       let image = try Tensor(state.buffer, [n, d], .float32, offset: t * d * 4)
@@ -67,16 +78,18 @@ extension Pipeline {
       let start = try block("start", w, "") { try $0.fluxStart(n) }
       let end = try block("end", w, "") { try $0.fluxHead(n) }
       func stack(
-        _ x: Tensor, _ m: [Tensor], _ split: Int, _ coords: [Float], _ prefix: String, _ count: Int
-      ) throws -> (Submission) throws -> Void {
+        _ x: Tensor, _ m: [Tensor], _ split: Int, _ coords: [Float], _ prefix: String
+      ) throws -> (Submission, Range<Int>) throws -> Void {
         var layer = FluxLayer(arena: arena, n: x.shape[0], mode: mode)
         let y = try layer.build(w, x, m, split, coords)
-        return { cb in
-          for i in 0..<count {
+        return { cb, range in
+          for i in range {
             try layer.encode(cb, prefix + "\(i).")
             try copy(cb, y, x)
             // Bound long command buffers without waiting between blocks.
-            if layer.n > 6144 || (layer.n > 2048 && i % 4 == 3) { cb.commitAndContinue() }
+            if layer.n > 6144 && i + 1 < range.upperBound {
+              cb.commitAndContinue()
+            }
           }
         }
       }
@@ -90,10 +103,9 @@ extension Pipeline {
         e.endEncoding()
       }
       let joint = try stack(
-        state, [mods[1], mods[3]], t, input.text + geometry.fluxImage, "single_transformer_blocks.",
-        28)
-      let txt = try stack(text, [mods[0]], 0, input.text, "txt_mode_blocks.", 5)
-      let img = try stack(image, [mods[2]], 0, geometry.fluxImage, "mode_blocks.image.", 5)
+        state, [mods[1], mods[3]], t, input.text + geometry.fluxImage, "single_transformer_blocks.")
+      let txt = try stack(text, [mods[0]], 0, input.text, "txt_mode_blocks.")
+      let img = try stack(image, [mods[2]], 0, geometry.fluxImage, "mode_blocks.image.")
       let schedule = FluxSchedule()
       func time(_ value: Float) throws -> Tensor {
         let a = (0..<128).map { value * 1000 * expf(-logf(10000) * Float($0) / 128) }
@@ -110,18 +122,22 @@ extension Pipeline {
         let (x, a, b) = isolated?[i] ?? (sample, schedule.model[i], schedule.model[i + 1])
         let dst = pair[i % 2]
         let args = try ["from": time(a), "to": time(b), "zero": zero, "sample": x]
-        try submit { cb in
-          try start.encode(cb, args, mods + [final, image], weight: w.get)
-          try copy(cb, base, text)
-          try txt(cb)
-          try img(cb)
-          try joint(cb)
+        try groups(9, checkpoint: checkpoint) { cb, group in
+          if group == 0 {
+            try start.encode(cb, args, mods + [final, image], weight: w.get)
+            try copy(cb, base, text)
+            return try txt(cb, 0..<5)
+          }
+          if group == 1 { return try img(cb, 0..<5) }
+          let first = (group - 2) * 4
+          try joint(cb, first..<(first + 4))
+          guard group == 8 else { return }
           try end.encode(cb, ["x": image, "h": final], [v], weight: w.get)
           try gpu.dispatch(
             cb, "euler32", [x, v, dst], [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern],
             count: v.count)
         }
-        try observe?(i, v, dst)
+        try observe(i, v, dst)
         sample = dst
       }
       return sample

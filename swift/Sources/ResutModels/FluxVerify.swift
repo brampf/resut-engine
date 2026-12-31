@@ -1,7 +1,6 @@
 import Foundation
 import ResutMetal
 
-var fluxVariant: String { ProcessInfo.processInfo.environment["RESUT_FLUX_PRODUCTS"] ?? "relaxed" }
 let fluxSteps = [0, 4, 8, 12, 15]
 
 func fluxStages(_ part: String) throws -> Set<String> {
@@ -23,7 +22,9 @@ func fluxVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: Stri
   let b = snapshot.catalog.bundle
   let input = try FluxInput(snapshot.tokenizer().encode(f.inputs.prompt, flux3: true).ids)
   let g = try Geometry(f.inputs.width, f.inputs.height)
-  let mode = try FluxMode(fluxVariant, g.width * g.height)
+  let requested = ProcessInfo.processInfo.environment["RESUT_FLUX_PRODUCTS"]
+  let mode = try FluxMode.developer(g.width * g.height, requested)
+  let suffix = requested?.isEmpty == false ? "-" + mode.rawValue : ""
   let build = try TeacherBuild.checked()
   let control = Control(
     model: b.pipeline, pin: b.pin, name: name, capture: ref.fp32Digest,
@@ -31,7 +32,7 @@ func fluxVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: Stri
   let evidenceRoot = URL(fileURLWithPath: "build/sw6")
   let dir = evidenceRoot.appendingPathComponent(b.pipeline + "/" + name)
   func capture(_ key: String) throws -> Data { try ref.data(key, witness: true) }
-  func evaluate(_ part: String, _ variant: FluxMode) throws -> [String: [Float]] {
+  func evaluate(_ part: String, _ variant: FluxMode) throws -> ([String: [Float]], String) {
     let p = try Pipeline(snapshot, g)
     var results = [String: [Float]]()
     let shape = [g.n, 128]
@@ -50,12 +51,12 @@ func fluxVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: Stri
       let caption = try p.fluxText(input)
       try save("text_encoder", caption)
       if full {
-        latent = try p.fluxRun(input, caption, tensor("initial_noise"), variant) { i, v, x in
+        latent = try p.fluxRun(input, caption, tensor("initial_noise"), variant, observe: { i, v, x in
           if fluxSteps.contains(i) {
             try save(String(format: "denoiser_%02d", i), v)
             try save(String(format: "scheduler_%02d", i), x)
           }
-        }
+        })
       }
     }
     if part == "denoiser" {
@@ -80,9 +81,9 @@ func fluxVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: Stri
         try save("scheduler" + suffix, dst)
       }
       guard let initial = cases[0]?.0 else { throw Failure("missing step 0") }
-      _ = try p.fluxRun(input, caption, initial, variant, isolated: cases) { i, v, _ in
+      _ = try p.fluxRun(input, caption, initial, variant, isolated: cases, observe: { i, v, _ in
         try save(String(format: "denoiser_%02d", i), v)
-      }
+      })
     }
     if part == "decoder" || full {
       let source =
@@ -93,22 +94,27 @@ func fluxVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: Stri
         let raw = try floats(decoded.data(), "F32")
         results["final_image"] = pixels(raw)
         try RGB(flux3: g, raw).png().write(
-          to: dir.appendingPathComponent("product.png"), options: .atomic)
+          to: dir.appendingPathComponent("product" + suffix + ".png"), options: .atomic)
       }
     }
     guard try Set(results.keys) == fluxStages(part) else { throw Failure("partial " + part) }
-    try emit([
-      "case": name, "part": part, "variant": variant.name, "timings": p.timings,
-      "metal_bytes": p.maxMetal,
-    ])
-    return results
+    let products = part == "denoiser" || full
+    let path = products ? variant.effective(p.fluxCalibration) : "fp32"
+    var report: [String: Any] = [
+      "case": name, "part": part, "variant": path, "timings": p.reportTimings(fluxProducts: products),
+    ]
+    #if Telemetry
+      report["metal_bytes"] = p.maxMetal
+    #endif
+    try emit(report)
+    return (results, path)
   }
   var failures = [String]()
   for part in stage.map({ [$0] }) ?? ["text", "decoder", "denoiser", "trajectory"] {
     let keys = try fluxStages(part)
     let teacher = part == "text" || part == "denoiser"
-    let results = try evaluate(part, mode)
-    let swift32 = try teacher ? evaluate(part, FluxMode("strict", 0)) : [:]
+    let (results, path) = try evaluate(part, mode)
+    let swift32 = try teacher ? evaluate(part, .reference).0 : [:]
     for key in keys.sorted() {
       guard let x = results[key], let meta = f.stages[key], let axis = meta.channel_axis else {
         throw Failure("missing " + key)
@@ -121,7 +127,7 @@ func fluxVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: Stri
       let exact = try control.read(part, key, "mlx32", count: x.count, root: evidenceRoot)
       let n1 = try floats(capture(key), "F32")
       var row: [String: Any] = [
-        "case": name, "stage": key, "part": part, "variant": mode.name,
+        "case": name, "stage": key, "part": part, "variant": path,
         "mlx32_vs_capture": try distance(exact, n1),
       ]
       var ok = true
