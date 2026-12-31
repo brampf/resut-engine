@@ -1572,7 +1572,10 @@ fresh daemon. Wall seconds are medians of the CLI call, pear case, BF16.
 
 The Qwen rows at 512² and Turbo at 1024² use `3e7822b`, which always
 stages the two Qwen components. All other rows use `c758db9`. The later
-change affects only Qwen. Above 1920×1088, FLUX 3 uses split products in
+change affects only Qwen. Base Qwen at 1024² was repeated in Swift on the
+final build `63db46f`: 135.1 and 135.8 s warm, same image hash. Both
+2560×1440 Qwen rows predate staging and were not repeated against Rust;
+Turbo took 145.7 s first and 133.8–134.2 s warm on `3e7822b`. Above 1920×1088, FLUX 3 uses split products in
 Swift and exact products in Rust, so that row compares different arithmetic.
 Each engine repeated one image hash per case.
 
@@ -1594,11 +1597,13 @@ increase over the idle daemon. Decimal GB.
 | Qwen-Image-2.1-Turbo | 1024² | 15.2 | 17.9 | 0.2 | 0.4 |
 | FLUX 3 Image Klein | 1024² | 21.2 | 14.0 | 0.3 | 0.4 |
 | Qwen-Image-2.1 | 512² | 15.3 | 19.8 | 0.6 | 1.0 |
+| Qwen-Image-2.1 | 1024² | – | 19.9 | – | 1.9 |
 
-One run per cell, two jobs (three for Swift Qwen). Repeated Turbo runs of the staged path
+One run per cell, so small differences are not significant. Two jobs (three for Swift Qwen). Repeated Turbo runs of the staged path
 ranged from 17.9 to 20.8 GB. Turbo at 2560×1440 peaked at 22.6 GB in Swift; Rust was not
 sampled there. Memory pressure stayed normal in every run. Swift needs
-more than Rust at the peak for Klein and both Qwen models.
+more than Rust at the peak for Klein (0.9 GB) and both Qwen models (3 to 6 GB
+across all staged runs).
 
 **Faults found and fixed during this comparison.**
 
@@ -1609,14 +1614,18 @@ more than Rust at the peak for Klein and both Qwen models.
 - `3e7822b`: both Qwen components were wired together at each job start,
   a 35 GB peak. They are now always staged.
 
-**Checks on `3e7822b`.** 150 tests with GPU and loopback, 13 FLUX tests, both
+- `63db46f`: [review 13](#review-13--2026-12-31) corrections.
+
+**Checks on `63db46f`.** 154 tests with GPU and loopback, 13 FLUX tests, both
 Qwen conditioning checks, resume tests, and CLI and service comparison with
-Rust 0.5.1 passed. One daemon switching through five models reproduced all seven
+Rust 0.5.1 passed. The CPU suite passed in all four build variants on `3e7822b`.
+Studio's engine journey and its five-model shared-cache test passed with the
+installed build. One daemon switching through five models reproduced all seven
 images of the evidence build `0b092c7`: every model at 512², FLUX 3 also at 1024² and
 2560×1440. The numerical evidence therefore stands on `0b092c7`; it was
 not repeated on the final commit.
 
-**Benchmark.** A descriptive Klein run at 512² (mug prompt, seed 42, two rounds, ten
+**Benchmark.** A descriptive Klein run on `3e7822b` at 512² (mug prompt, seed 42, two rounds, ten
 warm samples per engine) gave 2.78 s for Rust and 2.40 s for Swift,
 −13.6%, ratio interval 0.832–0.884. All 64 recorded statuses were ok. The local
 suite copy allowed another, idle Engine daemon to stay open. The tracked suite refuses
@@ -1624,3 +1633,16 @@ one. This is therefore not a qualified run.
 
 **Images.** Reviewed pairs show no damage. Composition can differ: background objects
 (Z-Image 512², Klein mug at 512²) and the stem (Turbo 1024²). FLUX 3 pairs look identical.
+
+### Review 13 · 2026-12-31
+
+Independent static review of `0b092c7..ee1746a`. No fault in the mappings,
+stage bindings or FLUX 3. Fixed in `63db46f`, each with a regression test:
+
+- A fatal worker error could still admit a job that would never run,
+  introduced by `c758db9`. Admission now closes before teardown.
+- An adapter that became stale during another unload escaped accounting.
+- A fallback to buffered weights kept the smaller mapped charge.
+- An idle Qwen model kept its full stage reservation. It now holds only its VAE.
+- Binding lifetimes and in-flight cancellation had no real witness. Both
+  now have GPU tests.

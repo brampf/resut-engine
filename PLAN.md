@@ -10,10 +10,9 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 ## Current state
 
 **SW7 Swift Engine 0.7.0 · in progress, 2026-12-31.** All five models run in Swift.
-Candidate `3e7822b`; numerical evidence on `0b092c7`, images identical.
+Candidate `63db46f`, review 13 closed; numerical evidence on `0b092c7`, images identical.
 [Final comparison with 0.5.1](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31).
-Next: build variants and Studio acceptance, then the owner's decision on the
-evidence tag before the [source switch](docs/validation/SW7-switch.md).
+Next: the owner's decision on the evidence tag before the [source switch](docs/validation/SW7-switch.md).
 
 **SW5 Qwen-Image-2.1 · qualified, 2026-12-31.**
 [Turbo and base handoff](docs/validation/SW-swift-engine.md#sw5--qwen-image-21).
