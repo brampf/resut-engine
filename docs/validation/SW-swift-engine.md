@@ -604,8 +604,7 @@ W+time. Recorded BF16 times remain exact checks and isolated inputs.
 The verifier separately checks the FP32 schedule and captured model times.
 
 **SW5c trajectories, 2026-12-31.** Selected on pear and repairs, confirmed
-on boat and pitcher. Native confirmation and base GPU qualification are
-pending. Each Turbo case compares 57 Swift/Rust error ratios against FP32
+on boat and pitcher, then at native size. Base GPU qualification is pending. Each Turbo case compares 57 Swift/Rust error ratios against FP32
 (19 stages times three deciding metrics). The sweep code has been removed.
 
 | Case | Role | W ratios > 1 | W+time geometric mean | W+time worst | W+time ratios > 1 |
@@ -619,13 +618,41 @@ Pear’s worst ratio with W was 1.509. The scalar change alone removed
 all 14 misses. At step 1 the previous first sinusoidal argument differed
 from FP32 by 2.016 radians.
 
-**Isolated decoder, needs-user.** Against the same captured FP32 decode,
-Swift/Rust mean absolute errors were 3.20e-7/2.75e-7 on pear and
-2.48e-7/2.37e-7 on boat. Pear exceeded 1 in mean, RMSE and cosine,
-boat in mean and cosine. Pitcher and repairs passed. Splitting a fused
-multiply-add moved pear’s RMSE ratio from 1.031 to 1.035 and boat’s from
-1.000 to 0.990, with boat cosine moving from 1.036 to 0.937. The check
-and criterion remain unchanged pending the decision owner.
+**Isolated Qwen decoder decision, 2026-12-31.** After seeing the results,
+the owner approved an allowance for both Qwen models only in part
+`decoder`, stage `vae_decode`. Both engines and the captured witness use
+FP32 on the same input. For each of RMSE, cosine distance and mean
+absolute error (only if it has a frozen limit), Swift must equal or beat
+Rust or use at most 0.001 of that metric’s frozen gate B limit. Use the
+case’s frozen decoder ceiling for base. Neither file supplies a mean
+limit, so report mean without gating it here. Full trajectories including
+decode and final image retain the previous rule. Rust and frozen files
+are unchanged.
+
+At 8c7db77 only pear and boat exceeded Rust on isolated decode. Swift/Rust
+mean absolute errors were 3.20e-7/2.75e-7 and 2.48e-7/2.37e-7 respectively.
+Pear ratios were 1.164 mean, 1.031 RMSE and 1.046 cosine. Boat exceeded
+Rust in mean (1.044) and cosine (1.036). Splitting a fused multiply-add
+moved pear RMSE from 1.031 to 1.035 and boat cosine from 1.036 to 0.937.
+Across five captures Swift used at most 2.891e-5 of the RMSE ceiling and
+1.450e-9 of the cosine ceiling.
+
+**Turbo accuracy complete on all five cases.** Applying the decision to
+the recorded 8c7db77 results, pear, boat, repairs and pitcher passed text,
+denoiser, trajectory and A with worst Swift/Rust ratio 0.694 outside
+isolated decode. Native passed all parts, using 0.056 of A. Its worst
+Swift/Rust ratios were 0.404 for denoising, 0.357 for trajectory and 0.948
+for isolated decode. Current-build receipts must be regenerated after
+rebuilding the verifier. The final comparison with Rust is pending.
+
+**Warm text outlier.** A 512² job spent 3.4 s in text instead of 0.25 s.
+One resident model retains the mappings and only requests read-ahead on
+creation. In a CPU probe a 512 MiB text pass took 166 ms and 32,762
+page-ins. After two passes over 512 MiB of transformer weights the text
+pass took 0.30 ms with zero page-ins and disk bytes. This does not reproduce
+the full working set or indexing load. Stage `_pageins` and
+`_disk_read_bytes` are process deltas including concurrent work. They can
+show renewed I/O but cannot identify which file faulted or why.
 
 **Time scalar measurements.**
 

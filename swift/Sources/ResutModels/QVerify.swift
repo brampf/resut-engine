@@ -25,6 +25,40 @@ struct QFixture: Decodable {
 }
 struct QFixtures: Decodable { let cases: [String: QFixture] }
 
+// Only the isolated, all-FP32 Qwen decode has an absolute allowance.
+func qDecision(
+  _ swift: Distances, _ rust: Distances, model: String, part: String,
+  stage: String, limits: Distances
+) throws -> [String: Any] {
+  let strict = try teacherPass(swift, rust)  // also validates both complete metric sets
+  var result: [String: Any] = ["swift": swift, "rust": rust, "pass": strict]
+  guard ["qwen-image-2.1", "qwen-image-2.1-turbo"].contains(model),
+    part == "decoder", stage == "vae_decode"
+  else { return result }
+  guard limits["rmse"] != nil, limits["cosine_distance"] != nil,
+    limits.values.allSatisfy({ $0.isFinite && $0 >= 0 })
+  else { throw Failure("invalid decoder limits") }
+  func ratios(_ denominator: Distances) -> [String: Any] {
+    var values = [String: Any]()
+    for (key, value) in swift {
+      guard let d = denominator[key], d > 0 else {
+        values[key] = NSNull()
+        continue
+      }
+      values[key] = value / d
+    }
+    return values
+  }
+  result["ratio_to_rust"] = ratios(rust)
+  result["fraction_of_gate_b"] = ratios(limits)
+  result["gate_b_limits"] = limits
+  result["pass"] = ["mean_absolute", "rmse", "cosine_distance"].allSatisfy { key in
+    guard let limit = limits[key] else { return key == "mean_absolute" }
+    return swift[key, default: .infinity] <= max(rust[key, default: 0], limit / 1000)
+  }
+  return result
+}
+
 func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?) throws {
   let bundle = snapshot.catalog.bundle
   let model = bundle.pipeline
@@ -246,9 +280,11 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
           for (engine, reference) in references {
             let a = try measure(key, candidate, reference, mean: true)
             let b = try measure(key, rust, reference, mean: true)
-            let pass = try teacherPass(a, b)
-            row[engine] = ["swift": a, "rust": b, "pass": pass] as [String: Any]
-            ok = ok && pass
+            let decision = try qDecision(
+              a, b, model: model, part: part, stage: key,
+              limits: decoder ? limits.bars(key, "B") : [:])
+            row[engine] = decision
+            ok = ok && decision["pass"] as? Bool == true
           }
           row[trajectory ? "within_rust" : "teacher_pass"] = ok
           if !ok { failed.append(key) }

@@ -200,21 +200,27 @@ public final class Runtime {
     e.endEncoding()
   }
 }
-public func memory(_ d: MTLDevice) throws -> [String: Any] {
+package func processUsage() -> rusage_info_v4? {
   var r = rusage_info_v4()
-  var task = mach_task_basic_info()
   let status = withUnsafeMutablePointer(to: &r) {
     proc_pid_rusage(
       getpid(), RUSAGE_INFO_V4,
       UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self))
   }
+  return status == 0 ? r : nil
+}
+
+public func memory(_ d: MTLDevice) throws -> [String: Any] {
+  var task = mach_task_basic_info()
   var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: task) / 4)
   let result = withUnsafeMutablePointer(to: &task) {
     $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
       task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
     }
   }
-  guard status == 0, result == KERN_SUCCESS else { throw Failure("memory accounting failed") }
+  guard let r = processUsage(), result == KERN_SUCCESS else {
+    throw Failure("memory accounting failed")
+  }
   return [
     "phys_footprint_bytes": r.ri_phys_footprint,
     "peak_footprint_bytes": r.ri_lifetime_max_phys_footprint,

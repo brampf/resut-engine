@@ -122,11 +122,17 @@ final class Pipeline {
   func stage<T>(_ name: String, _ component: String, _ run: (Weights) throws -> T) throws -> T {
     #if Telemetry
       let start = milliseconds()
+      let usage = processUsage()
       timestampsAvailable = true
       intervals.removeAll(keepingCapacity: true)
       defer {
         let wall = milliseconds() - start
         timings[name + "_wall_ms", default: 0] += wall
+        if let usage, let end = processUsage() {
+          timings[name + "_pageins", default: 0] += Double(end.ri_pageins - usage.ri_pageins)
+          timings[name + "_disk_read_bytes", default: 0] += Double(
+            end.ri_diskio_bytesread - usage.ri_diskio_bytesread)
+        }
         if timestampsAvailable && !intervals.isEmpty {
           timings[name + "_gpu_ms", default: 0] += min(wall, gpuMilliseconds(intervals))
         } else {

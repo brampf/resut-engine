@@ -66,3 +66,13 @@ For Swift this replaces Turbo C and leaves A and B informational. Isolated
 Qwen decoder comparisons use the independent FP32 capture and its input
 because Rust’s decoder is itself MLX32. Exact checks, Rust limits and
 tolerance files stay unchanged.
+
+On 2026-12-31, after seeing the results, the owner approved an exception
+only for isolated `decoder/vae_decode` in both Qwen models. All three
+calculations use FP32, and splitting a multiply-add changed the verdict
+at mean absolute errors around 3e-7. For each of RMSE, cosine distance
+and mean absolute error where a mean limit exists, Swift must match or
+beat Rust or stay at or below 0.001 of the frozen gate B decoder limit
+for that case and metric. Neither model has a frozen mean limit. Report
+the ratios to Rust and fractions of the limits. Full-run decode and
+final image, other models, Rust limits and tolerance files are unchanged.

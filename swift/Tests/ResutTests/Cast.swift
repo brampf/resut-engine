@@ -6,14 +6,7 @@ import Testing
 @testable import ResutModels
 
 private func footprint() throws -> rusage_info_v4 {
-  var r = rusage_info_v4()
-  let status = withUnsafeMutablePointer(to: &r) { p in
-    p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-      proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
-    }
-  }
-  try #require(status == 0)
-  return r
+  try #require(processUsage())
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_CAST_TEST"] == "1"))
@@ -90,7 +83,7 @@ func transformerCast() throws {
       && snapshotPath?.contains("Qwen") == true))
 func qwenMappedReuse() throws {
   let snapshot = try Snapshot(URL(fileURLWithPath: try #require(snapshotPath)))
-  for component in ["text_encoder", "transformer"] {
+  func probe(_ component: String) throws {
     let f = try #require(snapshot.files(component).first)
     let fd = try #require(f.file.clone).fileDescriptor
     let size = min(f.size, 512 << 20)
@@ -112,6 +105,8 @@ func qwenMappedReuse() throws {
       return sum
     }
     let first = try pass()
+    if component == "text_encoder" { try probe("transformer") }
     #expect(try pass() == first)
   }
+  try probe("text_encoder")
 }

@@ -140,3 +140,39 @@ import struct ResutEngine.Catalog
       0, 2.015747, 2.8512573, 3.0614624, -0.54870605, -1.3980103, -1.4089966, -0.50549316,
     ])
 }
+
+@Test func isolatedQwenDecoderAllowance() throws {
+  var rust = Dictionary(uniqueKeysWithValues: metricNames.map { ($0, 0.0) })
+  rust["mean_absolute"] = 2.7476073872698126e-7
+  rust["rmse"] = 4.6939292839897e-7
+  rust["cosine_distance"] = 2.5546231796624852e-13
+  var swift = rust
+  swift["mean_absolute"] = 3.1982857090148697e-7
+  swift["rmse"] = 4.837408374372684e-7
+  swift["cosine_distance"] = 2.6711965972481266e-13
+  let limit = 0.013390062308040903 * 1.25
+  var bars = ["rmse": limit, "cosine_distance": 0.00014737942663589632 * 1.25]
+  func passes(
+    _ model: String = "qwen-image-2.1-turbo", _ part: String = "decoder",
+    _ stage: String = "vae_decode"
+  ) throws -> Bool {
+    let report = try qDecision(swift, rust, model: model, part: part, stage: stage, limits: bars)
+    return try #require(report["pass"] as? Bool)
+  }
+  #expect(try passes())
+  #expect(try passes("qwen-image-2.1"))
+  #expect(try !passes("flux2-klein-4b"))
+  #expect(try !passes("qwen-image-2.1-turbo", "trajectory"))
+  #expect(try !passes("qwen-image-2.1", "trajectory", "final_image"))
+  bars["mean_absolute"] = 1e-5
+  #expect(try !passes())
+  bars["mean_absolute"] = nil
+  swift["rmse"] = limit / 1000
+  #expect(try passes())
+  swift["rmse"] = (limit / 1000).nextUp
+  #expect(try !passes())
+  rust["rmse"] = swift["rmse"]
+  #expect(try passes())
+  swift["cosine_distance"] = .nan
+  #expect(throws: (any Error).self) { try passes() }
+}
