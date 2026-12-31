@@ -787,7 +787,7 @@ denoiser, trajectory and A with worst Swift/Rust ratio 0.694 outside
 isolated decode. Native passed all parts, using 0.056 of A. Its worst
 Swift/Rust ratios were 0.404 for denoising, 0.357 for trajectory and 0.948
 for isolated decode. Current-build receipts must be regenerated after
-rebuilding the verifier. The subsequent Turbo performance comparison failed at QHD.
+rebuilding the verifier. The Turbo performance comparison at `5efb51c` failed at QHD.
 
 **Warm text outlier.** A 512² job spent 3.4 s in text instead of 0.25 s.
 One resident model retains the mappings and only requests read-ahead on
@@ -1379,3 +1379,53 @@ and trajectory. Worst Swift/Rust distances to FP32 were 0.346 for text,
 ratios of 1.027 and 1.054 passed under the December 31 allowance.
 Repairs, pitcher, native and the Rust timing comparison remain open.
 Both models need fresh build-bound evidence on the frozen binaries.
+
+### Independent review 9 · 4a1ecfd
+
+Z-Image-Turbo was approved. Both Qwen models were rejected because
+resuming could accept incomplete evidence. Both remain open pending
+full qualification and review of the revised build.
+
+- Qwen resume hashes the script, verifier and resources, fixtures, both
+  tensor captures, manifests, applicable measurements and tolerances,
+  control files and report. It checks the exact set of required stage
+  names and decisions. A rerun removes the old marker before replacement
+  and publishes a new marker by rename only on success. Z-Image and Klein
+  run verification live. Their teacher table checks receipts and coverage
+  before reuse, and the final verifier re-evaluates the candidate.
+- Both Qwen profiles now round RGB8 ties to even, as Rust does. Klein and
+  Z-Image retain nearest with ties away from zero. Only Qwen pixel and
+  PNG digests can change from this correction, including generated
+  artifacts and verification images. Floating-point comparisons precede
+  this conversion.
+- Dispatch selects the Qwen binding plan once. With other models retained,
+  the full plan must also fit the combined ceiling (half physical memory
+  by default, otherwise the explicit budget). The adapter, history and
+  estimated measurements use that choice. At 1024² and 32 tokens on a
+  64 GiB host alone, both bindings cost 46.55 GiB with 1.45 GiB headroom.
+- Developer GPU totals use only text, denoising and decode. A missing
+  timestamp leaves the total unknown. Read-ahead checks job cancellation
+  between chunks and retains the mapping through the join.
+
+**Rust 0.5.1 contract comparison.** Checked the four shared model profiles
+against the registry and service implementations. Discovery covers ID,
+revision, tasks, profiles, precision, schedulers, optimizations, dimensions,
+area, steps, guidance, rendered-token ceiling, license, inventory state,
+storage sizes and installed variants. The admissible square is calculated
+from each backend's memory plan. The empty-store service comparison checks
+every shared capability field, interfaces and limits apart from build identity.
+
+Effective precision now matches all five rows. Qwen pixels have FP32
+weights metadata, and the VAE stores BF16 for Turbo and FP32 for base.
+Both report five arithmetic and three stored-weight counts under
+`resut_profile` (instant, no clock). Klein and Z-Image emit none.
+The common measurements cover the six admission estimates, host pressure,
+swap, peak RSS, loads, cache hits, stage durations and collector counts.
+Plan values, explanations and elapsed times are implementation-specific.
+Swift reports Metal allocations instead of MLX active, cache, peak and
+load-peak counters. Compilation, kernel and lifetime availability reasons
+name the actual backend. Profiling uses Metal host and device intervals
+instead of MLX host evaluation and its allocator limit. Diagnostics use
+Metal tensor metadata and their own observation boundaries and grouping.
+These comparisons are from source and CPU tests. Live daemon measurements
+and image hashes require a host run.

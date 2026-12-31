@@ -86,7 +86,8 @@ package struct BundleSpec: Sendable, Equatable {
       model: model, pin: pin, pipeline: String(model.dropFirst(5)).lowercased(),
       assets: turbo ? "qwen-image-turbo" : "qwen-image", scheduler: "qwen_image_euler",
       minSteps: count, steps: count, guidance: 0, conversion: 3, maxSteps: count,
-      fp32Weights: turbo ? [] : ["vae"], fp32Arithmetic: ["scheduler", "vae", "pixels"],
+      fp32Weights: turbo ? ["pixels"] : ["vae", "pixels"],
+      fp32Arithmetic: ["scheduler", "vae", "pixels"],
       tokenizer: "processor/tokenizer.json",
       extraRuntime: [
         "LICENSE", "README.md", "model_index.json", "processor/chat_template.jinja",

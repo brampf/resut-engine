@@ -12,13 +12,14 @@ func nchw(_ raw: [Float]) -> [Float] {
 }
 struct RGB {
   let width: Int, height: Int, data: Data
-  init(_ g: Geometry, _ values: [Float]) throws {
+  init(_ g: Geometry, _ values: [Float], qwen: Bool = false) throws {
     width = g.width
     height = g.height
     guard values.count == width * height * 3, values.allSatisfy({ (0...1).contains($0) }) else {
       throw Failure("invalid pixel array")
     }
-    data = Data(values.map { UInt8(($0 * 255).rounded()) })
+    let rule: FloatingPointRoundingRule = qwen ? .toNearestOrEven : .toNearestOrAwayFromZero
+    data = Data(values.map { UInt8(($0 * 255).rounded(rule)) })
   }
   func png() throws -> Data {
     // Rust writes RGB8, filter zero, one level-six zlib stream, no ancillary chunks.

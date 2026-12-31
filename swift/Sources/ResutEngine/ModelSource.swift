@@ -100,6 +100,7 @@ package struct ModelProfile: Sendable {
   package typealias Counter = @Sendable (String) throws -> Int
   var tokenizer: (@Sendable (Data) throws -> Counter)? = nil
   var worstPromptBytes: Int = 0
+  var bindings: (@Sendable (GenerationRequest, Int, Plan, Int, Int) -> Plan)? = nil
   package static func image(
     _ turbo: Bool, counter: @escaping @Sendable (Data) throws -> Counter,
     _ factory: @escaping @Sendable (ModelFiles) throws -> any Generator
@@ -114,7 +115,12 @@ package struct ModelProfile: Sendable {
         let resident = max(weights.text, weights.transformer) + weights.vae
         let peak = weights.peak(QwenMemory(w, h), staged: true)
         return try Plan.fit(resident, peak - resident, budget)
-      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10))
+      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10),
+      bindings: { req, allowance, plan, budget, combined in
+        weights.dispatch(
+          QwenMemory(req.width, req.height), allowance: allowance, staged: plan,
+          budget: budget, combined: combined)
+      })
   }
   package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws
     -> Self

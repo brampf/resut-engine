@@ -18,7 +18,9 @@ extension IsolatedFile {
     if let storage = storage as? MetalStorage { return storage.buffer }
     if let clone {
       let file = try Mapping(clone.fileDescriptor, size: size)
-      readAhead?.start(file, ranges: ranges)
+      readAhead?.start(file, ranges: ranges) { [token = Cancellation.loading] in
+        token?.requested == true
+      }
       return try file.buffer(gpu.device)
     }
     throw Failure("missing Metal backing")

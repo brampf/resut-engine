@@ -53,6 +53,20 @@ package struct QwenWeights: Sendable {
     if !staged { return full + max(m.transformerScratch, m.decoderScratch) }
     return vae + max(text + (3 << 30), transformer + m.transformerScratch, m.decoderScratch)
   }
+  // Placement already reserves the other models. Expand only within both ceilings.
+  func dispatch(_ m: QwenMemory, allowance: Int, staged: Plan, budget: Int, combined: Int)
+    -> Plan
+  {
+    let keep = staged.retained
+    let peak = peak(m, staged: false) + allowance
+    guard peak <= budget - keep, keep == 0 || peak <= combined - keep else { return staged }
+    let high = max(staged.peak_bytes, peak + keep)
+    var plan = Plan(
+      resident_bytes: full + keep, activation_bytes: peak - full,
+      peak_bytes: high, headroom_bytes: budget - high, other: staged.other, retained: keep)
+    plan.bindings = .both
+    return plan
+  }
   package func needsStaging(_ m: QwenMemory, tokens: Int, budget: Int) -> Bool {
     peak(m, staged: false) + tokens * (768 << 10) > budget
   }

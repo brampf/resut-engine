@@ -2,13 +2,14 @@ import Foundation
 import ResutContracts
 
 // Only the worker creates and calls the adapter. Dropping it releases residency.
+package enum BindingPolicy { case idle, staged, both }
 extension Generator {
   package var loading: Bool { false }
-  package func setMemoryBudget(_ bytes: Int) {}
+  package func setBindings(_ policy: BindingPolicy) {}
 }
 package protocol Generator: AnyObject {
   var loading: Bool { get }
-  func setMemoryBudget(_ bytes: Int)
+  func setBindings(_ policy: BindingPolicy)
   func load(checkpoint: () throws -> Void) throws
   func generate(
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
@@ -578,8 +579,11 @@ final class Service: @unchecked Sendable {
       config.env["RESUT_MEMORY_BUDGET_BYTES"] == nil
       ? Int(ProcessInfo.processInfo.physicalMemory / 2) : config.budget
     let protected = protectQueue ? others.filter(needed).reduce(0) { $0 + $1.residentBytes } : 0
-    let decision = try solo.placement(
+    var decision = try solo.placement(
       other: other, protected: protected, limit: limit, current: slot.residentBytes)
+    if protectQueue, let choose = slot.profile.bindings {
+      decision = choose(req, allowance, decision, config.budget, limit)
+    }
     let victims = decision.retained == other ? [] : others.filter { !needed($0) }
     return (decision, victims, solo.resident_bytes)
   }
@@ -728,7 +732,7 @@ final class Service: @unchecked Sendable {
                   #endif
                 }
               }
-              for other in ordered where other !== slot { other.adapter?.setMemoryBudget(0) }
+              for other in ordered where other !== slot { other.adapter?.setBindings(.idle) }
               if slot.adapter == nil {
                 try check(Event("model_load"))
                 guard let files else { throw Failure("missing model files") }
@@ -738,7 +742,10 @@ final class Service: @unchecked Sendable {
               }
               try check(Event("text_encoder"))
               guard let adapter = slot.adapter else { throw Failure("model not loaded") }
-              adapter.setMemoryBudget(config.budget - dispatched.retained)
+              adapter.setBindings(dispatched.bindings)
+              #if Telemetry
+                trace?.precision(settings)
+              #endif
               let png = try adapter.generate(
                 record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
               try check()

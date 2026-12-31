@@ -215,13 +215,13 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     if trajectory, let image = results["final_image"] {
       let dir = URL(fileURLWithPath: "build/sw5/" + model + "/" + name)
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-      let png = try RGB(g, image).png()
+      let png = try RGB(g, image, qwen: true).png()
       try png.write(to: dir.appendingPathComponent(variant + ".png"), options: .atomic)
       if turbo && variant == "product" && name != "native" {
         let repeated = try evaluate(part, variant)
         guard results.count == repeated.count,
           results.allSatisfy({ key, x in repeated[key].map { bytes($0) == bytes(x) } ?? false }),
-          let next = repeated["final_image"], try RGB(g, next).png() == png
+          let next = repeated["final_image"], try RGB(g, next, qwen: true).png() == png
         else { throw Failure("non-repeatable Turbo trajectory") }
       }
     }

@@ -77,7 +77,7 @@ package final class Cancellation: Sendable {
   package init() {}
   private let flag = Atomic(false)
   package func cancel() { flag.store(true, ordering: .relaxed) }
-  var requested: Bool { flag.load(ordering: .relaxed) }
+  package var requested: Bool { flag.load(ordering: .relaxed) }
 }
 package final class Operation {
   package let cancellation: Cancellation

@@ -6,6 +6,12 @@ import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.GenerationRequest
 import enum ResutContracts.Wire
 
+func totalGPU(_ timings: [String: Double]) -> Double? {
+  let stages = ["text_encoder_gpu_ms", "denoiser_gpu_ms", "vae_decode_gpu_ms"]
+  let values = stages.compactMap { timings[$0] }
+  return values.count == stages.count ? values.reduce(0, +) : nil
+}
+
 typealias Request = GenerationRequest
 extension GenerationRequest {
   static func read(_ url: URL) throws -> Self {
@@ -71,7 +77,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
         whileRunning: { try p.prepare("vae") })
       let decoded = try p.decode(latent, packed: true)
       let pngStart = milliseconds()
-      let rgb = try RGB(geo, p.imagePixels(decoded))
+      let rgb = try RGB(geo, p.imagePixels(decoded), qwen: p.qwen)
       let png = try rgb.png()
       try png.write(to: out, options: .atomic)
       let pngHash = digest(png)
@@ -87,7 +93,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       fields["file_backed_bytes"] = p.mappedBytes
       fields["max_sampled_metal_bytes"] = p.maxMetal
       for (key, value) in p.timings { fields[key] = value }
-      fields["total_gpu_ms"] = p.timings.filter { $0.key.hasSuffix("_gpu_ms") }.values.reduce(0, +)
+      fields["total_gpu_ms"] = totalGPU(p.timings) ?? NSNull()
       fields["total_wall_ms"] = milliseconds() - start
       return fields
     }

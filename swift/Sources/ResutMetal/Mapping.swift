@@ -58,7 +58,10 @@ public final class ReadAhead {
     }
     return spans
   }
-  package func start(_ file: Mapping, ranges: [Range<Int>], text: Bool = false) {
+  package func start(
+    _ file: Mapping, ranges: [Range<Int>], text: Bool = false,
+    cancelled: @escaping @Sendable () -> Bool = { false }
+  ) {
     let spans = Self.pages(ranges, page: Int(getpagesize()))
     #if Telemetry
       let record = textHints
@@ -70,12 +73,12 @@ public final class ReadAhead {
       #endif
       let chunk = 16 << 20
       for span in spans {
-        if stopped.withLock({ $0 }) { return }
+        if stopped.withLock({ $0 }) || cancelled() { return }
         DispatchQueue.concurrentPerform(iterations: 4) { lane in
           for offset in stride(
             from: span.lowerBound + lane * chunk, to: span.upperBound, by: 4 * chunk)
           {
-            if stopped.withLock({ $0 }) { return }
+            if stopped.withLock({ $0 }) || cancelled() { return }
             _ = madvise(file.base + offset, min(chunk, span.upperBound - offset), MADV_WILLNEED)
           }
         }

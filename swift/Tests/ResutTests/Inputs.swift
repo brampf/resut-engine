@@ -1,5 +1,6 @@
 import Foundation
 import ResutMetal
+import Synchronization
 import Testing
 
 import struct ResutEngine.Receipts
@@ -359,4 +360,42 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 @Test func activeWeightPages() {
   #expect(ReadAhead.pages([33..<40, 2..<8, 8..<15, 5..<10], page: 8) == [0..<16, 32..<40])
   #expect(ReadAhead.pages([], page: 8).isEmpty)
+}
+
+@Test func pngRoundingByModel() throws {
+  let g = try Geometry(256, 256)
+  var values = [Float](repeating: 0, count: 256 * 256 * 3)
+  values[0] = 76.5 / 255
+  values[1] = 77.5 / 255
+  #expect(try RGB(g, values, qwen: true).data.prefix(2) == Data([76, 78]))
+  #expect(try RGB(g, values).data.prefix(2) == Data([77, 78]))
+}
+
+@Test func gpuTotalExcludesScheduling() {
+  let stages = [
+    "text_encoder_gpu_ms": 1.0, "denoiser_gpu_ms": 2, "vae_decode_gpu_ms": 3,
+    "text_encoder_commit_to_gpu_ms": 400, "text_encoder_kernel_to_gpu_ms": 390,
+  ]
+  #expect(totalGPU(stages) == 6)
+  #expect(totalGPU([:]) == nil)
+}
+
+@Test func cancelReadAheadChunks() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  try Data().write(to: url)
+  let file = try FileHandle(forUpdating: url)
+  let size = 160 << 20
+  try file.truncate(atOffset: UInt64(size))
+  let mapping = try Mapping(file.fileDescriptor, size: size)
+  let calls = Mutex(0)
+  let reader = ReadAhead()
+  reader.start(mapping, ranges: [0..<size]) {
+    calls.withLock { n in
+      n += 1
+      return n > 1
+    }
+  }
+  reader.finish()
+  #expect(calls.withLock { $0 } == 5)
 }

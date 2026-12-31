@@ -35,17 +35,52 @@ case "$only:$parts" in
   all:*|swift:*|rust:text|rust:denoiser|rust:decoder|rust:trajectory|mlx32:text|mlx32:denoiser) ;;
   *) echo 'invalid part or control' >&2; exit 2 ;;
 esac
+# Keep failures from the file hasher visible even under POSIX sh.
+digest() {
+  hashes=$(shasum -a 256 "$@") || return 1
+  printf '%s\n' "$hashes" | shasum -a 256
+}
+publish() {
+  printf '%s\n' "$2" >"$1.tmp.$$"
+  mv "$1.tmp.$$" "$1"
+}
+complete() {
+  jq -es --arg name "$name" --arg part "$part" --arg model "$model" '
+    (if $model=="qwen-image-2.1-turbo" then [range(8)] else [0,10,20,30,39] end
+     | [ .[] | ("0"+tostring)[-2:] | ("denoiser_"+.),("scheduler_"+.) ]) as $steps |
+    (if $part=="exact" then ["fp32_model_times"]
+     elif $part=="decoder" then ["vae_decode"]
+     elif $part=="text" then ["text_encoder"]
+     elif $part=="denoiser" then $steps
+     elif $part=="B" then $steps+["text_encoder","vae_decode"]
+     else $steps+["text_encoder","vae_decode","final_image"] end) as $expected |
+    all(.[]; .case==$name and .error==null and
+      (if .stage==null then .timings!=null
+       elif .stage=="exact" or .stage=="fp32_model_times" then .pass==true
+       elif $part=="trajectory" then .within_rust==true
+       elif $part=="A" or $part=="B" then .gate==$part
+       else .teacher_pass==true end)) and
+    ([.[] | .stage // empty] | sort) == ($expected+["exact"] | sort)
+  ' "$report" >/dev/null
+}
 : "${RESUT_REFERENCE:?}"
+ref=$RESUT_REFERENCE/$model
 for name in ${3:-pear boat pitcher repairs native}; do
   case "$name" in pear|boat|pitcher|repairs|native) ;; *) exit 2 ;; esac
   for part in $parts; do
     report=$out/$name-$part.jsonl
-    set -- "$bin" "$RESUT_REFERENCE/$model/manifest.json" docs/validation/tolerances-qwen*.toml
+    resources=${bin%/*}/Resut_ResutEngine.bundle
+    set -- "$0" "$bin" "${bin%/*}/Resut_ResutMetal.bundle/Ops.metal" \
+      "$resources/$model-tensor-roles.tsv" "$resources/qwen-image-assets.json" "$resources/qwen-image-turbo-assets.json" \
+      "$ref/manifest.json" "$ref/fixtures.json" \
+      "tests/fixtures/reference/$model-inputs.json" docs/validation/tolerances-qwen*.toml \
+      "$ref/bf16/$name/tensors.safetensors" "$ref/fp32/$name/tensors.safetensors"
+    if [ "$model" = qwen-image-2.1-turbo ]; then set -- "$@" "$ref/measurements.json"; fi
     case "$part" in text|denoiser|decoder|trajectory)
       "$bin" teacher-manifest | cmp - build/teacher/manifest.json
-      set -- "$@" "$rust" build/teacher/manifest.json "$RESUT_REFERENCE/$model/fixtures.json";;
+      set -- "$@" "$rust" build/teacher/manifest.json;;
     esac
-    stamp=$(shasum -a 256 "$@" | shasum -a 256)
+    stamp=$(digest "$@")
     case "$part" in
       text|denoiser|decoder|trajectory)
         controls=
@@ -54,29 +89,38 @@ for name in ${3:-pear boat pitcher repairs native}; do
           case "$only" in all|swift|"$mode") ;; *) continue ;; esac
           marker=$out/$name-$part-$mode.ok
           evidence() {
-            shasum -a 256 "$out/$name/$part".*."$mode".bin "$out/$name/$part".*."$mode".json 2>/dev/null | shasum -a 256
+            digest "$out/$name/$part".*."$mode".bin "$out/$name/$part".*."$mode".json
           }
-          if [ "$(cat "$marker" 2>/dev/null || :)" != "$stamp $(evidence)" ]; then
+          if ! evidence_hash=$(evidence 2>/dev/null) || [ "$(cat "$marker" 2>/dev/null || :)" != "$stamp $evidence_hash" ]; then
             if [ "$only" = swift ]; then echo "run $name $part $mode first" >&2; exit 1; fi
+            rm -f "$marker" "$report.ok"
             run "$rust" control "$model" "$name" "$part" "$mode"
-            echo "$stamp $(evidence)" >"$marker"
+            evidence_hash=$(evidence)
+            publish "$marker" "$stamp $evidence_hash"
           fi
           if [ "$only" = all ] || [ "$only" = swift ]; then
-            controls="${controls-} $(evidence)"
+            controls="$controls $evidence_hash"
           fi
         done
         case "$only" in rust|mlx32) continue ;; esac
         stamp="$stamp$controls" ;;
     esac
-    if [ -s "$report" ] && [ "$(cat "$report.ok" 2>/dev/null || :)" = "$stamp" ]; then
+    if [ -s "$report" ] && [ -f "$report.ok" ] && report_hash=$(digest "$report") &&
+      [ "$(cat "$report.ok")" = "$stamp $report_hash" ] && complete; then
       echo "already checked $name $part"
       continue
     fi
+    rm -f "$report.ok"
     result=0
-    run "$bin" verify --snapshot "$snapshot" --reference "$RESUT_REFERENCE" --case "$name" --stage "$part" >"$report.tmp" || result=$?
-    mv "$report.tmp" "$report"
+    run "$bin" verify --snapshot "$snapshot" --reference "$RESUT_REFERENCE" --case "$name" --stage "$part" >"$report.tmp.$$" || result=$?
+    mv "$report.tmp.$$" "$report"
     cat "$report"
-    if [ "$result" = 0 ]; then echo "$stamp" >"$report.ok"; else status=$result; fi
+    if [ "$result" = 0 ] && complete; then
+      report_hash=$(digest "$report")
+      publish "$report.ok" "$stamp $report_hash"
+    else
+      status=1
+    fi
   done
 done
 exit "${status:-0}"

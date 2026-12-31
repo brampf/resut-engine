@@ -56,6 +56,18 @@ import struct ResutContracts.Measurement
     private func push(_ event: Measurement, covering: Int = 1) {
       if events.count < sampling.capacity { events.append(event) } else { dropped += covering }
     }
+    func precision(_ settings: EffectiveSettings) {
+      guard sampling.telemetry, settings.scheduler == "qwen_image_euler" else { return }
+      for row in settings.precision {
+        func record(_ metric: String) {
+          push(Measurement(metric, "resut_profile", .count, 1, stage: row.component))
+        }
+        record("arithmetic_dtype_" + row.arithmetic.rawValue)
+        if ["text_encoder", "denoiser", "vae"].contains(row.component) {
+          record("stored_weights_" + row.weights.rawValue)
+        }
+      }
+    }
     func duration(_ stage: String, _ seconds: Double, _ source: String = "resut_daemon") {
       if sampling.telemetry {
         push(

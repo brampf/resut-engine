@@ -2,6 +2,7 @@ import Foundation
 import MetalPerformanceShadersGraph
 import ResutMetal
 
+import enum ResutEngine.BindingPolicy
 import struct ResutEngine.QwenMemory
 import struct ResutEngine.QwenWeights
 import func ResutEngine.memoryPressure
@@ -40,6 +41,7 @@ func timeFeatures(_ model: UInt16) -> Data {
 final class ResidentModel {
   let gpu: Runtime, snapshot: Snapshot
   let readAhead: ReadAhead
+  var bindingPolicy: BindingPolicy?
   var budget = Int(ProcessInfo.processInfo.physicalMemory / 4 * 3)
   private var weights = [String: Weights]()
   var mappedBytes: Int { weights.values.reduce(0) { $0 + $1.mapped } }
@@ -274,9 +276,15 @@ final class Pipeline {
     let width = qwen ? 4096 : 2560
     let prefix = qwen ? "model.language_model." : "model."
     if qwen {
-      staged = try QwenWeights(model.snapshot.catalog).needsStaging(
-        QwenMemory(geometry.width, geometry.height), tokens: tokens.retained(), budget: model.budget
-      )
+      let retained = try tokens.retained()
+      if let policy = model.bindingPolicy {
+        staged = policy != .both
+      } else {
+        staged = QwenWeights(model.snapshot.catalog).needsStaging(
+          QwenMemory(geometry.width, geometry.height), tokens: retained,
+          budget: model.budget
+        )
+      }
       if staged { model.releaseBindings(except: "text_encoder") }
       #if Telemetry
         timings["staged_residency"] = staged ? 1 : 0

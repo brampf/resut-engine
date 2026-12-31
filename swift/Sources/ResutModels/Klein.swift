@@ -13,10 +13,10 @@ package final class ImageGenerator: Generator {
   private var captionRows = 0
   private let snapshot: Snapshot
   package init(_ files: ModelFiles) { snapshot = Snapshot(files) }
-  package func setMemoryBudget(_ bytes: Int) {
+  package func setBindings(_ policy: BindingPolicy) {
     guard snapshot.qwen, let model else { return }
-    model.budget = bytes
-    if bytes == 0 {
+    model.bindingPolicy = policy
+    if policy == .idle {
       pipeline?.dropGraphs()
       model.releaseBindings()
     }
@@ -134,7 +134,7 @@ package final class ImageGenerator: Generator {
     #if Telemetry
       started = milliseconds()
     #endif
-    let rgb = try RGB(geo, p.imagePixels(decoded))
+    let rgb = try RGB(geo, p.imagePixels(decoded), qwen: p.qwen)
     #if Telemetry
       boundary("pixels")
     #endif

@@ -7,7 +7,7 @@ if [ "$gpu" = 1 ] && [ "${1-}" != --locked ]; then
   exec lockf -k "$RESUT_GPU_LOCK" nice sh "$0" --locked
 fi
 s=build/swift/product/release/resut
-r=build/baseline/resut
+r=${RUST_RESUT:-build/baseline/resut}
 dev=build/swift/product/release/resut-dev
 . swift/test-roots.sh
 d=$dir
@@ -71,6 +71,12 @@ start() {
   cmp "$d/status" "$d/peer"
   lifecycle "$1" "$2"
   run "$2" capabilities --json >"$d/caps"
+  if [ "$gpu" != 1 ]; then
+    # Compare every shared model field on empty stores, including optional values.
+    jq -S 'del(.engine) | .models |= map(select(.model=="black-forest-labs/FLUX.2-klein-4B"
+      or .model=="Tongyi-MAI/Z-Image-Turbo" or (.model|startswith("Qwen/"))))' "$d/caps" >"$d/current"
+    if [ "$1" = "$s" ]; then cp "$d/current" "$d/expected"; else diff -u "$d/expected" "$d/current"; fi
+  fi
   run "$2" hardware --json >"$d/hardware"
   run "$2" job list --json >"$d/list"
   jq -e '.interfaces.ipc==[1] and any(.models[]; .model=="black-forest-labs/FLUX.2-klein-4B")' "$d/caps" >/dev/null

@@ -1327,3 +1327,75 @@ private struct Mixed {
     #expect(loads?.observation.value == 1)
   #endif
 }
+
+@Test func qwenDispatchCeilings() throws {
+  let profile = try ModelProfile.image(true, counter: { _ in { _ in 0 } }) { _ in
+    throw Failure("unexpected load")
+  }
+  let choose = try #require(profile.bindings)
+  let weights = QwenWeights(profile.catalog)
+  var request = try #require(generation().request)
+  request.width = 1024
+  request.height = 1024
+  let m = QwenMemory(1024, 1024)
+  let allowance = 32 * (768 << 10)
+  let full = weights.peak(m, staged: false) + allowance
+  func select(_ budget: Int, _ combined: Int, _ keep: Int) throws -> Plan {
+    let staged = try Plan.fit(weights.text + weights.vae, (3 << 30) + allowance, budget)
+      .placement(other: keep, protected: keep, limit: combined, current: 0)
+    return choose(request, allowance, staged, budget, combined)
+  }
+  let solo = try select(48 << 30, 32 << 30, 0)
+  #expect(solo.bindings == .both && solo.peak_bytes == full)
+  #expect(solo.headroom_bytes == (48 << 30) - full)
+  #expect(try select(48 << 30, 48 << 30, 2 << 30).bindings == .staged)
+  #expect(try select(72 << 30, 48 << 30, 2 << 30).bindings == .staged)
+  let both = try select(72 << 30, 48 << 30, 1 << 30)
+  #expect(both.bindings == .both && both.peak_bytes == full + (1 << 30))
+  #expect(both.resident_bytes == weights.full + both.retained)
+  #if Telemetry
+    let trace = try Trace(Sampling([:]) { _, d, _ in d }, uptime())
+    let rows = trace.finish(solo, true, 1)
+    #expect(rows.first { $0.metric == "estimated_peak_bytes" }?.observation.value == Double(full))
+  #endif
+}
+
+@Test func modelPrecisionProfile() throws {
+  for b in BundleSpec.all {
+    var r = try #require(generation().request)
+    r.model = b.model
+    r.revision = b.pin
+    r.parameters.guidance = nil
+    r.parameters.steps = nil
+    r.parameters.scheduler = nil
+    let s = try EffectiveSettings.reference(r, b)
+    let vae = b.qwen && b.steps == 40 ? "f32" : "bf16"
+    #expect(
+      s.precision.map(\.weights.rawValue) == ["bf16", "bf16", "bf16", vae, b.qwen ? "f32" : "bf16"])
+    #expect(
+      s.precision.map(\.arithmetic.rawValue) == [
+        "bf16", "bf16", "f32", b.qwen ? "f32" : "bf16", "f32",
+      ])
+    #expect(s.precision.allSatisfy { $0.accumulator == .f32 })
+    #if Telemetry
+      let trace = try Trace(Sampling([:]) { _, d, _ in d }, uptime())
+      trace.precision(s)
+      let rows = try trace.finish(Plan.klein(512, 512, budget: Int.max), false, 1).filter {
+        $0.source == "resut_profile"
+      }
+      let expected = [
+        "text_encoder/arithmetic_dtype_bf16", "text_encoder/stored_weights_bf16",
+        "denoiser/arithmetic_dtype_bf16", "denoiser/stored_weights_bf16",
+        "scheduler/arithmetic_dtype_f32",
+        "vae/arithmetic_dtype_f32", "vae/stored_weights_" + vae, "pixels/arithmetic_dtype_f32",
+      ]
+      #expect(rows.map { ($0.stage ?? "") + "/" + $0.metric } == (b.qwen ? expected : []))
+      for row in rows {
+        #expect(row.unit == .count && row.observation.value == 1)
+        #expect(
+          row.observation.method?.aggregation == .instant
+            && row.observation.method?.clock == Clock.none)
+      }
+    #endif
+  }
+}

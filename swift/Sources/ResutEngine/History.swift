@@ -12,6 +12,7 @@ struct Plan: Codable, Sendable {
     case resident_bytes, activation_bytes, peak_bytes, headroom_bytes
   }
   var other = 0, retained = 0
+  var bindings = BindingPolicy.staged
   var decision: String {
     other == 0 ? "no_other_model" : retained == other ? "retain_other" : "unload_other"
   }
