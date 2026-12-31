@@ -2,18 +2,15 @@ import Foundation
 import ResutContracts
 
 // Only the worker creates and calls the adapter. Dropping it releases residency.
-package enum BindingPolicy { case idle, staged, both }
 extension Generator {
-  package var bothBound: Bool { false }
   package var loading: Bool { false }
   package func resolve(_ settings: inout EffectiveSettings) throws {}
-  package func setBindings(_ policy: BindingPolicy) {}
+  package func releaseIdleResources() {}
 }
 package protocol Generator: AnyObject {
-  var bothBound: Bool { get }
   var loading: Bool { get }
   func resolve(_ settings: inout EffectiveSettings) throws
-  func setBindings(_ policy: BindingPolicy)
+  func releaseIdleResources()
   func load(checkpoint: () throws -> Void) throws
   func generate(
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
@@ -571,7 +568,7 @@ final class Service: @unchecked Sendable {
     _ slot: Slot, _ req: GenerationRequest, _ allowance: Int, protectQueue: Bool,
     kind: SourceKind? = nil
   ) throws -> (
-    plan: Plan, victims: [Slot], own: Int
+    plan: Plan, victims: [Slot]
   ) {
     try slot.requireSource(req)
     let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 && !$0.stale }
@@ -583,13 +580,10 @@ final class Service: @unchecked Sendable {
       config.env["RESUT_MEMORY_BUDGET_BYTES"] == nil
       ? Int(ProcessInfo.processInfo.physicalMemory / 2) : config.budget
     let protected = protectQueue ? others.filter(needed).reduce(0) { $0 + $1.residentBytes } : 0
-    var decision = try solo.placement(
+    let decision = try solo.placement(
       other: other, protected: protected, limit: limit, current: slot.residentBytes)
-    if protectQueue, let choose = slot.profile.bindings {
-      decision = choose(req, allowance, decision, config.budget, limit)
-    }
     let victims = decision.retained == other ? [] : others.filter { !needed($0) }
-    return (decision, victims, solo.resident_bytes)
+    return (decision, victims)
   }
 
   // Only the worker releases adapters. Reserve the victims under the condition,
@@ -659,7 +653,6 @@ final class Service: @unchecked Sendable {
         if files?.identity != slot.identity { return }
         let id = next.id
         var record = try history.get(id)
-        var own = 0
         if reclaim || ordered.contains(where: { $0.stale }) {
           unload(ordered.filter { $0.stale })
           if reclaim { reclaimIdle() }
@@ -669,7 +662,6 @@ final class Service: @unchecked Sendable {
         do {
           let req = record.snapshot.request
           let selection = try placement(slot, req, next.allowance, protectQueue: true)
-          own = selection.own
           if !selection.victims.isEmpty {
             #if Telemetry
               let start = uptime()
@@ -709,7 +701,7 @@ final class Service: @unchecked Sendable {
         runningToken = next.cancellation
         loaded = next.model
         slot.loadedIdentity = slot.identity
-        slot.reserve(record.plan, staged: own)
+        slot.residentBytes = record.plan.resident_bytes - record.plan.retained
         try transition(&record, .running)
         var dispatched = record.plan
         #if Telemetry
@@ -730,9 +722,6 @@ final class Service: @unchecked Sendable {
                 let start = uptime()
               #endif
               func check(_ event: Event? = nil) throws {
-                if dispatched.bindings == .staged, slot.adapter?.bothBound == false {
-                  changed.withLock { _ = slot.releaseCharge() }
-                }
                 try checkpoint(id, deadline, event, &dispatched)
                 if pending, let adapter = slot.adapter, !adapter.loading {
                   pending = false
@@ -744,11 +733,7 @@ final class Service: @unchecked Sendable {
                 }
               }
               for other in ordered where other !== slot && other.adapter != nil {
-                autoreleasepool { other.adapter?.setBindings(.idle) }
-                changed.withLock {
-                  let released = other.releaseCharge()
-                  if released > 0 { dispatched.reclaimed(released) }
-                }
+                autoreleasepool { other.adapter?.releaseIdleResources() }
               }
               if slot.adapter == nil {
                 try check(Event("model_load"))
@@ -759,7 +744,6 @@ final class Service: @unchecked Sendable {
               }
               try check(Event("text_encoder"))
               guard let adapter = slot.adapter else { throw Failure("model not loaded") }
-              adapter.setBindings(dispatched.bindings)
               let planned = settings.optimizations
               try adapter.resolve(&settings)
               if planned != settings.optimizations {
@@ -777,7 +761,6 @@ final class Service: @unchecked Sendable {
           }
         }
         changed.lock()
-        if slot.adapter?.bothBound != true { _ = slot.releaseCharge() }
         record = try history.get(id)
         record.snapshot.effective_settings = settings
         let adjusted = record.plan.resident_bytes != dispatched.resident_bytes

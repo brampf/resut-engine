@@ -6,7 +6,6 @@ import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.Event
 
 package final class ImageGenerator: Generator {
-  package var bothBound: Bool { snapshot.qwen && model?.bothBound == true }
   package private(set) var loading = false
   private var model: ResidentModel?
   private var tokenizer: Tokenizer?
@@ -23,13 +22,8 @@ package final class ImageGenerator: Generator {
   }
   private let snapshot: Snapshot
   package init(_ files: ModelFiles) { snapshot = Snapshot(files) }
-  package func setBindings(_ policy: BindingPolicy) {
-    guard snapshot.qwen, let model else { return }
-    model.bindingPolicy = policy
-    if policy == .idle {
-      pipeline?.dropGraphs()
-      model.releaseBindings()
-    }
+  package func releaseIdleResources() {
+    if snapshot.qwen { pipeline?.dropGraphs() }
   }
   package func load(checkpoint: () throws -> Void) throws {
     try checkpoint()
@@ -98,7 +92,7 @@ package final class ImageGenerator: Generator {
       noise = try p.gpu.tensor([geo.n, 128], .float32, bytes(geo.qNoise(seed, flux3: true).map(wide)))
       text = try p.fluxText(input) { try checkpoint(nil) }
     } else {
-      text = try p.text(tokens, generating: true, checkpoint: { try checkpoint(nil) }) {
+      text = try p.text(tokens, checkpoint: { try checkpoint(nil) }) {
         noise = try p.initial(Noise(), seed)
       }
     }

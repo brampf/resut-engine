@@ -642,7 +642,7 @@ cover the budget and halos for all 4,827 legal geometries.
 
 Qwen supplies uncached temporary heaps to MPS and drops compiled graphs
 when more than 1.5 GiB remains outside mappings and the shared arena.
-Under pressure it drops Metal bindings while retaining isolated mappings.
+After each stage it releases Metal bindings while retaining isolated mappings.
 The next stage can rebind without cloning. Check `*_heap_requests` for
 provider use, `*_owned_bytes` for sampled Metal less mapped bytes,
 `*_owned_before_trim_bytes` and `*_owned_after_bytes` for the effect of
@@ -692,8 +692,14 @@ The old 24.8 GB idle footprint cannot be attributed entirely to it.
 - Decoder reserve of 16 KiB/pixel bounded to 4–16 GiB, still covering
   the pre-banding 1024² peak.
 
-If both shard sets plus the larger scratch reserve, VAE and tokens fit,
-keep both bound. Otherwise release graphs and Metal views between stages.
+**SW7 · 2026-12-31.** Base and Turbo now always stage the text encoder
+and transformer. In three Turbo jobs per fresh daemon, the peak increase
+in system anonymous, wired and compressed memory was 35 GB with both
+bound and 18.4–20.8 GB staged (Rust 0.5.1 used 15 GB). Warm times were
+6.24–6.86 versus 6.55–7.04 s at 512² and 30.1–34.3 versus 30.1–30.6 s
+at 1024², respectively. Shared mappings make rebinding cheap. Only the
+staged column below applies now. The other Swift column is historical.
+
 Clean mappings remain available to the OS for eviction. Buffered fallback
 drops inactive allocations and authenticates them again on demand.
 The reserves are empirical. The table gives GiB at 32 retained tokens.
@@ -711,7 +717,7 @@ bytes, 896 MiB, 2560 bytes/pixel, the same prompt allowance and another
 
 With no other jobs, pressure or retained models, default budgets on 32,
 48 and 64 GiB hosts are 24, 36 and 48 GiB. Swift admits all listed sizes
-on each for this prompt. Both bindings fit at none, 512² only and all
+on each for this prompt. The former policy kept both bindings at none, 512² only and all
 respectively. Rust admits none, through 1536² base or 1024² Turbo, and
 all respectively. At 8,191 tokens add 5.98 GiB. Then Swift admits none,
 all and all, Rust none, none and all. Worst-prompt discovery can therefore
@@ -727,9 +733,8 @@ asynchronous page hints, `encode_to_commit_ms` time through first submit,
 `first_commit_ms` the CPU call, and `commit_to_kernel_ms`,
 `kernel_to_gpu_ms` and `commit_to_gpu_ms` the first root's scheduling
 when timestamps permit. These overlap. `gpu_ms` covers the union of GPU
-intervals. None directly measures page-table work. Use
-`RESUT_MEMORY_BUDGET_BYTES` with resut-dev to exercise the binding
-decision (`staged_residency`) independently of daemon admission.
+intervals. None directly measures page-table work. The developer command
+now always reports `staged_residency` as 1 for Qwen.
 
 **Checks.** All five [Q1](Q1-qwen-image-reference.md) and five
 [T2](T2-qwen-turbo-reference.md) exact replays passed with the pinned cache and
@@ -1411,7 +1416,7 @@ full qualification and review of the revised build.
   PNG digests can change from this correction, including generated
   artifacts and verification images. Floating-point comparisons precede
   this conversion.
-- Dispatch selects the Qwen binding plan once. With other models retained,
+- Before SW7, dispatch selected the Qwen binding plan once. With other models retained,
   the full plan must also fit the combined ceiling (half physical memory
   by default, otherwise the explicit budget). The adapter, history and
   estimated measurements use that choice. At 1024² and 32 tokens on a
@@ -1446,7 +1451,7 @@ and image hashes require a host run.
 ### Independent review 10 · 175d3da
 
 Both Qwen models were approved with fixes, conditional on full evidence
-for that build. On a 48 GiB host the 512² to 1024² transition now charges
+for that build. On a 48 GiB host the 512² to 1024² transition then charged
 the previous 30.53 GiB of bindings through release, even though the next
 job uses a 20.30 GiB staged plan. Resume markers cover the retained product
 and FP32 verification PNGs as well as the numerical reports. Neither fix

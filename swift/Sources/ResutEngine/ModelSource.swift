@@ -103,7 +103,6 @@ package struct ModelProfile: Sendable {
   var tokenizer: (@Sendable (Data) throws -> Counter)? = nil
   var worstPromptBytes: Int = 0
   var allocatorReserve: Int = 0
-  var bindings: (@Sendable (GenerationRequest, Int, Plan, Int, Int) -> Plan)? = nil
   package static func image(
     _ turbo: Bool, counter: @escaping @Sendable (Data) throws -> Counter,
     _ factory: @escaping @Sendable (ModelFiles) throws -> any Generator
@@ -116,14 +115,9 @@ package struct ModelProfile: Sendable {
       validate: { try EffectiveSettings.reference($0, b) },
       plan: { w, h, budget, _ in
         let resident = max(weights.text, weights.transformer) + weights.vae
-        let peak = weights.peak(QwenMemory(w, h), staged: true)
+        let peak = weights.peak(QwenMemory(w, h))
         return try Plan.fit(resident, peak - resident, budget)
-      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10),
-      bindings: { req, allowance, plan, budget, combined in
-        weights.dispatch(
-          QwenMemory(req.width, req.height), allowance: allowance, staged: plan,
-          budget: budget, combined: combined)
-      })
+      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10))
   }
   package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws
     -> Self
@@ -168,16 +162,7 @@ final class Slot {
   var kind = SourceKind.mappedOriginal
   var counter: ModelProfile.Counter?
   var loadedIdentity: Data?
-  var residentBytes = 0, stagedBytes = 0
-  func reserve(_ plan: Plan, staged: Int) {
-    stagedBytes = staged
-    residentBytes = max(residentBytes, plan.resident_bytes - plan.retained)
-  }
-  func releaseCharge() -> Int {
-    let extra = max(0, residentBytes - stagedBytes)
-    residentBytes -= extra
-    return extra
-  }
+  var residentBytes = 0
   var state = ModelState.available
   var stale: Bool { loadedIdentity != nil && loadedIdentity != identity }
   // The adapter is touched only by the serial worker.

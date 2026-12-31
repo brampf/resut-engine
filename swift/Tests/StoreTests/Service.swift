@@ -1298,26 +1298,9 @@ private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws ->
   for job in [first, second, queued] { #expect(try m.wait(job).state == .succeeded) }
   #expect(m.states() == [.resident, reclaim ? .available : .resident, .resident])
   let policy = reclaim ? "unload_other" : "retain_other"
-  var db: OpaquePointer?
-  var statement: OpaquePointer?
-  try #require(
-    sqlite3_open_v2(t.root + "/jobs.sqlite3", &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
-  defer {
-    sqlite3_finalize(statement)
-    sqlite3_close(db)
-  }
-  try #require(
-    sqlite3_prepare_v2(db, "SELECT residency_plan,record FROM jobs WHERE id=?", -1, &statement, nil)
-      == SQLITE_OK)
-  try #require(
-    sqlite3_bind_text(statement, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-      == SQLITE_OK)
-  try #require(sqlite3_step(statement) == SQLITE_ROW)
-  let json = String(cString: try #require(sqlite3_column_text(statement, 0)))
+  let (json, plan) = try storedPlan(t, id)
   #expect(json == "{\"decision\":\"" + policy + "\",\"other_weights_bytes\":200}")
-  let data = Data(String(cString: sqlite3_column_text(statement, 1)).utf8)
-  #expect(
-    try JSONDecoder().decode(Record.self, from: data).plan.resident_bytes == (reclaim ? 200 : 300))
+  #expect(plan.resident_bytes == (reclaim ? 200 : 300))
   #if Telemetry
     let rows = try #require(outcome.measurements)
     #expect(
@@ -1391,36 +1374,74 @@ private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws ->
   #endif
 }
 
-@Test func qwenDispatchCeilings() throws {
-  let profile = try ModelProfile.image(true, counter: { _ in { _ in 0 } }) { _ in
-    throw Failure("unexpected load")
+private func storedPlan(_ t: Sandbox, _ id: String) throws -> (String, Plan) {
+  var db: OpaquePointer?
+  var statement: OpaquePointer?
+  try #require(
+    sqlite3_open_v2(t.root + "/jobs.sqlite3", &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+  defer {
+    sqlite3_finalize(statement)
+    sqlite3_close(db)
   }
-  let choose = try #require(profile.bindings)
-  let weights = QwenWeights(profile.catalog)
-  var request = try #require(generation().request)
-  request.width = 1024
-  request.height = 1024
-  let m = QwenMemory(1024, 1024)
+  try #require(
+    sqlite3_prepare_v2(db, "SELECT residency_plan,record FROM jobs WHERE id=?", -1, &statement, nil)
+      == SQLITE_OK)
+  try #require(
+    sqlite3_bind_text(statement, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+      == SQLITE_OK)
+  try #require(sqlite3_step(statement) == SQLITE_ROW)
+  let json = String(cString: try #require(sqlite3_column_text(statement, 0)))
+  let data = Data(String(cString: sqlite3_column_text(statement, 1)).utf8)
+  return (json, try JSONDecoder().decode(Record.self, from: data).plan)
+}
+
+// This budget used to select simultaneous bindings. Only the admission
+// check needs a large host: the fake generator reads one tiny asset.
+@Test(.enabled(if: ProcessInfo.processInfo.physicalMemory >= 36 << 30))
+func qwenDispatchAlwaysStages() throws {
+  let t = Sandbox()
+  defer { t.clean() }
   let allowance = 32 * (768 << 10)
-  let full = weights.peak(m, staged: false) + allowance
-  func select(_ budget: Int, _ combined: Int, _ keep: Int) throws -> Plan {
-    let staged = try Plan.fit(weights.text + weights.vae, (3 << 30) + allowance, budget)
-      .placement(other: keep, protected: keep, limit: combined, current: 0)
-    return choose(request, allowance, staged, budget, combined)
+  var profile = try ModelProfile.image(true, counter: { _ in { _ in allowance } }) { _ in
+    Fake(.init(value: 0))
   }
-  let solo = try select(48 << 30, 32 << 30, 0)
-  #expect(solo.bindings == .both && solo.peak_bytes == full)
-  #expect(solo.headroom_bytes == (48 << 30) - full)
-  #expect(try select(48 << 30, 48 << 30, 2 << 30).bindings == .staged)
-  #expect(try select(72 << 30, 48 << 30, 2 << 30).bindings == .staged)
-  let both = try select(72 << 30, 48 << 30, 1 << 30)
-  #expect(both.bindings == .both && both.peak_bytes == full + (1 << 30))
-  #expect(both.resident_bytes == weights.full + both.retained)
-  #if Telemetry
-    let trace = try Trace(Sampling([:]) { _, d, _ in d }, uptime())
-    let rows = trace.finish(solo, true, 1)
-    #expect(rows.first { $0.metric == "estimated_peak_bytes" }?.observation.value == Double(full))
-  #endif
+  let weights = QwenWeights(profile.catalog)
+  var b = profile.catalog.bundle
+  b.tokenizer = asset.path
+  profile.catalog = Catalog(testAssets: [asset], bundle: b)
+  var store = try t.store()
+  store.catalog = profile.catalog
+  try t.dir(store.snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  var env = t.env
+  env["RESUT_MEMORY_BUDGET_BYTES"] = String(36 << 30)
+  let cfg = try ServiceConfig(env, config(t).caps, pressure: { nil })
+  let s = try Service(cfg, t.root, profiles: [profile])
+  Thread.detachNewThread { s.worker() }
+  defer { s.shutdown() }
+  var c = try generation(.wait)
+  c.request?.model = b.model
+  c.request?.revision = b.pin
+  c.request?.parameters.steps = nil
+  c.request?.parameters.scheduler = nil
+  c.request?.parameters.guidance = nil
+  for side in [512, 1024, 512] {
+    c.request?.width = side
+    c.request?.height = side
+    let job = try #require(run(s, c).first?.result)
+    try #require(job.outcome.state == .succeeded)
+    let plan = try storedPlan(t, job.job_id).1
+    let resident = weights.text + weights.vae
+    let peak = weights.peak(QwenMemory(side, side)) + allowance
+    #expect(plan.resident_bytes == resident)
+    #expect(plan.peak_bytes == peak)
+    #expect(plan.headroom_bytes == cfg.budget - peak)
+    #if Telemetry
+      let rows = try #require(job.outcome.measurements)
+      #expect(rows.first { $0.metric == "estimated_peak_bytes" }?.observation.value == Double(peak))
+      #expect(rows.first { $0.metric == "resident_weights_bytes" }?.observation.value == Double(resident))
+    #endif
+  }
+  _ = try run(s, Command(.stop))
 }
 
 @Test func modelPrecisionProfile() throws {

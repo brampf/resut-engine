@@ -299,28 +299,18 @@ let asset = Asset(
     #expect(catalog.assets.filter { catalog.runtime($0.path) }.count == (turbo ? 12 : 17))
     #expect(catalog.bundle.localOnly && catalog.bundle.conversion == 3)
     let weights = QwenWeights(catalog)
-    #expect(weights.full == (turbo ? 32_776_906_928 : 32_776_905_832))
+    #expect(weights.text + weights.transformer + weights.vae == (turbo ? 32_776_906_928 : 32_776_905_832))
     let prompt = 32 * (768 << 10)
-    for (w, h, observed) in [
-      (512, 512, 36_780_000_000), (1024, 1024, 48_780_000_000), (2560, 1440, 47_650_000_000),
-    ] {
+    for (w, h) in [(512, 512), (1024, 1024), (2560, 1440)] {
       let m = QwenMemory(w, h)
-      let full = weights.peak(m, staged: false)
-      #expect(full >= observed)
       let staged = try profile.plan(w, h, (24 << 30) - prompt, .mappedOriginal)
       #expect(staged.resident_bytes == weights.text + weights.vae)
       #expect(staged.peak_bytes >= weights.transformer + weights.vae + m.arena + (4 << 30))
-      #expect(staged.peak_bytes < full)
       let buffered = try profile.plan(w, h, 24 << 30, .bufferedOriginal)
       #expect(buffered.peak_bytes == staged.peak_bytes)
       #expect(throws: StructuredError.self) {
         try profile.plan(w, h, staged.peak_bytes - 1, .mappedOriginal)
       }
-      #expect(weights.needsStaging(m, tokens: 32, budget: 24 << 30))
-      #expect(weights.needsStaging(m, tokens: 32, budget: 36 << 30) == (w != 512))
-      #expect(!weights.needsStaging(m, tokens: 32, budget: 48 << 30))
-      #expect(!weights.needsStaging(m, tokens: 32, budget: full + prompt))
-      #expect(weights.needsStaging(m, tokens: 32, budget: full + prompt - 1))
     }
     #expect(profile.worstPromptBytes == 8191 * (768 << 10))
   }

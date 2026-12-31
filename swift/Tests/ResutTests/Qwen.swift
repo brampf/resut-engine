@@ -226,7 +226,7 @@ private func productionCaption() throws -> Tensor {
   let snapshot = try Snapshot(URL(fileURLWithPath: #require(snapshotPath)), receipts: dir)
   let p = try Pipeline(snapshot, Geometry(256, 256))
   let tokens = try snapshot.tokenizer().encode("A green pear on a white ceramic plate.")
-  let caption = try p.text(tokens, generating: true)
+  let caption = try p.text(tokens)
   #expect(!p.qWide)
   return caption
 }

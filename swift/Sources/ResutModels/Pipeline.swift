@@ -2,9 +2,6 @@ import Foundation
 import MetalPerformanceShadersGraph
 import ResutMetal
 
-import enum ResutEngine.BindingPolicy
-import struct ResutEngine.QwenMemory
-import struct ResutEngine.QwenWeights
 import func ResutEngine.memoryPressure
 
 func phases(
@@ -41,15 +38,10 @@ func timeFeatures(_ model: UInt16) -> Data {
 final class ResidentModel {
   let gpu: Runtime, snapshot: Snapshot
   let readAhead: ReadAhead
-  var bindingPolicy: BindingPolicy?
-  var budget = Int(ProcessInfo.processInfo.physicalMemory / 4 * 3)
   private var weights = [String: Weights]()
-  var bothBound: Bool {
-    ["text_encoder", "transformer"].allSatisfy { weights[$0]?.tensors.isEmpty == false }
-  }
   var mappedBytes: Int { weights.values.reduce(0) { $0 + $1.mapped } }
-  func releaseBindings(except active: String? = nil) {
-    for key in Array(weights.keys) where key != active && key != "vae" {
+  func releaseBindings() {
+    for key in Array(weights.keys) where key != "vae" {
       weights[key]?.releaseBindings()
       // The buffered fallback owns its pages. Discard and reauthenticate on next use.
       if snapshot.stagedMapping && weights[key]?.tensors.isEmpty == false { weights[key] = nil }
@@ -100,7 +92,6 @@ final class Pipeline {
   var qwen: Bool { model.snapshot.qwen }
   var z: Bool { model.snapshot.z }
   var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
-  private var staged = false
   var qWide = false  // FP32 text encoder and verification graphs.
   var wideZ = false
   var gpu: Runtime { model.gpu }
@@ -120,7 +111,6 @@ final class Pipeline {
   init(_ model: ResidentModel, _ geometry: Geometry) {
     self.model = model
     self.geometry = geometry
-    staged = model.snapshot.catalog.bundle.flux3
   }
   convenience init(_ snapshot: Snapshot, _ geometry: Geometry) throws {
     try self.init(ResidentModel(snapshot), geometry)
@@ -206,13 +196,12 @@ final class Pipeline {
             max(0, gpu.device.currentAllocatedSize - mappedBytes))
         #endif
         // Keep cheap compiled shapes only when they leave no large workspace live.
-        let pressure = memoryPressure() != nil
-        if staged || pressure
+        if !qwen || memoryPressure() != nil
           || gpu.device.currentAllocatedSize - mappedBytes - (qScratch?.length ?? 0) > 1536 << 20
         {
           blocks.removeAll()
         }
-        if pressure || staged { model.releaseBindings() }
+        model.releaseBindings()
       }
       return result
     } catch {
@@ -280,7 +269,7 @@ final class Pipeline {
     blocks[id] = b
     return b
   }
-  func text(_ tokens: Tokens, generating: Bool = false, checkpoint: () throws -> Void = {}, whileRunning: () throws -> Void = {})
+  func text(_ tokens: Tokens, checkpoint: () throws -> Void = {}, whileRunning: () throws -> Void = {})
     throws -> Tensor
   {
     let savedWide = qWide
@@ -290,18 +279,9 @@ final class Pipeline {
     let width = qwen ? 4096 : 2560
     let prefix = qwen ? "model.language_model." : "model."
     if qwen {
-      let retained = try tokens.retained()
-      if let policy = model.bindingPolicy {
-        staged = policy != .both
-      } else {
-        staged = QwenWeights(model.snapshot.catalog).needsStaging(
-          QwenMemory(geometry.width, geometry.height), tokens: retained,
-          budget: model.budget
-        )
-      }
-      if staged { model.releaseBindings(except: "text_encoder") }
+      _ = try tokens.retained()
       #if Telemetry
-        timings["staged_residency"] = staged ? 1 : 0
+        timings["staged_residency"] = 1
       #endif
     }
     guard tokens.ids.count == n, tokens.mask.count == n,
@@ -335,11 +315,7 @@ final class Pipeline {
       let ids = try gpu.tensor([n], .uInt32, bytes(tokens.ids.map(UInt32.init)))
       let output = try gpu.tensor([rows, z || qwen ? width : 7680], qWide ? .float32 : .bFloat16)
       let pair = try (0..<2).map { _ in try gpu.tensor([n, width], type) }
-      if qwen {
-        finishReadAhead("text_encoder")
-        // MPS may submit and block inside encode, before whileRunning fires.
-        if generating && !staged { try prepare("transformer") }
-      }
+      if qwen { finishReadAhead("text_encoder") }
       var state = pair[0]
       var taps = [String: Tensor]()
       let count = qwen ? 36 : z ? 35 : 27
