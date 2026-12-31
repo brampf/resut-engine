@@ -5,15 +5,19 @@
 - Replace the Rust runtime with a source-built Swift package using Metal
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available
   in Rust 0.5.x only. Published schemas and evidence exports are retained.
-- On the reference M5 Pro at 1024², median warm times in the
-  [migration comparisons](docs/validation/SW-swift-engine.md) went from
-  10.23 to 8.80 s for FLUX.2 Klein, 27.40 to 25.05 s for Z-Image-Turbo
-  and 37.71 to 32.52 s for Qwen-Image-2.1-Turbo. These compare Rust CLI
-  timing with Swift in-process timing on the recorded development builds.
-  Turbo's first 512² image with verified weights took 14.16 s in Swift
-  versus 10.24 s in Rust. Outputs can differ between engines.
-- **Pending before release:** final comparisons for FLUX 3 Image Klein
-  and the 40-step Qwen-Image-2.1 base model.
+- On the reference M5 Pro at 1024², median warm times against 0.5.1 went
+  from 10.3 to 9.0 s for FLUX.2 Klein, 26.7 to 23.4 s for Z-Image-Turbo,
+  36.0 to 30.1 s for Qwen-Image-2.1-Turbo, 56.2 to 51.6 s for FLUX 3 Image
+  Klein and 152 to 137 s for the 40-step Qwen-Image-2.1. The first
+  512² Turbo image after a start is slower, 12.7 s against 10.5 s.
+  [Final comparison](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31)
+- Render FLUX 3 images above 1920×1088 with nearly exact split products.
+  2560×1440 went from 662 to 484 s. Rust used exact products there.
+- Peak system memory is lower than 0.5.1 for Z-Image-Turbo and FLUX 3, and
+  1 to 5 GB higher for FLUX.2 Klein and both Qwen models. Reported process
+  footprint omits mapped weights and cannot be compared with 0.5.x.
+- Images can differ from 0.5.1 in detail and background composition for
+  the same seed.
 
 ## 0.5.1 (2026-12-30)
 

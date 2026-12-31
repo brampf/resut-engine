@@ -1546,3 +1546,81 @@ Decoder resume validation independently checks the exact model and case
 limits. Base uses the frozen TOML row. Turbo uses the digest-checked T2
 witness row and the isolated multiplier from the pinned TOML. The decoder
 allowance and trajectory rules are unchanged.
+
+### SW7 · final comparison with Rust 0.5.1 (2026-12-31)
+
+One reference Mac (M5 Pro, 64 GB), no other GPU work. Both engines ran as
+installed daemons behind their own CLI. Blocks alternated, each with a
+fresh daemon. Wall seconds are medians of the CLI call, pear case, BF16.
+"First" is the first job of a daemon. The first block also read uncached files.
+
+| Model | Size | Rust first | Swift first | Rust warm | Swift warm | Warm change | Jobs per engine first / warm |
+|---|---|---:|---:|---:|---:|---:|---:|
+| FLUX.2 Klein | 512² | 5.33 | 3.91 | 2.75 | 2.40 | −13% | 3 / 6 |
+| FLUX.2 Klein | 1024² | 13.10 | 10.16 | 10.29 | 9.02 | −12% | 3 / 6 |
+| Z-Image-Turbo | 512² | 10.23 | 7.92 | 6.56 | 5.40 | −18% | 3 / 6 |
+| Z-Image-Turbo | 1024² | 29.67 | 25.60 | 26.68 | 23.43 | −12% | 3 / 6 |
+| Qwen-Image-2.1-Turbo | 512² | 10.48 | 12.68 | 9.62 | 7.03 | −27% | 3 / 6 |
+| Qwen-Image-2.1-Turbo | 1024² | 42.11 | 38.14 | 35.98 | 30.06 | −16% | 2 / 4 |
+| Qwen-Image-2.1-Turbo | 2560×1440 | 154.06 | 145.31 | – | – | – | 2 / 0 |
+| FLUX 3 Image Klein | 512² | 14.85 | 14.58 | 14.19 | 12.73 | −10% | 3 / 6 |
+| FLUX 3 Image Klein | 1024² | 57.88 | 53.25 | 56.16 | 51.55 | −8% | 3 / 6 |
+| FLUX 3 Image Klein | 2560×1440 | 662.08 | 483.66 | – | – | – | 2 / 0 |
+| Qwen-Image-2.1 | 512² | 37.14 | 33.14 | 31.62 | 27.69 | −12% | 2 / 2 |
+| Qwen-Image-2.1 | 1024² | 148.79 | 143.03 | 152.45 | 137.40 | −10% | 2 / 2 |
+| Qwen-Image-2.1 | 2560×1440 | 659.07 | 632.98 | – | – | – | 2 / 0 |
+
+The Qwen rows at 512² and Turbo at 1024² use `3e7822b`, which always
+stages the two Qwen components. All other rows use `c758db9`. The later
+change affects only Qwen. Above 1920×1088, FLUX 3 uses split products in
+Swift and exact products in Rust, so that row compares different arithmetic.
+Each engine repeated one image hash per case.
+
+Swift loses only on the first Turbo job at 512². A likely cause is that it
+maps private clones, and macOS does not share cached pages between a file
+and its clone. Reading one uncached 10 GB shard took 0.71 s, again
+0.37 s, and its new clone 0.71 s. The stage times fit, but the cause was not
+isolated further.
+
+**System memory.** Process footprint omits wired file pages and is not
+comparable between the engines. These figures sum anonymous, wired and
+compressed pages of the whole system, sampled every 0.15 s, as the
+increase over the idle daemon. Decimal GB.
+
+| Model | Size | Rust peak | Swift peak | Rust after | Swift after |
+|---|---|---:|---:|---:|---:|
+| FLUX.2 Klein | 1024² | 19.2 | 20.1 | 14.7 | 3.1 |
+| Z-Image-Turbo | 1024² | 24.3 | 22.7 | 19.6 | 14.5 |
+| Qwen-Image-2.1-Turbo | 1024² | 15.2 | 17.9 | 0.2 | 0.4 |
+| FLUX 3 Image Klein | 1024² | 21.2 | 14.0 | 0.3 | 0.4 |
+| Qwen-Image-2.1 | 512² | 15.3 | 19.8 | 0.6 | 1.0 |
+
+One run per cell, two jobs (three for Swift Qwen). Repeated Turbo runs of the staged path
+ranged from 17.9 to 20.8 GB. Turbo at 2560×1440 peaked at 22.6 GB in Swift; Rust was not
+sampled there. Memory pressure stayed normal in every run. Swift needs
+more than Rust at the peak for Klein and both Qwen models.
+
+**Faults found and fixed during this comparison.**
+
+- `78d23dd`: private file mappings made Metal copy every weight page into
+  anonymous memory. The first Turbo job after Z-Image was refused under
+  memory pressure. Mappings of the unlinked clones are now shared and read-only.
+- `c758db9`: an unloaded model stayed allocated until the next job ended.
+- `3e7822b`: both Qwen components were wired together at each job start,
+  a 35 GB peak. They are now always staged.
+
+**Checks on `3e7822b`.** 150 tests with GPU and loopback, 13 FLUX tests, both
+Qwen conditioning checks, resume tests, and CLI and service comparison with
+Rust 0.5.1 passed. One daemon switching through five models reproduced all seven
+images of the evidence build `0b092c7`: every model at 512², FLUX 3 also at 1024² and
+2560×1440. The numerical evidence therefore stands on `0b092c7`; it was
+not repeated on the final commit.
+
+**Benchmark.** A descriptive Klein run at 512² (mug prompt, seed 42, two rounds, ten
+warm samples per engine) gave 2.78 s for Rust and 2.40 s for Swift,
+−13.6%, ratio interval 0.832–0.884. All 64 recorded statuses were ok. The local
+suite copy allowed another, idle Engine daemon to stay open. The tracked suite refuses
+one. This is therefore not a qualified run.
+
+**Images.** Reviewed pairs show no damage. Composition can differ: background objects
+(Z-Image 512², Klein mug at 512²) and the stem (Turbo 1024²). FLUX 3 pairs look identical.
