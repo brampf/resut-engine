@@ -296,10 +296,34 @@ let asset = Asset(
     #expect(catalog.bundle.localOnly && catalog.bundle.conversion == 3)
     let size = try profile.plan(256, 256, 48 << 30, .mappedOriginal)
     #expect(size.resident_bytes == (turbo ? 32_776_906_928 : 32_776_905_832))
-    #expect(
-      size.peak_bytes == size.resident_bytes + (turbo ? 1_245_708_288 : 1_350_989_512) + (896 << 20)
-        + 256 * 256 * 2560)
+    for (w, h, observed) in [
+      (512, 512, 37_300_000_000), (1024, 1024, 43_000_000_000), (2560, 1440, 57_700_000_000),
+    ] {
+      let m = QwenMemory(w, h)
+      let plan = try profile.plan(w, h, 64 << 30, .mappedOriginal)
+      #expect(plan.peak_bytes >= observed)
+      #expect(plan.activation_bytes == max(m.image, m.decoder) + (3 << 30) + w * h * 5376)
+      #expect(plan.resident_bytes == size.resident_bytes)
+    }
     #expect(profile.worstPromptBytes == 8191 * (768 << 10))
     #expect(throws: StructuredError.self) { try profile.plan(256, 256, 24 << 30, .mappedOriginal) }
+  }
+}
+
+@Test func qwenBandBudget() {
+  for w in stride(from: 256, through: 2560, by: 32) {
+    for h in stride(from: 256, through: min(2560, 4_194_304 / w), by: 32) {
+      let m = QwenMemory(w, h)
+      let tile = w * min(h / 4, m.band + 24)
+      #expect(m.band > 0 && m.decoder <= 3 << 30)
+      for i in stride(from: 0, to: m.rows, by: m.band) {
+        let window = m.window(i)
+        #expect(window.count == m.window(0).count)
+        #expect(
+          window.lowerBound <= max(0, i - 12) && window.upperBound >= min(m.rows, i + m.band + 12))
+      }
+      #expect(m.slots == [4608, 2304, 1152].map { max(w * h * 72, tile * $0) })
+      #expect(m.plane == w * h * 288 && m.rgba == w * h * 16)
+    }
   }
 }

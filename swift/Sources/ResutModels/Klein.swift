@@ -49,6 +49,7 @@ package final class ImageGenerator: Generator {
       pipeline = Pipeline(model, geo)
     }
     guard let p = pipeline else { throw Failure("missing image pipeline") }
+    defer { p.qScratch = nil }  // cancellation between denoising and decode
     #if Telemetry
       p.timings = [:]
       func boundary(_ name: String, _ key: String? = nil) {

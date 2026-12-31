@@ -242,7 +242,15 @@ func cancelBetweenEvaluations() throws {
     #expect(p.timings["denoiser_gap_ms"] == nil)
   #endif
   if snapshot.qwen {
-    #expect(model.mappedBytes > 0)
+    #expect(p.qScratch == nil)
+    let before = try model.prepare("transformer").get("img_in.weight").pointer
+    let size = model.mappedBytes
+    #expect(size > 0)
+    model.releaseBindings()
+    #expect(model.mappedBytes == 0)
+    let after = try model.prepare("transformer").get("img_in.weight").pointer
+    #expect(before == after)
+    #expect(model.mappedBytes == size)
     return
   }
   let other = Pipeline(model, try Geometry(304, 432))
@@ -250,4 +258,28 @@ func cancelBetweenEvaluations() throws {
   let a = try p.prepare("transformer").get(key)
   let b = try other.prepare("transformer").get(key)
   #expect(a.buffer === b.buffer)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func qwenArenaOffsets() throws {
+  let r = try Runtime()
+  r.useTransientHeaps()
+  let arena = try r.buffer(4 * 16384)
+  let views = try (0..<4).map { try Tensor(arena, [1, 16, 16, 16], .float32, offset: $0 * 16384) }
+  for i in [0, 3] {
+    views[i].pointer.initializeMemory(as: Float.self, repeating: Float(i + 1), count: 4096)
+  }
+  let g = Graph([:])
+  let x = g.input("x", views[0].shape, .float32)
+  let skip = g.input("skip", views[3].shape, .float32)
+  let add = try Block(r, g.g, g.feeds, [g.add(x, skip)])
+  _ = try r.submit { cb in
+    for i in 0..<6 {
+      try add.encode(cb, ["x": views[i % 3], "skip": views[3]], [views[(i + 1) % 3]]) { _ in
+        throw Failure("unexpected weight")
+      }
+    }
+  }
+  #expect(views[0].data() == bytes(Array(repeating: Float(25), count: 4096)))
+  #expect(views[3].data() == bytes(Array(repeating: Float(4), count: 4096)))
 }

@@ -133,6 +133,24 @@ struct Weights {
   func wait() throws { try conversion?.wait() }
   var tensors = [String: Tensor]()
   var mapped = 0
+  private var remap: [(Mapping, [String: Entry], Int)] = []
+  // Metal wrappers can go away under pressure without recloning the files.
+  mutating func releaseBindings() {
+    for (_, entries, _) in remap {
+      for key in entries.keys { tensors[key] = nil }
+    }
+    if !remap.isEmpty { mapped = 0 }
+  }
+  mutating func bind(_ runtime: Runtime) throws {
+    guard mapped == 0 else { return }
+    for (file, entries, size) in remap {
+      let b = try file.buffer(runtime.device)
+      for (key, e) in entries {
+        tensors[key] = try Tensor(b, e.spec.shape, .bFloat16, offset: e.offset)
+      }
+      mapped += size
+    }
+  }
   init(_ runtime: Runtime, _ snapshot: Snapshot, _ component: String, _ readAhead: ReadAhead) throws
   {
 
@@ -174,6 +192,15 @@ struct Weights {
       let active = file.entries.filter { snapshot.active.contains($0.key) }
       let ranges = active.values.map { $0.offset..<($0.offset + $0.length) }
       if active.isEmpty { continue }
+      if snapshot.qwen, let clone = file.file.clone {
+        guard active.values.allSatisfy({ $0.spec.dtype == "BF16" && $0.offset % 4 == 0 }) else {
+          throw Failure("unexpected Qwen mapped coefficient")
+        }
+        let mapping = try Mapping(clone.fileDescriptor, size: file.size)
+        readAhead.start(mapping, ranges: ranges)
+        remap.append((mapping, active, file.size))
+        continue
+      }
       let buffer = try file.file.buffer(runtime, readAhead: readAhead, ranges: ranges)
       if component != "vae" && file.file.clone != nil {
         mapped += file.size
@@ -193,6 +220,7 @@ struct Weights {
         }
       }
     }
+    try bind(runtime)
   }
   func get(_ key: String) throws -> Tensor {
     guard let t = tensors[key] else { throw Failure("missing weight \(key)") }

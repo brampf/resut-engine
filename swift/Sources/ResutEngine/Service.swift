@@ -45,7 +45,7 @@ struct ServiceConfig: Sendable {
       root: nil, readOnly: true, operation: operation, environment: env, catalog: catalog)
   }
 }
-func memoryPressure() -> String? {
+package func memoryPressure() -> String? {
   var level: UInt32 = 0
   var n = 4
   guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &n, nil, 0) == 0 else {

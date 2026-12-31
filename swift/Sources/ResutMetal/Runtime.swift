@@ -113,7 +113,37 @@ func deviceIntervals<T>(_ roots: [T], _ read: (T) -> (Double, Double)) -> [Close
   #endif
 }
 
+// Supplying a provider bypasses MPS's device-wide temporary heap cache.
+// MPS releases each returned heap when the encoded work retires.
+private final class TransientHeaps: NSObject, MPSHeapProvider {
+  let device: MTLDevice
+  init(_ device: MTLDevice) { self.device = device }
+  #if Telemetry
+    let requests = Mutex(0)
+  #endif
+  func newHeap(with descriptor: MTLHeapDescriptor) -> MTLHeap? {
+    #if Telemetry
+      requests.withLock { $0 += 1 }
+    #endif
+    return device.makeHeap(descriptor: descriptor)
+  }
+}
+
 public final class Runtime {
+  private var heaps: TransientHeaps?
+  package func useTransientHeaps() { heaps = TransientHeaps(device) }
+  #if Telemetry
+    private let explicit = NSHashTable<AnyObject>.weakObjects()
+    package var explicitBytes: Int {
+      autoreleasepool {
+        explicit.allObjects.reduce(0) { $0 + (($1 as? MTLBuffer)?.length ?? 0) }
+      }
+    }
+    package var heapRequests: Int { heaps?.requests.withLock { $0 } ?? 0 }
+    package var sampledBytes = 0
+    package private(set) var lastSubmit = (encode: 0.0, overlap: 0.0, wait: 0.0)
+    package func sample() { sampledBytes = max(sampledBytes, device.currentAllocatedSize) }
+  #endif
   public let device: MTLDevice
   private let queue: MTLCommandQueue
   private let library: MTLLibrary
@@ -135,6 +165,9 @@ public final class Runtime {
     guard bytes > 0, bytes <= device.maxBufferLength,
       let b = device.makeBuffer(length: bytes, options: .storageModeShared)
     else { throw Failure("cannot allocate \(bytes) bytes") }
+    #if Telemetry
+      explicit.add(b)
+    #endif
     return b
   }
   public func tensor(_ shape: [Int], _ type: MPSDataType = .bFloat16, _ data: Data? = nil) throws
@@ -157,10 +190,14 @@ public final class Runtime {
         throw Failure("cannot create command buffer")
       }
       let cb = Submission(commandBuffer: first)
+      if let heaps { cb.heapProvider = heaps }
       #if Telemetry
         cb.acquisitionMS = milliseconds() - begin
       #endif
       let result = Result { try encode(cb) }
+      #if Telemetry
+        sample()
+      #endif
       cb.finishEncoding()
       if case .failure(let error) = result {
         _ = try cb.drain()
@@ -172,9 +209,21 @@ public final class Runtime {
   public func submit(
     whileRunning: () throws -> Void = {}, _ encode: (Submission) throws -> Void
   ) throws -> [ClosedRange<Double>] {
+    #if Telemetry
+      let start = milliseconds()
+    #endif
     let cb = try enqueue(encode)
+    #if Telemetry
+      let ready = milliseconds()
+    #endif
     let preparation = Result { try whileRunning() }
+    #if Telemetry
+      let wait = milliseconds()
+    #endif
     let elapsed = try cb.drain()
+    #if Telemetry
+      lastSubmit = (ready - start, wait - ready, milliseconds() - wait)
+    #endif
     try preparation.get()
     return elapsed
   }

@@ -535,8 +535,7 @@ convolution, PNG and service adapter. The new path keeps FP32 running states
 and rotates normalized Q/K in FP32 before BF16 SDPA. Each layer computes the
 causal caption prefix once and caches K and V for image queries. The single-frame
 FP32 decoder submits the prefix once and the last three stages once per band.
-Up to 512² pixels it uses one full band. Larger images keep 48 quarter-resolution
-rows plus a 12-row halo on each side. It retains alpha through verification and
+The band height follows the memory budget below. It retains alpha through verification and
 emits RGB without compositing. Developer timings split decoder encoding from
 the wait for completion and report graph and feed time within encoding.
 
@@ -555,24 +554,115 @@ took 168 ms and 32,762 page-ins. The first transformer shard took 149 ms
 and 32,766 page-ins. Second passes took 0.21 and 0.22 ms, both with zero
 disk bytes and page-ins. This measures mapping reuse without Metal or pressure.
 
-**Provisional admission.** Charge every text and transformer shard including
-inactive pages, plus 1,012,281,936 active FP32 decoder bytes, about 30.53 GiB
-retained for either model. Add the larger of 1,245,708,288 bytes or the source
-VAE shard for loading, 896 MiB reserve, 2,560 bytes/pixel and 768 KiB per
-retained token. This conservatively includes all mapped weights even on APFS.
-The standalone widened MLX text control can use over 30 GiB.
+**Turbo memory investigation, 5efb51c.** Quiet-host medians in seconds,
+peaks in GiB and sampled Swift Metal in decimal GB. QHD failed both gates.
 
-| Geometry | Turbo / base GiB, 32 tokens | Turbo / base GiB, 8,191 tokens |
-| --- | --- | --- |
-| 512² | 33.21 / 33.31 | 39.19 / 39.28 |
-| 1024² | 35.08 / 35.18 | 41.06 / 41.16 |
-| 2560 × 1440 | 41.37 / 41.47 | 47.35 / 47.45 |
-| 2048² | 42.58 / 42.68 | 48.56 / 48.66 |
+| Size | Rust / Swift warm | Rust / Swift peak | Metal |
+|---|---:|---:|---:|
+| 512² | 9.49 / 6.81 | 14.6 / 6.3 | 37.3 |
+| 1024² | 38.98 / 34.87 | 14.5 / 12.2 | 43.0 |
+| 2560 × 1440 | 150.7 / 181.3 | 16.1 / 28.1 | 57.7 |
 
-With no other resident, a 48 GiB explicit budget admits all shown except
-maximum-token 2048². A 64 GiB budget admits all. At the default 75% of
-physical memory a 48 GiB machine has 36 GiB available and a 64 GiB machine
-has 48 GiB. Pressure checks still apply.
+At 512² the verified first image took 12.5 s versus Rust’s 10.1–10.4 s.
+In the faster first Swift run, text and denoising together read 29.8 GB.
+The second text passes took 1.72 and 0.31 s in the two runs with only
+25 MB and zero disk reads respectively. Wiring, faults on resident pages
+or queue delay could contribute. No timing identifies a unique cause.
+Compare stage `_enqueue_ms`, `_overlap_ms`, `_wait_ms` and GPU intervals
+before changing read-ahead. There is no second mapping pass on a quiet host.
+
+Between warm QHD jobs Metal still showed 57.698 GB. Subtracting 31.765 GB
+of mapped shards and 1.012 GB of FP32 VAE leaves **24.921 GB**. This is
+close to the 24.8 GB footprint but the counters measure different things.
+The old explicit prefix destinations totalled 2,721 MiB and the largest
+band 3,352.5 MiB. The serial model retained neither array by design. Even
+adding both cannot explain that residual. Cached executable workspaces,
+MPS temporary heaps and retained graph bindings are candidates. The old
+samples cannot distinguish them. Warm decode read 8.9–13.9 GB and took
+35–48.5 s for 10.1–10.4 GPU seconds. Zero process page-ins does not exclude
+GPU-related disk traffic or prove swap.
+
+**Owned allocation table.** Product generation, APFS clones, 32 retained
+tokens (46 text rows). MiB of logical Metal storage before allocator
+rounding. Counts grouped on a row are totals. Only rows marked retained
+survive a job by design. Verification additionally saves captured outputs.
+
+| Stage and buffer | 512² | 1024² | QHD | Lifetime |
+|---|---:|---:|---:|---|
+| FP32 VAE coefficients | 965.39 | 965.39 | 965.39 | retained after first load |
+| Text cosine and sine | .011 | .011 | .011 | retained per geometry |
+| Text IDs, mask and two states | 1.442 | 1.442 | 1.442 | text |
+| BF16 conditioning | .25 | .25 | .25 | text to denoiser |
+| BF16 noise | .125 | .5 | 1.76 | text to denoiser |
+| K and V, 32 layers | 16 | 16 | 16 | denoiser |
+| Prefix pair, phases and mask | 1.018 | 1.018 | 1.018 | prefix submission |
+| Scale, modulation and time features | .079 | .079 | .079 | one stream |
+| Image phases | .5 | 2 | 7.03 | denoiser |
+| Current, velocity, next, FP32 | .75 | 3 | 10.55 | step, final sample to decoder |
+| Image state pair **inside arena** | 32 | 128 | 450 | denoiser only |
+| Decoder input after latent scaling | .25 | 1 | 3.52 | prefix |
+| Arena A | 288 | 1152 | 1080 | decoder scratch |
+| Arena B | 144 | 576 | 540 | decoder scratch |
+| Arena C | 72 | 288 | 270 | decoder scratch |
+| Arena quarter-resolution plane | 72 | 288 | 1012.5 | prefix through final band |
+| RGBA output | 4 | 16 | 56.25 | decoder through PNG |
+| **Arena plus RGBA** | **580** | **2320** | **2958.75** | released each job |
+
+Text IDs, mask, phases and state pairs cost 4L, 2L², 256L and 32768L
+bytes for L text rows. K/V costs 524288 bytes per retained token. The
+decoder reuses the image pair's allocation after Euler drains. Entry,
+mid-block residuals, QKV, context, projection, skips, upsampling and the
+last convolution use non-overlapping views for simultaneous inputs and
+outputs. No separate tile copies. CPU pixel extraction can use 16 bytes
+per pixel for RGBA, 12 each for RGB and rescaling, then 3 each for RGB8,
+scanlines and compressed PNG data plus framing. These are job locals.
+
+The 3 GiB budget includes the quarter-resolution plane and RGBA. Each
+quarter-resolution row including halo needs 8064 bytes per image column
+across A/B/C, each also large enough for a prefix state. QHD uses five
+72-row bands with 12 halo rows on each side. Edge windows shift inward
+to keep a single compiled shape. 512² and 1024² fit one band. CPU tests
+cover the budget and halos for all 4,827 legal geometries.
+
+Qwen supplies uncached temporary heaps to MPS and drops compiled graphs
+when more than 1.5 GiB remains outside mappings and the shared arena.
+Under pressure it drops Metal bindings while retaining isolated mappings.
+The next stage can rebind without cloning. Check `*_heap_requests` for
+provider use, `*_owned_bytes` for sampled Metal less mapped bytes,
+`*_owned_before_trim_bytes` and `*_owned_after_bytes` for the effect of
+graph release, and `*_explicit_after_bytes` for live Engine allocations.
+The three `idle_*` counters sample after the job pool drains. Internal
+allocations between samples can be missed. The host still needs to check
+14 GiB peak, below 3 GB idle, 142 s warm and the decoder criterion.
+
+**Other models at QHD.** Klein and Z-Image already reuse 1,800 + 900 +
+900 MiB decoder buffers. Four latent attention planes add 225 MiB. With
+latent/projected inputs, statistics, conditioning, phases and active VAE
+weights, the explicit decoder-stage totals are about 3.86 GiB for Klein
+and 15.30 GiB for Z-Image including its 11.46 GiB owned transformer cast
+(original source). Their denoiser state pairs use 349.5 and 422.8 MiB
+respectively at 32 caption tokens. These are code-derived live payloads,
+excluding graph internals. Neither keeps explicit activation arrays across
+jobs. Their heap policy and arithmetic are unchanged.
+
+**Provisional admission.** The previous 41.4 GiB QHD estimate missed the
+observed peak. Until host measurements replace it, charge all shards plus
+expanded VAE (30.53 GiB), the larger stage workspace from the table, 3 GiB
+plus 5376 bytes/pixel for framework and other allocations, and 768 KiB per
+retained token. This envelope covers the old samples even if graph release
+does not help. It is an empirical reserve, not a Metal allocation bound.
+
+| Geometry | GiB, 32 tokens | GiB, 8,191 tokens |
+|---|---:|---:|
+| 512² | 35.43 | 41.40 |
+| 1024² | 41.06 | 47.04 |
+| 2560 × 1440 | 54.90 | 60.87 |
+| 2048² | 57.47 | 63.44 |
+
+At the default 75% budget, 32 GiB admits neither model. A 48 GiB Mac
+admits short-prompt 512² but not 1024². A 64 GiB Mac admits both smaller
+sizes. QHD is provisionally refused by the daemon at that budget. Measure
+with resut-dev before reducing the reserve.
 
 **Checks.** All five [Q1](Q1-qwen-image-reference.md) and five
 [T2](T2-qwen-turbo-reference.md) exact replays passed with the pinned cache and
@@ -643,7 +733,7 @@ denoiser, trajectory and A with worst Swift/Rust ratio 0.694 outside
 isolated decode. Native passed all parts, using 0.056 of A. Its worst
 Swift/Rust ratios were 0.404 for denoising, 0.357 for trajectory and 0.948
 for isolated decode. Current-build receipts must be regenerated after
-rebuilding the verifier. The final comparison with Rust is pending.
+rebuilding the verifier. The subsequent Turbo performance comparison failed at QHD.
 
 **Warm text outlier.** A 512² job spent 3.4 s in text instead of 0.25 s.
 One resident model retains the mappings and only requests read-ahead on

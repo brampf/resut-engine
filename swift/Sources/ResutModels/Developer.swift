@@ -44,7 +44,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
   let rng = try Noise()
   for i in 0..<jobs {
-    try autoreleasepool {
+    var fields = try autoreleasepool {
       let start = i == 0 ? cold : milliseconds()
       if i > 0 { p.timings = [:] }
       p.maxMetal = 0
@@ -83,8 +83,15 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       for (key, value) in p.timings { fields[key] = value }
       fields["total_gpu_ms"] = p.timings.filter { $0.key.hasSuffix("_gpu_ms") }.values.reduce(0, +)
       fields["total_wall_ms"] = milliseconds() - start
-      try emit(fields)
+      return fields
     }
+    let idle = try memory(p.gpu.device)
+    fields["idle_footprint_bytes"] = idle["phys_footprint_bytes"]
+    fields["idle_owned_bytes"] = max(0, p.gpu.device.currentAllocatedSize - p.mappedBytes)
+    #if Telemetry
+      fields["idle_explicit_bytes"] = p.gpu.explicitBytes
+    #endif
+    try emit(fields)
   }
 }
 

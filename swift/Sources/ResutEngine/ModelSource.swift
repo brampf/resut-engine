@@ -114,8 +114,8 @@ package struct ModelProfile: Sendable {
       discovery: b.capability, cursor: b.pipeline, catalog: catalog,
       validate: { try EffectiveSettings.reference($0, b) },
       plan: { w, h, budget, _ in
-        let reserve = max(1_245_708_288, decoder) + (896 << 20)
-        return try Plan.fit(resident, reserve + w * h * 2560, budget)
+        let workspace = QwenMemory(w, h).workspace
+        return try Plan.fit(resident, max(workspace, decoder + (896 << 20)), budget)
       }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10))
   }
   package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws

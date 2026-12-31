@@ -3,6 +3,7 @@ import MetalPerformanceShadersGraph
 import ResutMetal
 
 import struct ResutContracts.StructuredError
+import struct ResutEngine.QwenMemory
 
 extension Tokens {
   func retained() throws -> Int {
@@ -169,7 +170,15 @@ extension Pipeline {
             }
           }
         }
-        let pair = try [gpu.tensor([count, 4096], .float32), gpu.tensor([count, 4096], .float32)]
+        let stateBytes = count * 4096 * 4
+        let arena = try gpu.buffer(
+          !text && trajectory
+            ? QwenMemory(geometry.width, geometry.height).arena : 2 * stateBytes)
+        if !text && trajectory { qScratch = arena }
+        let pair = try [
+          Tensor(arena, [count, 4096], .float32),
+          Tensor(arena, [count, 4096], .float32, offset: stateBytes),
+        ]
         let mods = try gpu.tensor([4, 4096], .float32)
         var args = try [
           "cos": gpu.tensor([count, 64, 1], .float32, bytes(c)),

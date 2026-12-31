@@ -2,6 +2,8 @@ import Foundation
 import MetalPerformanceShadersGraph
 import ResutMetal
 
+import struct ResutEngine.QwenMemory
+
 extension Graph {
   func qConv(_ x: Node, _ key: String, _ up: Bool = false) throws -> Node {
     guard let dims = shapes[key + ".weight"], dims.count == 4 else {
@@ -61,6 +63,15 @@ extension Pipeline {
         values = values.indices.map { values[$0 % 64 * g.n + $0 / 64] }
       }
       // Encode a batch before waiting. Retain only the current band at high resolution.
+      let layout = QwenMemory(g.width, g.height)
+      let arena = try qScratch ?? gpu.buffer(layout.arena)
+      qScratch = nil
+      let sizes = layout.slots + [layout.plane]
+      func view(_ slot: Int, _ shape: [Int]) throws -> Tensor {
+        let t = try Tensor(arena, shape, .float32, offset: sizes.prefix(slot).reduce(0, +))
+        guard t.length <= sizes[slot] else { throw Failure("decoder scratch overflow") }
+        return t
+      }
       var batch = [(Submission) throws -> Void]()
       func flush() throws {
         defer { batch.removeAll(keepingCapacity: true) }
@@ -83,36 +94,41 @@ extension Pipeline {
         #endif
       }
       func run(
-        _ key: String, _ prefix: String, _ x: Tensor, _ shape: [Int],
+        _ slot: Int, _ key: String, _ prefix: String, _ x: Tensor, _ shape: [Int],
         _ extra: [String: Tensor] = [:], _ build: (Graph) throws -> [Node]
       ) throws -> Tensor {
         try checkpoint()
         let op = try block(key + String(describing: x.shape), w, prefix, build)
-        let dst = try gpu.tensor(shape, .float32)
+        let dst = try view(slot, shape)
+        for t in [x] + Array(extra.values) where t.buffer === arena {
+          guard dst.offset + dst.length <= t.offset || t.offset + t.length <= dst.offset else {
+            throw Failure("decoder scratch alias")
+          }
+        }
         var args = extra
         args["x"] = x
         batch.append { try op.encode($0, args, [dst]) { try w.get(prefix + $0) } }
         return dst
       }
-      func residual(_ x: Tensor, _ prefix: String, _ c: Int) throws -> Tensor {
+      func residual(_ slot: Int, _ x: Tensor, _ prefix: String, _ c: Int) throws -> Tensor {
         let shape = Array(x.shape.prefix(3)) + [c]
-        return try run("res\(c)", prefix, x, shape) { try $0.qResidual(x.shape, c) }
+        return try run(slot, "res\(c)", prefix, x, shape) { try $0.qResidual(x.shape, c) }
       }
       let start = try gpu.tensor([1, g.h, g.w, 64], .float32, bytes(values))
       let dims = [1, g.h, g.w, 1152]
-      var h = try run("entry", "", start, dims) { b in
+      var h = try run(0, "entry", "", start, dims) { b in
         try [
           b.qConv(
             b.qConv(b.input("x", start.shape, .float32), "post_quant_conv"), "decoder.conv_in")
         ]
       }
-      h = try residual(h, "decoder.mid_block.resnets.0.", 1152)
+      h = try residual(1, h, "decoder.mid_block.resnets.0.", 1152)
       let att = "decoder.mid_block.attentions.0."
-      let qkv = try run("qkv", att, h, [3, g.n, 1152]) { b in
+      let qkv = try run(2, "qkv", att, h, [3, g.n, 1152]) { b in
         let a = try b.qConv(b.pixelNorm(b.input("x", dims, .float32), "norm", 1152), "to_qkv")
         return [b.perm(b.shape(a, [g.n, 3, 1152]), [1, 0, 2])]
       }
-      let context = try gpu.tensor(dims, .float32)
+      let context = try view(0, dims)
       batch.append { [self] cb in
         for i in stride(from: 0, to: g.n, by: 512) {
           let count = min(512, g.n - i)
@@ -128,42 +144,56 @@ extension Pipeline {
           try op.encode(
             cb,
             [
-              "q": Tensor(qkv.buffer, query, .float32, offset: i * 4608),
-              "k": Tensor(qkv.buffer, all, .float32, offset: g.n * 4608),
-              "v": Tensor(qkv.buffer, all, .float32, offset: g.n * 9216),
-            ], [Tensor(context.buffer, query, .float32, offset: i * 4608)], weight: w.get)
+              "q": Tensor(qkv.buffer, query, .float32, offset: qkv.offset + i * 4608),
+              "k": Tensor(qkv.buffer, all, .float32, offset: qkv.offset + g.n * 4608),
+              "v": Tensor(qkv.buffer, all, .float32, offset: qkv.offset + g.n * 9216),
+            ], [Tensor(context.buffer, query, .float32, offset: context.offset + i * 4608)],
+            weight: w.get)
         }
       }
-      h = try run("proj", att, context, dims, ["skip": h]) { b in
+      h = try run(2, "proj", att, context, dims, ["skip": h]) { b in
         try [b.add(b.input("skip", dims, .float32), b.qConv(b.input("x", dims, .float32), "proj"))]
       }
-      h = try residual(h, "decoder.mid_block.resnets.1.", 1152)
+      h = try residual(0, h, "decoder.mid_block.resnets.1.", 1152)
       func up(_ index: Int, _ x: Tensor) throws -> Tensor {
         let c = [1152, 1152, 576, 288, 144][index]
         let prefix = "decoder.up_blocks.\(index)."
+        // Preserve x for the shortcut until upsampling. Level four has no shortcut.
+        let (a, b, out) = [(1, 2, 2), (1, 0, 3), (2, 0, 1), (2, 0, 0), (1, 0, 0)][index]
         var y = x
-        for j in 0..<3 { y = try residual(y, prefix + "resnets.\(j).", c) }
+        for j in 0..<3 { y = try residual(j == 1 ? b : a, y, prefix + "resnets.\(j).", c) }
         if index == 4 { return y }
         let shape = y.shape
-        return try run("up\(index)", prefix, y, [1, shape[1] * 2, shape[2] * 2, c], ["skip": x]) {
+        return try run(
+          out, "up\(index)", prefix, y, [1, shape[1] * 2, shape[2] * 2, c], ["skip": x]
+        ) {
           try $0.qUp(shape, index)
         }
       }
       for i in 0..<2 { h = try up(i, h) }
       try flush()
+      #if Telemetry
+        timings["decoder_arena_bytes"] = Double(layout.arena)
+        timings["decoder_band_rows"] = Double(layout.band)
+        timings["decoder_prefix_owned_bytes"] = Double(
+          max(0, gpu.device.currentAllocatedSize - mappedBytes))
+      #endif
+      if layout.band < layout.rows { dropGraphs() }
       // Six local convolutions, then ceil((1 + 6 + 8/2)/2) more rows of halo.
       let result = try gpu.tensor([1, g.height, g.width, 4], .float32)
-      let rows = g.height / 4
+      let rows = layout.rows
       let strideBytes = g.width * 16
-      let band = g.width * g.height <= 512 * 512 ? rows : 48
+      let band = layout.band
       for i in stride(from: 0, to: rows, by: band) {
         try autoreleasepool {
-          let first = max(i - 12, 0)
-          let end = min(rows, i + band + 12)
+          let window = layout.window(i)
+          let first = window.lowerBound
+          let end = window.upperBound
           let tile = try Tensor(
-            h.buffer, [1, end - first, g.width / 4, 1152], .float32, offset: first * g.width * 1152)
+            h.buffer, [1, end - first, g.width / 4, 1152], .float32,
+            offset: h.offset + first * g.width * 1152)
           let x = try up(4, up(3, up(2, tile)))
-          let rgba = try run("out", "decoder.", x, [1, 4 * (end - first), g.width, 4]) { b in
+          let rgba = try run(0, "out", "decoder.", x, [1, 4 * (end - first), g.width, 4]) { b in
             let a = try b.pixelNorm(b.input("x", x.shape, .float32), "norm_out", 144)
             let y = try b.qConv(b.silu(a), "conv_out")
             return [b.g.maximum(b.scalar(-1), b.g.minimum(y, b.scalar(1), name: nil), name: nil)]

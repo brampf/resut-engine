@@ -2,6 +2,8 @@ import Foundation
 import MetalPerformanceShadersGraph
 import ResutMetal
 
+import func ResutEngine.memoryPressure
+
 func phases(
   _ positions: [Int64], half: Int, base: Float,
   reciprocal: Bool = false
@@ -37,18 +39,27 @@ final class ResidentModel {
   let gpu: Runtime, snapshot: Snapshot
   let readAhead = ReadAhead()
   private var weights = [String: Weights]()
-  private(set) var mappedBytes = 0
+  var mappedBytes: Int { weights.values.reduce(0) { $0 + $1.mapped } }
+  func releaseBindings() {
+    for key in Array(weights.keys) { weights[key]?.releaseBindings() }
+  }
   deinit { for w in weights.values { try? w.wait() } }
   init(_ snapshot: Snapshot) throws {
     self.snapshot = snapshot
     gpu = try Runtime()
+    if snapshot.qwen { gpu.useTransientHeaps() }
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
-    if let w = weights[component] { return w }
+    if var w = weights[component] {
+      if w.mapped == 0 {
+        try w.bind(gpu)
+        weights[component] = w
+      }
+      return w
+    }
     let w = try Weights(gpu, snapshot, component, readAhead)
     weights[component] = w
-    mappedBytes += w.mapped
     return w
   }
 }
@@ -65,6 +76,7 @@ func gpuMilliseconds(_ intervals: [ClosedRange<Double>]) -> Double {
 
 final class Pipeline {
   #if Telemetry
+    private var currentStage = ""
     private var timestampsAvailable = true
     private var intervals = [ClosedRange<Double>]()
   #endif
@@ -82,6 +94,10 @@ final class Pipeline {
   let geometry: Geometry
   private var phaseCache = [Bool: (Tensor, Tensor)]()
   private var blocks = [String: Block]()
+  // Serial handoff after the last Euler submission drains. The returned
+  // latent never aliases the state pair in this buffer.
+  var qScratch: MTLBuffer?
+  func dropGraphs() { blocks.removeAll() }
   var timings = [String: Double]()
   var maxMetal = 0
   init(_ model: ResidentModel, _ geometry: Geometry) {
@@ -122,10 +138,21 @@ final class Pipeline {
   func stage<T>(_ name: String, _ component: String, _ run: (Weights) throws -> T) throws -> T {
     #if Telemetry
       let start = milliseconds()
+      currentStage = name
+      gpu.sampledBytes = gpu.device.currentAllocatedSize
+      let requests = gpu.heapRequests
+      var peakMapped = mappedBytes
       let usage = processUsage()
       timestampsAvailable = true
       intervals.removeAll(keepingCapacity: true)
       defer {
+        gpu.sample()
+        maxMetal = max(maxMetal, gpu.sampledBytes)
+        timings[name + "_owned_bytes"] = Double(max(0, gpu.sampledBytes - peakMapped))
+        timings[name + "_heap_requests"] = Double(gpu.heapRequests - requests)
+        timings[name + "_explicit_after_bytes"] = Double(gpu.explicitBytes)
+        timings[name + "_owned_after_bytes"] = Double(
+          max(0, gpu.device.currentAllocatedSize - mappedBytes))
         let wall = milliseconds() - start
         timings[name + "_wall_ms", default: 0] += wall
         if let usage, let end = processUsage() {
@@ -142,16 +169,34 @@ final class Pipeline {
     #endif
     do {
       try Task.checkCancellation()
-      return try autoreleasepool {
+      let result = try autoreleasepool {
         let w = try prepare(component)
         try w.wait()
         let value = try run(w)
         #if Telemetry
-          maxMetal = max(maxMetal, gpu.device.currentAllocatedSize)
+          peakMapped = mappedBytes
+          gpu.sample()
         #endif
         return value
       }
+      if qwen {
+        #if Telemetry
+          timings[name + "_owned_before_trim_bytes"] = Double(
+            max(0, gpu.device.currentAllocatedSize - mappedBytes))
+        #endif
+        // Keep cheap compiled shapes only when they leave no large workspace live.
+        let pressure = memoryPressure() != nil
+        if pressure
+          || gpu.device.currentAllocatedSize - mappedBytes - (qScratch?.length ?? 0) > 1536 << 20
+        {
+          blocks.removeAll()
+        }
+        if pressure { model.releaseBindings() }
+      }
+      return result
     } catch {
+      qScratch = nil
+      if qwen { blocks.removeAll() }
       model.readAhead.cancel()
       throw error
     }
@@ -161,6 +206,11 @@ final class Pipeline {
   ) throws {
     #if Telemetry
       let spans = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
+      if qwen {
+        timings[currentStage + "_enqueue_ms", default: 0] += gpu.lastSubmit.encode
+        timings[currentStage + "_overlap_ms", default: 0] += gpu.lastSubmit.overlap
+        timings[currentStage + "_wait_ms", default: 0] += gpu.lastSubmit.wait
+      }
     #else
       _ = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
     #endif
