@@ -10,6 +10,8 @@ struct QFixture: Decodable {
   func check(_ geo: Geometry, _ schedule: Schedule, _ tokens: Tokens) throws {
     let checks = [
       "sigmas": sigmas == schedule.sigmas, "timesteps": timesteps == schedule.times,
+      "fp32_times": timesteps.map { Float(Double($0) / 1000).bitPattern }
+        == schedule.times.indices.map { schedule.qTime($0).bitPattern },
       "times": model_times_bf16 == schedule.times.indices.map { wide(schedule.modelTime($0)) },
       "positions": position_ids == tokens.ids.indices.map(Int64.init),
       "token_ids": token_ids == tokens.ids, "mask": attention_mask == tokens.mask,
@@ -65,6 +67,20 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     guard try ref.data(key) == exact[key] else { throw Failure("wrong " + key) }
   }
   let selected = turbo ? Array(0..<8) : [0, 10, 20, 30, 39]
+  let times = schedule.times.indices.map { schedule.qTime($0) }
+  for i in selected {
+    let key = String(format: "model_time_%02d", i)
+    guard try ref.data(key, witness: true) == bytes([times[i]]) else {
+      throw Failure("wrong FP32 " + key)
+    }
+  }
+  if stage == "exact" {
+    try emit([
+      "case": name, "stage": "fp32_model_times", "fp32": times,
+      "bf16": item.model_times_bf16, "signed_error": zip(item.model_times_bf16, times).map(-),
+      "captured": selected, "pass": true,
+    ])
+  }
   let limits = try QLimits(dir, turbo, name)
   for key in ["text_encoder", "vae_decode", "final_image"]
     + selected.flatMap({ i in ["denoiser", "scheduler"].map { $0 + String(format: "_%02d", i) } })
@@ -83,12 +99,14 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
   }
   func evaluate(_ part: String, _ variant: String) throws -> [String: [Float]] {
     let p = try Pipeline(snapshot, g)
-    p.qVariant = variant
-    let wide = p.qWide
+    let wide = variant == "fp32"
+    p.qWide = wide
     let trajectory = part == "trajectory"
     func tensor(_ key: String, _ dims: [Int], fp: Bool = false) throws -> Tensor {
       let raw = try ref.data(key, witness: (trajectory && wide) || variant == "reference")
-      if wide && !trajectory && !fp {
+      if !trajectory && !fp
+        && (wide || key.hasPrefix("scheduler_input_") || key.hasPrefix("velocity_"))
+      {
         return try p.gpu.tensor(dims, .float32, bytes(floats(raw, "BF16")))
       }
       return try p.gpu.tensor(dims, fp || wide ? .float32 : .bFloat16, raw)
@@ -97,7 +115,8 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
     func save(_ key: String, _ x: Tensor) throws {
       let dims = key == "vae_decode" ? [1, 4, g.height, g.width] : [1] + x.shape
       guard dims == f.stages[key]?.shape,
-        x.type == (wide || key == "vae_decode" ? .float32 : .bFloat16)
+        x.type
+          == (wide || key != "text_encoder" ? .float32 : .bFloat16)
       else { throw Failure("unexpected stage contract " + key) }
       let raw = try floats(x.data(), x.type == .float32 ? "F32" : "BF16")
       let plane = g.width * g.height
@@ -115,7 +134,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
       let initial = try tensor("initial_noise", dims)
       var forced = [Int: Pipeline.Prediction]()
       if !trajectory {
-        for i in selected where part != "step" || i == 0 {
+        for i in selected {
           let suffix = String(format: "%02d", i)
           guard try ref.data("conditioning_" + suffix) == ref.data("text_encoder") else {
             throw Failure("teacher conditioning changed")
@@ -128,7 +147,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
           let y = try p.gpu.tensor(dims, x.type)
           try p.submit {
             try p.gpu.dispatch(
-              $0, wide ? "euler32" : "euler", [x, v, y],
+              $0, "euler32", [x, v, y],
               [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: y.count)
           }
           try save("scheduler_" + suffix, y)
@@ -136,7 +155,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
       }
       let (sample, steps) = try p.denoise(
         initial, text, schedule, capture: true, forced: forced, trajectory: trajectory)
-      for i in selected where part != "step" || i == 0 {
+      for i in selected {
         let suffix = String(format: "%02d", i)
         for key in trajectory ? ["denoiser_", "scheduler_"] : ["teacher_"] {
           guard let result = steps[key + suffix] else { throw Failure("missing step " + suffix) }
@@ -164,7 +183,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       let png = try RGB(g, image).png()
       try png.write(to: dir.appendingPathComponent(variant + ".png"), options: .atomic)
-      if turbo && variant == "qk" && name != "native" {
+      if turbo && variant == "product" && name != "native" {
         let repeated = try evaluate(part, variant)
         guard results.count == repeated.count,
           results.allSatisfy({ key, x in repeated[key].map { bytes($0) == bytes(x) } ?? false }),
@@ -202,7 +221,7 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
         row["above"] = misses
         if gate != "C" { row["within_limits"] = misses.isEmpty }
       }
-      if control || (trajectory && variant == "qk") {
+      if control || (trajectory && variant == "product") {
         do {
           let evidence = try Control(
             model: model, pin: bundle.pin, name: name,
@@ -243,25 +262,19 @@ func qVerify(_ snapshot: Snapshot, _ root: URL, _ name: String, _ stage: String?
   }
   let mode = stage ?? "all"
   switch mode {
-  case "text", "denoiser", "decoder": try compare(mode, "qk", true)
+  case "text", "denoiser", "decoder": try compare(mode, "product", true)
   case "all", "teacher", "trajectory":
     if mode != "trajectory" {
-      for part in ["text", "denoiser", "decoder"] { try compare(part, "qk", true) }
+      for part in ["text", "denoiser", "decoder"] { try compare(part, "product", true) }
     }
     if mode != "teacher" {
       if turbo && mode == "all" { try compare("trajectory", "fp32", false) }
-      try compare("trajectory", "qk", false)
+      try compare("trajectory", "product", false)
     }
   case "B" where turbo:
-    for part in ["text", "denoiser", "decoder"] { try compare(part, "qk", false) }
+    for part in ["text", "denoiser", "decoder"] { try compare(part, "product", false) }
   case "A" where turbo: try compare("trajectory", "fp32", false)
-  case "C" where turbo: try compare("trajectory", "qk", false)
-  case "sweep", "rounded", "attention32":
-    if mode == "sweep" {
-      for v in ["qk", "rounded", "attention32"] { try compare("step", v, false) }
-    } else {
-      try compare("trajectory", mode, false)
-    }
+  case "C" where turbo: try compare("trajectory", "product", false)
   default: throw Failure("unknown Qwen stage")
   }
   guard failed.isEmpty else { throw Failure("failed Qwen stages " + failed.joined(separator: ",")) }

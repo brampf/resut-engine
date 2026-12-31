@@ -72,6 +72,7 @@ struct Schedule {
   }
   // P8 keeps the published count but skips the terminal equal-sigma interval.
   var evaluations: Int { times.count - (sigmas[times.count - 1] == sigmas[times.count] ? 1 : 0) }
+  func qTime(_ i: Int) -> Float { times[i] / 1000 }
   func modelTime(_ i: Int) -> UInt16 { bf(rounded(times[i]) / 1000) }
 }
 

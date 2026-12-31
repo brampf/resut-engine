@@ -60,11 +60,29 @@ import struct ResutEngine.Catalog
         graph("transformer_blocks.0.").qBlock(23, 0),
         [[23, 4096], [1, 32, 23, 128], [1, 32, 23, 128]])
       try check(graph("transformer_blocks.0.").qBlock(256, 23), [[256, 4096]])
-      try check(graph("transformer_blocks.0.").qBlock(544, 23, attention32: true), [[544, 4096]])
+      try check(graph("transformer_blocks.0.").qBlock(544, 23), [[544, 4096]])
       try check(graph("model.language_model.layers.0.").qwen(513, 4096), [[513, 4096]])
+      if fast && !wide {
+        for text in [true, false] {
+          let start = graph()
+          let entry = try start.qStart(23, text)
+          #expect(start.feeds["time"]?.dataType == .float32)
+          #expect(start.feeds["x"]?.dataType == (text ? .bFloat16 : .float32))
+          #expect(entry.allSatisfy { $0.dataType == .float32 })
+          let layer = graph("transformer_blocks.0.")
+          let outputs = try layer.qBlock(23, text ? 0 : 17)
+          #expect(outputs.first?.dataType == .float32)
+          if text {
+            #expect(outputs[1].dataType == .bFloat16 && outputs[2].dataType == .bFloat16)
+          } else {
+            #expect(layer.feeds["k"]?.dataType == .bFloat16)
+            #expect(layer.feeds["v"]?.dataType == .bFloat16)
+          }
+        }
+      }
       let head = try graph().qHead(256)
       check(head, [[256, 64]])
-      #expect(head.first?.dataType == (wide ? .float32 : .bFloat16))
+      #expect(head.first?.dataType == .float32)
       for i in 0..<5 {
         let c = [1152, 1152, 576, 288, 144][i]
         let prefix = "decoder.up_blocks.\(i)."
@@ -106,4 +124,19 @@ import struct ResutEngine.Catalog
     request.width = 272
     #expect(throws: (any Error).self) { try request.validate() }
   }
+}
+
+@Test func turboTimeBeforeSinusoid() throws {
+  let s = try Schedule(Geometry(512, 512), 8, qwen: true)
+  let rounded: [Float] = [
+    1, 0.98046875, 0.95703125, 0.9296875, 0.89453125, 0.84375, 0.703125, 0.4140625,
+  ]
+  #expect(s.times.indices.map { wide(s.modelTime($0)) } == rounded)
+  let phaseError = s.times.indices.map {
+    1000 * wide(s.modelTime($0)) - 1000 * s.qTime($0)
+  }
+  #expect(
+    phaseError == [
+      0, 2.015747, 2.8512573, 3.0614624, -0.54870605, -1.3980103, -1.4089966, -0.50549316,
+    ])
 }

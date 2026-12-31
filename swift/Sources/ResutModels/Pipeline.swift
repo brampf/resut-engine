@@ -75,8 +75,7 @@ final class Pipeline {
   var qwen: Bool { model.snapshot.qwen }
   var z: Bool { model.snapshot.z }
   var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
-  var qWide: Bool { qVariant == "fp32" }
-  var qVariant = "qk"
+  var qWide = false  // FP32 verification witness only.
   var wideZ = false
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }

@@ -26,8 +26,14 @@ case "${2-}" in
   2560) generate 2560 1440 qhd "${3:-1}" >"$out/qhd.jsonl"; cat "$out/qhd.jsonl"; exit ;;
   stages) parts='text denoiser decoder' ;;
   C) parts=trajectory ;;
-  exact|text|decoder|denoiser|A|B|trajectory|sweep|rounded|attention32) parts=$2 ;;
-  *) echo 'expected smoke, exact, stages, text, denoiser, decoder, A, B, C, trajectory, sweep, rounded, attention32, 512, 1024 or 2560' >&2; exit 2 ;;
+  exact|text|decoder|denoiser|A|B|trajectory) parts=$2 ;;
+  *) echo 'expected smoke, exact, stages, text, denoiser, decoder, A, B, C, trajectory, 512, 1024 or 2560' >&2; exit 2 ;;
+esac
+# Optional fourth argument splits long parts across separate lock acquisitions.
+only=${4:-all}
+case "$only:$parts" in
+  all:*|swift:*|rust:text|rust:denoiser|rust:decoder|rust:trajectory|mlx32:text|mlx32:denoiser) ;;
+  *) echo 'invalid part or control' >&2; exit 2 ;;
 esac
 : "${RESUT_REFERENCE:?}"
 for name in ${3:-pear boat pitcher repairs native}; do
@@ -42,18 +48,25 @@ for name in ${3:-pear boat pitcher repairs native}; do
     stamp=$(shasum -a 256 "$@" | shasum -a 256)
     case "$part" in
       text|denoiser|decoder|trajectory)
+        controls=
         for mode in rust mlx32; do
           if [ "$mode" = mlx32 ] && { [ "$part" = decoder ] || [ "$part" = trajectory ]; }; then continue; fi
+          case "$only" in all|swift|"$mode") ;; *) continue ;; esac
           marker=$out/$name-$part-$mode.ok
           evidence() {
             shasum -a 256 "$out/$name/$part".*."$mode".bin "$out/$name/$part".*."$mode".json 2>/dev/null | shasum -a 256
           }
           if [ "$(cat "$marker" 2>/dev/null || :)" != "$stamp $(evidence)" ]; then
+            if [ "$only" = swift ]; then echo "run $name $part $mode first" >&2; exit 1; fi
             run "$rust" control "$model" "$name" "$part" "$mode"
             echo "$stamp $(evidence)" >"$marker"
           fi
-          stamp="$stamp $(evidence)"
-        done ;;
+          if [ "$only" = all ] || [ "$only" = swift ]; then
+            controls="${controls-} $(evidence)"
+          fi
+        done
+        case "$only" in rust|mlx32) continue ;; esac
+        stamp="$stamp$controls" ;;
     esac
     if [ -s "$report" ] && [ "$(cat "$report.ok" 2>/dev/null || :)" = "$stamp" ]; then
       echo "already checked $name $part"

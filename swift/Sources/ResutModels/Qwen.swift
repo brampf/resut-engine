@@ -69,38 +69,39 @@ extension Geometry {
 
 extension Graph {
   func qStart(_ n: Int, _ text: Bool) throws -> [Node] {
-    let x = input("x", [n, text ? 4096 : 64])
+    let x = input("x", [n, text ? 4096 : 64], text ? .bFloat16 : .float32)
     let key = "time_text_embed.timestep_embedder."
-    let h = try silu(linear(input("time", [1, 256]), key + "linear_1"))
-    let t = try silu(linear(h, key + "linear_2"))
-    let mods = try shape(cast(linear(t, "modulation.1"), .float32), [4, 4096])
+    func embed(_ v: Node, _ name: String) throws -> Node {
+      let y = try project32(v, key + name)
+      return mul(y, g.sigmoid(with: y, name: nil))
+    }
+    let h = try embed(input("time", [1, 256], .float32), "linear_1")
+    let t = try embed(h, "linear_2")
+    let mods = try shape(project32(t, "modulation.1"), [4, 4096])
     if !text {
-      return try [
-        cast(linear(x, "img_in"), .float32), mods, cast(linear(t, "norm_out.linear"), .float32),
-      ]
+      return try [project32(x, "img_in"), mods, project32(t, "norm_out.linear")]
     }
     let gain = try add(scalar(1), cast(weight("txt_in.text_norm.weight"), .float32))
-    let norm = cast(mul(normalized(x, axes: [1], center: false), gain))
-    let a = try cast(linear(norm, "txt_in.in_layer"), .float32)
+    let norm = mul(normalized(x, axes: [1], center: false), gain)
+    let a = try project32(norm, "txt_in.in_layer")
     let cube = mul(mul(a, a), a)
     let u = mul(scalar(sqrt(2 / Double.pi)), add(a, mul(scalar(0.044715), cube)))
-    let gelu = cast(mul(mul(scalar(0.5), a), add(scalar(1), g.tanh(with: u, name: nil))))
-    return try [cast(linear(gelu, "txt_in.out_layer"), .float32), mods]
+    let gelu = mul(mul(scalar(0.5), a), add(scalar(1), g.tanh(with: u, name: nil)))
+    return try [project32(gelu, "txt_in.out_layer"), mods]
   }
-  func qBlock(_ n: Int, _ prefix: Int, roundQK: Bool = false, attention32: Bool = false) throws
-    -> [Node]
-  {
+  func qBlock(_ n: Int, _ prefix: Int) throws -> [Node] {
     let x = input("x", [n, 4096], .float32)
     let mods = input("mods", [4, 4096], .float32)
     func scaled(_ a: Node, _ i: Int) -> Node {
-      cast(mul(normalized(a, axes: [1], center: true), add(scalar(1), slice(mods, 0, i, 1))))
+      let norm = normalized(a, axes: [1], center: true)
+      let gain = add(scalar(1), slice(mods, 0, i, 1))
+      return cast(mul(norm, gain))
     }
     func gate(_ i: Int) -> Node { g.tanh(with: slice(mods, 0, i, 1), name: nil) }
     let a = scaled(x, 0)
     func projection(_ key: String) throws -> Node {
       let p = try heads(linear(a, "attn.to_" + key), n, 32)
       if key == "v" { return p }
-      if roundQK { return try rotate(rms(p, "attn.norm_" + key), n, 32) }
       let wide = try mul(
         normalized(p, axes: [-1], center: false),
         cast(weight("attn.norm_" + key + ".weight"), .float32))
@@ -110,23 +111,22 @@ extension Graph {
     let k = try projection("k")
     let v = try projection("v")
     func join(_ name: String, _ a: Node) -> Node {
-      prefix == 0 ? a : cat([input(name, [1, 32, prefix, 128]), a], 2)
+      prefix == 0 ? a : cat([input(name, [1, 32, prefix, 128], a.dataType), a], 2)
     }
-    let dtype: MPSDataType = attention32 ? .float32 : .bFloat16
-    let mask = prefix == 0 ? input("mask", [1, 1, n, n], dtype) : nil
-    let context = attend(
-      cast(q, dtype), cast(join("k", k), dtype), cast(join("v", v), dtype), n, 32, mask: mask)
+    let mask = prefix == 0 ? input("mask", [1, 1, n, n]) : nil
+    let context = attend(q, join("k", k), join("v", v), n, 32, mask: mask)
     let y = try residual(x, linear(context, "attn.to_out.0"), gate(1))
     let f = scaled(y, 2)
-    let product = try mul(silu(linear(f, "img_mlp.gate_layer")), linear(f, "img_mlp.proj"))
+    let gateInput = try cast(linear(f, "img_mlp.gate_layer"), .float32)
+    let value = try cast(linear(f, "img_mlp.proj"), .float32)
+    let product = cast(mul(mul(gateInput, g.sigmoid(with: gateInput, name: nil)), value))
     let output = try residual(y, linear(product, "img_mlp.out"), gate(3))
     return prefix == 0 ? [output, k, v] : [output]
   }
   func qHead(_ n: Int) throws -> [Node] {
     let x = normalized(input("x", [n, 4096], .float32), axes: [1], center: true)
-    return try [
-      linear(cast(mul(x, add(scalar(1), input("scale", [1, 4096], .float32)))), "proj_out")
-    ]
+    let y = mul(x, add(scalar(1), input("scale", [1, 4096], .float32)))
+    return try [project32(y, "proj_out")]
   }
 }
 
@@ -139,8 +139,6 @@ extension Pipeline {
     try stage("denoiser", "transformer") { w in
       let t = conditioning.shape[0]
       let n = geometry.n
-      let variant = qVariant
-      let att = variant == "attention32" || qWide
       let dtype: MPSDataType = qWide ? .float32 : .bFloat16
       let positions = geometry.joint(t)
       var cache = [[Tensor]]()
@@ -157,7 +155,7 @@ extension Pipeline {
         let key = text ? "prefix" : "image"
         let start = try block(key + "Start", w, "") { try $0.qStart(count, text) }
         let layer = try block(key, w, "transformer_blocks.0.") {
-          try $0.qBlock(count, text ? 0 : t, roundQK: variant == "rounded", attention32: att)
+          try $0.qBlock(count, text ? 0 : t)
         }
         var c = [Float]()
         var s = [Float]()
@@ -180,29 +178,30 @@ extension Pipeline {
         if text {
           let mask = (0..<t * t).map { $0 % t <= $0 / t ? Float(0) : -Float.infinity }
           args["mask"] = try gpu.tensor(
-            [1, 1, t, t], att ? .float32 : .bFloat16, att ? bytes(mask) : bytes(mask.map(bf)))
+            [1, 1, t, t], dtype, qWide ? bytes(mask) : bytes(mask.map(bf)))
         }
         return { [self] input, time, out, prepare in
           let a = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
           let values = a.map(cosf) + a.map(sinf)
-          let features = try gpu.tensor(
-            [1, 256], dtype, qWide ? bytes(values) : bytes(values.map(bf)))
+          let features = try gpu.tensor([1, 256], .float32, bytes(values))
           try submit(whileRunning: prepare) { cb in
             try start.encode(
               cb, ["time": features, "x": input], [pair[0], mods] + (text ? [] : [scale]),
               weight: w.get)
+            var state = pair[0]
             for i in 0..<32 {
-              args["x"] = pair[i % 2]
+              args["x"] = state
+              state = pair[1 - i % 2]
               if !text {
                 args["k"] = cache[i][0]
                 args["v"] = cache[i][1]
               }
-              try layer.encode(cb, args, [pair[1 - i % 2]] + (text ? cache[i] : [])) {
+              try layer.encode(cb, args, [state] + (text ? cache[i] : [])) {
                 try w.get("transformer_blocks.\(i)." + $0)
               }
             }
             if let out {
-              try head.encode(cb, ["x": pair[0], "scale": scale], [out], weight: w.get)
+              try head.encode(cb, ["x": state, "scale": scale], [out], weight: w.get)
             }
           }
         }
@@ -210,19 +209,23 @@ extension Pipeline {
       try checkpoint()
       try stream(true)(conditioning, 0, nil, {})
       let image = try stream(false)
-      var x = noise
+      func promote(_ t: Tensor) throws -> Tensor {
+        if t.type == .float32 { return t }
+        return try gpu.tensor(t.shape, .float32, bytes(floats(t.data(), "BF16")))
+      }
+      var x = try promote(noise)
       for i in schedule.times.indices where trajectory || forced[i] != nil {
         try checkpoint()
         let suffix = String(format: "%02d", i)
         if let f = forced[i] {
-          let v = try gpu.tensor([n, 64], dtype)
-          try image(f.latent, wide(f.time), v, {})
+          let v = try gpu.tensor([n, 64], .float32)
+          try image(promote(f.latent), wide(f.time), v, {})
           outputs["teacher_" + suffix] = v
         }
         if !trajectory { continue }
-        let v = try gpu.tensor([n, 64], dtype)
-        let next = try gpu.tensor([n, 64], dtype)
-        try image(x, qWide ? schedule.times[i] / 1000 : wide(schedule.modelTime(i)), v) {
+        let v = try gpu.tensor([n, 64], .float32)
+        let next = try gpu.tensor([n, 64], .float32)
+        try image(x, schedule.qTime(i), v) {
           if i == 0 { try whileRunning() }
         }
         #if Profiling
@@ -230,7 +233,7 @@ extension Pipeline {
         #endif
         try submit {
           try gpu.dispatch(
-            $0, qWide ? "euler32" : "euler", [x, v, next],
+            $0, "euler32", [x, v, next],
             [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: v.count)
         }
         if capture {

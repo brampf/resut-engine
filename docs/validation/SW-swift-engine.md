@@ -592,17 +592,71 @@ decode both engines receive the FP32 capture’s own latent and compare with
 its independent decoded output. Using Rust as its own witness would give
 zero distance by identity. B still uses the primary latent.
 
+**SW5b arithmetic, 2026-12-30.** Selected W on all eight isolated Turbo
+steps of pear and repairs. W is `time32+mod32+image32+text32+head32+mlp32+solver32`.
+Across the three deciding metrics its geometric mean Swift/Rust error ratio
+was 0.249 and its worst was 0.631 (qk 0.659 and 2.508). Repairs GPU time was
+26.7 s versus 27.3 s. W is the FP32 time embedding, modulation, image and text projections,
+output head, MLP activation arithmetic and Euler state with BF16 large
+products. W still rounded the scalar before the embedding. W+time also
+keeps t/1000 in FP32 through the sinusoid. Both Qwen products now use
+W+time. Recorded BF16 times remain exact checks and isolated inputs.
+The verifier separately checks the FP32 schedule and captured model times.
+
+**SW5c trajectories, 2026-12-31.** Selected on pear and repairs, confirmed
+on boat and pitcher. Native confirmation and base GPU qualification are
+pending. Each Turbo case compares 57 Swift/Rust error ratios against FP32
+(19 stages times three deciding metrics). The sweep code has been removed.
+
+| Case | Role | W ratios > 1 | W+time geometric mean | W+time worst | W+time ratios > 1 |
+|---|---|---:|---:|---:|---:|
+| pear | selection | 14 | 0.115 | 0.346 | 0 |
+| repairs | selection | 0 | 0.052 | 0.592 | 0 |
+| boat | confirmation | 0 | 0.170 | 0.694 | 0 |
+| pitcher | confirmation | 0 | 0.069 | 0.356 | 0 |
+
+Pear’s worst ratio with W was 1.509. The scalar change alone removed
+all 14 misses. At step 1 the previous first sinusoidal argument differed
+from FP32 by 2.016 radians.
+
+**Isolated decoder, needs-user.** Against the same captured FP32 decode,
+Swift/Rust mean absolute errors were 3.20e-7/2.75e-7 on pear and
+2.48e-7/2.37e-7 on boat. Pear exceeded 1 in mean, RMSE and cosine,
+boat in mean and cosine. Pitcher and repairs passed. Splitting a fused
+multiply-add moved pear’s RMSE ratio from 1.031 to 1.035 and boat’s from
+1.000 to 0.990, with boat cosine moving from 1.036 to 0.937. The check
+and criterion remain unchanged pending the decision owner.
+
+**Time scalar measurements.**
+
+| Turbo step | FP32 | BF16 | BF16 minus FP32 |
+|---|---:|---:|---:|
+| 0 | 1 | 1 | 0 |
+| 1 | 0.978452981 | 0.980468750 | +0.002015769 |
+| 2 | 0.954180002 | 0.957031250 | +0.002851248 |
+| 3 | 0.926626027 | 0.929687500 | +0.003061473 |
+| 4 | 0.895079970 | 0.894531250 | −0.000548720 |
+| 5 | 0.845148027 | 0.843750000 | −0.001398027 |
+| 6 | 0.704533994 | 0.703125000 | −0.001408994 |
+| 7 | 0.414568007 | 0.414062500 | −0.000505507 |
+
+Klein also rounds twice in the product and retains FP32 in the witness.
+Z-Image uses FP32 (1000−t)/1000 in both. FLUX 3 specifies source and target
+times divided by 1000 before model rounding, ending at zero. Rust keeps both
+scalars and angles in FP32 like the witness. No other model changed.
+
 Build the controls with `sh drafts/swift/teacher/build.sh`.
 Run `sh swift/qwen.sh turbo smoke` before longer jobs. Set `RESUT_REFERENCE`
-to the directory containing the pipeline directory. Use `stages CASE` for both
-controls and the Swift criterion, `B CASE` for standalone Turbo primary replay,
-`sweep CASE` for first-step Q/K rounding and attention comparisons, and
-`A CASE` and `C CASE` for separate Turbo trajectories. Use `base trajectory CASE`
-for the 40-step model. `rounded CASE` and `attention32 CASE` run the full
-alternatives. Outputs and resumable reports live under the model in
-`build/sw5`. A missing case argument runs pear, boat, pitcher, repairs and
-native, taking the GPU lock separately. `512`, `1024` and `2560` run one job
-by default and accept a repeat count. The last size is 2560 × 1440.
+to the directory containing the pipeline directory. Use `sh swift/qwen.sh turbo PART CASE` or substitute `base`.
+Run `text`, `decoder`, `denoiser` and `trajectory` individually. `stages`
+groups the first three. Turbo reports B during isolated checks and C
+during trajectory. Run `A` separately. A fourth argument splits long
+runs into `rust`, then `mlx32` (text and denoiser only), then `swift`.
+Omit it to collect the required controls and verify. Successful parts
+resume under `build/sw5`. Each process acquires the GPU lock separately.
+At 2048² allow minutes per trajectory, especially for FP32 and 40 steps.
+`512`, `1024` and `2560` run one job by default and accept a repeat count.
+The last size is 2560 × 1440.
 
 ## Sharing the Mac
 
@@ -1071,3 +1125,20 @@ Accuracy passed as recorded above. The coordinating session looked at all three 
 same composition and detail, prompt followed equally, no new defect (PSNR 37.6, 40.6
 and 39.1 dB). The earlier 10 s anomaly did not recur. The full GPU suite ran separately
 from the CPU tier with no failure.
+
+### SW4 gate · PASS for Z-Image-Turbo (2026-12-30)
+
+Swift `4976100` against Rust `4e4aa29`, which already skips the terminal step (8
+evaluations in both). Same method as SW2, other sessions paused. Median (range) wall seconds.
+
+| Size | Rust warm | Swift warm | Change | Warm jobs | Rust first | Swift first | Rust peak | Swift peak | MLX peak / Swift Metal |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512² | 6.25 (6.08–6.62) | 5.32 (5.29–5.59) | −15% | 6 / 6 | 10.04 | 8.33 | 21.32 GiB | 13.49 GiB | 22.1 / 21.3 GB |
+| 1024² | 27.40 (26.18–27.77) | 25.05 (24.17–25.25) | −9% | 3 / 4 | 30.13 | 27.70 | 24.66 GiB | 15.68 GiB | 25.0 / 23.8 GB |
+| 2560×1440 | 118.25 (117.78–118.55) | 110.63 (110.38–110.70) | −6% | 3 / 4 | 120.22 | 113.84 | 35.58 GiB | 23.25 GiB | 37.0 / 31.9 GB |
+
+"First" is a fresh process with verified files: two Rust runs, one Swift run.
+Accuracy: 93 of 93 checks pass, including the FP32 rule for single stages and full runs.
+Images: 1024² and 2560×1440 match in composition and detail (PSNR 43.8 and 38.7 dB),
+including the lower right corner mark that Rust shows too. At 512² the subject matches,
+but blurred background objects differ (22.3 dB); both images are clean.
