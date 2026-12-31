@@ -1429,3 +1429,12 @@ instead of MLX host evaluation and its allocator limit. Diagnostics use
 Metal tensor metadata and their own observation boundaries and grouping.
 These comparisons are from source and CPU tests. Live daemon measurements
 and image hashes require a host run.
+
+### Independent review 10 · 175d3da
+
+Both Qwen models were approved with fixes, conditional on full evidence
+for that build. On a 48 GiB host the 512² to 1024² transition now charges
+the previous 30.53 GiB of bindings through release, even though the next
+job uses a 20.30 GiB staged plan. Resume markers cover the retained product
+and FP32 verification PNGs as well as the numerical reports. Neither fix
+changes image arithmetic.

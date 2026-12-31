@@ -73,8 +73,7 @@ start() {
   run "$2" capabilities --json >"$d/caps"
   if [ "$gpu" != 1 ]; then
     # Compare every shared model field on empty stores, including optional values.
-    jq -S 'del(.engine) | .models |= map(select(.model=="black-forest-labs/FLUX.2-klein-4B"
-      or .model=="Tongyi-MAI/Z-Image-Turbo" or (.model|startswith("Qwen/"))))' "$d/caps" >"$d/current"
+    jq -S 'del(.engine)' "$d/caps" >"$d/current"
     if [ "$1" = "$s" ]; then cp "$d/current" "$d/expected"; else diff -u "$d/expected" "$d/current"; fi
   fi
   run "$2" hardware --json >"$d/hardware"

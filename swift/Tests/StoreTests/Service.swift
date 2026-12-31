@@ -1361,7 +1361,7 @@ private struct Mixed {
 }
 
 @Test func modelPrecisionProfile() throws {
-  for b in BundleSpec.all {
+  for b in BundleSpec.all where !b.flux3 {
     var r = try #require(generation().request)
     r.model = b.model
     r.revision = b.pin

@@ -64,6 +64,10 @@ func emit(_ fields: [String: Any]) throws {
 func verify(snapshot: Snapshot, root: URL, name: String, stage: String?)
   throws
 {
+  if snapshot.catalog.bundle.flux3 {
+    guard stage == "exact" else { throw Failure("FLUX 3 supports exact verification only") }
+    return try fluxExact(snapshot, root, name)
+  }
   if snapshot.qwen { return try qVerify(snapshot, root, name, stage) }
   let z = snapshot.z
   let model = snapshot.catalog.bundle.pipeline

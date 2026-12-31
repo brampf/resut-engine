@@ -6,6 +6,7 @@ import struct ResutContracts.EffectiveSettings
 import struct ResutContracts.Event
 
 package final class ImageGenerator: Generator {
+  package var bothBound: Bool { snapshot.qwen && model?.bothBound == true }
   package private(set) var loading = false
   private var model: ResidentModel?
   private var tokenizer: Tokenizer?

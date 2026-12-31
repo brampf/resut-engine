@@ -33,8 +33,10 @@ extension Geometry {
     for i in 0..<n { p += [Int64(t), Int64(i / w - h / 2), Int64(i % w - w / 2)] }
     return p
   }
-  // MT19937 low octets, BF16 Box-Muller in channel-major groups of 16.
-  func qNoise(_ seed: UInt64) -> [UInt16] {
+  // MT19937 in channel-major groups of 16. Qwen uses low octets and BF16
+  // Box-Muller, FLUX 3 uses low 24 bits and rounds only the FP32 draws.
+  func qNoise(_ seed: UInt64, flux3: Bool = false) -> [UInt16] {
+    let channels = flux3 ? 128 : 64
     var state = [UInt32(truncatingIfNeeded: seed)]
     for i in 1..<624 {
       let x = state[i - 1]
@@ -51,12 +53,20 @@ extension Geometry {
       x ^= (x << 7) & 0x9d2c_5680
       x ^= (x << 15) & 0xefc6_0000
       x ^= x >> 18
-      return Float(x & 255) / 256
+      return flux3 ? Float(x & 0x00ff_ffff) / 16_777_216 : Float(x & 255) / 256
     }
-    var out = [UInt16](repeating: 0, count: n * 64)
+    var out = [UInt16](repeating: 0, count: n * channels)
     for k in stride(from: 0, to: out.count, by: 16) {
       let u = (0..<16).map { _ in uniform() }
       for j in 0..<8 {
+        if flux3 {
+          let r = sqrt(-2 * logf(1 - u[j]))
+          let a = Double(Float(2 * Double.pi * Double(u[j + 8])))
+          for (index, v) in [(k + j, cos(a)), (k + j + 8, sin(a))] {
+            out[index % n * channels + index / n] = bf(r * Float(v))
+          }
+          continue
+        }
         let r = rounded(sqrt(-2 * rounded(logf(1 - u[j]))))
         let a = Double(rounded(Float(2 * Double.pi * Double(u[j + 8]))))
         for (index, v) in [(k + j, cos(a)), (k + j + 8, sin(a))] {

@@ -71,7 +71,7 @@ package struct ModelStore {
   }
   package func run(
     _ action: String, source: String? = nil, removal: Removal = .all, rehash: Bool = false,
-    after: Bool = false, receiptOnly: Bool = false
+    after: Bool = false, receiptOnly: Bool = false, requireVerified: Bool = false
   ) throws -> IpcResponse {
     let reading = action == "list" || action == "inspect"
     guard reading || action == "import" || action == "convert" || action == "remove" else {
@@ -166,6 +166,17 @@ package struct ModelStore {
     }
     bytes += try entry?.child("pending-conversion")?.walk() ?? 0
     summary.partial_bytes = bytes
+    if requireVerified && summary.state != .available {
+      throw StructuredError(
+        .unavailable,
+        "The verified BF16 source disappeared. Check the pinned snapshot in the shared Hugging Face cache."
+      )
+    }
+    // Keep verified files inspectable, but do not advertise a serving adapter during SW6.
+    if catalog.bundle.flux3 && summary.state == .available {
+      summary.state = .absent
+      summary.installed_precisions = []
+    }
     if action == "list" { return .init(models: after ? [] : [summary], cursor: nil) }
     return .init(summary, action == "remove" && entry == nil ? nil : manifest)
   }

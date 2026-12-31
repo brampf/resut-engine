@@ -10,6 +10,7 @@ umask(0o077)
 do {
   try serveLocal([
     .klein { ImageGenerator($0) }, .z { ImageGenerator($0) },
+    .fluxThree(counter: ImageGenerator.fluxCounter),
     .image(true, counter: ImageGenerator.counter) { ImageGenerator($0) },
     .image(false, counter: ImageGenerator.counter) { ImageGenerator($0) },
   ])

@@ -170,13 +170,7 @@ extension ModelStore {
     if publish { try publishAssets(offline: offline) }
     let response = try run(
       plan.conversion_bytes_needed > 0 && plan.cache_bytes == 0 && plan.original_bytes_needed == 0
-        ? "convert" : "inspect")
-    guard response.reply.model?.state == .available else {
-      throw StructuredError(
-        .unavailable,
-        "The verified BF16 source disappeared. Check the pinned snapshot in the shared Hugging Face cache."
-      )
-    }
+        ? "convert" : "inspect", requireVerified: true)
     return plan.result(response)
   }
   func publishAssets(offline: Bool, testPort: Int? = nil) throws {

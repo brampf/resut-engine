@@ -124,12 +124,12 @@ extension EffectiveSettings {
         r.model + " does not support precision " + precision.rawValue.uppercased(),
         field: "/parameters/precision")
     }
-    if b.qwen && p.guidance != nil {
+    if (b.qwen || b.flux3) && p.guidance != nil {
       throw StructuredError(
         .unsupported_capability, "This model has no guidance input. Omit guidance.",
         field: "/parameters/guidance")
     }
-    guard b.qwen || r.prompt.unicodeScalars.count <= 16384 else {
+    guard b.qwen || b.flux3 || r.prompt.unicodeScalars.count <= 16384 else {
       throw StructuredError(
         .invalid_input, "Prompt exceeds the maximum of 16384 Unicode scalar values",
         field: "/prompt")

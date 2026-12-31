@@ -105,7 +105,14 @@ for name in ${3:-pear boat pitcher repairs native}; do
         case "$only" in rust|mlx32) continue ;; esac
         stamp="$stamp$controls" ;;
     esac
-    if [ -s "$report" ] && [ -f "$report.ok" ] && report_hash=$(digest "$report") &&
+    outputs() {
+      case "$part" in
+        trajectory) digest "$report" "$out/$name/product.png" ;;
+        A) digest "$report" "$out/$name/fp32.png" ;;
+        *) digest "$report" ;;
+      esac
+    }
+    if [ -s "$report" ] && [ -f "$report.ok" ] && report_hash=$(outputs) &&
       [ "$(cat "$report.ok")" = "$stamp $report_hash" ] && complete; then
       echo "already checked $name $part"
       continue
@@ -116,7 +123,7 @@ for name in ${3:-pear boat pitcher repairs native}; do
     mv "$report.tmp.$$" "$report"
     cat "$report"
     if [ "$result" = 0 ] && complete; then
-      report_hash=$(digest "$report")
+      report_hash=$(outputs)
       publish "$report.ok" "$stamp $report_hash"
     else
       status=1

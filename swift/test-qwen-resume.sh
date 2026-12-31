@@ -24,6 +24,13 @@ cat >"$bin" <<'VERIFY'
 #!/bin/sh
 echo ran >>calls
 echo '{"case":"pear","stage":"exact","pass":true}'
+if [ "${9-}" = A ]; then
+  mkdir -p build/sw5/qwen-image-2.1-turbo/pear
+  echo image >build/sw5/qwen-image-2.1-turbo/pear/fp32.png
+  jq -nc '("text_encoder","vae_decode","final_image",(range(8)|("scheduler_0","denoiser_0")+tostring)) as $s |
+    {case:"pear",stage:$s,gate:"A"}'
+  exit
+fi
 case ${MODE-} in
   fail) exit 1 ;;
   interrupt) kill -TERM "$PPID"; exit 1 ;;
@@ -52,3 +59,11 @@ for MODE in fail partial interrupt; do
   MODE=ok check
   test -s "$report.ok"
 done
+image=build/sw5/$model/pear/fp32.png
+sh qwen.sh turbo A pear >/dev/null
+echo changed >"$image"
+sh qwen.sh turbo A pear >/dev/null
+test "$(cat "$image")" = image
+rm "$image"
+sh qwen.sh turbo A pear >/dev/null
+test -s "$image"

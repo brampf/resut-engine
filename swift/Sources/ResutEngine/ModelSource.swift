@@ -165,7 +165,16 @@ final class Slot {
   var kind = SourceKind.mappedOriginal
   var counter: ModelProfile.Counter?
   var loadedIdentity: Data?
-  var residentBytes = 0
+  var residentBytes = 0, stagedBytes = 0
+  func reserve(_ plan: Plan, staged: Int) {
+    stagedBytes = staged
+    residentBytes = max(residentBytes, plan.resident_bytes - plan.retained)
+  }
+  func releaseCharge() -> Int {
+    let extra = max(0, residentBytes - stagedBytes)
+    residentBytes -= extra
+    return extra
+  }
   var state = ModelState.available
   var stale: Bool { loadedIdentity != nil && loadedIdentity != identity }
   // The adapter is touched only by the serial worker.

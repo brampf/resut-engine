@@ -4,10 +4,12 @@ import ResutContracts
 // Only the worker creates and calls the adapter. Dropping it releases residency.
 package enum BindingPolicy { case idle, staged, both }
 extension Generator {
+  package var bothBound: Bool { false }
   package var loading: Bool { false }
   package func setBindings(_ policy: BindingPolicy) {}
 }
 package protocol Generator: AnyObject {
+  var bothBound: Bool { get }
   var loading: Bool { get }
   func setBindings(_ policy: BindingPolicy)
   func load(checkpoint: () throws -> Void) throws
@@ -701,7 +703,7 @@ final class Service: @unchecked Sendable {
         runningToken = next.cancellation
         loaded = next.model
         slot.loadedIdentity = slot.identity
-        slot.residentBytes = own
+        slot.reserve(record.plan, staged: own)
         try transition(&record, .running)
         var dispatched = record.plan
         #if Telemetry
@@ -722,6 +724,9 @@ final class Service: @unchecked Sendable {
                 let start = uptime()
               #endif
               func check(_ event: Event? = nil) throws {
+                if dispatched.bindings == .staged, slot.adapter?.bothBound == false {
+                  changed.withLock { _ = slot.releaseCharge() }
+                }
                 try checkpoint(id, deadline, event, &dispatched)
                 if pending, let adapter = slot.adapter, !adapter.loading {
                   pending = false
@@ -732,7 +737,13 @@ final class Service: @unchecked Sendable {
                   #endif
                 }
               }
-              for other in ordered where other !== slot { other.adapter?.setBindings(.idle) }
+              for other in ordered where other !== slot && other.adapter != nil {
+                other.adapter?.setBindings(.idle)
+                changed.withLock {
+                  let released = other.releaseCharge()
+                  if released > 0 { dispatched.reclaimed(released) }
+                }
+              }
               if slot.adapter == nil {
                 try check(Event("model_load"))
                 guard let files else { throw Failure("missing model files") }
@@ -754,6 +765,7 @@ final class Service: @unchecked Sendable {
           }
         }
         changed.lock()
+        if slot.adapter?.bothBound != true { _ = slot.releaseCharge() }
         record = try history.get(id)
         let adjusted = record.plan.resident_bytes != dispatched.resident_bytes
         record.plan = dispatched

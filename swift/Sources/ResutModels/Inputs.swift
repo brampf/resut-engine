@@ -91,7 +91,19 @@ struct Tokenizer {
         use_regex: Bool?, add_prefix_space: Bool?
     }
     struct Sequence: Decodable { let pretokenizers: [Split] }
-    struct Model: Decodable { let vocab: [String: Int64], merges: [[String]] }
+    struct Model: Decodable {
+      let vocab: [String: Int64], merges: [[String]]
+      enum Key: CodingKey { case vocab, merges }
+      init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        vocab = try c.decode([String: Int64].self, forKey: .vocab)
+        if let pairs = try? c.decode([[String]].self, forKey: .merges) {
+          merges = pairs
+        } else {
+          merges = try c.decode([String].self, forKey: .merges).map { $0.components(separatedBy: " ") }
+        }
+      }
+    }
     let added_tokens: [Added], normalizer: Normalizer?, pre_tokenizer: Sequence, model: Model
   }
   let split: NSRegularExpression, special: NSRegularExpression
@@ -176,13 +188,13 @@ struct Tokenizer {
     }
     return ids
   }
-  func encode(_ prompt: String) -> Tokens {
-    let limit = qwen ? Int.max : 512
+  func encode(_ prompt: String, flux3: Bool = false) -> Tokens {
+    let limit = (qwen || flux3) ? Int.max : 512
     let prompt = qwen && prompt.isEmpty ? " " : prompt
     let rendered =
       ((qwen ? "<|im_start|>system\nComprehend and analyze the provided prompt.<|im_end|>\n" : "")
       + "<|im_start|>user\n\(prompt)<|im_end|>\n<|im_start|>assistant\n"
-      + (thinking || qwen ? "" : "<think>\n\n</think>\n\n"))
+      + (thinking || qwen || flux3 ? "" : "<think>\n\n</think>\n\n"))
       as NSString
     var ids = [Int64]()
     var start = 0
@@ -206,7 +218,7 @@ struct Tokenizer {
       start = NSMaxRange(m.range)
     }
     if ids.count < limit { ordinary(NSRange(location: start, length: rendered.length - start)) }
-    if qwen { return Tokens(ids: ids, mask: Array(repeating: 1, count: ids.count)) }
+    if qwen || flux3 { return Tokens(ids: ids, mask: Array(repeating: 1, count: ids.count)) }
     let valid = min(ids.count, 512)
     return Tokens(
       ids: Array(ids.prefix(512)) + Array(repeating: pad, count: 512 - valid),

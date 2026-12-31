@@ -44,6 +44,9 @@ final class ResidentModel {
   var bindingPolicy: BindingPolicy?
   var budget = Int(ProcessInfo.processInfo.physicalMemory / 4 * 3)
   private var weights = [String: Weights]()
+  var bothBound: Bool {
+    ["text_encoder", "transformer"].allSatisfy { weights[$0]?.tensors.isEmpty == false }
+  }
   var mappedBytes: Int { weights.values.reduce(0) { $0 + $1.mapped } }
   func releaseBindings(except active: String? = nil) {
     for key in Array(weights.keys) where key != active && key != "vae" {

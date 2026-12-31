@@ -46,7 +46,13 @@ package struct BundleSpec: Sendable, Equatable {
   package var tokenizer = "tokenizer/tokenizer.json"
   package var extraRuntime: [String] = []
   package var localOnly = false
+  package var flux3: Bool { scheduler == "flux3_flow_map" }
   package var importHelp: String {
+    if flux3 {
+      return
+        "Review and accept the terms yourself at https://huggingface.co/\(model) and obtain revision \(pin). A complete authorized Hugging Face cache snapshot works directly. Check it with resut model download \(model) --offline --precision bf16 or use resut model import \(model) --revision \(pin) --directory PATH for loose files. "
+        + license
+    }
     if qwen {
       let intro =
         steps == 8
@@ -99,7 +105,27 @@ package struct BundleSpec: Sendable, Equatable {
         "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). Research and evaluation use only. https://huggingface.co/\(model)/blob/\(pin)/LICENSE"
     )
   }
-  package static let all = [klein, z, image(true), image(false)]
+  package static let fluxThree = Self(
+    model: "black-forest-labs/flux-3-image-klein", pin: "3b767ff9b5261d71645e2ec49d87d298d955238d",
+    pipeline: "flux3-image-klein", assets: "flux3", scheduler: "flux3_flow_map",
+    minSteps: 16, steps: 16, guidance: 0, conversion: 3, maxSteps: 16,
+    fp32Weights: ["scheduler", "vae", "pixels"],
+    fp32Arithmetic: ["text_encoder", "denoiser", "scheduler", "vae", "pixels"],
+    tokenizer: "text_encoder/tokenizer.json",
+    extraRuntime: [
+      "config.json", "text_encoder/config.json", "text_encoder/tokenizer_config.json",
+      "transformer/config.json", "vae/config.json", "LICENSE.md", "NOTICE.md", "README.md",
+      "text_encoder/LICENSE", "text_encoder/README.md",
+    ],
+    localOnly: true,
+    license: "FLUX Kommunity License v1.0 (Black Forest Labs, gated, local import only) "
+      + "https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md "
+      + "Limited non-commercial use. Commercial output generation only for qualifying users below "
+      + "USD 5 million gross annualized revenue including affiliates, subject to section 2(e) "
+      + "review/filtering and disclosure conditions. Text encoder and tokenizer under Apache-2.0. "
+      + "Notice https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/NOTICE.md "
+      + "Acceptable Use Policy https://bfl.ai/legal/usage-policy")
+  package static let all = [klein, z, fluxThree, image(true), image(false)]
   package var capability: ModelCapability {
     let size = DimensionLimit(min: 256, max: 2560, multiple_of: qwen ? 32 : 16)
     return ModelCapability(
@@ -108,9 +134,9 @@ package struct BundleSpec: Sendable, Equatable {
       schedulers: [scheduler],
       optimizations: [], width: size, height: size, steps: .init(min: minSteps, max: maxSteps),
       admissible_max_square: 0, cache_bytes: 0,
-      guidance: qwen ? nil : .init(min: Double(guidance), max: Double(guidance)),
+      guidance: qwen || flux3 ? nil : .init(min: Double(guidance), max: Double(guidance)),
       installed_precisions: [], license: qwen ? license : nil, max_image_area: 4_194_304,
-      max_prompt_tokens: qwen ? 8205 : nil,
+      max_prompt_tokens: qwen ? 8205 : flux3 ? 8192 : nil,
       original_bytes: 0, partial_bytes: 0, store_bytes: 0)
   }
 }

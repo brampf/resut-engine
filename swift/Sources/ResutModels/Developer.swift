@@ -41,6 +41,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
   let bundle = BundleSpec.all.first { $0.model == request.model }
   let snapshot = try Snapshot(
     root, receipts: receipts, bundle: bundle)
+  guard !snapshot.catalog.bundle.flux3 else { throw Failure("FLUX 3 inference is not qualified") }
   let schedule = try Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
   let p = try Pipeline(snapshot, geo)
   if snapshot.qwen, let raw = ProcessInfo.processInfo.environment["RESUT_MEMORY_BUDGET_BYTES"] {

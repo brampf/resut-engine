@@ -16,6 +16,8 @@ let package = Package(
       name: "ResutEngine", dependencies: ["ResutContracts"], path: "swift/Sources/ResutEngine",
       resources: [
         .copy("../../../crates/model-store/src/flux-assets.json"),
+        .copy("../../../crates/model-store/src/flux3-assets.json"),
+        .copy("../../../docs/specs/flux3-image-klein-tensor-roles.tsv"),
         .copy("../../../crates/model-store/src/z-image-assets.json"),
         .copy("../../../crates/model-store/src/qwen-image-assets.json"),
         .copy("../../../crates/model-store/src/qwen-image-turbo-assets.json"),
@@ -40,6 +42,9 @@ let package = Package(
       resources: [.copy("Normal.bin")]),
     .executableTarget(
       name: "resut-dev", dependencies: ["ResutModels"], path: "swift/Sources/resut-dev"),
+    .testTarget(
+      name: "FluxSpike", dependencies: ["ResutModels", "ResutMetal"],
+      path: "drafts/swift/flux3", exclude: ["run.sh", "Product.metal"]),
     .testTarget(
       name: "ResutTests", dependencies: ["ResutModels", "ResutMetal", "ResutEngine"],
       path: "swift/Tests/ResutTests"),

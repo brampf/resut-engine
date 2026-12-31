@@ -98,7 +98,9 @@ for precision in bf16 u8 q4 8-bit; do
 done
 # Compare the shared pipelines.
 list() {
-  run "$rust" model list --json | jq -ce '.reply.models|map(select(.model=="black-forest-labs/FLUX.2-klein-4B" or .model=="Tongyi-MAI/Z-Image-Turbo" or (.model|startswith("Qwen/"))))' >"$dir/rust"
+  # Swift reports installed FLUX 3 bytes but withholds availability until SW6 qualification.
+  run "$rust" model list --json | jq -ce '.reply.models | map(if .model=="black-forest-labs/flux-3-image-klein" and .state=="available"
+    then .state="absent" | .installed_precisions=[] else . end)' >"$dir/rust"
   run "$swift" model list --json | jq -ce '.reply.models' >"$dir/swift"
   cmp "$dir/rust" "$dir/swift"
 }
@@ -113,7 +115,7 @@ plan() {
 list
 compare model inspect Tongyi-MAI/Z-Image-Turbo --revision f332072aa78be7aecdf3ee76d5c247082da564a6 --json
 plan Tongyi-MAI/Z-Image-Turbo --plan --json
-for q in Qwen/Qwen-Image-2.1-Turbo Qwen/Qwen-Image-2.1; do
+for q in black-forest-labs/flux-3-image-klein Qwen/Qwen-Image-2.1-Turbo Qwen/Qwen-Image-2.1; do
   plan "$q" --plan --json
   compare model download "$q" --offline --json
 done
@@ -138,8 +140,22 @@ for name in rs sw; do
 done
 inspect --json
 list
-echo "$count cumulative byte comparisons plus Klein, Z-Image and Qwen list and plan projections passed"
+echo "$count cumulative byte comparisons plus Klein, Z-Image, FLUX 3 and Qwen list and plan projections passed"
 
+f3=black-forest-labs/flux-3-image-klein
+fpin=3b767ff9b5261d71645e2ec49d87d298d955238d
+case "$snapshot" in
+  */models--black-forest-labs--flux-3-image-klein/snapshots/"$fpin")
+    readonly_hub=$(dirname "$(dirname "$(dirname "$snapshot")")")
+    run "$rust" model inspect "$f3" --revision "$fpin" --rehash --json >"$dir/rs.json"
+    run "$swift" model inspect "$f3" --revision "$fpin" --rehash --json >"$dir/sw.json"
+    jq -e '.reply.model | .state=="available" and .cache_bytes==20321000992' "$dir/rs.json" >/dev/null
+    jq -S '.reply.model |= (.state="absent" | .installed_precisions=[])' "$dir/rs.json" >"$dir/expected"
+    jq -S . "$dir/sw.json" >"$dir/actual"
+    diff -u "$dir/expected" "$dir/actual"
+    echo "FLUX 3 pinned manifest and gated availability passed"
+    exit ;;
+esac
 if [ -n "${snapshot:-}" ]; then
   case "$snapshot" in
     */models--black-forest-labs--FLUX.2-klein-4B/snapshots/"$pin") ;;
