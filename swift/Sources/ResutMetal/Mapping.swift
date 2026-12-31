@@ -11,7 +11,9 @@ public final class Mapping: @unchecked Sendable {
     let page = Int(getpagesize())
     guard size > 0, size <= Int.max - page else { throw Failure("invalid mapping size") }
     length = (size + page - 1) / page * page
-    guard let p = mmap(nil, length, PROT_READ, MAP_PRIVATE, fd, 0), p != MAP_FAILED else {
+    // The unlinked clone isolates weights. MAP_PRIVATE makes Metal wiring
+    // copy every page into anonymous memory, even with PROT_READ.
+    guard let p = mmap(nil, length, PROT_READ, MAP_SHARED, fd, 0), p != MAP_FAILED else {
       throw Failure("cannot map weights")
     }
     base = p

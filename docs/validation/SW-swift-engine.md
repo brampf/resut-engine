@@ -544,6 +544,14 @@ Warm 512² took 13.2 s versus Rust’s 9.5 s. The goal is 6.5 s. The previous
 3.4 s decoder wall included loading and many waits. Their individual costs
 and the revised GPU times remain unmeasured.
 
+**SW7 correction to the memory results below.** Metal wiring of a read-only
+`MAP_PRIVATE` mapping copied 9 GB of a 9 GB file into anonymous pages on the
+reference host. These survived idle time and were missing from process
+footprint. Earlier file-backed byte counts describe the mapping sizes, not
+how much memory remained evictable. The Engine now uses `MAP_SHARED` with
+`PROT_READ` on the same unlinked clones. The clone isolates cache mutations.
+Admission still charges the active weights.
+
 **Mapped reuse.** The adapter keeps isolated text and transformer mappings,
 starts read-ahead in that order and prepares the FP32 VAE during denoising.
 The serial stages need only their own active coefficients on the GPU. There

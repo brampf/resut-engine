@@ -293,3 +293,50 @@ func qwenArenaOffsets() throws {
   #expect(schedulingTimes(100, 111, 0, 139)["kernel_to_gpu_ms"] == nil)
   #expect(schedulingTimes(100, 111, 113, 0)["commit_to_gpu_ms"] == nil)
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func mappedWeightsStayFileBacked() throws {
+  let host = mach_host_self()
+  defer { mach_port_deallocate(mach_task_self_, host) }
+  func cowFaults() throws -> UInt64 {
+    var stats = vm_statistics64_data_t()
+    let words = MemoryLayout.size(ofValue: stats) / MemoryLayout<integer_t>.stride
+    var count = mach_msg_type_number_t(words)
+    let result = withUnsafeMutablePointer(to: &stats) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: words) {
+        host_statistics64(host, HOST_VM_INFO64, $0, &count)
+      }
+    }
+    try #require(result == KERN_SUCCESS)
+    return stats.cow_faults
+  }
+
+  let size = 256 << 20
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let chunk = Data(repeating: 0x5a, count: 1 << 20)
+  try chunk.write(to: url)
+  let writer = try FileHandle(forWritingTo: url)
+  for _ in 0..<(size / chunk.count) { try writer.write(contentsOf: chunk) }
+  try writer.close()
+  let file = try FileHandle(forReadingFrom: url)
+  let device = try #require(MTLCreateSystemDefaultDevice())
+  let queue = try #require(device.makeCommandQueue())
+  let cb = try #require(queue.makeCommandBuffer())
+  let blit = try #require(cb.makeBlitCommandEncoder())
+  let out = try #require(device.makeBuffer(length: size, options: .storageModeShared))
+  memset(out.contents(), 0, size)
+
+  let before = try cowFaults()
+  let src = try Mapping(file.fileDescriptor, size: size).buffer(device)
+  blit.copy(from: src, sourceOffset: 0, to: out, destinationOffset: 0, size: size)
+  blit.endEncoding()
+  cb.commit()
+  cb.waitUntilCompleted()
+  let copied = try (cowFaults() - before) * UInt64(getpagesize())
+  try #require(cb.status == .completed)
+  #expect(memcmp(out.contents(), src.contents(), size) == 0)
+  // System-wide counter: allow 128 MiB of unrelated COW during the blit.
+  // Wiring a private mapping alone copies all 256 MiB.
+  #expect(copied < UInt64(size / 2))
+}
