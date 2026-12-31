@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import ResutContracts
 import SQLite3
 import Synchronization
@@ -1103,7 +1104,10 @@ private struct Mixed {
   }
   let pressure: Pressure
   static let names = [BundleSpec.klein.model, BundleSpec.z.model, "test/third"]
-  init(_ t: Sandbox, _ budget: Int, buffered: Bool = false) throws {
+  init(
+    _ t: Sandbox, _ budget: Int, buffered: Bool = false,
+    setup: @escaping @Sendable (Int, Fake) throws -> Void = { _, _ in }
+  ) throws {
     let signal = Pressure()
     pressure = signal
     var env = t.env
@@ -1143,6 +1147,7 @@ private struct Mixed {
             let fake = Fake(started, gate)
             fake.loading = buffered && i == 1
             fake.onRelease = { signal.flag.withLock { $0 = false } }
+            try setup(i, fake)
             return fake
           }))
     }
@@ -1175,6 +1180,60 @@ private struct Mixed {
     return try #require(run(s, c).last?.result?.outcome)
   }
   func states() -> [ModelState] { s.capabilities().models.map(\.state) }
+}
+
+@Test func drainsTeardownBeforeNextLoad() throws {
+  final class Probe: NSObject {
+    let released: DispatchSemaphore
+    init(_ released: DispatchSemaphore) { self.released = released }
+    deinit { released.signal() }
+  }
+  let released = DispatchSemaphore(value: 0)
+  try checkModelSwitch { index, fake in
+    if index == 1 {
+      fake.onRelease = { _ = Unmanaged.passRetained(Probe(released)).autorelease() }
+    } else if released.wait(timeout: .now()) != .success {
+      throw Failure("teardown object still alive at next load")
+    }
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func releasesMetalBeforeNextLoad() throws {
+  let device = try #require(MTLCreateSystemDefaultDevice())
+  let before = Mutex(0)
+  let size = 128 << 20
+  try checkModelSwitch { index, fake in
+    if index == 1 {
+      let buffer = try #require(device.makeBuffer(length: size, options: .storageModeShared))
+      let queue = try #require(device.makeCommandQueue())
+      let command = try #require(queue.makeCommandBuffer())
+      let blit = try #require(command.makeBlitCommandEncoder())
+      blit.fill(buffer: buffer, range: 0..<size, value: 1)
+      blit.endEncoding()
+      command.commit()
+      command.waitUntilCompleted()
+      try #require(command.status == .completed)
+      fake.onRelease = {
+        withExtendedLifetime(buffer) { before.withLock { $0 = device.currentAllocatedSize } }
+      }
+    } else {
+      let freed = before.withLock { $0 } - device.currentAllocatedSize
+      guard freed >= size * 3 / 4 else { throw Failure("Metal bytes released: \(freed)") }
+    }
+  }
+}
+
+private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws -> Void) throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let m = try Mixed(t, 150, setup: setup)
+  m.start()
+  defer { m.stop() }
+  for i in [1, 0] {
+    let result = try m.wait(m.submit(i))
+    #expect(result.state == .succeeded, "\(String(describing: result.error))")
+  }
 }
 
 @Test func fifoSwitchAfterQueuedKlein() throws {

@@ -609,7 +609,10 @@ final class Service: @unchecked Sendable {
     guard !victims.isEmpty else { return }
     for s in victims { s.state = .unloading }
     changed.unlock()
-    for s in victims { s.adapter = nil }
+    // Drain teardown before reporting free memory or starting another load.
+    autoreleasepool {
+      for s in victims { s.adapter = nil }
+    }
     changed.lock()
     for s in victims {
       s.loadedIdentity = nil
@@ -624,6 +627,7 @@ final class Service: @unchecked Sendable {
     #endif
     changed.lock()
     defer {
+      unload(ordered.filter { $0.adapter != nil })
       phase = .stopping
       changed.broadcast()
       changed.unlock()
@@ -740,7 +744,7 @@ final class Service: @unchecked Sendable {
                 }
               }
               for other in ordered where other !== slot && other.adapter != nil {
-                other.adapter?.setBindings(.idle)
+                autoreleasepool { other.adapter?.setBindings(.idle) }
                 changed.withLock {
                   let released = other.releaseCharge()
                   if released > 0 { dispatched.reclaimed(released) }
