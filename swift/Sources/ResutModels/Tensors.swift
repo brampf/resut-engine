@@ -16,6 +16,9 @@ struct Snapshot {
   var active: Set<String> { catalog.active }
   var roles: [String: [String: Spec]] { catalog.roles }
   static let manifest = "crates/model-store/src/flux-assets.json"
+}
+
+extension Snapshot {
   init(
     _ url: URL, receipts location: URL = URL(fileURLWithPath: "build/swift-receipts"),
     bundle: BundleSpec? = nil
@@ -29,7 +32,7 @@ struct Snapshot {
   }
   init(_ files: ModelFiles) {
     catalog = files.catalog
-    asset = files.isolate
+    asset = { try files.isolate($0, $1) }
     converted = files.converted
   }
   func tokenizer() throws -> Tokenizer {

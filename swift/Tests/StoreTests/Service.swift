@@ -503,16 +503,17 @@ private func pair() throws -> (Channel, Channel) {
   #expect(throws: (any Error).self) { try h.publish(Data([1]), req) }
   #expect(throws: StructuredError.self) { try h.get(r.id) }
 }
+private final class TinyStorage: WeightStorage {
+  let pointer = UnsafeMutableRawPointer.allocate(byteCount: bytes.count, alignment: 16)
+  deinit { pointer.deallocate() }
+}
+
 @Test func bufferedAdmissionAndHash() throws {
-  final class Storage: WeightStorage {
-    let pointer = UnsafeMutableRawPointer.allocate(byteCount: bytes.count, alignment: 16)
-    deinit { pointer.deallocate() }
-  }
   let t = Sandbox()
   defer { t.clean() }
   let file = try t.dir(t.root).file("asset", O_RDWR | O_CREAT)
   try file.write(contentsOf: bytes)
-  let backing = Storage()
+  let backing = TinyStorage()
   let f = try IsolatedFile(
     file, "asset", buffered: true,
     allocate: { n in
@@ -1415,7 +1416,10 @@ func qwenDispatchAlwaysStages() throws {
   var env = t.env
   env["RESUT_MEMORY_BUDGET_BYTES"] = String(36 << 30)
   let cfg = try ServiceConfig(env, config(t).caps, pressure: { nil })
-  let s = try Service(cfg, t.root, profiles: [profile])
+  var klein = try ModelProfile.klein { _ in Fake(.init(value: 0)) }
+  klein.catalog = Catalog(testAssets: [asset])
+  try t.dir(t.store().snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  let s = try Service(cfg, t.root, profiles: [profile, klein])
   Thread.detachNewThread { s.worker() }
   defer { s.shutdown() }
   var c = try generation(.wait)
@@ -1441,6 +1445,10 @@ func qwenDispatchAlwaysStages() throws {
       #expect(rows.first { $0.metric == "resident_weights_bytes" }?.observation.value == Double(resident))
     #endif
   }
+  let other = try #require(run(s, generation(.wait)).first?.result)
+  let (decision, plan) = try storedPlan(t, other.job_id)
+  #expect(decision.contains("retain_other"))
+  #expect(try plan.resident_bytes == Plan.klein(256, 256, budget: cfg.budget).resident_bytes + weights.vae)
   _ = try run(s, Command(.stop))
 }
 
@@ -1581,4 +1589,114 @@ func qwenDispatchAlwaysStages() throws {
   wait.job_id = id
   wait.events = false
   #expect(try run(s, wait).first?.result?.outcome.state == .cancelled)
+}
+
+@Test func fatalShutdownClosesAdmissionBeforeUnload() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+  let m = try Mixed(t, 220) { _, fake in
+    fake.onRelease = {
+      entered.signal()
+      _ = release.wait(timeout: .now() + 5)
+    }
+  }
+  var db: OpaquePointer?
+  try #require(sqlite3_open(t.root + "/jobs.sqlite3", &db) == SQLITE_OK)
+  defer { sqlite3_close(db) }
+  let trigger = """
+    CREATE TRIGGER fail_finish BEFORE UPDATE ON jobs WHEN NEW.completed IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'injected completion failure'); END
+    """
+  try #require(sqlite3_exec(db, trigger, nil, nil, nil) == SQLITE_OK)
+  m.start()
+  defer { release.signal(); m.stop() }
+  _ = try m.submit(0)
+  try #require(entered.wait(timeout: .now() + 3) == .success)
+  #expect(m.s.failed && !m.s.stopped)
+  do {
+    _ = try m.submit(1)
+    Issue.record("admitted a job during fatal teardown")
+  } catch let e as StructuredError { #expect(e.code == .unavailable) }
+  #expect(throws: StructuredError.self) { try run(m.s, .init(.maintenance_resume)) }
+}
+
+@Test func staleDuringUnload() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+  let gone = DispatchSemaphore(value: 0)
+  let m = try Mixed(t, 220) { index, fake in
+    if index == 0 {
+      fake.onRelease = {
+        entered.signal()
+        _ = release.wait(timeout: .now() + 5)
+      }
+    } else if index == 1 {
+      fake.onRelease = { gone.signal() }
+    } else if gone.wait(timeout: .now()) != .success {
+      throw Failure("second stale adapter still resident")
+    }
+  }
+  func replace(_ b: BundleSpec) throws {
+    var store = try t.store()
+    store.catalog = Catalog(testAssets: [asset], bundle: b)
+    try bytes.write(to: URL(fileURLWithPath: store.snapshot + "/" + asset.path), options: .atomic)
+    var c = Command(.model_inspect)
+    c.model = b.model
+    c.revision = b.pin
+    _ = try run(m.s, c)
+  }
+  m.start()
+  defer { release.signal(); m.stop() }
+  try #require(m.wait(m.submit(0)).state == .succeeded)
+  let second = try m.submit(1, "gate")
+  try #require(m.started.wait(timeout: .now() + 3) == .success)
+  try replace(.klein)
+  let third = try m.submit(2)
+  m.gate.signal()
+  try #require(entered.wait(timeout: .now() + 3) == .success)
+  try replace(.z)
+  release.signal()
+  #expect(try m.wait(second).state == .succeeded)
+  #expect(try m.wait(third).state == .succeeded)
+}
+
+
+@Test(.enabled(if: ProcessInfo.processInfo.physicalMemory >= 24 << 30))
+func fallbackChargeSurvivesRefresh() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  try t.dir(t.store().snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+  let loads = Mutex(0)
+  var profile = try ModelProfile.klein { files in
+    try #require(files.kind == .mappedOriginal)
+    let isolated = try files.isolate(asset.path, { _ in TinyStorage() }, buffered: true)
+    try #require(isolated.storage != nil)
+    loads.withLock { $0 += 1 }
+    let adapter = Fake(.init(value: 0))
+    adapter.onRelease = { withExtendedLifetime(isolated) {} }
+    return adapter
+  }
+  profile.catalog = Catalog(testAssets: [asset], roles: [asset.path: [:]])
+  var env = t.env
+  env["RESUT_MEMORY_BUDGET_BYTES"] = String(24 << 30)
+  let cfg = try ServiceConfig(env, config(t).caps, pressure: { nil })
+  let s = try Service(cfg, t.root, profiles: [profile])
+  Thread.detachNewThread { s.worker() }
+  defer { s.shutdown() }
+  let expected = try Plan.klein(256, 256, budget: cfg.budget, buffered: true)
+  for _ in 0..<2 {
+    let job = try #require(run(s, generation(.wait)).first?.result)
+    try #require(job.outcome.state == .succeeded)
+    let plan = try storedPlan(t, job.job_id).1
+    #expect(plan.resident_bytes == expected.resident_bytes)
+    #expect(plan.peak_bytes == expected.peak_bytes)
+    #if Telemetry
+      let rows = try #require(job.outcome.measurements)
+      #expect(rows.first { $0.metric == "resident_weights_bytes" }?.observation.value == Double(expected.resident_bytes))
+    #endif
+  }
+  #expect(loads.withLock { $0 } == 1)
+  _ = try run(s, Command(.stop))
 }

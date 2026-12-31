@@ -56,6 +56,10 @@ final class ResidentModel {
   }
   @discardableResult
   func prepare(_ component: String) throws -> Weights {
+    if snapshot.qwen, component != "vae" {
+      let other = component == "text_encoder" ? "transformer" : "text_encoder"
+      if weights[other]?.tensors.isEmpty == false { throw Failure("overlapping Qwen bindings") }
+    }
     if var w = weights[component] {
       if w.mapped == 0 {
         try w.bind(gpu)

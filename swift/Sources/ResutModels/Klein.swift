@@ -21,7 +21,17 @@ package final class ImageGenerator: Generator {
     if calibration == .fallback { settings.optimizations.removeValue(forKey: EffectiveSettings.accelerated) }
   }
   private let snapshot: Snapshot
-  package init(_ files: ModelFiles) { snapshot = Snapshot(files) }
+  package convenience init(_ files: ModelFiles) { self.init(snapshot: Snapshot(files)) }
+  init(snapshot: Snapshot) { self.snapshot = snapshot }
+
+  func pipeline(for model: ResidentModel, geometry: Geometry, rows: Int) -> Pipeline {
+    if let pipeline, pipeline.geometry.width == geometry.width,
+      pipeline.geometry.height == geometry.height, captionRows == rows { return pipeline }
+    captionRows = rows
+    let next = Pipeline(model, geometry)
+    pipeline = next
+    return next
+  }
   package func releaseIdleResources() {
     if snapshot.qwen { pipeline?.dropGraphs() }
   }
@@ -56,13 +66,7 @@ package final class ImageGenerator: Generator {
     let rows = input?.ids.count ?? (
       snapshot.qwen
       ? tokens.ids.count : snapshot.z ? tokens.mask.prefix(while: { $0 == 1 }).count : 512)
-    if pipeline?.geometry.width != geo.width || pipeline?.geometry.height != geo.height
-      || rows != captionRows
-    {
-      captionRows = rows
-      pipeline = Pipeline(model, geo)
-    }
-    guard let p = pipeline else { throw Failure("missing image pipeline") }
+    let p = pipeline(for: model, geometry: geo, rows: rows)
     defer { p.qScratch = nil }  // cancellation between denoising and decode
     #if Telemetry
       p.timings = [:]

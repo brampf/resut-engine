@@ -5,20 +5,20 @@ enum SourceKind { case converted, mappedOriginal, bufferedOriginal }
 
 // The daemon keeps a shared store lease while a private conversion is in use.
 // Isolate private inputs as well, so external edits cannot invalidate a mapping.
-package struct ModelFiles {
+package final class ModelFiles {
   package let catalog: Catalog
   package var converted: Bool { kind == .converted }
-  private let open: (String, AllocateWeights?) throws -> IsolatedFile
+  private let open: (String, AllocateWeights?, Bool) throws -> IsolatedFile
   let identity: Data
-  var allowBuffer = true
-  package func isolate(_ path: String, _ allocate: AllocateWeights?) throws -> IsolatedFile {
-    guard !allowBuffer, allocate != nil else { return try open(path, allocate) }
-    return try open(
-      path,
-      { _ in
-        throw failure(
-          .resource_refused, "buffered weights exceed the memory budget", "unified_memory")
-      })
+  // The serial worker reserves the fallback before allocating its first byte.
+  var willBuffer: (() throws -> Void)?
+  package func isolate(_ path: String, _ allocate: AllocateWeights?, buffered: Bool = false) throws -> IsolatedFile {
+    guard let allocate else { return try open(path, nil, buffered) }
+    return try open(path, { [self] size in
+      try willBuffer?()
+      willBuffer = nil
+      return try allocate(size)
+    }, buffered)
   }
   var kind: SourceKind
   init(_ store: ModelStore, _ response: IpcResponse, _ snapshot: VerifiedSnapshot?, identity: Data)
@@ -35,7 +35,7 @@ package struct ModelFiles {
           !$0.0.localAPFS || (try? $0.0.metadata().st_dev) != temp.st_dev
         }
       kind = buffered ? .bufferedOriginal : .mappedOriginal
-      open = { try snapshot.isolate($0, allocate: $1) }
+      open = { try snapshot.isolate($0, buffered: $2, allocate: $1) }
     } else if let entry = try store.privateEntry(Dir.root(store.root)),
       let name = try entry.slots().first(where: { $0.1 == .bf16 })?.0
     {
@@ -44,7 +44,7 @@ package struct ModelFiles {
         throw Failure("missing BF16 manifest")
       }
       let runtime = try entry.child("original") == nil ? "runtime" : "original"
-      open = { path, allocate in
+      open = { path, allocate, buffered in
         let config = store.catalog.runtime(path)
         let relative = (config ? runtime : name) + "/" + path
         let hash =
@@ -52,7 +52,7 @@ package struct ModelFiles {
           ? store.catalog.assets.first { $0.path == path }?.sha256
           : conversion.files.first { $0.path == relative }?.sha256
         guard let hash else { throw Failure("missing asset") }
-        let isolated = try IsolatedFile(entry.file(relative), path, allocate: allocate)
+        let isolated = try IsolatedFile(entry.file(relative), path, buffered: buffered, allocate: allocate)
         guard try isolated.hash() == hash else { throw corrupt(path, "SHA-256 mismatch") }
         return isolated
       }
@@ -103,6 +103,7 @@ package struct ModelProfile: Sendable {
   var tokenizer: (@Sendable (Data) throws -> Counter)? = nil
   var worstPromptBytes: Int = 0
   var allocatorReserve: Int = 0
+  var idleWeights: Int?
   package static func image(
     _ turbo: Bool, counter: @escaping @Sendable (Data) throws -> Counter,
     _ factory: @escaping @Sendable (ModelFiles) throws -> any Generator
@@ -117,7 +118,8 @@ package struct ModelProfile: Sendable {
         let resident = max(weights.text, weights.transformer) + weights.vae
         let peak = weights.peak(QwenMemory(w, h))
         return try Plan.fit(resident, peak - resident, budget)
-      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10))
+      }, make: factory, tokenizer: counter, worstPromptBytes: 8191 * (768 << 10),
+      idleWeights: weights.vae)
   }
   package static func z(_ factory: @escaping @Sendable (ModelFiles) throws -> any Generator) throws
     -> Self
@@ -161,10 +163,11 @@ final class Slot {
   var identity: Data?, privateIdentity: Data?
   var kind = SourceKind.mappedOriginal
   var counter: ModelProfile.Counter?
-  var loadedIdentity: Data?
+  var loadedFiles: ModelFiles?
   var residentBytes = 0
   var state = ModelState.available
-  var stale: Bool { loadedIdentity != nil && loadedIdentity != identity }
+  var stale: Bool { loadedFiles != nil && loadedFiles?.identity != identity }
+  var backing: SourceKind { stale ? kind : loadedFiles?.kind ?? kind }
   // The adapter is touched only by the serial worker.
   var adapter: (any Generator)?
   // Protected by the verification lock, including the filesystem probes.

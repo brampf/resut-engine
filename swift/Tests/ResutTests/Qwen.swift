@@ -4,7 +4,7 @@ import ResutMetal
 import Testing
 
 import struct ResutContracts.BundleSpec
-import struct ResutEngine.Catalog
+@testable import struct ResutEngine.Catalog
 
 @testable import ResutModels
 
@@ -229,4 +229,50 @@ private func productionCaption() throws -> Tensor {
   let caption = try p.text(tokens)
   #expect(!p.qWide)
   return caption
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func qwenBindingLifetimes() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  var header = Data(#"{"w":{"dtype":"BF16","shape":[8],"data_offsets":[0,16]}}"#.utf8)
+  while header.count % 4 != 0 { header.append(32) }
+  let payload = bytes([UInt16](repeating: bf(1), count: 8))
+  try (bytes([UInt64(header.count)]) + header + payload).write(to: url)
+  let components = ["text_encoder", "transformer"]
+  let roles = Dictionary(uniqueKeysWithValues: components.map {
+    ($0 + "/test.safetensors", ["w": Spec(dtype: "BF16", shape: [8])])
+  })
+  let catalog = Catalog(testAssets: [], bundle: .image(true), roles: roles)
+  for buffered in [false, true] {
+    var opens = 0
+    let snapshot = Snapshot(catalog: catalog, asset: { _, allocate in
+      opens += 1
+      return try IsolatedFile(url, buffered: buffered, allocate: allocate)
+    }, converted: false)
+    let adapter = ImageGenerator(snapshot: snapshot)
+    let model = try ResidentModel(snapshot)
+    weak var prior: MTLBuffer?
+    weak var previous: Pipeline?
+    let jobs = [(256, 20), (256, 20), (256, 30), (320, 30)]
+    for (index, (width, rows)) in jobs.enumerated() {
+      let p = try adapter.pipeline(for: model, geometry: Geometry(width, 256), rows: rows)
+      #expect((previous === p) == (index == 1))
+      previous = p
+      for component in components {
+        try p.stage(component, component) { w in
+          #expect(prior == nil)
+          let tensor = try w.get("w")
+          #expect(tensor.data() == payload)
+          #expect((model.mappedBytes == 0) == buffered)
+          prior = tensor.buffer
+          let other = component == "transformer" ? "text_encoder" : "transformer"
+          #expect(throws: Failure.self) { try model.prepare(other) }
+        }
+        #expect(prior == nil)
+        #expect(model.mappedBytes == 0)
+      }
+    }
+    #expect(opens == (buffered ? 8 : 2))
+  }
 }

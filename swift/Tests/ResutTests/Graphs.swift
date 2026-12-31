@@ -225,6 +225,7 @@ func cancelBetweenEvaluations() throws {
   let text = try model.gpu.tensor(
     snapshot.z ? [23, 2560] : snapshot.qwen ? [23, 4096] : [512, 7680])
   var checkpoints = 0
+  var submitted = false
   do {
     _ = try p.denoise(
       x, text,
@@ -232,11 +233,17 @@ func cancelBetweenEvaluations() throws {
         geo, snapshot.qwen ? snapshot.catalog.bundle.steps : 4, z: snapshot.z, qwen: snapshot.qwen),
       checkpoint: {
         checkpoints += 1
-        if checkpoints == 2 { throw CancellationError() }
+        if !snapshot.qwen && checkpoints == 2 { throw CancellationError() }
+      }, whileRunning: {
+        // Qwen calls this after enqueueing the first image pass, before draining it.
+        if snapshot.qwen {
+          submitted = true
+          throw CancellationError()
+        }
       })
     Issue.record("cancellation was ignored")
   } catch is CancellationError {}
-  #expect(checkpoints == 2)
+  #expect(snapshot.qwen ? submitted : checkpoints == 2)
   #if Telemetry
     #expect((p.timings["denoiser_gpu_ms"] ?? 0) > 0)
     #expect(p.timings["denoiser_gap_ms"] == nil)

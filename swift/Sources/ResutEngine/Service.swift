@@ -129,7 +129,7 @@ final class Service: @unchecked Sendable {
       }
       let response = try store.run("inspect", receiptOnly: receiptOnly)
       store.verifiedSource = nil
-      var files = try identity.map { try ModelFiles(store, response, snapshot, identity: $0) }
+      let files = try identity.map { try ModelFiles(store, response, snapshot, identity: $0) }
       // Probe the actual descriptor and clone destination once per new source.
       // Hello uses metadata only. A surprise fallback still checks budget at allocation.
       if let snapshot, files?.kind == .mappedOriginal {
@@ -215,7 +215,7 @@ final class Service: @unchecked Sendable {
               from: min(c.width.max, c.height.max), through: c.width.min, by: -c.width.multiple_of
             ).first {
               $0 * $0 <= (c.max_image_area ?? Int.max)
-                && (try? slot.plan($0, $0, config.budget, slot.kind, slot.profile.worstPromptBytes))
+                && (try? slot.plan($0, $0, config.budget, slot.backing, slot.profile.worstPromptBytes))
                   != nil
             } ?? 0
           c.admissible_max_square = max
@@ -566,16 +566,16 @@ final class Service: @unchecked Sendable {
   }
   private func placement(
     _ slot: Slot, _ req: GenerationRequest, _ allowance: Int, protectQueue: Bool,
-    kind: SourceKind? = nil
+    buffered: Bool = false
   ) throws -> (
     plan: Plan, victims: [Slot]
   ) {
     try slot.requireSource(req)
-    let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 && !$0.stale }
+    let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 }
     let other = others.reduce(0) { $0 + $1.residentBytes }
     let solo = try slot.plan(
-      req.width, req.height, config.budget, kind ?? slot.kind, allowance,
-      warm: protectQueue && slot.adapter != nil && !slot.stale, other: other)
+      req.width, req.height, config.budget, buffered ? .bufferedOriginal : slot.backing, allowance,
+      warm: protectQueue && slot.adapter != nil && !slot.stale && !buffered, other: other)
     let limit =
       config.env["RESUT_MEMORY_BUDGET_BYTES"] == nil
       ? Int(ProcessInfo.processInfo.physicalMemory / 2) : config.budget
@@ -609,7 +609,7 @@ final class Service: @unchecked Sendable {
     }
     changed.lock()
     for s in victims {
-      s.loadedIdentity = nil
+      s.loadedFiles = nil
       s.residentBytes = 0
       s.state = .available
     }
@@ -621,6 +621,8 @@ final class Service: @unchecked Sendable {
     #endif
     changed.lock()
     defer {
+      stop = true
+      phase = .draining
       unload(ordered.filter { $0.adapter != nil })
       phase = .stopping
       changed.broadcast()
@@ -643,7 +645,7 @@ final class Service: @unchecked Sendable {
           let verifyStart = uptime()
           var unloadSeconds = 0.0
         #endif
-        var files = refresh(slot, dispatch: next.cancellation)
+        let files = refresh(slot, dispatch: next.cancellation)
         #if Telemetry
           let verificationSeconds = uptime() - verifyStart
         #endif
@@ -653,7 +655,7 @@ final class Service: @unchecked Sendable {
         if files?.identity != slot.identity { return }
         let id = next.id
         var record = try history.get(id)
-        if reclaim || ordered.contains(where: { $0.stale }) {
+        while reclaim || ordered.contains(where: { $0.stale }) {
           unload(ordered.filter { $0.stale })
           if reclaim { reclaimIdle() }
           try expireLocked()
@@ -674,17 +676,6 @@ final class Service: @unchecked Sendable {
             guard queue.first?.id == id, files?.identity == slot.identity else { return }
           }
           record.plan = selection.plan
-          if let source = files {
-            guard source.identity == slot.identity else {
-              throw Failure("model changed at dispatch")
-            }
-            if source.kind == .mappedOriginal {
-              files?.allowBuffer =
-                (try? placement(
-                  slot, req, next.allowance, protectQueue: true, kind: .bufferedOriginal
-                ).victims.isEmpty) == true
-            }
-          }
         } catch {
           guard queue.first?.id == id else { throw error }
           queue.removeFirst()
@@ -700,7 +691,7 @@ final class Service: @unchecked Sendable {
         active = id
         runningToken = next.cancellation
         loaded = next.model
-        slot.loadedIdentity = slot.identity
+        if slot.adapter == nil { slot.loadedFiles = files }
         slot.residentBytes = record.plan.resident_bytes - record.plan.retained
         try transition(&record, .running)
         var dispatched = record.plan
@@ -714,6 +705,26 @@ final class Service: @unchecked Sendable {
         let cold = slot.adapter == nil
         if cold { slot.state = .loading }
         changed.unlock()
+        if let source = slot.loadedFiles, source.kind == .mappedOriginal {
+          let request = record.snapshot.request
+          source.willBuffer = { [self] in
+            try changed.withLock {
+              let fallback = try placement(
+                slot, request, next.allowance, protectQueue: true, buffered: true)
+              guard fallback.victims.isEmpty else {
+                throw failure(.resource_refused, "buffered weights exceed the memory budget", "unified_memory")
+              }
+              var plan = fallback.plan
+              plan.other = dispatched.other
+              var current = try history.get(id)
+              current.plan = plan
+              try history.save(current, dispatch: true)
+              dispatched = plan
+              slot.residentBytes = plan.resident_bytes - plan.retained
+              source.kind = .bufferedOriginal
+            }
+          }
+        }
         let result = Cancellation.$loading.withValue(next.cancellation) {
           autoreleasepool {
             Result<Data, Error> {
@@ -760,6 +771,7 @@ final class Service: @unchecked Sendable {
             }
           }
         }
+        slot.loadedFiles?.willBuffer = nil
         changed.lock()
         record = try history.get(id)
         record.snapshot.effective_settings = settings
@@ -804,6 +816,9 @@ final class Service: @unchecked Sendable {
         runningToken = nil
         if record.snapshot.state != .succeeded {
           unload([slot])
+        } else if let idle = slot.profile.idleWeights {
+          // Qwen has released both large components. Keep the job's full plan in history.
+          slot.residentBytes = idle
         }
         changed.broadcast()
       }
