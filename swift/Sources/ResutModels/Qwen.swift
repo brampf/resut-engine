@@ -215,9 +215,11 @@ extension Pipeline {
           }
         }
       }
-      try checkpoint()
-      try stream(true)(conditioning, 0, nil, {})
+      let prefix = try stream(true)
       let image = try stream(false)
+      finishReadAhead("denoiser")
+      try checkpoint()
+      try prefix(conditioning, 0, nil, {})
       func promote(_ t: Tensor) throws -> Tensor {
         if t.type == .float32 { return t }
         return try gpu.tensor(t.shape, .float32, bytes(floats(t.data(), "BF16")))

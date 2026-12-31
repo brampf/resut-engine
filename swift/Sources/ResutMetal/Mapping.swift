@@ -28,7 +28,7 @@ public final class Mapping: @unchecked Sendable {
 }
 
 public final class ReadAhead {
-  private let queue = DispatchQueue(label: "Klein read ahead", qos: .utility)
+  private let queue: DispatchQueue
   private let stopped = OSAllocatedUnfairLock(initialState: false)
   #if Telemetry
     private let textHints = OSAllocatedUnfairLock(initialState: 0.0)
@@ -39,7 +39,11 @@ public final class ReadAhead {
       }
     }
   #endif
-  public init() {}
+  public init(foreground: Bool = false) {
+    queue = DispatchQueue(label: "Weight read ahead", qos: foreground ? .userInitiated : .utility)
+  }
+  // Finish issuing outstanding hints before Metal faults a large cold mapping.
+  package func finish() { queue.sync {} }
   package static func pages(_ ranges: [Range<Int>], page: Int) -> [Range<Int>] {
     var spans = [Range<Int>]()
     for r in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) where !r.isEmpty {
@@ -80,7 +84,7 @@ public final class ReadAhead {
   }
   public func cancel() {
     stopped.withLock { $0 = true }
-    queue.sync {}
+    finish()
   }
   deinit { cancel() }
 }

@@ -39,7 +39,7 @@ func timeFeatures(_ model: UInt16) -> Data {
 // while the device and validated weights survive.
 final class ResidentModel {
   let gpu: Runtime, snapshot: Snapshot
-  let readAhead = ReadAhead()
+  let readAhead: ReadAhead
   var budget = Int(ProcessInfo.processInfo.physicalMemory / 4 * 3)
   private var weights = [String: Weights]()
   var mappedBytes: Int { weights.values.reduce(0) { $0 + $1.mapped } }
@@ -53,6 +53,7 @@ final class ResidentModel {
   deinit { for w in weights.values { try? w.wait() } }
   init(_ snapshot: Snapshot) throws {
     self.snapshot = snapshot
+    readAhead = ReadAhead(foreground: snapshot.qwen)
     gpu = try Runtime()
     if snapshot.qwen { gpu.useTransientHeaps() }
   }
@@ -215,6 +216,15 @@ final class Pipeline {
       throw error
     }
   }
+  func finishReadAhead(_ stage: String) {
+    #if Telemetry
+      let start = milliseconds()
+    #endif
+    model.readAhead.finish()
+    #if Telemetry
+      timings[stage + "_read_ahead_wait_ms"] = milliseconds() - start
+    #endif
+  }
   func submit(
     whileRunning: () throws -> Void = {}, _ body: (Submission) throws -> Void
   ) throws {
@@ -302,10 +312,12 @@ final class Pipeline {
       let ids = try gpu.tensor([n], .uInt32, bytes(tokens.ids.map(UInt32.init)))
       let output = try gpu.tensor([rows, z || qwen ? width : 7680], qWide ? .float32 : .bFloat16)
       let pair = try (0..<2).map { _ in try gpu.tensor([n, width], type) }
-      try submit(whileRunning: {
-        if qwen && generating && !staged { try prepare("transformer") }
-        try whileRunning()
-      }) { cb in
+      if qwen {
+        finishReadAhead("text_encoder")
+        // MPS may submit and block inside encode, before whileRunning fires.
+        if generating && !staged { try prepare("transformer") }
+      }
+      try submit(whileRunning: whileRunning) { cb in
         try gpu.dispatch(
           cb, "embedding32",
           [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(width)],

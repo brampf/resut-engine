@@ -706,8 +706,8 @@ show no square on 32 GiB even when a short request fits. These are plan
 calculations, without host trials on smaller machines.
 
 **Text latency.** Cold process reads included concurrent transformer
-read-ahead. Start that work only after text submission, or after text
-drains when staged. Disk reads alone cannot explain the second 512² job.
+read-ahead. At 9e3cf9e this work started after text submission, or after
+text drained when staged. Disk reads alone cannot explain the second 512² job.
 Metal manages residency implicitly. Under the `text_encoder_` prefix,
 `bind_ms` measures weight preparation, `read_ahead_ms` completed
 asynchronous page hints, `encode_to_commit_ms` time through first submit,
@@ -1332,3 +1332,50 @@ the system may evict. The first comparison (`5efb51c`) lost at 2560×1440 with 1
 Images are clean. PSNR 42.9, 27.4 and 36.1 dB; at 1024² the stem has a different shape.
 Accuracy passed in all five cases at `8c7db77`, the isolated decoder of pear and boat under
 the allowance of 2026-12-31. It must be repeated on the final build.
+
+### SW5 · Qwen cold start after 9e3cf9e
+
+With receipts, first-job 512² text took 2.5 s with 15.8 GB of reads.
+Denoising took 10.4 s (5.1 s GPU) with 14.1 GB of reads. Both engines
+isolate the Hub shards as anonymous APFS clones on this volume. Rust
+(`model-store/hub.rs`, `model-mapped/direct.rs`, `qwen-image/lib.rs`)
+reads active tensor ranges in chunks of up to 8 MiB into owned arrays,
+one component at a time in text, transformer, decoder order. Swift maps
+the text and transformer clones and hints only active page ranges. The
+2.4 GB of unused text weights are already excluded from those hints.
+
+CPU probe `qwenMappedReuse`, last whole-chunk 2 GiB of each first Turbo
+shard, milliseconds. Each direct read reused one 8 MiB buffer. No cache purge.
+
+| Component | Original F_NOCACHE | Original prime | Original cached | Fresh clone pread | Another fresh clone hints | Page walk after hints | Repeat walk |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Text | 196 | 156 | 62 | 157 | 188 | 1.55 | 0.80 |
+| Transformer | 189 | 151 | 61 | 153 | 198 | 1.55 | 0.74 |
+
+Process disk deltas were about 2 GiB each for uncached, prime, clone and
+hints, zero for cached and both walks. F_NOCACHE alone did not guarantee
+cold reads on a previously touched range. The fresh clones did not inherit
+the original's cached pages. Rust's Hub path therefore has no demonstrated
+original-cache advantage. Direct reads avoid GPU first-touch on a mapping.
+In a separate CPU trial over both transformer shards rounded down to
+16 MiB boundaries, four concurrent MADV_WILLNEED lanes plus a page
+walk took 1.66 s versus 2.81 s for four pread lanes plus a mapped walk.
+Rust does not need the latter walk. Neither probe times Metal.
+
+MPS can submit inside encoding, delaying the old post-encode callback.
+Qwen now finishes foreground text hints after graph preparation, starts
+transformer hints before text encoding when both fit, and prepares both
+denoiser graphs before joining the hints for the prefix. Staged loads
+still release text first. The two `*_read_ahead_wait_ms` values isolate
+the remaining waits. Hints are best effort and do not pin pages. No
+new copies, identity exceptions, arithmetic or tolerance changes. The
+10 s first-image target, warm timings and image hashes need host checks.
+
+### SW5 · Base checkpoint at 9e3cf9e
+
+Smoke was clean. Pear and boat passed text, isolated denoising, decoder
+and trajectory. Worst Swift/Rust distances to FP32 were 0.346 for text,
+0.392 for denoising and 0.435 for trajectory. Isolated decoder mean
+ratios of 1.027 and 1.054 passed under the December 31 allowance.
+Repairs, pitcher, native and the Rust timing comparison remain open.
+Both models need fresh build-bound evidence on the frozen binaries.

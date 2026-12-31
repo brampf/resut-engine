@@ -1,6 +1,6 @@
 import Foundation
 import ResutEngine
-import ResutMetal
+@testable import ResutMetal
 import Testing
 
 @testable import ResutModels
@@ -76,37 +76,71 @@ func transformerCast() throws {
   }
 }
 
-// Compare first faults with a second pass over the very same anonymous clone.
+// Compare direct reads and the product hints on the same ranges. Never purge the cache.
 @Test(
   .enabled(
     if: ProcessInfo.processInfo.environment["RESUT_CAST_TEST"] == "1"
       && snapshotPath?.contains("Qwen") == true))
 func qwenMappedReuse() throws {
-  let snapshot = try Snapshot(URL(fileURLWithPath: try #require(snapshotPath)))
-  func probe(_ component: String) throws {
-    let f = try #require(snapshot.files(component).first)
-    let fd = try #require(f.file.clone).fileDescriptor
-    let size = min(f.size, 512 << 20)
-    let p = try #require(mmap(nil, size, PROT_READ, MAP_PRIVATE, fd, 0))
-    try #require(p != MAP_FAILED)
-    defer { munmap(p, size) }
-    func pass() throws -> UInt64 {
+  let root = URL(fileURLWithPath: try #require(snapshotPath))
+  let snapshot = try Snapshot(root)
+  let chunk = 8 << 20
+  let scratch = UnsafeMutableRawPointer.allocate(byteCount: chunk, alignment: 64)
+  defer { scratch.deallocate() }
+  for component in ["text_encoder", "transformer"] {
+    let path = try #require(
+      snapshot.roles.keys.sorted().first {
+        $0.hasPrefix(component + "/") && snapshot.catalog.used($0)
+      })
+    let original = try FileHandle(forReadingFrom: root.appendingPathComponent(path))
+    let copy = try snapshot.asset(path, nil)
+    let clone = try #require(copy.clone)
+    let size = min(copy.size / chunk * chunk, 2048 << 20)
+    let startOffset = copy.size / chunk * chunk - size
+    func measure(_ label: String, _ operation: () throws -> Void) throws {
       let before = try footprint()
       let start = milliseconds()
-      var sum: UInt64 = 0
-      for i in stride(from: 0, to: size, by: Int(getpagesize())) {
-        sum &+= p.load(fromByteOffset: i, as: UInt64.self)
-      }
+      try operation()
       let after = try footprint()
       print(
-        component, size, "ms", milliseconds() - start, "disk bytes",
-        after.ri_diskio_bytesread - before.ri_diskio_bytesread, "faults",
-        after.ri_pageins - before.ri_pageins)
+        component, label, size, "ms", milliseconds() - start, "disk bytes",
+        after.ri_diskio_bytesread - before.ri_diskio_bytesread)
+    }
+    func read(_ file: FileHandle, _ label: String) throws -> UInt64 {
+      var sum: UInt64 = 0
+      try measure(label) {
+        for i in stride(from: 0, to: size, by: chunk) {
+          try #require(pread(file.fileDescriptor, scratch, chunk, off_t(startOffset + i)) == chunk)
+          sum &+= scratch.load(as: UInt64.self)
+        }
+      }
       return sum
     }
-    let first = try pass()
-    if component == "text_encoder" { try probe("transformer") }
-    #expect(try pass() == first)
+    try #require(fcntl(original.fileDescriptor, F_NOCACHE, 1) == 0)
+    let expected = try read(original, "nocache")
+    try #require(fcntl(original.fileDescriptor, F_NOCACHE, 0) == 0)
+    for label in ["prime", "cached"] { #expect(try read(original, label) == expected) }
+    #expect(try read(clone, "clone") == expected)
+    let fresh = try snapshot.asset(path, nil)
+    let file = try #require(fresh.clone)
+    let mapping = try Mapping(file.fileDescriptor, size: copy.size)
+    let hints = ReadAhead(foreground: true)
+    try measure("fresh hints") {
+      hints.start(mapping, ranges: [startOffset..<(startOffset + size)])
+      hints.finish()
+    }
+    let p = mapping.base + startOffset
+    defer { withExtendedLifetime(mapping) {} }
+    func pass(_ label: String) throws -> UInt64 {
+      var sum: UInt64 = 0
+      try measure(label) {
+        for i in stride(from: 0, to: size, by: Int(getpagesize())) {
+          sum &+= p.load(fromByteOffset: i, as: UInt64.self)
+        }
+      }
+      return sum
+    }
+    let first = try pass("after hints")
+    #expect(try pass("reuse") == first)
   }
-  try probe("text_encoder")
 }
