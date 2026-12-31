@@ -23,7 +23,7 @@ extension BuildIdentity {
     let hash = try SHA256.hash(data: Data(contentsOf: binary)).map { String(format: "%02x", $0) }
       .joined()
     return Self(
-      engine_version: "0.5.1-swift.dev", git_commit: info[0], dirty: info[1] == "dirty",
+      engine_version: "0.7.0", git_commit: info[0], dirty: info[1] == "dirty",
       target: "aarch64-apple-darwin", toolchain: info[2], cargo_lock_sha256: info[3],
       profile: "release",
       variant: buildVariant, features: builtFeatures, compiler_flags: [], binary_sha256: hash)

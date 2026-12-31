@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — 0.7.0
+
+- Replace the Rust runtime with a source-built Swift package using Metal
+  and MPSGraph. Ship the CLI and daemon. The MCP server remains available
+  in Rust 0.5.x only. Published schemas and evidence exports are retained.
+- On the reference M5 Pro at 1024², median warm times in the
+  [migration comparisons](docs/validation/SW-swift-engine.md) went from
+  10.23 to 8.80 s for FLUX.2 Klein, 27.40 to 25.05 s for Z-Image-Turbo
+  and 37.71 to 32.52 s for Qwen-Image-2.1-Turbo. These compare Rust CLI
+  timing with Swift in-process timing on the recorded development builds.
+  Turbo's first 512² image with verified weights took 14.16 s in Swift
+  versus 10.24 s in Rust. Outputs can differ between engines.
+- **Pending before release:** final comparisons for FLUX 3 Image Klein
+  and the 40-step Qwen-Image-2.1 base model.
+
 ## 0.5.1 (2026-12-30)
 
 [Release notes](docs/validation/0.5.1-release-notes.md) · Source only.

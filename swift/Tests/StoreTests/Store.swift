@@ -9,8 +9,12 @@ let pipeline = BundleSpec.klein.pipeline
 let pin = BundleSpec.klein.pin
 let repository = BundleSpec.klein.repository
 struct Sandbox {
-  let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
-    "build/" + UUID().uuidString)
+  // Keep the full UUID compact so nested checkouts leave room for sockaddr_un.
+  let base = withUnsafeBytes(of: UUID().uuid) { bytes in
+    let name = Data(bytes).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+    return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+      .appendingPathComponent("build/" + name)
+  }
   var root: String { base.path + "/data" }
   var hub: String { base.path + "/hub" }
   var env: [String: String] {
