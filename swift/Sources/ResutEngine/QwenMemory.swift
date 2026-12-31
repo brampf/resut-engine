@@ -11,9 +11,10 @@ package struct QwenMemory {
   }
   package var arena: Int { slots.reduce(plane, +) }
   package var decoder: Int { arena + rgba }
-  package let image: Int
-  // Keep the pre-arena high water covered until new host samples replace it.
-  package var workspace: Int { max(image, decoder) + (3 << 30) + rgba / 16 * 5376 }
+  // Exclude the persistent FP32 decoder weights. Keep the 1024² high
+  // water in the allowance until the smaller bands have been measured.
+  var transformerScratch: Int { arena + (4 << 30) }
+  var decoderScratch: Int { min(16 << 30, max(4 << 30, rgba * 1024)) }
   package init(_ w: Int, _ h: Int) {
     let pixels = w * h
     rows = h / 4
@@ -22,13 +23,37 @@ package struct QwenMemory {
     // A, B and C require 4608, 2304 and 1152 bytes per column
     // per input row at the last three levels, including the halo.
     let available = (3 << 30) - plane - rgba
-    let capacity = min(available / (8064 * w), (available - pixels * 72) / (6912 * w))
+    // Up to 1024², keep a window near the measured 512² working set.
+    // Grow linearly to the validated 2560×1440 window (96 × 2560).
+    let window = 65536 + max(0, pixels - 1024 * 1024) * 180224 / (2560 * 1440 - 1024 * 1024)
+    let capacity = min(
+      max(48, window / w), available / (8064 * w), (available - pixels * 72) / (6912 * w))
     let maxBand = rows <= capacity ? rows : max(1, capacity - 24)
     let count = (rows + maxBand - 1) / maxBand
     band = (rows + count - 1) / count
     let tile = min(rows, band + 24) * w
     slots = [4608, 2304, 1152].map { max(pixels * 72, tile * $0) }
-    // Two 4096-wide FP32 states, two rotary planes and four latent buffers.
-    image = pixels / 256 * (32768 + 512 + 4 * 256)
+  }
+}
+
+package struct QwenWeights: Sendable {
+  let text, transformer: Int
+  let vae = 1_012_281_936
+  package init(_ catalog: Catalog) {
+    func size(_ prefix: String) -> Int {
+      catalog.assets.filter { $0.path.hasPrefix(prefix) && catalog.used($0.path) }.reduce(0) {
+        $0 + $1.bytes
+      }
+    }
+    text = size("text_encoder/")
+    transformer = size("transformer/")
+  }
+  var full: Int { text + transformer + vae }
+  func peak(_ m: QwenMemory, staged: Bool) -> Int {
+    if !staged { return full + max(m.transformerScratch, m.decoderScratch) }
+    return vae + max(text + (3 << 30), transformer + m.transformerScratch, m.decoderScratch)
+  }
+  package func needsStaging(_ m: QwenMemory, tokens: Int, budget: Int) -> Bool {
+    peak(m, staged: false) + tokens * (768 << 10) > budget
   }
 }

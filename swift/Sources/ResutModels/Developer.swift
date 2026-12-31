@@ -37,8 +37,14 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
     root, receipts: receipts, bundle: bundle)
   let schedule = try Schedule(geo, steps, z: snapshot.z, qwen: snapshot.qwen)
   let p = try Pipeline(snapshot, geo)
+  if snapshot.qwen, let raw = ProcessInfo.processInfo.environment["RESUT_MEMORY_BUDGET_BYTES"] {
+    guard let bytes = Int(raw), bytes > 0, bytes <= ProcessInfo.processInfo.physicalMemory else {
+      throw Failure("invalid RESUT_MEMORY_BUDGET_BYTES")
+    }
+    p.model.budget = bytes
+  }
   try p.prepare("text_encoder")
-  try p.prepare("transformer")
+  if !snapshot.qwen { try p.prepare("transformer") }
   let parseStart = milliseconds()
   let tokenizer = try snapshot.tokenizer()
   p.timings["tokenizer_setup_ms"] = milliseconds() - parseStart
@@ -52,7 +58,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
       var noise: Tensor?
       var noiseHash = ""
       p.timings["inputs_wall_ms"] = milliseconds() - start
-      let conditioning = try p.text(tokens) {
+      let conditioning = try p.text(tokens, generating: true) {
         let begin = milliseconds()
         let tensor = try p.initial(rng, seed)
         noiseHash = digest(tensor.data())

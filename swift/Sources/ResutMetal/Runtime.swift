@@ -55,6 +55,15 @@ public struct Tensor {
 // until its handlers finish, including when a later encode throws.
 public final class Submission: MPSCommandBuffer {
   #if Telemetry
+    fileprivate var firstCommitMS: Double?
+    private var commitDuration: Double?
+    fileprivate func schedule(since start: Double) -> [String: Double] {
+      guard let firstCommitMS, let first = roots.first else { return [:] }
+      var result = schedulingTimes(
+        start, firstCommitMS, first.kernelStartTime * 1000, first.gpuStartTime * 1000)
+      result["first_commit_ms"] = commitDuration
+      return result
+    }
     public fileprivate(set) var acquisitionMS = 0.0
     public internal(set) var graphMS = 0.0
     public internal(set) var feedsMS = 0.0
@@ -66,9 +75,11 @@ public final class Submission: MPSCommandBuffer {
     roots.append(rootCommandBuffer)
     #if Telemetry
       let begin = milliseconds()
+      if firstCommitMS == nil { firstCommitMS = begin }
     #endif
     super.commitAndContinue()
     #if Telemetry
+      if commitDuration == nil { commitDuration = milliseconds() - begin }
       acquisitionMS += milliseconds() - begin
     #endif
   }
@@ -83,7 +94,15 @@ public final class Submission: MPSCommandBuffer {
   }
   fileprivate func finishEncoding() {
     roots.append(rootCommandBuffer)
+    #if Telemetry
+      if firstCommitMS == nil { firstCommitMS = milliseconds() }
+    #endif
     commit()
+    #if Telemetry
+      if commitDuration == nil, let firstCommitMS {
+        commitDuration = milliseconds() - firstCommitMS
+      }
+    #endif
   }
   public func drain() throws -> [ClosedRange<Double>] {
     for b in roots { b.waitUntilCompleted() }
@@ -96,6 +115,21 @@ public final class Submission: MPSCommandBuffer {
     if let error = errors.withLock({ $0 }) { throw error }
     return deviceIntervals(roots) { ($0.gpuStartTime, $0.gpuEndTime) }
   }
+}
+
+// First root only. Encoding later roots may overlap the first one's GPU work.
+func schedulingTimes(_ start: Double, _ commit: Double, _ kernel: Double, _ gpu: Double) -> [String:
+  Double]
+{
+  var times = ["encode_to_commit_ms": commit - start]
+  if gpu >= commit && gpu.isFinite {
+    times["commit_to_gpu_ms"] = gpu - commit
+    if kernel >= commit && kernel <= gpu {
+      times["commit_to_kernel_ms"] = kernel - commit
+      times["kernel_to_gpu_ms"] = gpu - kernel
+    }
+  }
+  return times
 }
 
 // Timestamps are optional, even on a successfully completed command buffer.
@@ -141,6 +175,7 @@ public final class Runtime {
     }
     package var heapRequests: Int { heaps?.requests.withLock { $0 } ?? 0 }
     package var sampledBytes = 0
+    package private(set) var scheduling = [String: Double]()
     package private(set) var lastSubmit = (encode: 0.0, overlap: 0.0, wait: 0.0)
     package func sample() { sampledBytes = max(sampledBytes, device.currentAllocatedSize) }
   #endif
@@ -222,6 +257,7 @@ public final class Runtime {
     #endif
     let elapsed = try cb.drain()
     #if Telemetry
+      scheduling = cb.schedule(since: start)
       lastSubmit = (ready - start, wait - ready, milliseconds() - wait)
     #endif
     try preparation.get()

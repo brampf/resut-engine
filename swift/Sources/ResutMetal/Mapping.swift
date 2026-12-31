@@ -30,6 +30,15 @@ public final class Mapping: @unchecked Sendable {
 public final class ReadAhead {
   private let queue = DispatchQueue(label: "Klein read ahead", qos: .utility)
   private let stopped = OSAllocatedUnfairLock(initialState: false)
+  #if Telemetry
+    private let textHints = OSAllocatedUnfairLock(initialState: 0.0)
+    package func takeTextHints() -> Double {
+      textHints.withLock { value in
+        defer { value = 0 }
+        return value
+      }
+    }
+  #endif
   public init() {}
   package static func pages(_ ranges: [Range<Int>], page: Int) -> [Range<Int>] {
     var spans = [Range<Int>]()
@@ -45,9 +54,16 @@ public final class ReadAhead {
     }
     return spans
   }
-  package func start(_ file: Mapping, ranges: [Range<Int>]) {
+  package func start(_ file: Mapping, ranges: [Range<Int>], text: Bool = false) {
     let spans = Self.pages(ranges, page: Int(getpagesize()))
+    #if Telemetry
+      let record = textHints
+    #endif
     queue.async { [stopped] in
+      #if Telemetry
+        let begin = milliseconds()
+        defer { if text { record.withLock { $0 += milliseconds() - begin } } }
+      #endif
       let chunk = 16 << 20
       for span in spans {
         if stopped.withLock({ $0 }) { return }

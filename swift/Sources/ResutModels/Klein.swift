@@ -13,15 +13,23 @@ package final class ImageGenerator: Generator {
   private var captionRows = 0
   private let snapshot: Snapshot
   package init(_ files: ModelFiles) { snapshot = Snapshot(files) }
+  package func setMemoryBudget(_ bytes: Int) {
+    guard snapshot.qwen, let model else { return }
+    model.budget = bytes
+    if bytes == 0 {
+      pipeline?.dropGraphs()
+      model.releaseBindings()
+    }
+  }
   package func load(checkpoint: () throws -> Void) throws {
     try checkpoint()
     let model = try ResidentModel(snapshot)
-    for key in ["text_encoder", "transformer"] {
+    for key in snapshot.qwen ? ["text_encoder"] : ["text_encoder", "transformer"] {
       try model.prepare(key)
       try checkpoint()
     }
     tokenizer = try snapshot.tokenizer()
-    loading = snapshot.z && !snapshot.converted
+    loading = snapshot.qwen || (snapshot.z && !snapshot.converted)
     self.model = model
   }
   package func generate(
@@ -73,7 +81,7 @@ package final class ImageGenerator: Generator {
     #endif
     try checkpoint(nil)
     var noise: Tensor?
-    let text = try p.text(tokens) {
+    let text = try p.text(tokens, generating: true) {
       noise = try p.initial(Noise(), seed)
     }
     if loading {

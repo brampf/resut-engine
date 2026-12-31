@@ -2,9 +2,13 @@ import Foundation
 import ResutContracts
 
 // Only the worker creates and calls the adapter. Dropping it releases residency.
-extension Generator { package var loading: Bool { false } }
+extension Generator {
+  package var loading: Bool { false }
+  package func setMemoryBudget(_ bytes: Int) {}
+}
 package protocol Generator: AnyObject {
   var loading: Bool { get }
+  func setMemoryBudget(_ bytes: Int)
   func load(checkpoint: () throws -> Void) throws
   func generate(
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
@@ -724,6 +728,7 @@ final class Service: @unchecked Sendable {
                   #endif
                 }
               }
+              for other in ordered where other !== slot { other.adapter?.setMemoryBudget(0) }
               if slot.adapter == nil {
                 try check(Event("model_load"))
                 guard let files else { throw Failure("missing model files") }
@@ -733,6 +738,7 @@ final class Service: @unchecked Sendable {
               }
               try check(Event("text_encoder"))
               guard let adapter = slot.adapter else { throw Failure("model not loaded") }
+              adapter.setMemoryBudget(config.budget - dispatched.retained)
               let png = try adapter.generate(
                 record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
               try check()

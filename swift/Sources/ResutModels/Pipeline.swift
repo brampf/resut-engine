@@ -2,6 +2,8 @@ import Foundation
 import MetalPerformanceShadersGraph
 import ResutMetal
 
+import struct ResutEngine.QwenMemory
+import struct ResutEngine.QwenWeights
 import func ResutEngine.memoryPressure
 
 func phases(
@@ -38,10 +40,15 @@ func timeFeatures(_ model: UInt16) -> Data {
 final class ResidentModel {
   let gpu: Runtime, snapshot: Snapshot
   let readAhead = ReadAhead()
+  var budget = Int(ProcessInfo.processInfo.physicalMemory / 4 * 3)
   private var weights = [String: Weights]()
   var mappedBytes: Int { weights.values.reduce(0) { $0 + $1.mapped } }
-  func releaseBindings() {
-    for key in Array(weights.keys) { weights[key]?.releaseBindings() }
+  func releaseBindings(except active: String? = nil) {
+    for key in Array(weights.keys) where key != active && key != "vae" {
+      weights[key]?.releaseBindings()
+      // The buffered fallback owns its pages. Discard and reauthenticate on next use.
+      if snapshot.qwen && weights[key]?.tensors.isEmpty == false { weights[key] = nil }
+    }
   }
   deinit { for w in weights.values { try? w.wait() } }
   init(_ snapshot: Snapshot) throws {
@@ -87,6 +94,7 @@ final class Pipeline {
   var qwen: Bool { model.snapshot.qwen }
   var z: Bool { model.snapshot.z }
   var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
+  private var staged = false
   var qWide = false  // FP32 verification witness only.
   var wideZ = false
   var gpu: Runtime { model.gpu }
@@ -112,6 +120,9 @@ final class Pipeline {
     #if Telemetry
       let begin = milliseconds()
       defer {
+        if qwen && component == "text_encoder" {
+          timings["text_encoder_bind_ms", default: 0] += milliseconds() - begin
+        }
         if component == "transformer" {
           timings["denoiser_weights_ms", default: 0] += milliseconds() - begin
         }
@@ -186,17 +197,20 @@ final class Pipeline {
         #endif
         // Keep cheap compiled shapes only when they leave no large workspace live.
         let pressure = memoryPressure() != nil
-        if pressure
+        if staged || pressure
           || gpu.device.currentAllocatedSize - mappedBytes - (qScratch?.length ?? 0) > 1536 << 20
         {
           blocks.removeAll()
         }
-        if pressure { model.releaseBindings() }
+        if pressure || staged { model.releaseBindings() }
       }
       return result
     } catch {
       qScratch = nil
-      if qwen { blocks.removeAll() }
+      if qwen {
+        blocks.removeAll()
+        model.releaseBindings()
+      }
       model.readAhead.cancel()
       throw error
     }
@@ -207,6 +221,10 @@ final class Pipeline {
     #if Telemetry
       let spans = try autoreleasepool { try gpu.submit(whileRunning: whileRunning, body) }
       if qwen {
+        if currentStage == "text_encoder" {
+          for (key, value) in gpu.scheduling { timings["text_encoder_" + key] = value }
+          timings["text_encoder_read_ahead_ms"] = model.readAhead.takeTextHints()
+        }
         timings[currentStage + "_enqueue_ms", default: 0] += gpu.lastSubmit.encode
         timings[currentStage + "_overlap_ms", default: 0] += gpu.lastSubmit.overlap
         timings[currentStage + "_wait_ms", default: 0] += gpu.lastSubmit.wait
@@ -239,13 +257,21 @@ final class Pipeline {
     blocks[id] = b
     return b
   }
-  func text(_ tokens: Tokens, whileRunning: () throws -> Void = {})
+  func text(_ tokens: Tokens, generating: Bool = false, whileRunning: () throws -> Void = {})
     throws -> Tensor
   {
     let n = qwen ? tokens.ids.count : 512
     let width = qwen ? 4096 : 2560
     let prefix = qwen ? "model.language_model." : "model."
-    if qwen { _ = try tokens.retained() }
+    if qwen {
+      staged = try QwenWeights(model.snapshot.catalog).needsStaging(
+        QwenMemory(geometry.width, geometry.height), tokens: tokens.retained(), budget: model.budget
+      )
+      if staged { model.releaseBindings(except: "text_encoder") }
+      #if Telemetry
+        timings["staged_residency"] = staged ? 1 : 0
+      #endif
+    }
     guard tokens.ids.count == n, tokens.mask.count == n,
       tokens.ids.allSatisfy({ (0..<151936).contains($0) }), tokens.mask.first == 1,
       tokens.mask.allSatisfy({ $0 == 0 || $0 == 1 }),
@@ -276,7 +302,10 @@ final class Pipeline {
       let ids = try gpu.tensor([n], .uInt32, bytes(tokens.ids.map(UInt32.init)))
       let output = try gpu.tensor([rows, z || qwen ? width : 7680], qWide ? .float32 : .bFloat16)
       let pair = try (0..<2).map { _ in try gpu.tensor([n, width], type) }
-      try submit(whileRunning: whileRunning) { cb in
+      try submit(whileRunning: {
+        if qwen && generating && !staged { try prepare("transformer") }
+        try whileRunning()
+      }) { cb in
         try gpu.dispatch(
           cb, "embedding32",
           [w.get(prefix + "embed_tokens.weight"), ids, pair[0]], [UInt32(width)],

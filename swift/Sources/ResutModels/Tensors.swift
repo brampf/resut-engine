@@ -197,7 +197,7 @@ struct Weights {
           throw Failure("unexpected Qwen mapped coefficient")
         }
         let mapping = try Mapping(clone.fileDescriptor, size: file.size)
-        readAhead.start(mapping, ranges: ranges)
+        readAhead.start(mapping, ranges: ranges, text: component == "text_encoder")
         remap.append((mapping, active, file.size))
         continue
       }

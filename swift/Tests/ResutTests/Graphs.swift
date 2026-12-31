@@ -283,3 +283,13 @@ func qwenArenaOffsets() throws {
   #expect(views[0].data() == bytes(Array(repeating: Float(25), count: 4096)))
   #expect(views[3].data() == bytes(Array(repeating: Float(4), count: 4096)))
 }
+
+@Test func firstRootTiming() {
+  let d = schedulingTimes(100, 111, 113, 139)
+  #expect(d["encode_to_commit_ms"] == 11)
+  #expect(d["commit_to_kernel_ms"] == 2)
+  #expect(d["kernel_to_gpu_ms"] == 26)
+  #expect(d["commit_to_gpu_ms"] == 28)
+  #expect(schedulingTimes(100, 111, 0, 139)["kernel_to_gpu_ms"] == nil)
+  #expect(schedulingTimes(100, 111, 113, 0)["commit_to_gpu_ms"] == nil)
+}
