@@ -8,10 +8,14 @@ Status values: `todo` · `in-progress` · `review` (candidate named, Claude revi
 
 ## Current state
 
-**SW7 · 0.7.0 source switch, in progress (2027-01-01).** The owner approved
-the switch. Review the [Swift-only tree](docs/validation/SW7-switch.md)
-and confirm GPU and client checks on the final candidate before merge.
-Publication and the release tag require separate owner approval.
+**SW7 · 0.7.0 source switch, review (2027-01-01).** Candidate `585a329`.
+The [Swift-only tree](docs/validation/SW7-switch.md) passed on the reference Mac:
+148 tests with GPU and loopback, a clean clone following the README, unchanged
+512² images for all five models, Studio's engine journey and its five-model
+shared-cache test. All four variants passed the CPU suite at `95fb52d`, and the
+FLUX 3 images at 1024² and 2560×1440 were unchanged there. Only storage path checks changed after
+it. Open: Studio interface tests, hosted CI with Xcode 27.3. Merge, publication
+and the release tag require separate owner approval.
 
 [Final comparison](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31) ·
 [Dual-engine evidence](https://github.com/brampf/resut-engine/tree/swift-migration-evidence)
