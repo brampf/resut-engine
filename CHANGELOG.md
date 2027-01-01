@@ -5,6 +5,8 @@
 - Replace the Rust runtime with a source-built Swift package using Metal
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available
   in Rust 0.5.x only. Published schemas and evidence exports are retained.
+  The legacy `cargo_lock_sha256` build field now hashes `Package.swift`.
+  [Build and install](README.md#build-and-install)
 - On the reference M5 Pro at 1024², median warm times against 0.5.1 went
   from 10.3 to 9.0 s for FLUX.2 Klein, 26.7 to 23.4 s for Z-Image-Turbo,
   36.0 to 30.1 s for Qwen-Image-2.1-Turbo, 56.2 to 51.6 s for FLUX 3 Image

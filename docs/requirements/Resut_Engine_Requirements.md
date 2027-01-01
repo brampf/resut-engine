@@ -463,6 +463,12 @@ Derived defaults include macOS 27, proposed command/state/exit-code and feature 
 
 ### Revision history
 
+**Implementation note, 2027-01-01.** The owner approved the 0.7.0 switch
+to Swift, Metal and MPSGraph in [ADR 0038](../adr/0038-native-swift-engine.md).
+The Rust and MLX wording in ARC-001, ARC-003, MOD-003 and RUN-001 records
+the original implementation baseline. MOD-009 is future work. MCP-001
+remains retired under §8.2. The original requirement text is preserved.
+
 | Revision | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |

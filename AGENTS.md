@@ -1,53 +1,42 @@
 # AGENTS.md — Resut Engine
 
-## Start here
+Read [README.md](README.md), [PLAN.md](PLAN.md), the
+[requirements](docs/requirements/Resut_Engine_Requirements.md) and
+[verification strategy](docs/validation/verification-strategy.md) first.
+Use the active milestone's explicit assignments. Keep one role per session.
 
-- What this is: [README.md](README.md).
-- Requirements baseline (authoritative, stable IDs): [docs/requirements/Resut_Engine_Requirements.md](docs/requirements/Resut_Engine_Requirements.md).
-- Open milestones, owners and the exact next action: [PLAN.md](PLAN.md).
-- Proposed verification strategy (frozen at gate G3): [docs/validation/verification-strategy.md](docs/validation/verification-strategy.md).
-- Clean-room provenance records: `docs/provenance/` (created by G0).
+- Codex implementers write Swift, Metal, tests and docs. They cannot approve their work.
+- Researchers supply sanitized specs and fixtures. Implementers and reviewers
+  must never open the research workspace or third-party inference source,
+  including cached and generated copies. The system SDK, public documentation
+  and this project's own source are permitted. Record role, inputs, handoff
+  hashes and any exposure in `docs/provenance/sessions.md` (GOV-001/002).
+- Claude reviews milestones in a separate read-only session. Report against
+  requirement IDs and gates. Only the decision owner approves requirement or
+  tolerance changes, merges, publication, tags, releases and keys.
 
-The Engine is fully independent. It must not depend on, link, read requirements
-from, or require Resut Studio, Resut Benchmark or any other client. Clients build
-on the Engine's public CLI and schemas; the Engine never builds
-on them.
+Never reuse an implementation session for research or vice versa.
+Researchers must not write product code or pass upstream code, pseudocode,
+screenshots or copied comments to implementers. Keep the research corpus
+outside all repositories. Do not label a compromised process clean-room.
 
-## Roles
+## Boundaries
 
-| Role | Who | Does | Does not |
-|---|---|---|---|
-| Implementer / tester | Codex implementation session | Implements milestones, writes and runs native tests, explores real behavior, commits on the milestone branch, updates PLAN.md status, README and CHANGELOG. | Read the research corpus or third-party target source; approve its own milestone. |
-| Researcher / specifier | Codex research session (separate, isolated context) | Clean-room research (GOV-001/002): reads permitted sources, runs reference implementations as black boxes, writes **sanitized** specs and fixtures into `docs/specs/` and `tests/fixtures/`, records provenance. | Write product code; pass expressive code, line-by-line pseudocode, source screenshots or copied comments to implementers. |
-| Milestone reviewer | Claude session | Independent review of each milestone candidate against requirement IDs and acceptance; reviews research handoffs for sanitization. | Implement the milestone it reviews. |
-| Decision owner | The user | Approves confirmed-requirement changes, G0, frozen tolerances (G3), publication, releases, keys. | — |
+The Engine must never depend on, link, take requirements from or require
+any client. Clients build on the Engine CLI and schemas. Public contracts live in `schemas/`.
+Use English, MIT for original work, Swift 6 strict concurrency, Metal and
+system frameworks only. Preserve `resut`, `resutd` and the
+`de.brampf.resut.engine` namespace. Keep model assets pinned. No implicit
+downloads or weights, tokens, private paths, personal details, host identifiers
+or raw evidence in Git. Use ignored `build/` for outputs and `artifacts/` for
+local captures. Keep small deterministic fixtures in `tests/fixtures/`.
+Python belongs only in isolated reference tooling. Production never depends on
+experiments. Ship source only. No signing, binary distribution, packaging or updater code.
+Never change global settings, permissions or system configuration to pass tests.
+Use the normal Hugging Face cache. Keep provenance notes for local captures.
+Never create signing keys, tags or releases or make repositories public
+without explicit owner authorization.
 
-A session holds exactly one role. Never reuse an implementation session for research
-or vice versa. The research corpus (third-party source checkouts, notes that quote
-source) lives outside every repository in a local research workspace and is never
-committed here. Text cannot enforce this isolation: each session records in
-`docs/provenance/sessions.md` its role, inputs it actually read and handoff hashes,
-and flags any accidental exposure (GOV-002: a compromised process is not labelled
-clean-room).
-
-## Project rules
-
-- English for all artifacts, code, UI and docs. MIT for original code (LICENSE).
-- Names: CLI `resut`, daemon `resutd`, MCP `resut-mcp`. Local data/socket namespace
-  prefix `de.brampf.resut.engine`. Never invent other owners, bundle IDs or keys.
-- Rust + MLX; no Python in the Engine runtime. Python is allowed only in isolated
-  reference tooling (`tools/oracle/`, its own venv under `build/`).
-- No model weights, tokens or large fixtures in Git. Small deterministic fixtures go
-  in `tests/fixtures/`; large/raw evidence in ignored `artifacts/` with a provenance
-  note; model downloads use the user's normal Hugging Face cache, never implicit.
-- Generated output goes to ignored `build/` (Cargo target via `CARGO_TARGET_DIR=build/target`
-  once a workspace exists). Spike code lives in `drafts/<gate>/`; production code must
-  never depend on `drafts/`.
-- Never change system settings, permissions or global config to make a test pass.
-- Engine releases are source-only (user, 2026-12-18): never publish binaries, and add no
-  signing, packaging or updater code.
-- Do not publish, make repositories public, create tags/releases or generate signing
-  keys without explicit user authorization.
 - These repositories are public-release material. Tracked files (above all README and
   project documentation), commit messages and PRs never contain personal information
   or anything identifying the user's specific machine or local environment: absolute
@@ -58,29 +47,31 @@ clean-room).
   and `$RESUT_GPU_LOCK`, and describe workspace-only material (logs, research) without
   its location. Before every commit, check the changed README and documentation for
   such references and remove them.
-- Never relax a frozen tolerance, substitute a model, fabricate a measurement or claim a
-  check ran on hardware it did not run on (requirements §15).
 
-## Verify and deliver
+## Check and deliver
 
-- Carry real tests with each change; do not add placeholder tests.
-- Commands (keep README in sync):
-  focused `cargo test -p <crate>`; full suite `cargo test --workspace` plus
-  `cargo fmt --check` and `cargo clippy --workspace -- -D warnings`; GPU/model tests are
-  opt-in via `RESUT_GPU_TESTS=1` and run only on the reference Mac (M5 Pro, 64 GB).
-  Record which tier ran.
-- Work happens on a branch per milestone (`m/<ID>-short-name`, spikes `spike/<gate>`).
-  Commit each coherent, checked slice with tests and docs. Pushing the milestone branch
-  to the private `origin` is allowed for backup.
-- A milestone is **ready for review** when its acceptance checks pass: set its PLAN.md
-  status to `review`, name the candidate commit, the checks run (with tier) and known
-  limits. Claude reviews; blocking findings go back to the same Codex implementation
-  context; merge to `main` only after the review passes and the full suite ran on the
-  candidate.
-- Long GPU runs (reference passes, model-tier tests) follow
-  [verification strategy §11](docs/validation/verification-strategy.md#11-order-of-long-reference-and-model-runs):
-  a minutes-long smoke gate in both precisions with a visual check first, smallest
-  cases first and native size last, the GPU lock taken per case, and an early Engine
-  image as a cross-check.
-- Spike results are findings, not features: write them to `docs/validation/<gate>-*.md`
-  with commands, versions, observed results and the go/no-go recommendation.
+From the checkout root set `RESUT_GPU_LOCK` to the shared lock file. Run
+`sh swift/build.sh`, `sh swift/Tests/install.sh` and `sh swift/build.sh test`.
+Test writes use isolated temporary roots. Never mutate the user's cache or
+contact a running user daemon. Add real regression tests. Check all affected
+build variants as listed in README.
+
+GPU runs require explicit opt-in (`RESUT_GPU_TESTS=1`) on the reference Mac.
+Follow verification strategy §11, with the shared lock per case, a short
+visual check in both precisions first, smallest cases first, an early
+Engine image for comparison and native size last. Never loosen a frozen check,
+substitute models or report an unmeasured result.
+
+Work on the assigned milestone branch only. Check `git diff --check` and
+`git diff --numstat`, review privacy and record the actual test tier and
+remaining gaps. Update PLAN, README and CHANGELOG as appropriate. Commit
+coherent slices when authorized. Never push or publish without authorization.
+
+## Review
+
+Use `m/<ID>-short-name` for milestones and `spike/<gate>` for spikes.
+Record spike commands, versions, observations and the decision in
+`docs/validation/`. When acceptance checks pass, set PLAN status to
+`review` with the candidate commit, checks, tier and known limits.
+Claude reports blocking findings to the implementing session. Merge to
+main only after independent approval and the full suite on the candidate.
