@@ -7,7 +7,7 @@ the result or try the approach yourself.
 ## The short version
 
 One agent plans and reviews. Another writes the code. A third kind reads the research material and hands over
-only written specifications. What can be measured gets a limit before it is tested. The person decides, and no agent
+only written specifications. What can be measured normally gets a limit before it is tested. The person decides, and no agent
 approves its own work.
 
 | Role | Who | In practice |

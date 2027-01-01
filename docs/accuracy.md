@@ -29,7 +29,7 @@ flowchart LR
 | Kind | What | Rule |
 |---|---|---|
 | **Exact** | Word pieces, schedule of steps, sizes, starting noise¹ | Every bit must match. Any difference is a bug |
-| **Close enough** | Text numbers, every recorded step, decoder, final image | The distance to the 32-bit witness must stay within a limit that was fixed in advance |
+| **Close enough** | Text numbers, every recorded step, decoder, final image | The distance to the 32-bit witness must stay within a limit, normally fixed in advance |
 
 ¹ For FLUX 3 and both Qwen models. For FLUX.2 klein and Z-Image the check starts from recorded noise, so it does not
 prove that the Engine makes the right noise from a seed.
