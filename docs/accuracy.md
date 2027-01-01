@@ -31,8 +31,10 @@ flowchart LR
 | **Exact** | Word pieces, schedule of steps, sizes, starting noise¹ | Every bit must match. Any difference is a bug |
 | **Close enough** | Text numbers, every recorded step, decoder, final image | The distance to the 32-bit witness must stay within a limit, normally fixed in advance |
 
-¹ For FLUX 3 and both Qwen models. For FLUX.2 klein and Z-Image the check starts from recorded noise, so it does not
-prove that the Engine makes the right noise from a seed.
+¹ For FLUX 3 and both Qwen models, the Engine must make the same noise as the reference from the same seed. FLUX.2 klein
+and Z-Image use a noise generator of our own choice, so the comparison with the reference starts from recorded noise.
+Separate tests check that generator: its random numbers against published values, and its conversion into noise against
+a more exact calculation. The largest error is below 4 units in the last digit a 32-bit number can hold.
 
 **Did the rules ever change after a measurement?** Yes, and we prefer to say so. Only the owner could decide it, never an agent:
 
@@ -95,8 +97,9 @@ dev=build/swift/product/release/resut-dev
 | `qwen-image-2.1`, `qwen-image-2.1-turbo` | Parent of the folder named after `MODEL` | also `repairs`, `native` |
 | `flux3-image-klein` | Folder containing `flux3-image-klein` | also `repairs` |
 
-Use `--stage reference` under `lockf -k "$RESUT_GPU_LOCK"` for the GPU part. Missing or changed
-files make the check fail. The comparison with the Rust version can only be repeated from the
+Use `--stage reference` under `lockf -k "$RESUT_GPU_LOCK"` for the GPU part. For FLUX.2 klein,
+`--stage isolated --stage-reference FOLDER` also checks each stage alone, on recorded inputs. `FOLDER` holds
+one folder per case with the 32-bit recordings. Missing or changed files make the check fail. The comparison with the Rust version can only be repeated from the
 [`swift-migration-evidence`](https://github.com/brampf/resut-engine/tree/swift-migration-evidence) tag.
 
 More: [verification strategy](validation/verification-strategy.md) · [all records](validation/README.md)

@@ -53,7 +53,7 @@ struct Fixtures: Decodable {
       return result
     }
   }
-  struct Teacher: Decodable { let expected: String, inputs: [String: String] }
+  struct Teacher: Decodable { let expected: String, inputs: [String: String], step_index: Int? }
   let cases: [String: Case], teacher_forced: [String: Teacher]
   static func load(_ model: String = "flux2-klein-4b") throws -> Fixtures {
     try JSONDecoder().decode(

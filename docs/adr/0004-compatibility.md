@@ -15,8 +15,8 @@ session starts. A matching revision is not enough: the model, its revision, limi
 be advertised too.
 
 **Errors.** If the client and service share no socket revision, the error is `incompatible_version`.
-A generation request with a revision other than 1, a wrong type or a missing required field returns
-`invalid_input`. An unknown field returns `unsupported_field`. A known but unavailable feature
+A generation request with a revision other than 1 returns the same code and lists the
+`supported_revisions`. A wrong type or a missing required field returns `invalid_input`. An unknown field returns `unsupported_field`. A known but unavailable feature
 returns `unsupported_capability`.
 
 **Changing a format.** Objects and value lists are closed, so a new field or value breaks strict

@@ -36,14 +36,15 @@ and exact attention. Results report `accelerated_fp32_products` or `split_bf16_p
 
 The reference is an independent calculation in FP32, the *witness*.
 
-1. **Exact checks:** tokens, schedule and sizes match bit for bit. For noise, FLUX.2 and Z-Image
-   check recordings. FLUX 3 and Qwen regenerate it from the seed.
+1. **Exact checks:** tokens, schedule and sizes match bit for bit. FLUX 3 and Qwen also regenerate the
+   reference's noise from the seed. FLUX.2 and Z-Image use their own generator, which
+   [CPU tests check separately](../validation/verification-strategy.md#1-two-kinds-of-checks).
 2. **Distance:** at every recorded stage of every case, Swift must be at least as close to the
    witness as Rust 0.5.1 was. This holds for mean absolute error, RMSE and cosine distance separately.
    Largest error and channel errors are reported.
 3. **FLUX.2 klein** also keeps its frozen limits for the whole run in
    [tolerances.toml](../validation/tolerances.toml). The verifier compares the full run with one FP32 recording.
-   For isolated stages, tests check only that the reference inputs and limits are listed.
+   Rule 2 is also checked for each stage alone, with `--stage isolated`.
 4. **One exception:** the isolated decoder of both Qwen models also passes at or below 0.001 of its frozen
    limit. Both engines calculate it in FP32, and differences around 0.0000003 decided the result.
 

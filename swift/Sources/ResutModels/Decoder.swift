@@ -117,7 +117,7 @@ extension Pipeline {
     try out.encode(cb, ["x": x, "context": context], [dst]) { try w.get(prefix + $0) }
   }
   func decode(
-    _ source: Tensor, checkpoint: () throws -> Void = { try Task.checkCancellation() }
+    _ source: Tensor, packed: Bool = true, checkpoint: () throws -> Void = { try Task.checkCancellation() }
   ) throws -> Tensor {
     if qwen { return try qDecode(source, checkpoint: checkpoint) }
     return try stage("vae_decode", "vae") { w in
@@ -175,7 +175,10 @@ extension Pipeline {
       try submit { cb in
         let shape = [1, h, width, z ? 16 : 32]
         let latent: Tensor
-        if full {
+        if !packed {
+          guard source.shape == shape, source.type == dtype else { throw Failure("invalid decoder input") }
+          latent = source
+        } else if full {
           var a = try floats(source.data(), "F32")
           a = try geometry.fluxUnpack(
             a, mean: floats(w.get("bn.running_mean").data(), "F32"),

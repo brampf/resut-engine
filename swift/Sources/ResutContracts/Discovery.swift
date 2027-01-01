@@ -207,7 +207,8 @@ extension GenerationRequest {
       throw StructuredError(
         error.description.hasPrefix("unknown field") ? .unsupported_field : .invalid_input,
         error.description)
-    } catch { throw StructuredError(.invalid_input, "invalid JSON request") }
+    } catch let error as StructuredError { throw error }
+    catch { throw StructuredError(.invalid_input, "invalid JSON request") }
   }
 }
 

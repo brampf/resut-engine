@@ -61,3 +61,4 @@ Add one line per milestone: date, role, version, inputs, and any handoff or expo
 - 2027-01-01 · Reviewer. Shortened this log, the plan and outdated requirement text. No product code, no exposure.
 - 2027-01-01 · Reviewer. Rewrote decisions, checks and agent instructions for the Swift Engine, moved Rust records to the archive tag and described the development process. No product code, no exposure.
 - 2027-01-01 · Implementer. Checked documentation against Engine code, tests and records. Markdown only, no exposure.
+- 2027-01-01 · Implementer on `00b7ee5`, then reviewer. Added the error code for unknown request revisions, noise tests and single-stage checks for FLUX.2 klein. Inputs: Engine code, published Threefry test values, own recordings. No exposure.

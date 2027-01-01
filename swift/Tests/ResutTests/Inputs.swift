@@ -17,9 +17,79 @@ import struct ResutEngine.Receipts
       "42cb86866eedceaee05dfa6fe4448ee4932060e403d779e0fe9791ad1f6172e1"
     ), (8_675_309, 1_843_200, "4ba5c2f0756cedf4a595c8872f3e88e9e2d721952217cf9981f17f4cb21cddf6"),
   ] {
-    #expect(digest(bytes(noise.samples(seed: seed, count: count))) == hash)
+    #expect(digest(noise.klein(seed: seed, count: count)) == hash)
   }
+  // Records this implementation. The known answers and exact quantiles check correctness.
+  #expect(
+    digest(noise.zImage(seed: 42, count: 32768))
+      == "181bd0d7b1f74e5b4e0d46d2e62713a597948a31e2ee13fce18c772f7dca2d14")
 }
+
+@Test func threefryKnownAnswers() {
+  #expect(Threefry(0, 0).block(0, 0) == (0x6b200159, 0x99ba4efe))
+  #expect(Threefry(.max, .max).block(.max, .max) == (0x1cb996fc, 0xbb002be7))
+  #expect(Threefry(0x13198a2e, 0x03707344).block(0x243f6a88, 0x85a308d3)
+    == (0xc4923a9c, 0x483df7a0))
+}
+
+@Test func normalQuantiles() throws {
+  let noise = try Noise()
+  var bfError = 0.0, fpError = 0.0, bfAbsolute = 0.0, fpAbsolute = 0.0, tail = 0.0
+  var worst: UInt32 = 0
+  func check(_ word: UInt32, _ exact: Double) {
+    let unit = Double(Float(exact).ulp)
+    let b = abs(Double(wide(noise.normal(word))) - exact)
+    let f = abs(Double(normal32(word)) - exact)
+    guard b.isFinite, f.isFinite else {
+      bfError = .infinity
+      fpError = .infinity
+      return
+    }
+    bfError = max(b / (unit * 65536), bfError)
+    bfAbsolute = max(b, bfAbsolute)
+    fpAbsolute = max(f, fpAbsolute)
+    if f / unit > fpError { worst = word }
+    fpError = max(f / unit, fpError)
+    if abs(exact) > 3 { tail = max(f / unit, tail) }
+  }
+
+  // Solve erf(z/sqrt(2)) = x in Double. Use the complementary function
+  // in the tails to avoid cancellation. Start Newton at the previous quantile.
+  func quantile(_ x: Double, from previous: Double) -> Double {
+    var z = previous
+    for _ in 0..<10 {
+      let r = x < 0.5 ? x - erf(z / sqrt(2)) : erfc(z / sqrt(2)) - (1 - x)
+      let delta = r * sqrt(Double.pi / 2) * exp(z * z / 2)
+      z += delta
+      // Allow for rounding in erf and the Newton step (under 2^-24 FP32 ulp).
+      if abs(delta) <= 16 * z.ulp { return z }
+    }
+    return .nan
+  }
+  var z = 0.0
+  let end: UInt32 = (1 << 24) - 1
+  for i in 0...end {
+    z = quantile(Double(i) * 0x1p-24, from: z)
+    // Invert the uniform mapping on its exact lattice. Above half
+    // probability, rounding to Float leaves only odd numerators.
+    check((end - i) << 7, -z)
+    if i % 2 == 1 { check((end + i) << 7, z) }
+  }
+  // The Float just below 1/4 is the one exception. Its centered
+  // magnitude is just below 1/2, where the spacing halves.
+  check(0x3fff_ffc0, -quantile(0.5 - 0x1p-25, from: 0))
+  check(1, -z)
+  check(.max, z)
+  print("BF16 max \(bfAbsolute), \(bfError) ulp. FP32 max \(fpAbsolute), \(fpError) ulp at \(worst), tail \(tail) ulp.")
+  // Test the fused approximation end to end on every attainable argument.
+  // Allow two low bits of the 24-bit significand (4 ulps) for the rounded
+  // log, polynomial and scaling. Scaling alone can cost nearly one ulp
+  // (rounded sqrt(2) contributes <0.29 and the product <=0.5).
+  // BF16 rounding adds half a BF16 ulp, with 16 fewer fraction bits.
+  #expect(bfError <= 0.5 + 4.0 / 65536)
+  #expect(fpError <= 4)
+}
+
 @Test func bounds() throws {
   let valid = #"{"x":{"dtype":"BF16","shape":[2],"data_offsets":[0,4]}}"#
   func parse(_ s: String) throws -> [String: Entry] {

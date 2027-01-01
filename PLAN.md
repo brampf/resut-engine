@@ -21,9 +21,6 @@ The release is [`v0.7.0`](https://github.com/brampf/resut-engine/releases/tag/v0
 5. **Qwen-Image-2.1-Turbo:** the source of a small offset in the first step is not known.
 6. **Preview of the memory decision.** A command that says whether a request would fit, without
    creating a job, is a possible addition for Studio. Not scheduled.
-7. **Noise check.** For FLUX.2 and Z-Image, no exact check covers the noise the Engine makes from a seed.
-8. **Single stages of FLUX.2** have references and limits, but the verifier only checks the whole run.
-9. **Error code.** An unknown generation request revision returns `invalid_input` instead of `incompatible_version`.
 
 Later: image editing, several reference images and LoRA, where a model supports them.
 

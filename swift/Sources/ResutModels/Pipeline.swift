@@ -356,15 +356,21 @@ final class Pipeline {
   func initial(_ rng: Noise, _ seed: UInt64) throws -> Tensor {
     if qwen { return try gpu.tensor([geometry.n, 64], .bFloat16, bytes(geometry.qNoise(seed))) }
     if z {
-      let values = rng.words(seed: seed, count: geometry.n * 64).map(normal32)
-      return try gpu.tensor(geometry.sample, .float32, bytes(values))
+      return try gpu.tensor(geometry.sample, .float32, rng.zImage(seed: seed, count: geometry.n * 64))
     }
     _ = try rotary(text: false)
     return try gpu.tensor(
-      [geometry.n, 128], .bFloat16, bytes(rng.samples(seed: seed, count: geometry.n * 128)))
+      [geometry.n, 128], .bFloat16, rng.klein(seed: seed, count: geometry.n * 128))
+  }
+  func euler(_ cb: Submission, _ sample: Tensor, _ velocity: Tensor, _ result: Tensor,
+    _ schedule: Schedule, _ step: Int) throws {
+    try gpu.dispatch(
+      cb, "euler", [sample, velocity, result],
+      [(schedule.sigmas[step + 1] - schedule.sigmas[step]).bitPattern], count: result.count)
   }
   func denoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
+    isolatedTime: UInt16? = nil,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
     completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
@@ -426,7 +432,7 @@ final class Pipeline {
           return nil
         #endif
       }
-      func evaluate(_ i: Int, _ dst: Tensor, update: (Submission) throws -> Void)
+      func evaluate(_ time: UInt16, _ dst: Tensor, update: (Submission) throws -> Void)
         throws
       {
         try checkpoint()
@@ -434,7 +440,7 @@ final class Pipeline {
           let begin = milliseconds()
         #endif
         let next = try gpu.enqueue { cb in
-          let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(schedule.modelTime(i)))
+          let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(time))
           try start.encode(
             cb, ["time": t, "text": conditioning, "latent": current], [states[0], mods], weight: w.get)
           for i in 0..<25 {
@@ -463,15 +469,18 @@ final class Pipeline {
           try completed(drain(prior))
         }
       }
+      if let isolatedTime {
+        try evaluate(isolatedTime, velocity) { _ in }
+        if let pending { try drain(pending) }
+        return (velocity, [:])
+      }
       do {
         for i in schedule.times.indices {
           let key = String(format: "%02d", i)
           let v = try capture ? gpu.tensor([geo.n, 128]) : velocity
           let dst = try capture ? gpu.tensor([geo.n, 128]) : samples[i % 2]
-          try evaluate(i, v) { cb in
-            try gpu.dispatch(
-              cb, "euler", [current, v, dst],
-              [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: dst.count)
+          try evaluate(schedule.modelTime(i), v) { cb in
+            try euler(cb, current, v, dst, schedule, i)
           }
           #if Diagnostics
             // The next submission overwrites velocity. Drain only for opt-in sampling.

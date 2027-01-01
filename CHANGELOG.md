@@ -4,6 +4,10 @@
 
 - FLUX.2 klein and Z-Image tell you when a description was too long and its end was ignored: as a `Warning:` on the
   command line and as `prompt_truncated` in the JSON result. The pictures are unchanged.
+- A generation request with an unknown revision now returns `incompatible_version` (exit code 3) and lists the
+  supported revisions. Until now it returned `invalid_input` (exit code 2).
+- Two more accuracy checks: the noise that FLUX.2 klein and Z-Image make from a seed, and
+  `resut-dev verify --stage isolated` for the single stages of FLUX.2 klein. All of them pass.
 
 ## 0.7.0 (January 2027)
 

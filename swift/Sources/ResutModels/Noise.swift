@@ -39,32 +39,46 @@ struct Noise {
     }
     return values[l] | (x < 0 ? 0x8000 : 0)
   }
-  func samples(seed: UInt64, count: Int) -> [UInt16] {
-    words(seed: seed, count: count).map(normal)
+  func klein(seed: UInt64, count: Int) -> Data {
+    bytes(words(seed: seed, count: count).map(normal))
   }
-  func words(seed: UInt64, count: Int) -> [UInt32] {
-    let hi = UInt32(seed >> 32)
-    let lo = UInt32(truncatingIfNeeded: seed)
-    let keys = [hi, lo, hi ^ lo ^ 0x1bd1_1bda]
-    let rot = [13, 15, 26, 6, 17, 29, 16, 24]
+  func zImage(seed: UInt64, count: Int) -> Data {
+    bytes(words(seed: seed, count: count).map(normal32))
+  }
+  private func words(seed: UInt64, count: Int) -> [UInt32] {
+    let generator = Threefry(UInt32(seed >> 32), UInt32(truncatingIfNeeded: seed))
     var data = Array(repeating: UInt32(0), count: count)
     for i in 0..<count / 2 {
-      var x = UInt32(i) &+ hi
-      var y = UInt32(i + count / 2) &+ lo
-      for round in 0..<20 {
-        let r = rot[round % 8]
-        x &+= y
-        y = ((y << r) | (y >> (32 - r))) ^ x
-        if round % 4 == 3 {
-          let s = round / 4 + 1
-          x &+= keys[s % 3]
-          y &+= keys[(s + 1) % 3] &+ UInt32(s)
-        }
-      }
+      let (x, y) = generator.block(UInt32(i), UInt32(i + count / 2))
       data[i] = x
       data[i + count / 2] = y
     }
     return data
+  }
+}
+
+struct Threefry {
+  private let keys: [UInt32]
+  private let rot = [13, 15, 26, 6, 17, 29, 16, 24]
+
+  init(_ hi: UInt32, _ lo: UInt32) {
+    keys = [hi, lo, hi ^ lo ^ 0x1bd1_1bda]
+  }
+
+  func block(_ a: UInt32, _ b: UInt32) -> (UInt32, UInt32) {
+    var x = a &+ keys[0]
+    var y = b &+ keys[1]
+    for round in 0..<20 {
+      let r = rot[round % 8]
+      x &+= y
+      y = ((y << r) | (y >> (32 - r))) ^ x
+      if round % 4 == 3 {
+        let s = round / 4 + 1
+        x &+= keys[s % 3]
+        y &+= keys[(s + 1) % 3] &+ UInt32(s)
+      }
+    }
+    return (x, y)
   }
 }
 

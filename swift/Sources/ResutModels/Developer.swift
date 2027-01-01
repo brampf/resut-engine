@@ -145,7 +145,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
 
 public func developer(_ args: [String]) throws {
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher|repairs|native --stage exact|reference | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher|repairs|native --stage exact|reference|isolated [--stage-reference DIR] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
@@ -171,9 +171,17 @@ public func developer(_ args: [String]) throws {
       bundle = BundleSpec.all.first { $0.pipeline == name || $0.model == name }
       guard bundle != nil else { throw Failure("unknown model") }
     }
-    guard let ref = flags["--reference"], let name = flags["--case"],
-      flags.count == 4, let stage = flags["--stage"], ["exact", "reference"].contains(stage)
+    guard let ref = flags["--reference"], let name = flags["--case"], let stage = flags["--stage"]
     else { throw Failure(usage) }
+    if stage == "isolated" {
+      let model = bundle ?? Snapshot.inferredBundle(url(root))
+      guard model == .klein else { throw Failure("isolated stages require FLUX.2 klein") }
+      guard flags.count == 5, let folder = flags["--stage-reference"] else { throw Failure(usage) }
+      try verifyIsolated(
+        Snapshot(url(root), receipts: receipts, bundle: model), url(ref), name, url(folder))
+      return
+    }
+    guard flags.count == 4, ["exact", "reference"].contains(stage) else { throw Failure(usage) }
     try verify(
       snapshot: Snapshot(url(root), receipts: receipts, bundle: bundle), root: url(ref), name: name,
       stage: stage)

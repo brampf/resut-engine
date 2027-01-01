@@ -10,8 +10,17 @@ How we check that the Engine calculates correctly. Implements NFR-002, MOD-004 a
 | **Exact** | Tokens, masks, starting noise, schedule, sizes | Every bit matches the reference. Any difference is a defect. |
 | **Distance** | Text encoder, recorded denoising steps, scheduler, decoder, final image | The distance to the FP32 witness stays within its limit. |
 
-For FLUX.2 and Z-Image, the exact check reads recorded starting noise. It does not test how the
-Engine generates noise from a seed. For FLUX 3 and both Qwen models, it regenerates the noise.
+For FLUX 3 and both Qwen models, the exact check regenerates the noise from the seed. FLUX.2 and Z-Image
+use their own generator, so their exact check reads recorded noise. CPU tests cover the generator:
+
+- Threefry against its published test values.
+- The conversion to a normal distribution against a calculation in double precision, over every possible input.
+  The largest error is 3.83 units in the last place for Z-Image (FP32, limit 4). FLUX.2 (BF16) is
+  correct to the nearest value, except for near ties.
+- Checksums of the finished noise, so that a change cannot go unnoticed.
+
+The Z-Image noise is not bit-identical to that of the Rust version. In a sample of 32,768 values, 427 differed,
+by at most 0.0000005. Both were equally close to the exact values.
 
 Check shape, type and finite values first. Report mean absolute error, RMSE, cosine distance, largest error and the
 error per channel. One broken channel must not hide inside a good average.
@@ -28,6 +37,7 @@ checked against pinned digests.
 | The same with `RESUT_GPU_TESTS=1` | Same lock and an Apple GPU | Pass or fail |
 | `resut-dev verify … --stage exact` | Model files and recorded references | Pass or fail |
 | `resut-dev verify … --stage reference` | The same, and the GPU | **FLUX.2 klein:** pass or fail. **Other models:** prints distances only |
+| `resut-dev verify … --stage isolated --stage-reference FOLDER` | The same, and the FP32 recordings of single stages | **FLUX.2 klein only:** pass or fail |
 
 Set `RESUT_LOOPBACK_TESTS=1` for the local download test. For GPU tests with real models,
 set `RESUT_SNAPSHOT` to the pinned model folder. Run once per Qwen model to test prompt processing.
@@ -36,6 +46,12 @@ For the FLUX 3 service test, also set `RESUT_REFERENCE` to the folder containing
 **Known gap.** The rule for the other four models compared Swift with Rust, and Rust is no longer
 here. Until they have limits of their own, compare the printed distances with those of the last release on the same
 Mac. If one is larger, report it. The reviewer and the owner decide. New limits need the owner's approval.
+
+**Single stages.** `isolated` runs the text encoder, three denoising steps, three scheduler steps and the decoder
+alone, each on the recorded inputs of the reference. An error in one stage therefore cannot hide behind another.
+Each stage must be at least as close to the exact result as Rust 0.5.1 was, in all three measures. There are two
+independent recordings of the exact result, and both must agree.
+[Limits and checksums](../../tests/fixtures/reference/flux2-klein-4b-stages.json)
 
 [Commands and cases](../accuracy.md#check-it-yourself)
 

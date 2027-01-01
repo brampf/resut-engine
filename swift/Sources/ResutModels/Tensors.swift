@@ -18,14 +18,17 @@ struct Snapshot {
 }
 
 extension Snapshot {
+  static func inferredBundle(_ url: URL) -> BundleSpec {
+    let pin = url.resolvingSymlinksInPath().lastPathComponent
+    return BundleSpec.all.first { $0.pin == pin } ?? .klein
+  }
+
   init(
     _ url: URL, receipts location: URL = URL(fileURLWithPath: "build/swift-receipts"),
     bundle: BundleSpec? = nil
   ) throws {
     converted = false
-    catalog = try Catalog(
-      bundle ?? BundleSpec.all.first { $0.pin == url.resolvingSymlinksInPath().lastPathComponent }
-        ?? .klein)
+    catalog = try Catalog(bundle ?? Self.inferredBundle(url))
     let source = try VerifiedSnapshot(url, receipts: location, catalog: catalog)
     asset = { try source.isolate($0, allocate: $1) }
   }

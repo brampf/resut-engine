@@ -1,0 +1,497 @@
+{
+ "capture_sha256": {
+  "boat": "eebe4c1c0e91690670f44a25c817d8a37d14d68f83520bc85a1c6d50d54ce859",
+  "pear": "950a93b4451c553152a2e01f7a698ba3899352b9eb3532c15a0a64687771d0a9",
+  "pitcher": "f6b775ea399b9d66849735e57cde3aa6257753ab60f143c716312a72745ae039"
+ },
+ "cases": {
+  "boat": {
+   "denoiser_00": {
+    "mlx32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 3.6268048388743424e-05,
+      "mean_absolute": 0.00859223603922601,
+      "rmse": 0.011662944506548397
+     },
+     "sha256": "b1765619072941beb9262d0ac2ba8c2225e2ac0b5394860d5d6cd8e2c0360be3"
+    },
+    "swift32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 3.626938272283109e-05,
+      "mean_absolute": 0.008592364001423025,
+      "rmse": 0.011663153983307147
+     },
+     "sha256": "56ddb60ba76ff3f6b6951da30bfd6cd5348e915ca7389551c5f3a3adefe05949"
+    }
+   },
+   "denoiser_02": {
+    "mlx32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 9.759076756143958e-05,
+      "mean_absolute": 0.011744052047674813,
+      "rmse": 0.01590268799668229
+     },
+     "sha256": "55eabfd1594ee22f804cd1f99bf5997a54c50d254b823a6273846672ab9a5475"
+    },
+    "swift32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 9.759390905927923e-05,
+      "mean_absolute": 0.011744222955491313,
+      "rmse": 0.015902945951156686
+     },
+     "sha256": "ab9d75f44e653ecfb2678373081d11a233b7d541d8a425e5f5b64d871ca4c389"
+    }
+   },
+   "denoiser_03": {
+    "mlx32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00017042535161737593,
+      "mean_absolute": 0.015764589944058115,
+      "rmse": 0.021432078772703454
+     },
+     "sha256": "bf36a09f857601fce230279a95a797249f84abb6f8571ff8cb79e95e045cad98"
+    },
+    "swift32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00017042750015772157,
+      "mean_absolute": 0.015764694135007317,
+      "rmse": 0.021432209168474645
+     },
+     "sha256": "04020c8628948ae10e50cbc4c84d5e3e2543c9602c9f0a1ec38476df9ab2b882"
+    }
+   },
+   "scheduler_00": {
+    "mlx32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 1.3827801105259496e-06,
+      "mean_absolute": 0.001091977191723359,
+      "rmse": 0.0016035036487682768
+     },
+     "sha256": "61a9868f9023efe4940edc85fcd46706e1a96585e6b58faaeb7d8b92f4d3e177"
+    },
+    "swift32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 1.3827801105259496e-06,
+      "mean_absolute": 0.001091977191723359,
+      "rmse": 0.0016035036487682768
+     },
+     "sha256": "61a9868f9023efe4940edc85fcd46706e1a96585e6b58faaeb7d8b92f4d3e177"
+    }
+   },
+   "scheduler_02": {
+    "mlx32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 1.5520558395154538e-06,
+      "mean_absolute": 0.0009746573610584619,
+      "rmse": 0.0014144216064521091
+     },
+     "sha256": "80ea4a7d69ca21d118adaab957701e76030887de0fbd4a697e54cd61c652cb01"
+    },
+    "swift32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 1.5520558395154538e-06,
+      "mean_absolute": 0.0009746573610584619,
+      "rmse": 0.0014144216064521091
+     },
+     "sha256": "80ea4a7d69ca21d118adaab957701e76030887de0fbd4a697e54cd61c652cb01"
+    }
+   },
+   "scheduler_03": {
+    "mlx32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 2.694139409453733e-06,
+      "mean_absolute": 0.0014634565393748743,
+      "rmse": 0.0020868325072555555
+     },
+     "sha256": "edfe75ed646ba186988b72f4e04cb971951b4f54fff637fae2353a3619032f06"
+    },
+    "swift32": {
+     "bytes": 163840,
+     "rust_0_5_1": {
+      "cosine_distance": 2.694139409453733e-06,
+      "mean_absolute": 0.0014634565393748743,
+      "rmse": 0.0020868325072555555
+     },
+     "sha256": "edfe75ed646ba186988b72f4e04cb971951b4f54fff637fae2353a3619032f06"
+    }
+   },
+   "text_encoder": {
+    "mlx32": {
+     "bytes": 15728640,
+     "rust_0_5_1": {
+      "cosine_distance": 7.632886592934263e-05,
+      "mean_absolute": 0.07664566559081314,
+      "rmse": 0.21738457602832054
+     },
+     "sha256": "60cec3cbcabf72296a487878f80d47a8f67abd970a09bbb6c2bc3abe2a82ec36"
+    },
+    "swift32": {
+     "bytes": 15728640,
+     "rust_0_5_1": {
+      "cosine_distance": 7.632744386398826e-05,
+      "mean_absolute": 0.07664399540960505,
+      "rmse": 0.21738588219605845
+     },
+     "sha256": "e27d22de05e17359335454e214069b4f664d5544b2fdb9ba5e0fb223a287c093"
+    }
+   },
+   "vae_decode": {
+    "mlx32": {
+     "bytes": 983040,
+     "rust_0_5_1": {
+      "cosine_distance": 9.460863980237377e-06,
+      "mean_absolute": 0.0013107471456843692,
+      "rmse": 0.0019296534330995126
+     },
+     "sha256": "41e60cce0a239a66ba4261d9000d725781256f1f98ffccaa93fc7b8b7bb1b239"
+    },
+    "swift32": {
+     "bytes": 983040,
+     "rust_0_5_1": {
+      "cosine_distance": 9.460811533190672e-06,
+      "mean_absolute": 0.001310744031920308,
+      "rmse": 0.0019296475689771328
+     },
+     "sha256": "74f48fd3f3011466c0b6f3111f296edffa1dbaf51c9fbffd53e2e5f2f60d3fab"
+    }
+   }
+  },
+  "pear": {
+   "denoiser_00": {
+    "mlx32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 3.845874951813322e-05,
+      "mean_absolute": 0.009729203214895676,
+      "rmse": 0.013479284938967929
+     },
+     "sha256": "09f9c56b6fe02ec69f663d8b4219fdbdf33bce0e0c8b0fdc579247a2026c604e"
+    },
+    "swift32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 3.845694221882301e-05,
+      "mean_absolute": 0.009729020339328598,
+      "rmse": 0.013478973820989374
+     },
+     "sha256": "352ef7c05a07f8e118a3e18e44adb10ab3d1de6ac21d34b15e4547d6469def25"
+    }
+   },
+   "denoiser_02": {
+    "mlx32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00010555605342543739,
+      "mean_absolute": 0.012055794686084198,
+      "rmse": 0.017398549108283354
+     },
+     "sha256": "058c6966a99214431e4df6725771b4470a35e6d812b50e7f626e93215fed4463"
+    },
+    "swift32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00010555519630206511,
+      "mean_absolute": 0.01205576693047572,
+      "rmse": 0.017398474066106798
+     },
+     "sha256": "3e4a0d83414c1adf3a5d02fc865d61ef950563a5f1989130c4512669df667917"
+    }
+   },
+   "denoiser_03": {
+    "mlx32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00015599185228232226,
+      "mean_absolute": 0.014402087250495299,
+      "rmse": 0.021094247603762085
+     },
+     "sha256": "a133367d6a3decec899dc726855129de7c975654f3928f982fcdce29e50257ea"
+    },
+    "swift32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00015599293701873407,
+      "mean_absolute": 0.014402055430099425,
+      "rmse": 0.021094320832092905
+     },
+     "sha256": "26fcb114f5180b3c6304953c780adc85a2f7223c098f0126ee4e21e4ac9ab747"
+    }
+   },
+   "scheduler_00": {
+    "mlx32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 1.3868333977873348e-06,
+      "mean_absolute": 0.0010823458103157435,
+      "rmse": 0.001586602717233929
+     },
+     "sha256": "166b1da2f96b829f3841ab01bd755f48822238b1035a1dd043d597e0e7623e2d"
+    },
+    "swift32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 1.3868333977873348e-06,
+      "mean_absolute": 0.0010823458103157435,
+      "rmse": 0.001586602717233929
+     },
+     "sha256": "166b1da2f96b829f3841ab01bd755f48822238b1035a1dd043d597e0e7623e2d"
+    }
+   },
+   "scheduler_02": {
+    "mlx32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 1.5490915613591838e-06,
+      "mean_absolute": 0.0009647209461167705,
+      "rmse": 0.0013929431455199663
+     },
+     "sha256": "5505a11a9d750d75e9548fa07757e052e2694020d91a45a9ea84a6477b26bc32"
+    },
+    "swift32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 1.5490915613591838e-06,
+      "mean_absolute": 0.0009647209461167705,
+      "rmse": 0.0013929431455199663
+     },
+     "sha256": "5505a11a9d750d75e9548fa07757e052e2694020d91a45a9ea84a6477b26bc32"
+    }
+   },
+   "scheduler_03": {
+    "mlx32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 2.6738872339615583e-06,
+      "mean_absolute": 0.0014859546824794734,
+      "rmse": 0.0021297750717958895
+     },
+     "sha256": "b0f4c25743fa09a3c87c7309c5d13bdc82f1d5e18eea4133a37c1ab87a1dcca5"
+    },
+    "swift32": {
+     "bytes": 131072,
+     "rust_0_5_1": {
+      "cosine_distance": 2.6738872339615583e-06,
+      "mean_absolute": 0.0014859546824794734,
+      "rmse": 0.0021297750717958895
+     },
+     "sha256": "b0f4c25743fa09a3c87c7309c5d13bdc82f1d5e18eea4133a37c1ab87a1dcca5"
+    }
+   },
+   "text_encoder": {
+    "mlx32": {
+     "bytes": 15728640,
+     "rust_0_5_1": {
+      "cosine_distance": 6.227824978810581e-05,
+      "mean_absolute": 0.06918568507449997,
+      "rmse": 0.20207954300394895
+     },
+     "sha256": "2e84991fecd76e9b103397623c4c167702736921c407a29a5942556123059ad8"
+    },
+    "swift32": {
+     "bytes": 15728640,
+     "rust_0_5_1": {
+      "cosine_distance": 6.226923999119727e-05,
+      "mean_absolute": 0.0691849043491279,
+      "rmse": 0.2020722676626522
+     },
+     "sha256": "0bfcfe1aa16defd3a854d78a1e3bd490b00f87d67d318aa8762871ae397373f4"
+    }
+   },
+   "vae_decode": {
+    "mlx32": {
+     "bytes": 786432,
+     "rust_0_5_1": {
+      "cosine_distance": 1.4812244369721839e-05,
+      "mean_absolute": 0.0021308127521741937,
+      "rmse": 0.0032109198525385545
+     },
+     "sha256": "f4a82436907431ecd695d7c101357610163c166eb095adfc8a268e86473d5bcd"
+    },
+    "swift32": {
+     "bytes": 786432,
+     "rust_0_5_1": {
+      "cosine_distance": 1.481214993737101e-05,
+      "mean_absolute": 0.0021308063789327036,
+      "rmse": 0.003210907203252266
+     },
+     "sha256": "fad03d7bb4eedc60feea43b2e8b31068ee1775436a7a22b7e88167e420006616"
+    }
+   }
+  },
+  "pitcher": {
+   "denoiser_00": {
+    "mlx32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 0.0009350330491413317,
+      "mean_absolute": 0.027032588312284566,
+      "rmse": 0.04754490037833405
+     },
+     "sha256": "4a40c3b6651af106171411d388810b3988893d4d4429e605d7a341365e6feb24"
+    },
+    "swift32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 0.0009349989469012998,
+      "mean_absolute": 0.027032146989357686,
+      "rmse": 0.04754400732752141
+     },
+     "sha256": "88d0222f0c1fe19ee11fb10cda3b233128f4e24670205bf8d464158205effaec"
+    }
+   },
+   "denoiser_02": {
+    "mlx32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 0.0007423931426648878,
+      "mean_absolute": 0.029211167257649683,
+      "rmse": 0.04329007520553871
+     },
+     "sha256": "fac5bcc4994905e57dfbaae34aeee979df72cc6360ec40ad0bfee42f9e3c407c"
+    },
+    "swift32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 0.0007423924751442934,
+      "mean_absolute": 0.029211237071624593,
+      "rmse": 0.04329006002291892
+     },
+     "sha256": "3f585b0ab79cc17e7dbf0e0da45dba316044d9c781ecda1cce3cbe0753c7b809"
+    }
+   },
+   "denoiser_03": {
+    "mlx32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00014476351410797061,
+      "mean_absolute": 0.013747172739827892,
+      "rmse": 0.01954579133183757
+     },
+     "sha256": "bac0ba0f88a97f5ea1a05ad1cc24b5a5ff5b18e9b8af1656603b49ea3f1960a9"
+    },
+    "swift32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 0.00014476452994927058,
+      "mean_absolute": 0.01374726206888094,
+      "rmse": 0.019545859278315366
+     },
+     "sha256": "a3d2ee4c703ef504583e9e6b1a3e6787a5e9f53d4a080c45eeb25478b2e7ff8d"
+    }
+   },
+   "scheduler_00": {
+    "mlx32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 1.3945685569671795e-06,
+      "mean_absolute": 0.0011005279259686963,
+      "rmse": 0.0016231797507065741
+     },
+     "sha256": "bdc008b7b98f3476028c2e3fc5b362f7aa9835540dffe7b8f4ee9990f71e150b"
+    },
+    "swift32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 1.3945685569671795e-06,
+      "mean_absolute": 0.0011005279259686963,
+      "rmse": 0.0016231797507065741
+     },
+     "sha256": "bdc008b7b98f3476028c2e3fc5b362f7aa9835540dffe7b8f4ee9990f71e150b"
+    }
+   },
+   "scheduler_02": {
+    "mlx32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 1.4852300818102293e-06,
+      "mean_absolute": 0.0010148711039728031,
+      "rmse": 0.0014747010180016862
+     },
+     "sha256": "790d7e71d931a9bd91db272c75ec598f21208185d0cd8e85aee6bd574871e309"
+    },
+    "swift32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 1.4852300818102293e-06,
+      "mean_absolute": 0.0010148711039728031,
+      "rmse": 0.0014747010180016862
+     },
+     "sha256": "790d7e71d931a9bd91db272c75ec598f21208185d0cd8e85aee6bd574871e309"
+    }
+   },
+   "scheduler_03": {
+    "mlx32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 2.6506554680061356e-06,
+      "mean_absolute": 0.0015973976453658167,
+      "rmse": 0.002262759807482323
+     },
+     "sha256": "26acf52b07e4cc8b3d3a3da29ac3d7d9b531b14e41cb00648cb16720de7e37af"
+    },
+    "swift32": {
+     "bytes": 2097152,
+     "rust_0_5_1": {
+      "cosine_distance": 2.6506554680061356e-06,
+      "mean_absolute": 0.0015973976453658167,
+      "rmse": 0.002262759807482323
+     },
+     "sha256": "26acf52b07e4cc8b3d3a3da29ac3d7d9b531b14e41cb00648cb16720de7e37af"
+    }
+   },
+   "text_encoder": {
+    "mlx32": {
+     "bytes": 15728640,
+     "rust_0_5_1": {
+      "cosine_distance": 9.068280652857474e-05,
+      "mean_absolute": 0.07965991187367057,
+      "rmse": 0.23242128267852824
+     },
+     "sha256": "0f3bf22ed0fb3a439d5fd6fe996345b2c025e43f887d8229036f151a86a7e090"
+    },
+    "swift32": {
+     "bytes": 15728640,
+     "rust_0_5_1": {
+      "cosine_distance": 9.070350162743157e-05,
+      "mean_absolute": 0.0796600536753626,
+      "rmse": 0.23244381158669242
+     },
+     "sha256": "699081444c54831b4e13348193b39d62753a90c8b40ddbebe524b4315dfc0330"
+    }
+   },
+   "vae_decode": {
+    "mlx32": {
+     "bytes": 12582912,
+     "rust_0_5_1": {
+      "cosine_distance": 1.5331278881314248e-05,
+      "mean_absolute": 0.002513521142111156,
+      "rmse": 0.003559159728972083
+     },
+     "sha256": "4f5c97acb54043e3e5b69ab0a9ab75d456e1d0bc0cd0023bb8d8518b91926793"
+    },
+    "swift32": {
+     "bytes": 12582912,
+     "rust_0_5_1": {
+      "cosine_distance": 1.533154719379759e-05,
+      "mean_absolute": 0.002513185251477997,
+      "rmse": 0.0035589255012063907
+     },
+     "sha256": "31952aecc8578aada9f6c5c6872fa3800b2b1cb94bbda4589ddc47ed8c281166"
+    }
+   }
+  }
+ },
+ "model": "flux2-klein-4b",
+ "revision_format": 1
+}

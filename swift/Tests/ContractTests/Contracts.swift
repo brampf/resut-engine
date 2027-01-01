@@ -78,3 +78,38 @@ private func checkFixtures<T: Contract>(_ type: T.Type) throws {
     #expect(throws: (any Error).self) { try Wire.decode(ClientHello.self, Data(bad.utf8)) }
   }
 }
+
+@Test func generationRevision() throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  for revision in ["0", "2", "4294967296"] {
+    let request = #"{"future":true,"request_revision":\#(revision)}"#
+    try Data(request.utf8).write(to: file)
+    let ipc = #"{"ipc_revision":1,"command":{"op":"generate","request":\#(request),"delivery":"wait"}}"#
+    for socket in [false, true] {
+      do {
+        if socket { _ = try Wire.decode(IpcRequest.self, Data(ipc.utf8)) }
+        else { _ = try GenerationRequest.read(file.path) }
+        Issue.record("accepted revision \(revision)")
+      } catch let error as StructuredError {
+        #expect(error.code == .incompatible_version && error.code.exitCode == 3)
+        #expect(error.message == "Request revision \(revision) is not supported. This Engine accepts revision 1.")
+        #expect(error.context.field == "/request_revision")
+        #expect(error.context.supported_revisions == [1])
+        _ = try Wire.encode(error)
+      }
+    }
+  }
+  for json in ["{}", #"{"request_revision":2,"request_revision":3}"#]
+    + ["true", "false", "-1", "1.5", "null", #""2""#].map({ #"{"request_revision":\#($0)}"# })
+  {
+    try Data(json.utf8).write(to: file)
+    #expect { try GenerationRequest.read(file.path) } throws: {
+      ($0 as? StructuredError)?.code == .invalid_input
+    }
+  }
+  let large = #"{"request_revision":2}"# + String(repeating: " ", count: 65536)
+  #expect { try Wire.decode(GenerationRequest.self, Data(large.utf8)) } throws: {
+    ($0 as? StructuredError)?.code == .size_limit_exceeded
+  }
+}

@@ -80,8 +80,30 @@ package enum Wire {
       }
     }
     let object = try JSONSerialization.jsonObject(with: raw)
+    if type == GenerationRequest.self, let request = object as? [String: Any] {
+      try checkRevision(request)
+    } else if type == IpcRequest.self, let fields = object as? [String: Any],
+      let command = fields["command"] as? [String: Any], command["op"] as? String == "generate",
+      let request = command["request"] as? [String: Any]
+    {
+      try checkRevision(request)
+    }
     _ = try Schema(T.schema).render(object)
     return try JSONDecoder().decode(type, from: raw)
+  }
+
+  private static func checkRevision(_ request: [String: Any]) throws {
+    guard let number = request["request_revision"] as? NSNumber,
+      CFGetTypeID(number) != CFBooleanGetTypeID(), let revision = number as? UInt64
+    else { throw WireError("invalid request_revision") }
+    guard revision == 1 else {
+      var error = StructuredError(
+        .incompatible_version,
+        "Request revision \(revision) is not supported. This Engine accepts revision 1.",
+        field: "/request_revision")
+      error.context.supported_revisions = [1]
+      throw error
+    }
   }
 
   package static func encode<T: Contract>(_ value: T) throws -> Data {
