@@ -7,8 +7,7 @@
 Engine 0.7.0 is the first version written in Swift. It replaced the Rust version on
 1 January 2027 after the [final comparison](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31). The repository is public.
 
-**Next:** hosted checks pass on the release commit, then the tag `v0.7.0` and the release page.
-Both need the owner's approval.
+The release is [`v0.7.0`](https://github.com/brampf/resut-engine/releases/tag/v0.7.0). Next are the open items below.
 
 ## Open items
 
