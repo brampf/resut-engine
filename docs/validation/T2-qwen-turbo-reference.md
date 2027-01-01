@@ -184,7 +184,7 @@ t2_compare boat
 
 Generate the Engine pear with the same prompt, seed and geometry before
 pitcher. Use an existing Standard release build or prepare it with the
-[README native setup](../../README.md#clone-and-build). The diagnostic
+[README native setup](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/README.md#clone-and-build). The diagnostic
 driver builds the request from the checked-in fixture. Review the
 `pear/result.png` under the printed run directory. The Engine's RNG
 is independent, so this is a visual prompt-following check.

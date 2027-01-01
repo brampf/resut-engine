@@ -69,7 +69,7 @@ unset. The workspace checks used an isolated empty Hub cache.
 - `cargo test --locked --workspace --no-fail-fast` passed 125 tests.
   Adding `--no-default-features` passed 123. Each ignored 30.
 - Both [schema exports](E5-cache.md#cpu-tier) matched all 22 documents.
-  All four [release feature sets](../../README.md#choose-a-build-variant)
+  All four [release feature sets](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/README.md#choose-a-build-variant)
   built sequentially with the shared target and headless MLX. Version
   reports identified each variant. Empty-store model lists had identical
   bytes and only the three existing models.

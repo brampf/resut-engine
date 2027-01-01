@@ -55,13 +55,13 @@ lockf -k "${RESUT_GPU_LOCK:?}" sh tools/e5-compare
 lockf -k "${RESUT_GPU_LOCK:?}" ruby tools/q4-switch
 ```
 
-Claude reran the unchanged [E5 driver](../../tools/e5-compare) after the
+Claude reran the unchanged [E5 driver](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/e5-compare) after the
 shared language attention refactor in `05ce1db`. The three cold 256²
 pairs compared 0.3.0 conversions with the new direct cache path.
 **Passed, exit 0.** All three exported PNG pairs were byte-identical
 for FLUX.2, Z-Image and FLUX 3 (`build/q4/legacy.log`).
 
-The [switch driver](../../tools/q4-switch) keeps one Standard daemon and
+The [switch driver](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/q4-switch) keeps one Standard daemon and
 one lock for the entire sequence. At seed 42, run FLUX.2 → Z-Image →
 FLUX 3 → Qwen twice, then return to FLUX.2. These adjacent plans plus
 prior weights exceed the default retention ceiling on the reference
@@ -132,7 +132,7 @@ units printed by `vmmap`. The MLX and admission columns use binary GiB.
 | 2048×2048 | 70 | 0.100 | 3.306 | 18.082 | 0.009 | 0.415 |
 | 2048×2048 long | 8191 | 0.098 | 10.638 | 18.077 | 0.012 | 0.236 |
 
-The [driver](../../tools/q4-size) records the daemon plan and MLX high
+The [driver](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/q4-size) records the daemon plan and MLX high
 water in bytes, current and peak physical footprint as reported by
 `vmmap -summary`, process peak RSS, each stage and all 40 step intervals.
 Mean step is their arithmetic mean, including the first denoiser load

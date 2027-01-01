@@ -12,7 +12,7 @@ earlier package scope.
   list 179 locked registry packages, with 130 in each arm64 build/runtime
   graph, and identify nested MLX C, Oniguruma and Unicode material. The tracked MLX
   binding license files carry their original upstream terms.
-- Checked the [model receipts](../../crates/model-store/src/) and pinned
+- Checked the [model receipts](https://github.com/brampf/resut-engine/tree/swift-migration-evidence/crates/model-store/src) and pinned
   [publisher declarations](../provenance/license-inventory.md#model-releases-and-license-text).
   The quickstart acquires 18 Klein assets and verifies them against the
   committed catalog. The [publication audit](G10-publication-audit.md)

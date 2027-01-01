@@ -180,7 +180,7 @@ registry declarations. The source-release notices cover the full locked workspac
 [selected-mlx-c]: https://github.com/ml-explore/mlx-c/blob/a341b4925024b88b2c593468f16e12f5e17315da/LICENSE
 [selected-mlx]: https://github.com/ml-explore/mlx/blob/1f8e74e3f12f31365464a6867c6579f0e9b29d85/LICENSE
 [g1-lock]: https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g1-mlx/Cargo.lock
-[g4-lock]: ../../Cargo.lock
+[g4-lock]: https://github.com/brampf/resut-engine/blob/swift-migration-evidence/Cargo.lock
 
 ## G5a Cargo dependency additions
 
@@ -374,7 +374,7 @@ archive carries the BSD-3-Clause license in
 under `CMake.app/Contents/share/cmake-4.2/Licenses`. Setup extracts it
 under ignored `build/`. The version, source archive URLs and SHA-256
 digests for CMake and the native dependencies above are recorded in
-[tools/native/inputs.lock](../../tools/native/inputs.lock). MLX C remains
+[tools/native/inputs.lock](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/inputs.lock). MLX C remains
 part of the Cargo-locked `mlx-sys` registry package. The setup introduces
 no Engine runtime packages.
 
@@ -458,7 +458,7 @@ Research check on 2026-12-20 for GOV-003/006. These findings are for rights revi
 
 ## P6 MLX FP32 products patch
 
-[The checked-in patch](../../tools/native/mlx-fp32-products.patch) modifies
+[The checked-in patch](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/mlx-fp32-products.patch) modifies
 `mlx/utils.h` and `mlx/utils.cpp` from the pinned MLX 0.32.2 archive.
 The repository includes the [MLX MIT notice](licenses/MLX-MIT) alongside
 the patch. The license also remains in the verified source archive. The

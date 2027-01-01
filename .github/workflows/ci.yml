@@ -10,95 +10,50 @@ on:
 permissions:
   contents: read
 
-env:
-  CMAKE_BUILD_PARALLEL_LEVEL: '3'
-
 jobs:
   checks:
-    name: CPU checks
+    name: CPU checks (${{ matrix.variant }})
     # macOS runners are free for public repositories only. While this repository is
     # private the jobs are skipped, and the same checks run on the reference Mac.
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-        with:
-          persist-credentials: false
-      - name: Prepare the locked build inputs
-        run: |
-          if ! tools/native/preflight; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
-          tools/native/setup
-          cargo fetch --locked --target aarch64-apple-darwin
-      - name: Format, lint and run the workspace test suite
-        env:
-          RESUT_CPU_ONLY: '1'
-        run: |
-          . ./tools/native/env.sh
-          unset RESUT_GPU_TESTS
-          cargo fmt --check
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
-          cargo test --locked --workspace
-
-  metal:
-    name: Metal build (${{ matrix.variant }})
-    # macOS runners are free for public repositories only. While this repository is
-    # private the jobs are skipped, and the same checks run on the reference Mac.
-    if: ${{ !github.event.repository.private }}
+    # Existing runner label. Availability of Xcode and SDK 27.3 is unverified.
     runs-on: macos-26
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        variant: [minimal, standard, observable, research]
+        variant: [standard, minimal, observable, research]
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
-      - name: Prepare the locked build inputs
+      - name: Check source layout and selected toolchain
         run: |
-          if ! tools/native/preflight; then
-            xcodebuild -downloadComponent MetalToolchain
+          if git ls-files | grep -E '(^|/)(Cargo[.][^/]+|rust-toolchain[^/]*|[.]cargo/.*|[^/]+[.]rs)$'; then
+            echo "::error::Rust and Cargo files belong only in the migration archive."
+            exit 1
           fi
-          tools/native/setup
-          cargo fetch --locked --target aarch64-apple-darwin
-      - name: Build and verify the variant
+          check_version() {
+            if ! echo "$2" | awk -F. '{exit !($1+0 > 27 || ($1+0 == 27 && $2+0 >= 3))}'; then
+              echo "::error::$1 27.3 or later required. Found ${2:-none}."
+              exit 1
+            fi
+          }
+          check_version Xcode "$(xcodebuild -version | awk 'NR==1 {print $2}')"
+          check_version "macOS SDK" "$(xcrun --sdk macosx --show-sdk-version)"
+      - name: Offline build, installer and CPU suite
         env:
           VARIANT: ${{ matrix.variant }}
         run: |
-          . ./tools/native/env.sh
-          unset RESUT_GPU_TESTS
-          set -- -p resut --no-default-features
+          mkdir -p build
+          export RESUT_GPU_LOCK="$PWD/build/cpu.lock"
           case "$VARIANT" in
-            minimal)    features='' ;;
-            standard)   set -- "$@" --features telemetry
-                        features='telemetry' ;;
-            observable) set -- "$@" --features profiling -p resut-mcp
-                        features='telemetry profiling' ;;
-            research)   set -- "$@" --features diagnostics -p resut-mcp
-                        features='telemetry profiling diagnostics' ;;
-            *) exit 1 ;;
+            standard) set -- ;;
+            minimal) set -- --disable-default-traits ;;
+            observable) set -- --traits Profiling ;;
+            research) set -- --traits Diagnostics ;;
           esac
-          cargo build --locked --release --bins "$@"
-          bin=build/target/release
-          test -x "$bin/resutd"
-          test -s "$MLX_RS_METAL_PATH/mlx.metallib"
-          cp "$MLX_RS_METAL_PATH/mlx.metallib" "$bin/mlx.metallib"
-          case "$VARIANT" in
-            observable|research) test -x "$bin/resut-mcp" ;;
-            *) test ! -e "$bin/resut-mcp" ;;
-          esac
-          "$bin/resut" --version --json > build/cli-identity.json
-          cat build/cli-identity.json
-          ruby -rjson -rdigest -e '
-            identity = JSON.parse(File.read(ARGV[0]))
-            expected = {
-              "git_commit" => ARGV[1], "dirty" => false, "profile" => "release",
-              "target" => "aarch64-apple-darwin", "variant" => ARGV[2],
-              "features" => ARGV[3].split, "binary_sha256" => Digest::SHA256.file(ARGV[4]).hexdigest
-            }
-            abort "Unexpected CLI build identity" unless expected.all? { |key, value| identity[key] == value }
-          ' build/cli-identity.json "$(git rev-parse HEAD)" "$VARIANT" "$features" "$bin/resut"
+          sh swift/build.sh build "$@"
+          sh swift/Tests/install.sh
+          build/swift/product/release/resut --version --json | plutil -extract variant raw - | grep -Fx "$VARIANT"
+          sh swift/build.sh test "$@"

@@ -295,7 +295,7 @@ Q2. No new third-party dependencies.
   `diff -ru`. Only the optional license message was added to the five
   [revision 1 responses](../../schemas/README.md#model-readiness-and-ownership).
 - Minimal, Standard, Observable and Research release builds passed with
-  the [documented feature sets](../../README.md#choose-a-build-variant),
+  the [documented feature sets](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/README.md#choose-a-build-variant),
   reusing the headless target. All advertised the expected variant and
   four catalog entries. In each build the three earlier empty-store
   inspection JSON replies matched the pre-Q3 bytes with `cmp` and their

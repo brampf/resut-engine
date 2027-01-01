@@ -2879,3 +2879,9 @@ Read the review, owner decision, Engine service and inference paths, pinned
 G3a, Q1 and T2 captures and host timing records. CPU checks included a
 read-only page-touch probe on anonymous Turbo clones. The scope and clean-room
 boundary above are unchanged. No GPU execution or accidental exposure.
+
+SW7 source switch, steps 4–5, 2027-01-01. Implementer on `3531e24`.
+Used the switch plan, repository source and build configuration, release
+records, license inventory and validation results. No new handoff, model
+access, third-party inference source, research corpus or accidental exposure.
+CPU tier only.
