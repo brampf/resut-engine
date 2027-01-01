@@ -115,6 +115,7 @@ Smaller Macs may refuse large pictures or models.
 git clone https://github.com/brampf/resut-engine.git
 cd resut-engine
 mkdir -p build
+export RESUT_GPU_LOCK="$PWD/build/engine.lock"
 sh swift/build.sh
 sh swift/install.sh "$PWD/build/engine-0.7.0"
 cli="$PWD/build/engine-0.7.0/resut"
