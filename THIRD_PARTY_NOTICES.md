@@ -17,4 +17,4 @@ assets carry [Alibaba Cloud attribution (2024)](https://huggingface.co/Qwen/Qwen
 [FLUX 3 component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein)
 for the FLUX Kommunity License and separate Apache-2.0 text encoder.
 Both Qwen-Image-2.1 revisions are for research and evaluation only under
-the [Qwen Research License Agreement](README.md#qwen-image-21).
+the [Qwen Research License Agreement](docs/models.md#qwen-image-21).

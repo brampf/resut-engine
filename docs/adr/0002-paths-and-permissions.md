@@ -80,4 +80,4 @@ Stop the running daemon before changing the client's CLI path. Keep each
 version's CLI, daemon and Metal library together. Keep the optional MCP
 executable with the build that supplied it. The same per-user endpoint and
 data root are used by default. See the [source release policy](0024-source-releases.md)
-and [README](../../README.md#cache-and-upgrades) for version and data handling.
+and [README](../install.md#where-your-data-lives) for version and data handling.

@@ -6,7 +6,7 @@
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available
   in Rust 0.5.x only. Published schemas and evidence exports are retained.
   The legacy `cargo_lock_sha256` build field now hashes `Package.swift`.
-  [Build and install](README.md#build-and-install)
+  [Build and install](docs/install.md#build)
 - On the reference M5 Pro at 1024², median warm times against 0.5.1 went
   from 10.3 to 9.0 s for FLUX.2 Klein, 26.7 to 23.4 s for Z-Image-Turbo,
   36.0 to 30.1 s for Qwen-Image-2.1-Turbo, 56.2 to 51.6 s for FLUX 3 Image
@@ -21,6 +21,9 @@
   footprint omits mapped weights and cannot be compared with 0.5.x.
 - Images can differ from 0.5.1 in detail and background composition for
   the same seed.
+- Add a logo and an illustrated README. Installation, use, models,
+  architecture, performance, accuracy and limits now have
+  [pages of their own](docs/README.md).
 
 ## 0.5.1 (2026-12-30)
 
@@ -40,7 +43,7 @@
 - **Breaking CLI change.** Remove 8-bit and 4-bit conversion and generation.
   Existing private versions are listed as retired and can be removed by
   precision. Use BF16 for download, conversion and generation.
-- Recommend [Qwen-Image-2.1-Turbo](README.md#qwen-image-21) for Qwen
+- Recommend [Qwen-Image-2.1-Turbo](docs/models.md#qwen-image-21) for Qwen
   generation. It uses eight fixed steps and runs from the pinned Hub cache.
   The 40-step base model remains available. Both are for research and
   evaluation use only.
@@ -57,7 +60,7 @@
 
 [Release notes](docs/validation/0.4.0-release-notes.md) · Source only.
 
-- Add [Qwen-Image-2.1](README.md#qwen-image-21) under
+- Add [Qwen-Image-2.1](docs/models.md#qwen-image-21) under
   the Qwen Research License Agreement for **research and evaluation use only**.
   The Engine ships no weights and never downloads Qwen. Download the
   full pinned revision with the Hugging Face client for direct cache use.
@@ -99,7 +102,7 @@ This is the first tagged version.
 - Generate images with a third model in the same CLI and daemon.
   Accept the publisher's terms and download the gated snapshot yourself.
   The Engine uses a complete pinned snapshot in the Hugging Face cache
-  directly. See [FLUX 3 setup](README.md#flux-3-image-klein).
+  directly. See [FLUX 3 setup](docs/models.md#flux-3-image-klein).
 - Use the `reference` profile with 16 fixed steps and no guidance.
   Text and transformer weights are stored in BF16. The Engine computes
   in FP32 and uses an FP32 decoder. Only the low 32 seed bits affect

@@ -44,7 +44,7 @@ Each numbered step below is a separate commit. Stop on any failed check.
    [evidence tag](https://github.com/brampf/resut-engine/tree/swift-migration-evidence)
    retains those commands and their original qualification rules.
    The Swift suite keeps kernel tests, fixture checks and exact replay.
-   See [test commands](../../README.md#reference-checks) for authenticated
+   See [test commands](../accuracy.md#check-it-yourself) for authenticated
    captures and independent comparisons. Missing captures fail. Retired
    paired commands cannot fall back to an exact-only run.
 

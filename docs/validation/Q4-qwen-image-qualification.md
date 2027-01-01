@@ -206,7 +206,7 @@ hung almost level. One pair of images cannot show that length caused this.
 Claude's Hugging Face CLI 2.8.0 dry run showed that the previous command
 treated all but the first include pattern as positional filenames. It
 omitted `.gitattributes` from the 27 required files. Use the plain command
-after reviewing the [license and access instructions](../../README.md#qwen-image-21).
+after reviewing the [license and access instructions](../models.md#qwen-image-21).
 
 ```sh
 hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3
