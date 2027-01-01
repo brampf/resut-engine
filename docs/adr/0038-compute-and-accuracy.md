@@ -34,25 +34,28 @@ and exact attention. Results report `accelerated_fp32_products` or `split_bf16_p
 
 ## Accuracy rule
 
-The reference is an independent calculation in FP32, the *witness*.
+The owner approved the full replay rule on 1 January 2027. Recordings from the development of 0.7 had already shown that
+the Engine would probably meet it, so it is not a blind test. It protects against getting worse.
+Until 0.7.1, the rule compared with Rust 0.5.1. [Record](../validation/SW-swift-engine.md)
 
 1. **Exact checks:** tokens, schedule and sizes match bit for bit. FLUX 3 and Qwen also regenerate the
    reference's noise from the seed. FLUX.2 and Z-Image use their own generator, which
    [CPU tests check separately](../validation/verification-strategy.md#1-two-kinds-of-checks).
-2. **Distance:** at every recorded stage of every case, Swift must be at least as close to the
-   witness as Rust 0.5.1 was. This holds for mean absolute error, RMSE and cosine distance separately.
-   Largest error and channel errors are reported.
-3. **FLUX.2 klein** also keeps its frozen limits for the whole run in
-   [tolerances.toml](../validation/tolerances.toml). The verifier compares the full run with one FP32 recording.
-   Rule 2 is also checked for each stage alone, with `--stage isolated`.
-4. **One exception:** the isolated decoder of both Qwen models also passes at or below 0.001 of its frozen
-   limit. Both engines calculate it in FP32, and differences around 0.0000003 decided the result.
+2. **Full replay.** For each recorded distance stage, calculate the root mean square error (RMSE)
+   of the Engine and the BF16 recording against the same independent FP32 witness. All values must
+   be finite. Every stage must satisfy `engine_rmse <= reference_rmse`.
+3. **FLUX.2 klein** must also meet the frozen limits in
+   [tolerances.toml](../validation/tolerances.toml). Its separate `--stage isolated` check keeps
+   the [single-stage limits](../validation/verification-strategy.md#2-what-the-tools-check-today).
 
-Earlier limits compared with the 16-bit reference. They rewarded repeating its rounding, even when Swift was closer
-to the witness. The owner approved rules 2 and 4 **after** seeing results, so they are not
-blind tests. A missing or outdated measurement counts as a failure.
+Report `accuracy_bits = log2(reference_rmse / engine_rmse)` when both errors are positive.
+Zero Engine error passes the RMSE check. Zero reference error requires zero Engine error.
+Only a complete replay gets a verdict. The reference records a ninth step for Z-Image that does
+not change the picture. The Engine skips it, so there is nothing to compare.
 
-Comparing with Rust again needs the `swift-migration-evidence` tag.
+Even when all limits hold, losing more than 0.5 bits at any stage against the last release stops the check (`WORSE`). Someone must
+explain the loss, and the owner decides whether the new values are accepted.
+
 [What to run after a change](../validation/verification-strategy.md#5-after-a-change)
 
 ## Seeds

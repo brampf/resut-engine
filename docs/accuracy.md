@@ -29,12 +29,16 @@ flowchart LR
 | Kind | What | Rule |
 |---|---|---|
 | **Exact** | Word pieces, schedule of steps, sizes, starting noise¹ | Every bit must match. Any difference is a bug |
-| **Close enough** | Text numbers, every recorded step, decoder, final image | The distance to the 32-bit witness must stay within a limit, normally fixed in advance |
+| **Close enough** | Text numbers, every recorded step, decoder, final image | At each stage the Engine must be at least as close to the 32-bit witness as the 16-bit reference is |
 
 ¹ For FLUX 3 and both Qwen models, the Engine must make the same noise as the reference from the same seed. FLUX.2 klein
 and Z-Image use a noise generator of our own choice, so the comparison with the reference starts from recorded noise.
 Separate tests check that generator: its random numbers against published values, and its conversion into noise against
 a more exact calculation. The largest error is below 4 units in the last digit a 32-bit number can hold.
+
+We report the lead in **bits**. 0 means as close to the witness as the usual 16-bit program, +1 means half its error, +2 a
+quarter. Below 0 the check fails. Distance here is the root mean square error, a kind of average in which large errors weigh more.
+FLUX.2 klein must also meet its older [frozen limits](validation/tolerances.toml). [The exact rule](adr/0038-compute-and-accuracy.md#accuracy-rule)
 
 **Did the rules ever change after a measurement?** Yes, and we prefer to say so. Only the owner could decide it, never an agent:
 
@@ -42,9 +46,35 @@ a more exact calculation. The largest error is below 4 units in the last digit a
 - For single Qwen comparisons that missed a limit, the limit stayed and the one value was accepted and recorded.
 - On 30 and 31 December 2026, the Swift version got a new rule: be at least as close to the 32-bit witness as the Rust version was.
   The old limits had rewarded repeating another program's rounding errors. The new rule was chosen **after** seeing results,
-  so it is weaker evidence than a limit fixed in advance. [The rule and its one exception](adr/0038-compute-and-accuracy.md#accuracy-rule)
+  so it is weaker evidence than a limit fixed in advance. [Migration record](validation/SW-swift-engine.md)
+- On 1 January 2027, the rule above replaced it, because the Rust version no longer exists. We already knew from development that the
+  Engine would probably pass.
+
+**Getting worse counts, too.** A model with a big lead could lose much of it and still pass. So the check also compares every point
+with the last release and raises the alarm if more than half a bit is lost.
+
+We tested that with a deliberate error: the decoder's result made 3% too strong. All four FLUX 3 pictures raised
+the alarm. The three FLUX.2 klein pictures did not. Their normal rounding errors are larger, and the loss of about 0.1 bit was visible
+but below the threshold. Checking each stage alone is sharper. Today that exists only for FLUX.2 klein.
 
 ## What came out
+
+Version 0.7.1 passes at all 269 recorded points of 20 test pictures. This is the lead over the usual 16-bit program, in bits:
+
+| Model | Pictures | Finished picture, lowest – highest | Lowest at any point |
+|---|---:|---:|---:|
+| FLUX.2 klein | 3 | 0.5 – 1.0 | 0.1 |
+| Z-Image Turbo | 3 | 1.7 – 2.7 | 1.4 |
+| FLUX 3 Image Klein | 4 | 3.4 – 6.7 | 3.3 |
+| Qwen-Image-2.1 Turbo | 5 | 0.3 – 2.3 | 0.3 |
+| Qwen-Image-2.1 | 5 | 0.8 – 3.6 | 0.4 |
+
+**Do not read too much into a single picture.** Tiny rounding errors can cancel out or add up over many steps. When we made the text
+stage of Qwen-Image-2.1 much more accurate, one test picture improved and another got worse. That is why we
+also look at every stage, and why more test pictures are planned. The numbers do not rank the models either: each is compared
+with its own reference.
+
+How we got there:
 
 - For FLUX.2 klein, Z-Image and FLUX 3, version 0.7 had to be at least as close to the witness as
   version 0.5 at every recorded stage, in each of three measures. The two engines had the same inputs.
@@ -82,8 +112,20 @@ sh swift/build.sh test
 
 Set `RESUT_LOOPBACK_TESTS=1` as well to test downloads. The test data comes from your own Mac, not from the internet.
 
-A full replay needs the model and recorded reference data, which is too large for this repository.
-If you have both:
+A full replay needs the pinned models in the Hugging Face cache and the recorded references.
+In `REFERENCES`, give each model a directory named after its `MODEL` below. It can be a symbolic
+link to the reference directory in the table.
+
+```sh
+sh swift/build.sh
+sh swift/Tests/accuracy.sh REFERENCES build/accuracy
+```
+
+Append model names to check only those models. The script locks the GPU for one case at a time,
+writes one JSONL file per case and continues after failures. The table shows final image accuracy
+in bits and the weakest stage. A missing verdict shows as `NOT RUN`. Only a clean pass returns zero.
+
+For a single case, start with the exact checks.
 
 ```sh
 dev=build/swift/product/release/resut-dev

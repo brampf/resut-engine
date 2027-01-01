@@ -118,7 +118,7 @@ struct References {
     guard witness != path else { throw Failure("invalid witness path") }
     fp32 = try load(witness)
   }
-  func data(_ name: String, witness: Bool = false) throws -> Data {
+  private func read(_ name: String, witness: Bool) throws -> (Data, String) {
     let file = witness ? fp32 : bf16
     guard let meta = fixture.stages[name], let entry = file.entries[name],
       let type = ["bfloat16": "BF16", "float32": "F32", "int64": "I64", "bool": "BOOL"][
@@ -129,8 +129,16 @@ struct References {
     if !witness, let hash = meta.sha256, hash != digest(d) {
       throw Failure("bad stage digest \(name)")
     }
+    return (d, type)
+  }
+  func data(_ name: String, witness: Bool = false) throws -> Data {
+    let (d, type) = try read(name, witness: witness)
     if type != "I64" && type != "BOOL" { _ = try floats(d, type) }
     return d
+  }
+  func values(_ name: String, witness: Bool = false) throws -> [Float] {
+    let (d, type) = try read(name, witness: witness)
+    return try floats(d, type)
   }
 }
 

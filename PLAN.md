@@ -12,11 +12,12 @@ The current release is [`v0.7.1`](https://github.com/brampf/resut-engine/release
 ## Open items
 
 1. **Repeat the accuracy checks after changes to the math.** [What to run after which change](docs/validation/verification-strategy.md#5-after-a-change)
+   Investigate any stage that loses more than 0.5 bits against the [0.7.1 baseline](tests/fixtures/reference/accuracy-baseline.json).
 2. **Same seed, other program.** A seed gives the same image again in the Engine. It does not
    give the image another program draws from that seed. This stays a documented limit unless a client needs it.
-3. **Limits for four models.** `resut-dev verify --stage reference` passes or fails only FLUX.2 klein. Z-Image,
-   FLUX 3 and both Qwen models need limits that do not depend on the removed Rust version.
-   [Known gap](docs/validation/verification-strategy.md#2-what-the-tools-check-today)
+3. **More evidence for accuracy.** All five models have a pass or fail check, but only 3 to 5 test pictures each. Single stages are
+   checked alone only for FLUX.2 klein. Next: more varied pictures, then single stages for the other models.
+   Least lead so far: FLUX.2 klein and Qwen-Image-2.1 Turbo. [Results](docs/accuracy.md#what-came-out)
 4. **Refusal under real memory pressure** was not triggered on purpose in the physical tests.
 5. **Qwen-Image-2.1-Turbo:** the source of a small offset in the first step is not known.
 6. **Preview of the memory decision.** A command that says whether a request would fit, without

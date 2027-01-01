@@ -36,16 +36,26 @@ checked against pinned digests.
 | `sh swift/build.sh test` | `RESUT_GPU_LOCK` set to a shared lock file | Pass or fail |
 | The same with `RESUT_GPU_TESTS=1` | Same lock and an Apple GPU | Pass or fail |
 | `resut-dev verify … --stage exact` | Model files and recorded references | Pass or fail |
-| `resut-dev verify … --stage reference` | The same, and the GPU | **FLUX.2 klein:** pass or fail. **Other models:** prints distances only |
+| `resut-dev verify … --stage reference` | The same, and the GPU | Pass or fail for all five models |
+| `sh swift/Tests/accuracy.sh REFERENCES OUTPUT [MODEL...]` | Pinned cache snapshots, recordings, GPU and shared lock | Pass only if every requested case passes |
+| `sh swift/Tests/accuracy-test.sh` | Nothing. Tests the script above with made-up results | Pass or fail |
 | `resut-dev verify … --stage isolated --stage-reference FOLDER` | The same, and the FP32 recordings of single stages | **FLUX.2 klein only:** pass or fail |
 
 Set `RESUT_LOOPBACK_TESTS=1` for the local download test. For GPU tests with real models,
 set `RESUT_SNAPSHOT` to the pinned model folder. Run once per Qwen model to test prompt processing.
 For the FLUX 3 service test, also set `RESUT_REFERENCE` to the folder containing `flux3-image-klein`.
 
-**Known gap.** The rule for the other four models compared Swift with Rust, and Rust is no longer
-here. Until they have limits of their own, compare the printed distances with those of the last release on the same
-Mac. If one is larger, report it. The reviewer and the owner decide. New limits need the owner's approval.
+**Full replay.** At each stage the Engine's RMSE against the FP32 witness must be no larger than
+the BF16 recording's RMSE against that witness. FLUX.2 klein must also meet its frozen limits.
+The last JSON line reports the final image, the weakest stage and all failed stages. An incomplete
+replay has no verdict.
+
+**Change since release.** `accuracy.sh` shows the smallest `log2(baseline_rmse / engine_rmse)` across stages
+and exits nonzero for a loss over 0.5 bits (`WORSE`), a stage missing from the
+[baseline](../../tests/fixtures/reference/accuracy-baseline.json) (`NOT RUN`) or a failed check (`FAIL`, which takes priority).
+Rounding errors can add up by chance, and differences are expected on another chip or macOS version.
+For `WORSE`, explain the change and check single stages before the owner decides whether to
+[replace the baseline](../../swift/Tests/accuracy-baseline.sh).
 
 **Single stages.** `isolated` runs the text encoder, three denoising steps, three scheduler steps and the decoder
 alone, each on the recorded inputs of the reference. An error in one stage therefore cannot hide behind another.
@@ -75,8 +85,10 @@ Limits are fixed before a candidate is tested. [Where this did not hold, and why
 |---|---|
 | Documentation | Link check and a look at the page |
 | Commands, service, files, formats | CPU tests in all four variants, installer test |
-| Kernels, graphs, order of operations, precision | The above, GPU tests, `verify` for all cases of every affected model, images by eye, memory peaks |
+| Kernels, graphs, order of operations, precision | The above, GPU tests, `sh swift/Tests/accuracy.sh REFERENCES OUTPUT [MODEL...]` for every affected model, images by eye, memory peaks |
 | macOS, Xcode or Metal toolchain | The two smallest cases of all five models. All cases before the next release |
+
+For changes to FLUX.2 klein, also run `--stage isolated`. [Commands and cases](../accuracy.md#check-it-yourself)
 
 Record the commit, macOS and Xcode versions, and say which checks were **not** run. Never report a result
 from hardware it did not run on.
@@ -89,7 +101,8 @@ it within a minute. Therefore:
 
 1. **Smoke check first.** Run the smallest cases in BF16 and FP32, compare each stage and look at the images.
    Stop if the prompt's subject is missing or a distance is far beyond rounding.
-2. **Small before large.** The largest size runs last, after all others passed.
+2. **Small before large.** When recording references, run the largest size after all others pass.
+   When replaying them, `accuracy.sh` runs every requested case even after a failure.
 3. **Lock each case, not the whole run.** Hold `$RESUT_GPU_LOCK` for one case at a time, so short jobs can run in between.
 4. **Draw an Engine image early** and compare it with the reference by eye.
 5. **Repeat only what helps.** Small and medium cases are enough to show that results repeat.

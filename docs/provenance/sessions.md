@@ -63,3 +63,4 @@ Add one line per milestone: date, role, version, inputs, and any handoff or expo
 - 2027-01-01 · Implementer. Checked documentation against Engine code, tests and records. Markdown only, no exposure.
 - 2027-01-01 · Implementer on `00b7ee5`, then reviewer. Added the error code for unknown request revisions, noise tests and single-stage checks for FLUX.2 klein. Inputs: Engine code, published Threefry test values, own recordings. No exposure.
 - 2027-01-01 · Implementer on `2a8e2b3`, then reviewer. Added `resut prompt count` and moved the tokenizer. Inputs: Engine code and public formats. No exposure.
+- 2027-01-01 · Implementer on `568c8da`. Added accuracy verdicts, the batch runner and the 0.7.1 baseline using the owner's rules, Engine code, specs, fixture metadata and Engine recordings. No handoff or exposure.

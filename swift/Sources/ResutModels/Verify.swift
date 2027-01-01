@@ -95,8 +95,7 @@ private func exactInputs(_ snapshot: Snapshot, _ ref: References, _ name: String
   }
 }
 
-// A complete product replay against the independent FP32 capture. Only Klein
-// has a binding Swift trajectory limit independent of the retired controls.
+// Compare the product replay and the usual 16-bit run with the same FP32 witness.
 private func compareReference(
   _ snapshot: Snapshot, _ ref: References, _ name: String, _ steps: [Int]
 ) throws {
@@ -108,31 +107,42 @@ private func compareReference(
   let bars = try klein ? Bars() : nil
   let p = try Pipeline(snapshot, g)
   let tokens = try snapshot.tokenizer().encode(f.inputs.prompt, flux3: flux)
-  var failed = [String]()
-  var remaining: Set<String> = ["text_encoder", "vae_decode", "final_image"]
+  var stages = [StageAccuracy]()
+  var expected: Set<String> = ["text_encoder", "vae_decode", "final_image"]
   for i in steps {
-    remaining.insert(String(format: "scheduler_%02d", i))
-    if !z || i != 8 { remaining.insert(String(format: "denoiser_%02d", i)) }
+    expected.insert(String(format: "scheduler_%02d", i))
+    if !z || i != 8 { expected.insert(String(format: "denoiser_%02d", i)) }
   }
   func measure(_ key: String, _ values: [Float], _ shape: [Int]) throws {
-    guard remaining.remove(key) != nil, let meta = f.stages[key], meta.shape == shape,
+    guard expected.contains(key), let meta = f.stages[key], meta.shape == shape,
       meta.witness_dtype == "float32" else {
       throw Failure("wrong reference shape or type: " + key)
     }
-    let target = try floats(ref.data(key, witness: true), "F32")
+    let target = try ref.values(key, witness: true)
     guard let axis = meta.channel_axis else { throw Failure("missing channel axis: " + key) }
-    let d = try metrics(values, target, shape: shape, axis: axis, floor: bars?.floor ?? 1e-12,
-      mean: true, cosineFloor: q || flux)
-    var row: [String: Any] = ["case": name, "mode": "reference", "stage": key, "distance_to_fp32": d]
+    func distance(_ input: [Float]) throws -> [String: Double] {
+      try metrics(input, target, shape: shape, axis: axis, floor: bars?.floor ?? 1e-12,
+        mean: true, cosineFloor: q || flux)
+    }
+    let d = try distance(values)
+    guard let engine = d["rmse"], let reference = try distance(ref.values(key))["rmse"]
+    else { throw Failure("missing RMSE: " + key) }
+    var row: [String: Any] = [
+      "case": name, "mode": "reference", "stage": key, "distance_to_fp32": d,
+      "reference_rmse": reference,
+    ]
+    var withinLimits = true
     if let bars {
       guard let limits = bars.values[bundle.pipeline + "." + name + "." + key] else {
         throw Failure("missing limits: " + key)
       }
-      let pass = limits.allSatisfy { d[$0.key, default: .infinity] <= $0.value }
+      withinLimits = limits.allSatisfy { d[$0.key, default: .infinity] <= $0.value }
       row["bar"] = limits
-      row["pass"] = pass
-      if !pass { failed.append(key) }
     }
+    let result = StageAccuracy(key, engine: engine, reference: reference, withinLimits: withinLimits)
+    stages.append(result)
+    row["accuracy_bits"] = result.bits
+    row["pass"] = result.pass
     try emit(row)
   }
   func observe(_ key: String, _ x: Tensor) throws {
@@ -180,6 +190,7 @@ private func compareReference(
   let plane = g.width * g.height
   try measure("vae_decode", raw.indices.map { raw[($0 % plane) * c + $0 / plane] }, [1, c, g.height, g.width])
   try measure("final_image", flux ? pixels(raw) : p.imagePixels(decoded), [1, g.height, g.width, 3])
-  guard remaining.isEmpty else { throw Failure("incomplete reference replay") }
-  if !failed.isEmpty { throw Failure("outside limits: " + failed.joined(separator: ", ")) }
+  let summary = try AccuracySummary(stages, expected: expected)
+  try emit(summary.row(name))
+  if !summary.pass { throw Failure("outside limits: " + summary.failed.joined(separator: ", ")) }
 }
