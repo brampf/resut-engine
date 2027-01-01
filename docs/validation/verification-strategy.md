@@ -41,9 +41,7 @@ Mac. If one is larger, report it. The reviewer and the owner decide. New limits 
 
 ## 3. Frozen limits
 
-Limits are fixed before a candidate is tested. Three times the owner approved a change after a measurement had missed its
-limit: on 6 and 14 December 2026 for the Rust version ([cases and reasons](tolerances.toml)), and during the Swift rewrite for
-the Qwen decoders ([rule 4](../adr/0038-compute-and-accuracy.md#accuracy-rule)).
+Limits are fixed before a candidate is tested. [Where this did not hold, and why](../accuracy.md#two-kinds-of-checks)
 
 - Only the owner may change a limit, never an agent. Each change needs a new revision of the tolerance file.
 - Results close to a limit are published with their numbers.

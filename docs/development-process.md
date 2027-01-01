@@ -64,10 +64,13 @@ not on a technical barrier, and nobody can know what the AI models saw in traini
 numbers to compare with and a limit for each stage. Qwen Turbo was the exception, where the recordings came after the first version.
 [How we check](accuracy.md)
 
-**Did a limit ever move?** Yes, and we prefer to say so. Limits are written down before a version is tested, and no agent may
-change one. Three times the owner approved a change after a measurement had missed its limit: on 6 and 14 December 2026 for
-the Rust version ([cases and reasons](validation/tolerances.toml)), and during the Swift rewrite for the decoder of both Qwen
-models ([rule 4](adr/0038-compute-and-accuracy.md#accuracy-rule)).
+**Did the rules ever change after a measurement?** Yes, and we prefer to say so. Only the owner could decide it, never an agent:
+
+- On 6 and 14 December 2026, some limits for the Rust version were raised. [Cases and reasons](validation/tolerances.toml)
+- For single Qwen comparisons that missed a limit, the limit stayed and the one value was accepted and recorded.
+- On 30 and 31 December 2026, the Swift version got a new rule: be at least as close to the 32-bit witness as the Rust version was.
+  The old limits had rewarded repeating another program's rounding errors. The new rule was chosen **after** seeing results,
+  so it is weaker evidence than a limit fixed in advance. [The rule and its one exception](adr/0038-compute-and-accuracy.md#accuracy-rule)
 
 **Speed.** [Resut Benchmark](https://github.com/brampf/resut-benchmark) exists because people easily fool themselves when
 timing their own work. It alternates the candidates, records the state of the Mac and keeps failed runs.
