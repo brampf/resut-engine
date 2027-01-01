@@ -1,12 +1,13 @@
 import Foundation
 import ResutMetal
+import struct ResutContracts.BundleSpec
 import struct ResutEngine.Tokenizer
 
 let fixtureRoot = URL(fileURLWithPath: "tests/fixtures/reference", isDirectory: true)
 struct Fixtures: Decodable {
   struct Meta: Decodable {
     let dtype: String, shape: [Int], sha256: String?, file: String?, channel_axis: Int?,
-      witness_dtype: String?
+      witness_dtype: String?, witness_sha256: String?
   }
   struct Case: Decodable {
     struct Inputs: Decodable { let prompt: String, width: Int, height: Int }
@@ -80,7 +81,20 @@ struct References {
     let files: [String: File]
   }
   let bf16: SafeFile, fp32: SafeFile, fixture: Fixtures.Case
+  let varietyData: Data?
+
+  static func load(_ bundle: BundleSpec, _ root: URL, _ name: String, fixtures: URL = fixtureRoot) throws -> Self {
+    if Variety.pictures[name] != nil {
+      return try Self(variety: root, bundle: bundle, name: name, fixtures: fixtures)
+    }
+    if bundle.flux3 { return try fluxReferences(root, name) }
+    if bundle.qwen { return try qReferences(bundle, root, name) }
+    guard let f = try Fixtures.load(bundle.pipeline).cases[name] else { throw Failure("unknown case") }
+    return try Self(root, f)
+  }
+
   init(_ root: URL, _ fixture: Fixtures.Case, qManifest: String? = nil) throws {
+    varietyData = nil
     self.fixture = fixture
     let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
     let m: Manifest
@@ -118,6 +132,49 @@ struct References {
     guard witness != path else { throw Failure("invalid witness path") }
     fp32 = try load(witness)
   }
+
+  private init(variety root: URL, bundle: BundleSpec, name: String, fixtures: URL) throws {
+    struct Cases: Decodable { let cases: [String: Fixtures.Case] }
+    let url = fixtures.appendingPathComponent("variety/\(bundle.pipeline).json")
+    let data = try uniqueJSON(Data(contentsOf: url))
+    let suite = try JSONDecoder().decode(Variety.self, from: data)
+    guard let f = try JSONDecoder().decode(Cases.self, from: data).cases[name] else {
+      throw Failure("missing variety case " + name)
+    }
+    let capture = try suite.check(bundle, name, f)
+    fixture = f
+    varietyData = data
+    func load(_ path: String, _ hash: String) throws -> SafeFile {
+      let file = try IsolatedFile(root.appendingPathComponent(path))
+      guard try file.hash() == hash else { throw Failure("wrong reference file " + path) }
+      let tensors = try SafeFile(file)
+      guard Set(tensors.entries.keys) == Set(f.stages.keys) else {
+        throw Failure("wrong tensor set in " + path)
+      }
+      return tensors
+    }
+    bf16 = try load(f.reference_tensor_file, f.reference_tensor_file_sha256)
+    fp32 = try load(capture.witness_tensor_file, capture.witness_tensor_file_sha256)
+    // Even exact-only runs must reject a damaged or incomplete distance stage.
+    for key in f.stages.keys {
+      for witness in [false, true] { _ = try self.data(key, witness: witness) }
+    }
+    let shared = ["token_ids", "attention_mask", "sigmas", "timesteps", "position_ids",
+      "image_positions", "text_positions", "joint_positions", "image_shape", "slot_mask"]
+    for key in shared where f.stages[key] != nil {
+      guard f.stages[key]?.sha256 == f.stages[key]?.witness_sha256 else {
+        throw Failure("witness mismatch: " + key)
+      }
+    }
+    guard try values("initial_noise") == values("initial_noise", witness: true) else {
+      throw Failure("witness noise mismatch")
+    }
+    let mask = try self.data("attention_mask")
+    let count = bundle == .z ? mask.count(where: { $0 == 1 })
+      : mask.withUnsafeBytes { $0.bindMemory(to: Int64.self).count(where: { $0 == 1 }) }
+    guard count == capture.token_count else { throw Failure("incorrect token count") }
+  }
+
   private func read(_ name: String, witness: Bool) throws -> (Data, String) {
     let file = witness ? fp32 : bf16
     guard let meta = fixture.stages[name], let entry = file.entries[name],
@@ -126,8 +183,11 @@ struct References {
       entry.spec == Spec(dtype: type, shape: meta.shape)
     else { throw Failure("wrong reference metadata for \(name)") }
     let d = try file.read(name)
-    if !witness, let hash = meta.sha256, hash != digest(d) {
-      throw Failure("bad stage digest \(name)")
+    let hash = witness ? meta.witness_sha256 : meta.sha256
+    if let hash {
+      guard hash == digest(d) else { throw Failure("bad stage digest " + name) }
+    } else if varietyData != nil {
+      throw Failure("missing stage digest " + name)
     }
     return (d, type)
   }

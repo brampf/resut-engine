@@ -145,16 +145,24 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
 
 public func developer(_ args: [String]) throws {
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher|repairs|native --stage exact|reference|isolated [--stage-reference DIR] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify [--reserved] --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case NAME --stage exact|reference|stages|isolated [--stage-reference DIR] | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
     return
   }
-  guard let command = args.first, args.count % 2 == 1 else { throw Failure(usage) }
+  guard let command = args.first else { throw Failure(usage) }
+  var reserved = false
   var flags = [String: String]()
-  for i in stride(from: 1, to: args.count, by: 2) {
-    guard flags.updateValue(args[i + 1], forKey: args[i]) == nil else { throw Failure(usage) }
+  var options = args.dropFirst().makeIterator()
+  while let option = options.next() {
+    if command == "verify", option == "--reserved", !reserved {
+      reserved = true
+      continue
+    }
+    guard let value = options.next(), flags.updateValue(value, forKey: option) == nil else {
+      throw Failure(usage)
+    }
   }
   guard let root = flags["--snapshot"] else { throw Failure(usage) }
   let receipts = url(flags.removeValue(forKey: "--receipts") ?? "build/swift-receipts")
@@ -173,6 +181,9 @@ public func developer(_ args: [String]) throws {
     }
     guard let ref = flags["--reference"], let name = flags["--case"], let stage = flags["--stage"]
     else { throw Failure(usage) }
+    guard reserved || !Variety.reserved.contains(name) else {
+      throw Failure("release case requires --reserved")
+    }
     if stage == "isolated" {
       let model = bundle ?? Snapshot.inferredBundle(url(root))
       guard model == .klein else { throw Failure("isolated stages require FLUX.2 klein") }
@@ -181,7 +192,7 @@ public func developer(_ args: [String]) throws {
         Snapshot(url(root), receipts: receipts, bundle: model), url(ref), name, url(folder))
       return
     }
-    guard flags.count == 4, ["exact", "reference"].contains(stage) else { throw Failure(usage) }
+    guard flags.count == 4, ["exact", "reference", "stages"].contains(stage) else { throw Failure(usage) }
     try verify(
       snapshot: Snapshot(url(root), receipts: receipts, bundle: bundle), root: url(ref), name: name,
       stage: stage)

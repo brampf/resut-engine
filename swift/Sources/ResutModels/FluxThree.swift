@@ -73,10 +73,10 @@ struct FluxFixtures: Decodable {
     let initial_noise_sha256, image_positions_sha256, text_positions_sha256: String
   }
   let cases: [String: Case], sigmas, timesteps, model_times_bf16: [Float]
-  static func load() throws -> Self {
+  static func load(_ data: Data? = nil) throws -> Self {
     try JSONDecoder().decode(
       Self.self,
-      from: Data(contentsOf: fixtureRoot.appendingPathComponent("flux3-image-klein-inputs.json")))
+      from: data ?? Data(contentsOf: fixtureRoot.appendingPathComponent("flux3-image-klein-inputs.json")))
   }
 }
 
@@ -94,8 +94,8 @@ func fluxReferences(_ root: URL, _ name: String) throws -> References {
     dir, f, qManifest: "fc907a78d6a5598c79c85a32e7924bea24280ab891ecbadab0b719097055bc9b")
 }
 
-func fluxExact(_ snapshot: Snapshot, _ ref: References, _ name: String) throws {
-  let inputs = try FluxFixtures.load()
+func fluxExact(_ snapshot: Snapshot, _ ref: References, _ name: String, report: Bool) throws {
+  let inputs = try FluxFixtures.load(ref.varietyData)
   guard let f = inputs.cases[name] else { throw Failure("unknown FLUX 3 case") }
   let g = try Geometry(f.inputs.width, f.inputs.height)
   let tokenizer = try snapshot.tokenizer()
@@ -138,7 +138,7 @@ func fluxExact(_ snapshot: Snapshot, _ ref: References, _ name: String) throws {
     let last = try floats(ref.data("scheduler_15", witness: witness), witness ? "F32" : "BF16")
     try check("vae_input", bytes(g.fluxUnpack(last, stats, primary: !witness)))
   }
-  try emit(["case": name, "stage": "exact", "checks": checks, "pass": true])
+  if report { try emit(["case": name, "stage": "exact", "checks": checks, "pass": true]) }
 }
 
 extension RGB {

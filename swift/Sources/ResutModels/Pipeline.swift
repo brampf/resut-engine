@@ -370,19 +370,19 @@ final class Pipeline {
   }
   func denoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
-    isolatedTime: UInt16? = nil,
+    isolatedTime: UInt16? = nil, witness: [Int: StepInputs]? = nil,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
     completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
     if qwen {
       return try qDenoise(
-        noise, conditioning, schedule, capture, checkpoint, completed,
+        noise, conditioning, schedule, capture, witness, checkpoint, completed,
         whileRunning)
     }
     if z {
       return try zDenoise(
-        noise, conditioning, schedule, capture: capture,
+        noise, conditioning, schedule, capture: capture, witness: witness,
         checkpoint: checkpoint, completed: completed, whileRunning: whileRunning)
     }
     return try stage("denoiser", "transformer") { w in
@@ -476,11 +476,14 @@ final class Pipeline {
       }
       do {
         for i in schedule.times.indices {
+          let inputs = witness?[i]
+          if witness != nil && inputs == nil { continue }
+          if let inputs { current = inputs.sample }
           let key = String(format: "%02d", i)
           let v = try capture ? gpu.tensor([geo.n, 128]) : velocity
           let dst = try capture ? gpu.tensor([geo.n, 128]) : samples[i % 2]
           try evaluate(schedule.modelTime(i), v) { cb in
-            try euler(cb, current, v, dst, schedule, i)
+            try euler(cb, current, inputs?.prediction ?? v, dst, schedule, i)
           }
           #if Diagnostics
             // The next submission overwrites velocity. Drain only for opt-in sampling.

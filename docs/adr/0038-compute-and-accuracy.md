@@ -55,6 +55,7 @@ not change the picture. The Engine skips it, so there is nothing to compare.
 
 Even when all limits hold, losing more than 0.5 bits at any stage against the last release stops the check (`WORSE`). Someone must
 explain the loss, and the owner decides whether the new values are accepted.
+The same alarm applies to each stage run alone on the witness's inputs (`--stage stages`), unless its RMSE is at most `1e-6`.
 
 [What to run after a change](../validation/verification-strategy.md#5-after-a-change)
 

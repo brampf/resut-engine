@@ -6,6 +6,7 @@ results in plain words. Read the records here only if you need the details.
 | Read this | For |
 |---|---|
 | [Verification strategy](verification-strategy.md) | What to check after a change, and how |
+| [Six more pictures](V1-more-pictures.md) | Separate reference recordings and two cases reserved for release |
 | [The Swift Engine: results](SW-swift-engine.md) | Comparison with the Rust version, and failed attempts |
 | [Release notes 0.7.1](0.7.1-release-notes.md) and [0.7.0](0.7.0-release-notes.md) | What changed for users |
 | `tolerances*.toml` | The frozen limits. Never edit them without the owner's approval |

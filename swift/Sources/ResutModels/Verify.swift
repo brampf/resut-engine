@@ -1,8 +1,24 @@
 import Foundation
 import MetalPerformanceShadersGraph
 import ResutMetal
+import struct ResutContracts.BundleSpec
 
 enum Coverage {
+  static func steps(_ bundle: BundleSpec) -> [Int] {
+    if bundle.flux3 { return [0, 4, 8, 12, 15] }
+    if bundle.qwen { return bundle.steps == 8 ? Array(0..<8) : [0, 10, 20, 30, 39] }
+    return bundle == .z ? [0, 4, 7, 8] : [0, 2, 3]
+  }
+
+  static func distances(_ bundle: BundleSpec) -> Set<String> {
+    var keys: Set<String> = ["text_encoder", "vae_decode", "final_image"]
+    for i in steps(bundle) {
+      keys.insert(String(format: "scheduler_%02d", i))
+      keys.insert(String(format: "denoiser_%02d", i))
+    }
+    return keys
+  }
+
   static let exact: Set<String> = [
     "image_positions", "text_positions", "sigmas", "timesteps", "initial_noise", "model_time_00",
     "model_time_02", "model_time_03", "token_ids", "attention_mask",
@@ -45,26 +61,20 @@ func emit(_ fields: [String: Any]) throws {
 
 func verify(snapshot: Snapshot, root: URL, name: String, stage: String) throws {
   let bundle = snapshot.catalog.bundle
-  let ref: References
-  let steps: [Int]
+  let single = stage == "stages"
+  let ref = try References.load(bundle, root, name)
+  let steps = Coverage.steps(bundle)
   if bundle.flux3 {
-    ref = try fluxReferences(root, name)
-    try fluxExact(snapshot, ref, name)
-    steps = [0, 4, 8, 12, 15]
+    try fluxExact(snapshot, ref, name, report: !single)
   } else if snapshot.qwen {
-    steps = bundle.steps == 8 ? Array(0..<8) : [0, 10, 20, 30, 39]
-    ref = try qExact(snapshot, root, name, steps)
+    try qExact(snapshot, ref, name, steps, report: !single)
   } else {
-    let fixtures = try Fixtures.load(bundle.pipeline)
-    guard let f = fixtures.cases[name] else { throw Failure("unknown case") }
-    ref = try References(root, f)
-    try exactInputs(snapshot, ref, name)
-    steps = snapshot.z ? [0, 4, 7, 8] : [0, 2, 3]
+    try exactInputs(snapshot, ref, name, report: !single)
   }
-  if stage == "reference" { try compareReference(snapshot, ref, name, steps) }
+  if stage != "exact" { try compareReference(snapshot, ref, name, steps, single: single) }
 }
 
-private func exactInputs(_ snapshot: Snapshot, _ ref: References, _ name: String) throws {
+private func exactInputs(_ snapshot: Snapshot, _ ref: References, _ name: String, report: Bool) throws {
   let f = ref.fixture
   let g = try Geometry(f.inputs.width, f.inputs.height)
   let z = snapshot.z
@@ -91,28 +101,26 @@ private func exactInputs(_ snapshot: Snapshot, _ ref: References, _ name: String
       let expected = meta.sha256, shape == meta.shape, type == meta.dtype,
       try ref.data(key) == data, digest(data) == expected
     else { throw Failure("exact mismatch: " + key) }
-    try emit(["case": name, "mode": "exact", "stage": key, "value": expected, "pass": true])
+    if report { try emit(["case": name, "mode": "exact", "stage": key, "value": expected, "pass": true]) }
   }
 }
 
-// Compare the product replay and the usual 16-bit run with the same FP32 witness.
+// Both modes measure against FP32. Only a full replay has a comparable 16-bit run.
 private func compareReference(
-  _ snapshot: Snapshot, _ ref: References, _ name: String, _ steps: [Int]
+  _ snapshot: Snapshot, _ ref: References, _ name: String, _ steps: [Int], single: Bool
 ) throws {
   let f = ref.fixture
   let g = try Geometry(f.inputs.width, f.inputs.height)
   let bundle = snapshot.catalog.bundle
   let q = snapshot.qwen, z = snapshot.z, flux = bundle.flux3
-  let klein = !q && !z && !flux
-  let bars = try klein ? Bars() : nil
+  let bars = try bundle == .klein && !single && ref.varietyData == nil ? Bars() : nil
   let p = try Pipeline(snapshot, g)
   let tokens = try snapshot.tokenizer().encode(f.inputs.prompt, flux3: flux)
   var stages = [StageAccuracy]()
-  var expected: Set<String> = ["text_encoder", "vae_decode", "final_image"]
-  for i in steps {
-    expected.insert(String(format: "scheduler_%02d", i))
-    if !z || i != 8 { expected.insert(String(format: "denoiser_%02d", i)) }
-  }
+  var expected = Coverage.distances(bundle)
+  if z { expected.remove("denoiser_08") }
+  if single { expected.remove("final_image") }
+  var measured = Set<String>()
   func measure(_ key: String, _ values: [Float], _ shape: [Int]) throws {
     guard expected.contains(key), let meta = f.stages[key], meta.shape == shape,
       meta.witness_dtype == "float32" else {
@@ -125,6 +133,11 @@ private func compareReference(
         mean: true, cosineFloor: q || flux)
     }
     let d = try distance(values)
+    if single {
+      guard measured.insert(key).inserted else { throw Failure("duplicate stage: " + key) }
+      try emit(["case": name, "mode": "stages", "stage": key, "distance_to_fp32": d, "pass": true])
+      return
+    }
     guard let engine = d["rmse"], let reference = try distance(ref.values(key))["rmse"]
     else { throw Failure("missing RMSE: " + key) }
     var row: [String: Any] = [
@@ -154,25 +167,32 @@ private func compareReference(
     }
     try measure(key, floats(x.data(), x.type == .float32 ? "F32" : "BF16"), z ? x.shape : [1] + x.shape)
   }
+  func conditioning(_ text: Tensor) throws -> Tensor {
+    try observe("text_encoder", text)
+    guard single else { return text }
+    return try p.witnessTensor(ref.values("text_encoder", witness: true), text.shape, text.type)
+  }
   let latent: Tensor
   if flux {
     let input = try FluxInput(tokens.ids)
-    let text = try p.fluxText(input)
-    try observe("text_encoder", text)
+    let text = try conditioning(p.fluxText(input))
+    let witness = try single ? p.witnessInputs(ref, steps, FluxSchedule().sigmas) : nil
     let initial = try p.gpu.tensor([g.n, 128], .float32, ref.data("initial_noise", witness: true))
-    latent = try p.fluxRun(input, text, initial, FluxMode(pixels: g.width * g.height), observe: { i, v, x in
-      if steps.contains(i) {
-        try observe(String(format: "denoiser_%02d", i), v)
-        try observe(String(format: "scheduler_%02d", i), x)
-      }
-    })
+    latent = try p.fluxRun(
+      input, text, initial, FluxMode(pixels: g.width * g.height), witness: witness,
+      observe: { i, v, x in
+        if steps.contains(i) {
+          try observe(String(format: "denoiser_%02d", i), v)
+          try observe(String(format: "scheduler_%02d", i), x)
+        }
+      })
   } else {
-    let text = try p.text(tokens)
-    try observe("text_encoder", text)
+    let text = try conditioning(p.text(tokens))
     let noise = try p.gpu.tensor(z ? g.sample : [g.n, q ? 64 : 128], z ? .float32 : .bFloat16,
       ref.data("initial_noise"))
     let schedule = try Schedule(g, f.steps, z: z, qwen: q)
-    let (result, outputs) = try p.denoise(noise, text, schedule, capture: true)
+    let witness = try single ? p.witnessInputs(ref, steps, schedule.sigmas) : nil
+    let (result, outputs) = try p.denoise(noise, text, schedule, capture: true, witness: witness)
     latent = result
     for i in steps {
       for prefix in ["denoiser", "scheduler"] where prefix == "scheduler" || i < schedule.evaluations {
@@ -182,13 +202,23 @@ private func compareReference(
       }
     }
   }
-  let decoded = try p.decode(latent)
+  let last = String(format: "scheduler_%02d", f.steps - 1)
+  let source = try single
+    ? p.witnessTensor(ref.values(last, witness: true), latent.shape, latent.type) : latent
+  let decoded = try p.decode(source)
   let c = q ? 4 : 3
   guard decoded.shape == [1, g.height, g.width, c],
     decoded.type == (q || flux ? .float32 : .bFloat16) else { throw Failure("invalid decode") }
   let raw = try floats(decoded.data(), q || flux ? "F32" : "BF16")
   let plane = g.width * g.height
   try measure("vae_decode", raw.indices.map { raw[($0 % plane) * c + $0 / plane] }, [1, c, g.height, g.width])
+  if single {
+    guard measured == expected else {
+      throw Failure("missing stages: " + expected.subtracting(measured).sorted().joined(separator: ", "))
+    }
+    try emit(["case": name, "mode": "stages_summary", "count": measured.count, "failed": [String](), "pass": true])
+    return
+  }
   try measure("final_image", flux ? pixels(raw) : p.imagePixels(decoded), [1, g.height, g.width, 3])
   let summary = try AccuracySummary(stages, expected: expected)
   try emit(summary.row(name))

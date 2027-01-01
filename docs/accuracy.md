@@ -55,23 +55,37 @@ with the last release and raises the alarm if more than half a bit is lost.
 
 We tested that with a deliberate error: the decoder's result made 3% too strong. All four FLUX 3 pictures raised
 the alarm. The three FLUX.2 klein pictures did not. Their normal rounding errors are larger, and the loss of about 0.1 bit was visible
-but below the threshold. Checking each stage alone is sharper. Today that exists only for FLUX.2 klein.
+but below the threshold. Checking each stage alone is sharper.
+
+**So we also check every stage alone.** Each stage gets the witness's own numbers as input and is compared with the witness's
+result. An error then shows where it starts and cannot hide behind another. This runs for all five models. It has no 16-bit
+value to beat. It raises the same alarm when a stage loses more than half a bit against the last release.
 
 ## What came out
 
-Version 0.7.1 passes at all 269 recorded points of 20 test pictures. This is the lead over the usual 16-bit program, in bits:
+**39 of 40 test pictures pass. One does not:** the shop sign with FLUX.2 klein. We had 20 pictures when 0.7.1 was released, and all of
+them pass. For 0.8 we recorded [20 more](validation/V1-more-pictures.md): a sign, a portrait, a panorama and a long description for each model.
+
+This is the lead over the usual 16-bit program, in bits:
 
 | Model | Pictures | Finished picture, lowest – highest | Lowest at any point |
 |---|---:|---:|---:|
-| FLUX.2 klein | 3 | 0.5 – 1.0 | 0.1 |
-| Z-Image Turbo | 3 | 1.7 – 2.7 | 1.4 |
-| FLUX 3 Image Klein | 4 | 3.4 – 6.7 | 3.3 |
-| Qwen-Image-2.1 Turbo | 5 | 0.3 – 2.3 | 0.3 |
-| Qwen-Image-2.1 | 5 | 0.8 – 3.6 | 0.4 |
+| FLUX.2 klein | 7 | 0.1 – 1.0 | **−0.2** |
+| Z-Image Turbo | 7 | 0.1 – 3.1 | 0.1 |
+| FLUX 3 Image Klein | 8 | 1.7 – 6.7 | 1.7 |
+| Qwen-Image-2.1 Turbo | 9 | 0.3 – 3.0 | 0.3 |
+| Qwen-Image-2.1 | 9 | 0.8 – 3.6 | 0.4 |
+
+**The failure.** On the sign, FLUX.2 klein starts closer to the witness than the 16-bit program and falls behind at the later
+recorded steps. Its error there is up to 13% larger. The finished picture is just ahead again, by 0.05 bits. Every
+point counts, so the picture fails. The rule stays as it is, and the cause has to be dealt with before 0.8.
+
+**Where the errors start.** Checked alone, the text stage shows by far the largest error in FLUX.2 klein, Z-Image and Qwen-Image-2.1 Turbo.
+In the other two models it is thousands of times smaller. That makes it the first place to look for improvements.
 
 **Do not read too much into a single picture.** Tiny rounding errors can cancel out or add up over many steps. When we made the text
 stage of Qwen-Image-2.1 much more accurate, one test picture improved and another got worse. That is why we
-also look at every stage, and why more test pictures are planned. The numbers do not rank the models either: each is compared
+also look at every stage, and why we doubled the number of pictures. The numbers do not rank the models either: each is compared
 with its own reference.
 
 How we got there:
@@ -114,16 +128,21 @@ Set `RESUT_LOOPBACK_TESTS=1` as well to test downloads. The test data comes from
 
 A full replay needs the pinned models in the Hugging Face cache and the recorded references.
 In `REFERENCES`, give each model a directory named after its `MODEL` below. It can be a symbolic
-link to the reference directory in the table.
+link to the reference directory in the table. Put the [six new recordings](validation/V1-more-pictures.md)
+under `REFERENCES/variety/MODEL/PASS/CASE/`, with `bf16` and `fp32` as the two passes.
 
 ```sh
 sh swift/build.sh
 sh swift/Tests/accuracy.sh REFERENCES build/accuracy
 ```
 
-Append model names to check only those models. The script locks the GPU for one case at a time,
-writes one JSONL file per case and continues after failures. The table shows final image accuracy
-in bits and the weakest stage. A missing verdict shows as `NOT RUN`. Only a clean pass returns zero.
+Append model names to check only those models. Small pictures run first. The script locks the GPU
+per case and writes separate JSONL files for full replay and single stages. To choose one, put
+`--stage reference` or `--stage stages` before `REFERENCES`. A missing verdict or baseline shows as
+`NOT RUN`. Only a clean pass returns zero.
+
+For a release check, use `sh swift/Tests/accuracy.sh --reserved REFERENCES build/accuracy-release`.
+This adds full replays of `night` and `market` without a baseline comparison.
 
 For a single case, start with the exact checks.
 
@@ -138,8 +157,10 @@ dev=build/swift/product/release/resut-dev
 | `flux2-klein-4b`, `z-image-turbo` | Folder containing `manifest.json` | `pear`, `boat`, `pitcher` |
 | `qwen-image-2.1`, `qwen-image-2.1-turbo` | Parent of the folder named after `MODEL` | also `repairs`, `native` |
 | `flux3-image-klein` | Folder containing `flux3-image-klein` | also `repairs` |
+| All five models | `REFERENCES/variety` | `sign`, `portrait`, `long`, `panorama`, plus `night` and `market` with `--reserved` |
 
-Use `--stage reference` under `lockf -k "$RESUT_GPU_LOCK"` for the GPU part. For FLUX.2 klein,
+For GPU checks, run the command under `lockf -k "$RESUT_GPU_LOCK"` with `--stage reference` or `--stage stages`.
+For the three original FLUX.2 klein cases,
 `--stage isolated --stage-reference FOLDER` also checks each stage alone, on recorded inputs. `FOLDER` holds
 one folder per case with the 32-bit recordings. Missing or changed files make the check fail. The comparison with the Rust version can only be repeated from the
 [`swift-migration-evidence`](https://github.com/brampf/resut-engine/tree/swift-migration-evidence) tag.

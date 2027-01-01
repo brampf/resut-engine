@@ -43,6 +43,7 @@ extension Pipeline {
 
   func fluxRun(
     _ input: FluxInput, _ caption: Tensor, _ initial: Tensor, _ mode: FluxMode,
+    witness: [Int: StepInputs]? = nil,
     calibration: FluxCalibration? = nil, checkpoint: () throws -> Void = {},
     observe: (Int, Tensor, Tensor) throws -> Void = { _, _, _ in }
   ) throws -> Tensor {
@@ -116,8 +117,10 @@ extension Pipeline {
       finishReadAhead("transformer")
       try submit { try captionOp.encode($0, ["text": caption], [base], weight: w.get) }
       for i in 0..<16 {
+        let inputs = witness?[i]
+        if witness != nil && inputs == nil { continue }
         try Task.checkCancellation()
-        let (x, a, b) = (sample, schedule.model[i], schedule.model[i + 1])
+        let (x, a, b) = (inputs?.sample ?? sample, schedule.model[i], schedule.model[i + 1])
         let dst = pair[i % 2]
         let args = try ["from": time(a), "to": time(b), "zero": zero, "sample": x]
         try groups(9, checkpoint: checkpoint) { cb, group in
@@ -132,7 +135,8 @@ extension Pipeline {
           guard group == 8 else { return }
           try end.encode(cb, ["x": image, "h": final], [v], weight: w.get)
           try gpu.dispatch(
-            cb, "euler32", [x, v, dst], [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern],
+            cb, "euler32", [x, inputs?.prediction ?? v, dst],
+            [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern],
             count: v.count)
         }
         try observe(i, v, dst)

@@ -1,5 +1,6 @@
 import Foundation
 import ResutMetal
+import struct ResutContracts.BundleSpec
 
 struct QFixture: Decodable {
   struct Input: Decodable { let prompt: String, width, height: Int, seed: UInt64 }
@@ -24,14 +25,9 @@ struct QFixture: Decodable {
 }
 struct QFixtures: Decodable { let cases: [String: QFixture] }
 
-func qExact(_ snapshot: Snapshot, _ root: URL, _ name: String, _ selected: [Int]) throws -> References {
-  let bundle = snapshot.catalog.bundle
+func qReferences(_ bundle: BundleSpec, _ root: URL, _ name: String) throws -> References {
   let model = bundle.pipeline
   let turbo = bundle.steps == 8
-  let cases = try JSONDecoder().decode(
-    QFixtures.self,
-    from: Data(contentsOf: fixtureRoot.appendingPathComponent(model + "-inputs.json")))
-  guard let item = cases.cases[name] else { throw Failure("unknown Qwen case") }
   let dir = root.appendingPathComponent(model)
   let data = try Data(contentsOf: dir.appendingPathComponent("fixtures.json"))
   guard
@@ -41,11 +37,22 @@ func qExact(_ snapshot: Snapshot, _ root: URL, _ name: String, _ selected: [Int]
         : "7baff73409d10b75aa8f024e18fca4d8e7017e3ddb9b2444e7e99bc6e1ef82ea"),
     let f = try JSONDecoder().decode(Fixtures.self, from: data).cases[name], f.steps == bundle.steps
   else { throw Failure("invalid Qwen fixture") }
-  let ref = try References(
+  return try References(
     dir, f,
     qManifest: turbo
       ? "92bffa2e6117df9a6538494624a3fe600516a96237c26f9f6ff96bfd057b9730"
       : "f28c2904fc50f6954dc38f8d54ccc49b024fd9c26b74d96028ec00b66ed70614")
+}
+
+func qExact(
+  _ snapshot: Snapshot, _ ref: References, _ name: String, _ selected: [Int], report: Bool
+) throws {
+  let bundle = snapshot.catalog.bundle
+  let model = bundle.pipeline
+  let cases = try JSONDecoder().decode(
+    QFixtures.self,
+    from: ref.varietyData ?? Data(contentsOf: fixtureRoot.appendingPathComponent(model + "-inputs.json")))
+  guard let item = cases.cases[name] else { throw Failure("unknown Qwen case") }
   let g = try Geometry(item.inputs.width, item.inputs.height)
   let schedule = try Schedule(g, bundle.steps, qwen: true)
   let tokens = try snapshot.tokenizer().encode(item.inputs.prompt)
@@ -72,6 +79,7 @@ func qExact(_ snapshot: Snapshot, _ root: URL, _ name: String, _ selected: [Int]
       throw Failure("wrong FP32 " + key)
     }
   }
-  try emit(["case": name, "stage": "exact", "checks": exact.count + selected.count, "pass": true])
-  return ref
+  if report {
+    try emit(["case": name, "stage": "exact", "checks": exact.count + selected.count, "pass": true])
+  }
 }

@@ -148,6 +148,7 @@ extension Graph {
 extension Pipeline {
   func qDenoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, _ capture: Bool,
+    _ witness: [Int: StepInputs]?,
     _ checkpoint: () throws -> Void,
     _ completed: (Double?) throws -> Void, _ whileRunning: () throws -> Void
   ) throws -> (Tensor, [String: Tensor]) {
@@ -238,6 +239,9 @@ extension Pipeline {
       try prefix(conditioning, 0, nil, checkpoint, {})
       var x = try gpu.tensor(noise.shape, .float32, bytes(floats(noise.data(), "BF16")))
       for i in schedule.times.indices {
+        let inputs = witness?[i]
+        if witness != nil && inputs == nil { continue }
+        if let inputs { x = inputs.sample }
         try checkpoint()
         let suffix = String(format: "%02d", i)
         let v = try gpu.tensor([n, 64], .float32)
@@ -250,7 +254,7 @@ extension Pipeline {
         #endif
         try submit {
           try gpu.dispatch(
-            $0, "euler32", [x, v, next],
+            $0, "euler32", [x, inputs?.prediction ?? v, next],
             [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: v.count)
         }
         if capture {

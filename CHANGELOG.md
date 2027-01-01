@@ -4,8 +4,10 @@
 
 - The accuracy check now decides for all five models, no longer only for FLUX.2 klein: at every recorded point, the Engine
   must be at least as close to the exact result as the usual 16-bit program. [Results](docs/accuracy.md#what-came-out)
-- `swift/Tests/accuracy.sh` checks all models with one command and flags any stage that loses more than
-  0.5 bits against 0.7.1. [How](docs/accuracy.md#check-it-yourself)
+- `swift/Tests/accuracy.sh` checks all models with one command and flags any stage that loses more than 0.5 bits against 0.7.1.
+  It also runs every stage alone. [Commands](docs/accuracy.md#check-it-yourself)
+- 20 more test pictures, and two per model kept aside for the release. They revealed a **known problem:** FLUX.2 klein misses the
+  accuracy rule on one of them. [Details](docs/accuracy.md#what-came-out)
 
 ## 0.7.1 (January 2027)
 

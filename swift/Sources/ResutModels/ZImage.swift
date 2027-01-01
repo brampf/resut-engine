@@ -91,6 +91,7 @@ func zPhases(_ geo: Geometry, _ length: Int) -> ([Float], [Float]) {
 extension Pipeline {
   func zDenoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool,
+    witness: [Int: StepInputs]?,
     checkpoint: () throws -> Void, completed: (Double?) throws -> Void,
     whileRunning: () throws -> Void
   ) throws -> (Tensor, [String: Tensor]) {
@@ -114,6 +115,9 @@ extension Pipeline {
       var current = noise
       var outputs = [String: Tensor]()
       for i in 0..<schedule.evaluations {
+        let inputs = witness?[i]
+        if witness != nil && inputs == nil { continue }
+        if let inputs { current = inputs.sample }
         let time = (1000 - schedule.times[i]) / 1000
         try checkpoint()
         let angles = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
@@ -146,7 +150,7 @@ extension Pipeline {
           }
           try last.encode(cb, ["x": view(0, geo.n), "t": t], [raw], weight: w.get)
           try gpu.dispatch(
-            cb, "zStep", [current, raw, next],
+            cb, "zStep", [current, inputs?.prediction ?? raw, next],
             [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: next.count)
         }
         current = next
@@ -165,7 +169,10 @@ extension Pipeline {
         }
       }
       // P8 skips the zero interval but still records its unchanged sample.
-      if capture { outputs[String(format: "scheduler_%02d", schedule.times.count - 1)] = current }
+      if capture {
+        let last = schedule.times.count - 1
+        outputs[String(format: "scheduler_%02d", last)] = witness?[last]?.sample ?? current
+      }
       return (current, outputs)
     }
   }

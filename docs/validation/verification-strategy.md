@@ -37,7 +37,8 @@ checked against pinned digests.
 | The same with `RESUT_GPU_TESTS=1` | Same lock and an Apple GPU | Pass or fail |
 | `resut-dev verify … --stage exact` | Model files and recorded references | Pass or fail |
 | `resut-dev verify … --stage reference` | The same, and the GPU | Pass or fail for all five models |
-| `sh swift/Tests/accuracy.sh REFERENCES OUTPUT [MODEL...]` | Pinned cache snapshots, recordings, GPU and shared lock | Pass only if every requested case passes |
+| `resut-dev verify … --stage stages` | The same recordings and GPU | Measures each stage on witness inputs for all five models |
+| `sh swift/Tests/accuracy.sh [--reserved] [--stage reference\|stages] REFERENCES OUTPUT [MODEL...]` | Pinned cache snapshots, recordings, GPU and shared lock | Pass only if every requested case and mode passes |
 | `sh swift/Tests/accuracy-test.sh` | Nothing. Tests the script above with made-up results | Pass or fail |
 | `resut-dev verify … --stage isolated --stage-reference FOLDER` | The same, and the FP32 recordings of single stages | **FLUX.2 klein only:** pass or fail |
 
@@ -46,18 +47,45 @@ set `RESUT_SNAPSHOT` to the pinned model folder. Run once per Qwen model to test
 For the FLUX 3 service test, also set `RESUT_REFERENCE` to the folder containing `flux3-image-klein`.
 
 **Full replay.** At each stage the Engine's RMSE against the FP32 witness must be no larger than
-the BF16 recording's RMSE against that witness. FLUX.2 klein must also meet its frozen limits.
+the BF16 recording's RMSE against that witness. FLUX.2 klein also has frozen limits for pear, boat and pitcher.
 The last JSON line reports the final image, the weakest stage and all failed stages. An incomplete
 replay has no verdict.
 
-**Change since release.** `accuracy.sh` shows the smallest `log2(baseline_rmse / engine_rmse)` across stages
-and exits nonzero for a loss over 0.5 bits (`WORSE`), a stage missing from the
+**Single stages on FP32 inputs.** `stages` checks the tokens and runs the text encoder. Each recorded denoising
+step uses the witness embedding and starting state. Qwen builds its prefix cache from that embedding.
+The scheduler uses the same starting state and the recorded velocity. Z-Image negates the raw prediction
+and skips the last denoiser call. Its `scheduler_08` returns the unchanged input. The decoder takes the last
+witness state. Input conversion to the Engine's usual precision counts toward the error.
+
+The starting state is `initial_noise`, the preceding scheduler output or `scheduler_input_i`. The check also
+recovers it as `scheduler_i - (sigma_(i+1) - sigma_i) * velocity_i` in FP32. It checks the recovery against
+the recorded state within the rounding of the forward and inverse additions, and uses the recovery only
+when no state was recorded. Run the CPU check with
+`RESUT_REFERENCE=REFERENCES sh swift/build.sh test --filter recordedWitnessRecovery`.
+
+Each `stages` row reports the distance to FP32. The `stages_summary` row confirms complete measurement.
+There is no BF16 comparison for these inputs. The release comparison runs in `accuracy.sh`.
+
+**Change since release.** By default `accuracy.sh` runs both modes under one lock per case.
+`--stage reference` or `--stage stages` selects one. The script writes `MODEL-CASE.jsonl` and
+`MODEL-CASE.stages.jsonl` and compares them with the `rmse` and `stages` sections respectively.
+It keeps the measurements even when a baseline is missing. The table shows the stage with the smallest
+`log2(baseline_rmse / engine_rmse)` in each run. The script
+exits nonzero for a loss over 0.5 bits (`WORSE`), a stage missing from the
 [baseline](../../tests/fixtures/reference/accuracy-baseline.json) (`NOT RUN`) or a failed check (`FAIL`, which takes priority).
-Rounding errors can add up by chance, and differences are expected on another chip or macOS version.
+For single stages only, a new RMSE at or below `1e-6` still shows the change but cannot trigger `WORSE`.
+The baseline holds 525 full replay and 485 single-stage measurements from 40 pictures.
 For `WORSE`, explain the change and check single stages before the owner decides whether to
 [replace the baseline](../../swift/Tests/accuracy-baseline.sh).
 
-**Single stages.** `isolated` runs the text encoder, three denoising steps, three scheduler steps and the decoder
+**[Six more pictures](V1-more-pictures.md).** Each model has four open cases and two reserved for release.
+The fixture pins the model and both tensor files, including each tensor's shape, type and digest.
+Open cases without a baseline show `NOT RUN`. With `--reserved`, night and market get a full replay only.
+The 16-bit rule decides and the change column shows `-`. The baseline script requires both runs for every
+open case and rejects reserved cases. It also rejects a failed case unless `--missed MODEL-CASE` names it. A case recorded
+that way still shows `FAIL`. The current one is `flux2-klein-4b-sign`.
+
+**FLUX.2 klein with separate recordings.** `isolated` runs the text encoder, three denoising steps, three scheduler steps and the decoder
 alone, each on the recorded inputs of the reference. An error in one stage therefore cannot hide behind another.
 Each stage must be at least as close to the exact result as Rust 0.5.1 was, in all three measures. There are two
 independent recordings of the exact result, and both must agree.
