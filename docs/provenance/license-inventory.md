@@ -1,9 +1,12 @@
 # License inventory
 
-Evidence accessed 2026-12-05 UTC. The pinned records below describe the initial
-model bundles and candidate software. Dependency selection, asset registration
-and public redistribution each require their own review. Original Engine code
-is [MIT](../../LICENSE).
+The Engine itself uses no outside packages, only what comes with macOS. Its original code is
+[MIT](../../LICENSE). This page lists the licenses of the **models** and of the separate **reference tools**.
+None of them is part of this repository. These are research notes, not legal advice.
+
+Packages of the Rust versions up to 0.5.1 are listed in the
+[old inventory](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/provenance/license-inventory.md).
+Entries were checked between 2026-12-05 and 2027-01-01.
 
 ## Model releases and license text
 
@@ -47,166 +50,6 @@ license. The store uses the pinned [asset receipt](../../swift/Sources/ResutEngi
 and copies the assets only from an explicitly supplied local directory.
 The store and conversion use the existing Rust dependencies.
 
-## Candidate software
-
-Cargo versions identify published artifacts. Rust crate declarations were
-checked against registry metadata. Links point to the versioned license files
-examined, with repository license files for the two binding crates whose
-package listings lack them. Libraries remain candidates until G1 or a later
-milestone selects exact dependencies and features.
-
-| Candidate and role | Revision | Declared license and text |
-| --- | --- | --- |
-| MLX, native tensor runtime | `v0.32.5`, `cfc675e9e59cb6ee29a647cf8fe87ef844eff879` | MIT, [Apple license](https://github.com/ml-explore/mlx/blob/cfc675e9e59cb6ee29a647cf8fe87ef844eff879/LICENSE). |
-| MLX C API, potential FFI | `663004b70284a9b0dae055bd7e6391224446d7d9` | MIT, [ml-explore license](https://github.com/ml-explore/mlx-c/blob/663004b70284a9b0dae055bd7e6391224446d7d9/LICENSE). |
-| `mlx-rs`, Rust bindings | `0.34.0`, `73f6b47647ed5f573407f832ce7b97f9064da301` | MIT OR Apache-2.0, [MIT](https://github.com/oxiglade/mlx-rs/blob/73f6b47647ed5f573407f832ce7b97f9064da301/LICENSE-MIT), [Apache](https://github.com/oxiglade/mlx-rs/blob/73f6b47647ed5f573407f832ce7b97f9064da301/LICENSE-APACHE). |
-| `mlx-sys`, raw Rust bindings | `0.7.0`, `01595fc4e05648175e4b52a5c209955ecdfb7638` | MIT OR Apache-2.0, [MIT](https://github.com/oxiglade/mlx-rs/blob/01595fc4e05648175e4b52a5c209955ecdfb7638/LICENSE-MIT), [Apache](https://github.com/oxiglade/mlx-rs/blob/01595fc4e05648175e4b52a5c209955ecdfb7638/LICENSE-APACHE). |
-| `safetensors`, tensor file parsing | `0.8.0` | Apache-2.0, [LICENSE](https://docs.rs/crate/safetensors/0.8.0/source/LICENSE). |
-| `rmcp`, MCP SDK | `3.12.1` | Apache-2.0, [LICENSE](https://docs.rs/crate/rmcp/3.12.1/source/LICENSE). |
-| `tokenizers`, tokenizer runtime | `0.23.2` | Apache-2.0, [LICENSE](https://docs.rs/crate/tokenizers/0.23.2/source/LICENSE). |
-| `serde`, serialization | `1.0.229` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/serde/1.0.229/source/LICENSE-MIT), [Apache](https://docs.rs/crate/serde/1.0.229/source/LICENSE-APACHE). |
-| `serde_json`, JSON | `1.0.154` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/serde_json/1.0.154/source/LICENSE-MIT), [Apache](https://docs.rs/crate/serde_json/1.0.154/source/LICENSE-APACHE). |
-| `clap`, command parsing | `4.6.10` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/clap/4.6.10/source/LICENSE-MIT), [Apache](https://docs.rs/crate/clap/4.6.10/source/LICENSE-APACHE). |
-| `tokio`, async runtime | `1.54.1` | MIT, [LICENSE](https://docs.rs/crate/tokio/1.54.1/source/LICENSE). |
-| `tracing`, diagnostics | `0.1.44` | MIT, [LICENSE](https://docs.rs/crate/tracing/0.1.44/source/LICENSE). |
-| `sha2`, artifact integrity | `0.11.3` | MIT OR Apache-2.0, [MIT](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-MIT), [Apache](https://docs.rs/crate/sha2/0.11.3/source/LICENSE-APACHE). |
-
-## Selected MLX tuple from G1
-
-G1 used `mlx-rs 0.34.0` and `mlx-sys 0.7.0` under their MIT/Apache-2.0
-dual license above. The selected native dependencies are mlx-c 0.7.0
-at `a341b4925024b88b2c593468f16e12f5e17315da` ([MIT license][selected-mlx-c])
-and MLX 0.32.2 at `1f8e74e3f12f31365464a6867c6579f0e9b29d85`
-([MIT license][selected-mlx]). These supersede the candidates for the
-observed G1 build. The separate [G1 lock][g1-lock] records its Rust dependency
-versions. G4 verifies a scoped Metal compiler wrapper and does not link these
-packages into the contracts workspace.
-
-## G4 resolved Cargo dependencies
-
-Reconciled against the committed [workspace lock][g4-lock] and license
-expressions reported by `cargo metadata --locked --format-version 1`.
-`cargo tree --locked -p resut-contracts --target aarch64-apple-darwin` with
-`-e normal,build` and `-e normal,build,dev` distinguishes the default
-library/build graph from conformance tooling. Schemars is also available
-via the optional schema publication feature. The validator has default
-features disabled and uses self-contained schema files. Expressions reflect
-registry declarations. The source-release notices cover the full locked workspace.
-
-| Crate | Locked version | Declared license | G4 scope |
-| --- | --- | --- | --- |
-| `ahash` | `0.8.16` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `aho-corasick` | `1.1.5` | `Unlicense OR MIT` | Default library/build |
-| `allocator-api2` | `0.2.22` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `autocfg` | `1.5.1` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
-| `bit-set` | `0.8.0` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
-| `bit-vec` | `0.8.0` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
-| `bitflags` | `2.13.2` | `MIT OR Apache-2.0` | Other target or inactive |
-| `borrow-or-share` | `0.2.4` | `MIT-0` | Conformance or schema tooling |
-| `bumpalo` | `3.20.4` | `MIT OR Apache-2.0` | Other target or inactive |
-| `bytecount` | `0.6.9` | `Apache-2.0/MIT` | Conformance or schema tooling |
-| `cfg-if` | `1.0.5` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `data-encoding` | `2.11.1` | `MIT` | Conformance or schema tooling |
-| `dyn-clone` | `1.0.20` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `email_address` | `0.2.10` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `equivalent` | `1.0.3` | `Apache-2.0 OR MIT` | Conformance or schema tooling |
-| `fancy-regex` | `0.20.2` | `MIT` | Conformance or schema tooling |
-| `fluent-uri` | `0.4.1` | `MIT` | Conformance or schema tooling |
-| `foldhash` | `0.2.0` | `Zlib` | Conformance or schema tooling |
-| `getrandom` | `0.3.4` | `MIT OR Apache-2.0` | Other target or inactive |
-| `getrandom` | `0.4.3` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `hashbrown` | `0.17.2` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `heck` | `0.5.0` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `itoa` | `1.0.19` | `MIT OR Apache-2.0` | Default library/build |
-| `js-sys` | `0.3.107` | `MIT OR Apache-2.0` | Other target or inactive |
-| `jsonschema` | `0.64.1` | `MIT` | Conformance or schema tooling |
-| `jsonschema-regex` | `0.64.1` | `MIT` | Conformance or schema tooling |
-| `jsonschema-value` | `0.64.1` | `MIT` | Conformance or schema tooling |
-| `libc` | `0.2.191` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `lock_api` | `0.4.14` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `memchr` | `2.8.3` | `Unlicense OR MIT` | Default library/build |
-| `micromap` | `0.3.0` | `MIT` | Conformance or schema tooling |
-| `num-bigint` | `0.4.8` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `num-cmp` | `0.1.0` | `MIT/Apache-2.0` | Conformance or schema tooling |
-| `num-integer` | `0.1.47` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `num-traits` | `0.2.19` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `once_cell` | `1.21.4` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `outref` | `0.5.2` | `MIT` | Conformance or schema tooling |
-| `parking_lot` | `0.12.5` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `parking_lot_core` | `0.9.12` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `percent-encoding` | `2.3.2` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `proc-macro2` | `1.0.107` | `MIT OR Apache-2.0` | Default library/build |
-| `quote` | `1.0.47` | `MIT OR Apache-2.0` | Default library/build |
-| `r-efi` | `5.3.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | Other target or inactive |
-| `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | Other target or inactive |
-| `redox_syscall` | `0.5.18` | `MIT` | Other target or inactive |
-| `ref-cast` | `1.0.27` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `ref-cast-impl` | `1.0.27` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `referencing` | `0.64.1` | `MIT` | Conformance or schema tooling |
-| `regex` | `1.13.2` | `MIT OR Apache-2.0` | Default library/build |
-| `regex-automata` | `0.4.19` | `MIT OR Apache-2.0` | Default library/build |
-| `regex-syntax` | `0.8.12` | `MIT OR Apache-2.0` | Default library/build |
-| `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | Other target or inactive |
-| `schemars` | `1.2.3` | `MIT` | Conformance or schema tooling |
-| `schemars_derive` | `1.2.3` | `MIT` | Conformance or schema tooling |
-| `scopeguard` | `1.2.0` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `serde` | `1.0.229` | `MIT OR Apache-2.0` | Default library/build |
-| `serde_core` | `1.0.229` | `MIT OR Apache-2.0` | Default library/build |
-| `serde_derive` | `1.0.229` | `MIT OR Apache-2.0` | Default library/build |
-| `serde_derive_internals` | `0.30.0` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `serde_json` | `1.0.154` | `MIT OR Apache-2.0` | Default library/build |
-| `smallvec` | `1.16.6` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `strum` | `0.28.0` | `MIT` | Conformance or schema tooling |
-| `strum_macros` | `0.28.0` | `MIT` | Conformance or schema tooling |
-| `syn` | `2.0.119` | `MIT OR Apache-2.0` | Conformance or schema tooling |
-| `syn` | `3.0.10` | `MIT OR Apache-2.0` | Default library/build |
-| `unicode-general-category` | `1.1.0` | `Apache-2.0` | Conformance or schema tooling |
-| `unicode-ident` | `1.0.27` | `(MIT OR Apache-2.0) AND Unicode-3.0` | Default library/build |
-| `uuid-simd` | `0.8.0` | `MIT` | Conformance or schema tooling |
-| `version_check` | `0.9.5` | `MIT/Apache-2.0` | Conformance or schema tooling |
-| `vsimd` | `0.8.0` | `MIT` | Conformance or schema tooling |
-| `wasip2` | `1.0.4+wasi-0.2.12` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Other target or inactive |
-| `wasm-bindgen` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
-| `wasm-bindgen-macro` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
-| `wasm-bindgen-macro-support` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
-| `wasm-bindgen-shared` | `0.2.130` | `MIT OR Apache-2.0` | Other target or inactive |
-| `windows-link` | `0.2.1` | `MIT OR Apache-2.0` | Other target or inactive |
-| `wit-bindgen` | `0.57.1` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Other target or inactive |
-| `zerocopy` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` | Conformance or schema tooling |
-| `zerocopy-derive` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` | Other target or inactive |
-| `zmij` | `1.0.23` | `MIT` | Default library/build |
-
-
-[selected-mlx-c]: https://github.com/ml-explore/mlx-c/blob/a341b4925024b88b2c593468f16e12f5e17315da/LICENSE
-[selected-mlx]: https://github.com/ml-explore/mlx/blob/1f8e74e3f12f31365464a6867c6579f0e9b29d85/LICENSE
-[g1-lock]: https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g1-mlx/Cargo.lock
-[g4-lock]: https://github.com/brampf/resut-engine/blob/swift-migration-evidence/Cargo.lock
-
-## G5a Cargo dependency additions
-
-Versions and declared expressions come from the workspace Cargo lock and
-`cargo metadata --offline --locked --format-version 1`. The shipping scope
-below comes from `cargo tree -p resut --target aarch64-apple-darwin -e normal,build`.
-`libc 0.2.191`, already inventoried for G4, now also appears in the Apple
-Silicon runtime graph. G5a uses an original, bounded Safetensors reader.
-
-| Crate | Locked version | Declared license | G5a scope |
-| --- | --- | --- | --- |
-| `block-buffer` | `0.12.1` | `MIT OR Apache-2.0` | Runtime |
-| `const-oid` | `0.10.3` | `Apache-2.0 OR MIT` | Runtime |
-| `cpufeatures` | `0.3.1` | `MIT OR Apache-2.0` | Runtime |
-| `crypto-common` | `0.2.2` | `MIT OR Apache-2.0` | Runtime |
-| `digest` | `0.11.3` | `MIT OR Apache-2.0` | Runtime |
-| `errno` | `0.3.15` | `MIT OR Apache-2.0` | Runtime |
-| `fastrand` | `2.5.0` | `Apache-2.0 OR MIT` | Test tooling |
-| `hybrid-array` | `0.4.15` | `MIT OR Apache-2.0` | Runtime |
-| `linux-raw-sys` | `0.12.1` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Other target |
-| `rustix` | `1.1.6` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Runtime |
-| `sha2` | `0.11.3` | `MIT OR Apache-2.0` | Runtime |
-| `tempfile` | `3.27.0` | `MIT OR Apache-2.0` | Test tooling |
-| `typenum` | `1.20.1` | `MIT OR Apache-2.0` | Runtime |
-| `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` | Other target |
-
 ## G3 reference stack
 
 These packages run the isolated G3 oracle. Their licenses apply to the
@@ -234,177 +77,6 @@ resolved Python dependencies. If the oracle environment is redistributed,
 review the wheel contents and included notices, especially native libraries
 bundled with PyTorch, NumPy, Pillow and tokenizers. The G3 evidence handoff
 contains no Python wheels or model weights.
-
-## Source-release scope
-
-See the [source-only legal audit](../validation/G10-legal-provenance.md)
-for remaining rights questions. The source release includes the original
-Engine code, schema and fixture data, provenance records and the checked-in
-license texts. The model assets, build output and dependency archives are
-obtained separately.
-
-[flux-license]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md
-[flux-card]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md
-[flux-index]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/model_index.json
-[flux-te]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/text_encoder/config.json
-[flux-vae]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/config.json
-[z-card]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/README.md
-[z-code-license]: https://github.com/Tongyi-MAI/Z-Image/blob/26f23eda626ffadda020b04ff79488e1d72004cd/LICENSE
-[z-index]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/model_index.json
-[z-te]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/text_encoder/config.json
-[z-vae]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/vae/config.json
-[qwen-license]: https://huggingface.co/Qwen/Qwen3-4B/blob/1cfa9a7208912126459214e8b04321603b3df60c/LICENSE
-[flux1-api]: https://huggingface.co/api/models/black-forest-labs/FLUX.1-schnell/revision/169573f54945f633efbe126a40a5676b4228363c?blobs=true
-[bfl-docs]: https://github.com/black-forest-labs/flux2/blob/50fe5162777813d869182b139e83b10743caef15/README.md#flux2-autoencoder
-[apache]: https://www.apache.org/licenses/LICENSE-2.0
-[mit]: https://spdx.org/licenses/MIT.html
-
-## G5b Cargo dependency additions
-
-Declarations below are from locked Cargo metadata. Scope follows the
-`resut-flux` dependency graph for `aarch64-apple-darwin`. Build/runtime
-includes build scripts and procedural macros. MLX uses the G1-selected
-MLX C and MLX core revisions listed above with Accelerate and Metal.
-The source-release notices also identify nested native license texts.
-
-| Crate | Locked version | Declared license | G5b scope |
-| --- | --- | --- | --- |
-| `base64` | `0.13.1` | `MIT/Apache-2.0` | Build/runtime |
-| `bindgen` | `0.72.1` | `BSD-3-Clause` | Build/runtime |
-| `castaway` | `0.2.4` | `MIT` | Build/runtime |
-| `cc` | `1.13.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `cexpr` | `0.6.0` | `Apache-2.0/MIT` | Build/runtime |
-| `clang-sys` | `1.9.1` | `Apache-2.0` | Build/runtime |
-| `cmake` | `0.1.58` | `MIT OR Apache-2.0` | Build/runtime |
-| `compact_str` | `0.9.1` | `MIT` | Build/runtime |
-| `crossbeam-deque` | `0.8.8` | `MIT OR Apache-2.0` | Build/runtime |
-| `crossbeam-epoch` | `0.9.21` | `MIT OR Apache-2.0` | Build/runtime |
-| `crossbeam-utils` | `0.8.23` | `MIT OR Apache-2.0` | Build/runtime |
-| `crunchy` | `0.2.4` | `MIT` | Other target or inactive |
-| `darling` | `0.20.11` | `MIT` | Build/runtime |
-| `darling` | `0.24.1` | `MIT` | Build/runtime |
-| `darling_core` | `0.20.11` | `MIT` | Build/runtime |
-| `darling_core` | `0.24.1` | `MIT` | Build/runtime |
-| `darling_macro` | `0.20.11` | `MIT` | Build/runtime |
-| `darling_macro` | `0.24.1` | `MIT` | Build/runtime |
-| `dary_heap` | `0.3.9` | `MIT OR Apache-2.0` | Build/runtime |
-| `derive_builder` | `0.20.2` | `MIT OR Apache-2.0` | Build/runtime |
-| `derive_builder_core` | `0.20.2` | `MIT OR Apache-2.0` | Build/runtime |
-| `derive_builder_macro` | `0.20.2` | `MIT OR Apache-2.0` | Build/runtime |
-| `either` | `1.19.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `esaxx-rs` | `0.1.10` | `Apache-2.0` | Build/runtime |
-| `find-msvc-tools` | `0.1.17` | `MIT OR Apache-2.0` | Build/runtime |
-| `fnv` | `1.0.7` | `Apache-2.0 / MIT` | Build/runtime |
-| `glob` | `0.3.4` | `MIT OR Apache-2.0` | Build/runtime |
-| `half` | `2.7.1` | `MIT OR Apache-2.0` | Build/runtime |
-| `ident_case` | `1.0.1` | `MIT/Apache-2.0` | Build/runtime |
-| `indexmap` | `2.14.2` | `Apache-2.0 OR MIT` | Build/runtime |
-| `itertools` | `0.13.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `itertools` | `0.14.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `itertools` | `0.15.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `libloading` | `0.8.9` | `ISC` | Build/runtime |
-| `log` | `0.4.35` | `MIT OR Apache-2.0` | Build/runtime |
-| `mach-sys` | `0.5.4` | `GPL-3.0 OR Apache-2.0` | Build/runtime |
-| `macro_rules_attribute` | `0.2.3` | `Apache-2.0 OR MIT OR Zlib` | Build/runtime |
-| `macro_rules_attribute-proc_macro` | `0.2.3` | `Apache-2.0 OR MIT OR Zlib` | Build/runtime |
-| `minimal-lexical` | `0.2.1` | `MIT/Apache-2.0` | Build/runtime |
-| `mlx-internal-macros` | `0.34.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `mlx-macros` | `0.34.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `mlx-rs` | `0.34.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `mlx-sys` | `0.7.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `monostate` | `0.1.18` | `MIT OR Apache-2.0` | Build/runtime |
-| `monostate-impl` | `0.1.18` | `MIT OR Apache-2.0` | Build/runtime |
-| `nom` | `7.1.3` | `MIT` | Build/runtime |
-| `num-complex` | `0.4.6` | `MIT OR Apache-2.0` | Build/runtime |
-| `num_enum` | `0.7.6` | `BSD-3-Clause OR MIT OR Apache-2.0` | Build/runtime |
-| `num_enum_derive` | `0.7.6` | `BSD-3-Clause OR MIT OR Apache-2.0` | Build/runtime |
-| `onig` | `6.5.3` | `MIT` | Build/runtime |
-| `onig_sys` | `69.9.3` | `MIT` | Build/runtime |
-| `paste` | `1.0.15` | `MIT OR Apache-2.0` | Build/runtime |
-| `pastey` | `0.2.3` | `MIT OR Apache-2.0` | Build/runtime |
-| `pkg-config` | `0.3.34` | `MIT OR Apache-2.0` | Build/runtime |
-| `ppv-lite86` | `0.2.21` | `MIT OR Apache-2.0` | Build/runtime |
-| `prettyplease` | `0.2.37` | `MIT OR Apache-2.0` | Build/runtime |
-| `proc-macro-crate` | `3.5.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `rand` | `0.9.5` | `MIT OR Apache-2.0` | Build/runtime |
-| `rand_chacha` | `0.9.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `rand_core` | `0.9.5` | `MIT OR Apache-2.0` | Build/runtime |
-| `rayon` | `1.12.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `rayon-cond` | `0.4.0` | `Apache-2.0/MIT` | Build/runtime |
-| `rayon-core` | `1.13.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `rustc-hash` | `2.1.4` | `Apache-2.0 OR MIT` | Build/runtime |
-| `ryu` | `1.0.23` | `Apache-2.0 OR BSL-1.0` | Build/runtime |
-| `serde_spanned` | `1.1.3` | `MIT OR Apache-2.0` | Test |
-| `shlex` | `1.3.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `shlex` | `2.0.1` | `MIT OR Apache-2.0` | Build/runtime |
-| `spm_precompiled` | `0.1.4` | `Apache-2.0` | Build/runtime |
-| `static_assertions` | `1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `strsim` | `0.11.1` | `MIT` | Build/runtime |
-| `thiserror` | `2.0.21` | `MIT OR Apache-2.0` | Build/runtime |
-| `thiserror-impl` | `2.0.21` | `MIT OR Apache-2.0` | Build/runtime |
-| `tokenizers` | `0.22.2` | `Apache-2.0` | Build/runtime |
-| `toml` | `0.9.12+spec-1.1.0` | `MIT OR Apache-2.0` | Test |
-| `toml_datetime` | `0.7.5+spec-1.1.0` | `MIT OR Apache-2.0` | Test |
-| `toml_datetime` | `1.1.3+spec-1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `toml_edit` | `0.25.21+spec-1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `toml_parser` | `1.1.7+spec-1.1.0` | `MIT OR Apache-2.0` | Build/runtime |
-| `toml_writer` | `1.2.0+spec-1.1.0` | `MIT OR Apache-2.0` | Test |
-| `unicode-normalization-alignments` | `0.1.12` | `MIT/Apache-2.0` | Build/runtime |
-| `unicode-segmentation` | `1.13.3` | `MIT OR Apache-2.0` | Build/runtime |
-| `unicode_categories` | `0.1.1` | `MIT OR Apache-2.0` | Build/runtime |
-| `winnow` | `0.7.15` | `MIT` | Test |
-| `winnow` | `1.0.5` | `MIT` | Build/runtime |
-
-The production Metal build used these native dependency inputs retained
-from G1. The source receipts establish their identity and the license files
-accompany the native sources under the local build tree.
-
-| Native input | Version or revision | License |
-| --- | --- | --- |
-| {fmt} | 12.1.0 | MIT with the optional object-form exception |
-| nlohmann/json | 3.11.3 | MIT |
-| gguf-tools (gguflib) | `8fa6eb65236618e28fd7710a0fba565f7faa1848` | MIT |
-| Apple Metal C++ headers | metal-cpp 26 | Apache-2.0 |
-
-### Repository-local native setup
-
-Kitware CMake 4.2.3 is a build-only tool. The verified macOS universal
-archive carries the BSD-3-Clause license in
-`CMake.app/Contents/doc/cmake/LICENSE.rst` and bundled component notices
-under `CMake.app/Contents/share/cmake-4.2/Licenses`. Setup extracts it
-under ignored `build/`. The version, source archive URLs and SHA-256
-digests for CMake and the native dependencies above are recorded in
-[tools/native/inputs.lock](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/inputs.lock). MLX C remains
-part of the Cargo-locked `mlx-sys` registry package. The setup introduces
-no Engine runtime packages.
-
-### G5c local runtime
-
-G5c adds no registry packages to the lock graph. The MIT Engine-owned
-`resut-daemon` crate uses the already inventoried `libc 0.2.191`,
-`rustix 1.1.6` and `sha2 0.11.3`, and the existing `resut-flux` service
-built on `mlx-rs 0.34.0`. The daemon links Apple SDK libraries
-`libsqlite3` (SQLite upstream is public domain) and `libz` (upstream
-zlib license). The binaries use the operating system libraries
-dynamically. The Engine bundles no SQLite or zlib sources or libraries.
-
-## G6b Cargo dependency reuse
-
-The local MIT workspace crates `resut-model-mlx` and `resut-z-image`
-reuse the locked MLX, half, tokenizers and test dependencies inventoried
-for G5b. No third-party package or version was added.
-
-## G10 source build inputs
-
-[Third-party notices](../../THIRD_PARTY_NOTICES.md) records the current
-full workspace lock, native archives and checked-in license texts.
-The [G9c audit](../validation/G9c-legal-provenance.md) records the former
-binary package graphs and is retained as historical evidence.
-
-The checked-in MLX binding and macro license texts match both the pinned
-[0.34.0 binding and macro revision](https://github.com/oxiglade/mlx-rs/tree/73f6b47647ed5f573407f832ce7b97f9064da301)
-and the [0.7.0 binding revision](https://github.com/oxiglade/mlx-rs/tree/01595fc4e05648175e4b52a5c209955ecdfb7638).
-The separate vendored MLX C MIT text is in the fetched Cargo package.
 
 ## N1 · FLUX 3 Image Klein
 
@@ -456,14 +128,6 @@ Research check on 2026-12-20 for GOV-003/006. These findings are for rights revi
 [q1-pe]: https://huggingface.co/Qwen/Qwen-Image-2.1-PE-T2I/blob/f3ed7985c788ad75b3ab7223e0c4c51e2a43545b/README.md
 [q1-pe-license]: https://huggingface.co/Qwen/Qwen-Image-2.1-PE-T2I/blob/f3ed7985c788ad75b3ab7223e0c4c51e2a43545b/LICENSE
 
-## P6 MLX FP32 products patch
-
-[The checked-in patch](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/mlx-fp32-products.patch) modifies
-`mlx/utils.h` and `mlx/utils.cpp` from the pinned MLX 0.32.2 archive.
-The repository includes the [MLX MIT notice](licenses/MLX-MIT) alongside
-the patch. The license also remains in the verified source archive. The
-existing MLX and MLX C pins are unchanged.
-
 ## T1 · Qwen-Image-2.1-Turbo
 
 [Qwen-Image-2.1-Turbo][t1-card] is public and ungated at
@@ -495,3 +159,19 @@ Qwen-Image-2.1 models in the public source. They let others check the
 accuracy claims. The repository contains no weights, conversions, raw
 reference tensors or sample images from these models. This records the
 owner's decision and its known remaining risk. It is not legal advice.
+
+[flux-license]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md
+[flux-card]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md
+[flux-index]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/model_index.json
+[flux-te]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/text_encoder/config.json
+[flux-vae]: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/config.json
+[z-card]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/README.md
+[z-code-license]: https://github.com/Tongyi-MAI/Z-Image/blob/26f23eda626ffadda020b04ff79488e1d72004cd/LICENSE
+[z-index]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/model_index.json
+[z-te]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/text_encoder/config.json
+[z-vae]: https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/blob/f332072aa78be7aecdf3ee76d5c247082da564a6/vae/config.json
+[qwen-license]: https://huggingface.co/Qwen/Qwen3-4B/blob/1cfa9a7208912126459214e8b04321603b3df60c/LICENSE
+[flux1-api]: https://huggingface.co/api/models/black-forest-labs/FLUX.1-schnell/revision/169573f54945f633efbe126a40a5676b4228363c?blobs=true
+[bfl-docs]: https://github.com/black-forest-labs/flux2/blob/50fe5162777813d869182b139e83b10743caef15/README.md#flux2-autoencoder
+[apache]: https://www.apache.org/licenses/LICENSE-2.0
+[mit]: https://spdx.org/licenses/MIT.html

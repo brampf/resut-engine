@@ -76,8 +76,6 @@ The request, reply and error schemas stay at revision 1.
 
 ## Switching source builds
 
-Stop the running daemon before changing the client's CLI path. Keep each
-version's CLI, daemon and Metal library together. Keep the optional MCP
-executable with the build that supplied it. The same per-user endpoint and
-data root are used by default. See the [source release policy](0024-source-releases.md)
-and [README](../install.md#where-your-data-lives) for version and data handling.
+Stop the running daemon before you change the client's CLI path. Keep each version's files together.
+Versions share the same endpoint and data folder by default.
+[Updating](../install.md#update) · [Where data lives](../install.md#where-your-data-lives)

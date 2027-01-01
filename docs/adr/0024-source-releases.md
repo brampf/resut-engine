@@ -1,7 +1,6 @@
 # 0024 Source releases
 
-Requirements REL-001/004/008/011/013/016 and OBS-009. Supersedes
-[ADR 0021](0021-release-manifest-and-trust.md).
+Requirements REL-001/004/008/011/013/016 and OBS-009.
 
 After independent review, required checks and publication authorization,
 create an annotated SemVer tag on the checked commit on `main`. Use a

@@ -1,24 +1,20 @@
 # Test and measurement records
 
 Start with [Accuracy](../accuracy.md) and [Performance](../performance.md). They explain the
-results in plain words. This folder holds the detailed records behind them.
+results in plain words. Read the records here only if you need the details.
 
-**Engine 0.7.0, in Swift**
+| Read this | For |
+|---|---|
+| [Verification strategy](verification-strategy.md) | What to check after a change, and how |
+| [The Swift Engine: results](SW-swift-engine.md) | Comparison with the Rust version, and failed attempts |
+| [Release notes 0.7.0](0.7.0-release-notes.md) | What changed for users |
+| `tolerances*.toml` | The frozen limits. Never edit them without the owner's approval |
 
-- [Swift milestones and the comparison with Rust](SW-swift-engine.md)
-- [FLUX 3 in Swift](SW6-flux3.md)
-- [Checks at the switch](SW7-switch.md)
-- [Release notes](0.7.0-release-notes.md)
+**How the references were made.** Long and detailed, needed only to repeat a reference or to understand a limit:
+[FLUX.2 klein and Z-Image](G3-reference.md) · [FLUX 3](N1-flux3-reference.md) ·
+[Qwen-Image-2.1](Q1-qwen-image-reference.md) · [Qwen Turbo](T2-qwen-turbo-reference.md)
 
-**Apply to both**
-
-- [Verification strategy](verification-strategy.md) and the frozen limits in `tolerances*.toml`
-- References from independent programs: [FLUX.2 klein and Z-Image](G3-reference.md), [FLUX 3](N1-flux3-reference.md), [Qwen-Image-2.1](Q1-qwen-image-reference.md), [Turbo](T2-qwen-turbo-reference.md)
-
-**Engine 0.1 to 0.5.1, in Rust**
-
-All other files. Their speeds, memory figures and commands do not apply to 0.7.0. They stay because
-they explain how the limits were chosen, including results that went against us.
-
-Version IDs in records from before 9 December 2026 were updated on 1 January 2027, after an earlier
-clean-up of the Git history had changed them. Captured files outside Git can still name the old IDs.
+**Archive.** Records of the Rust versions 0.1 to 0.5.1 are in the
+[`swift-migration-evidence` tree](https://github.com/brampf/resut-engine/tree/swift-migration-evidence/docs/validation).
+Their speeds, memory figures and commands do not apply to 0.7.
+Version IDs in records from before 9 December 2026 were updated on 1 January 2027, after an earlier clean-up of the Git history.

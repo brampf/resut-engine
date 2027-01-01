@@ -1,149 +1,86 @@
-# Verification strategy (proposal, to be frozen at G3)
+# Verification strategy
 
-Status: **proposed**. This turns NFR-002, MOD-004, §14.1 and AT-02 into a concrete
-method. G3 freezes the numbers; changing a frozen bar afterwards needs a user decision.
-Concepts were inspired by the public Siliconed engine documentation (REF-02,
-`docs/ENGINE.md`, read 2026-12-05). Only ideas are adopted, no implementation or text.
+How we check that the Engine calculates correctly. Implements NFR-002, MOD-004 and AT-02.
+[In plain words](../accuracy.md) · [The accuracy rule and who approved it](../adr/0038-compute-and-accuracy.md#accuracy-rule)
 
-## 1. Two kinds of stage checks
+## 1. Two kinds of checks
 
 | Kind | Stages | Rule |
 |---|---|---|
-| **Exact** | tokenizer token IDs and attention masks; serialized initial noise / RNG output; timestep and sigma schedule; resolution/latent-shape derivation | Bit-for-bit equal to the pinned reference fixture. Any difference is a defect, never a tolerance question. |
-| **Toleranced** | text-encoder hidden states; denoiser output at specified steps; scheduler update; VAE decode; final image | Compared with the metrics in §2 against the bar in §3. |
+| **Exact** | Tokens, masks, starting noise, schedule, sizes | Every bit matches the reference. Any difference is a defect. |
+| **Distance** | Text encoder, recorded denoising steps, scheduler, decoder, final image | The distance to the FP32 witness stays within its limit. |
 
-## 2. Metrics: per channel, each relative to its own norm
+For FLUX.2 and Z-Image, the exact check reads recorded starting noise. It does not test how the
+Engine generates noise from a seed. For FLUX 3 and both Qwen models, it regenerates the noise.
 
-For every toleranced tensor, compute the error per channel (or per head / feature
-group where that is the natural unit) relative to that channel's reference norm, and
-report the maximum and a high quantile across channels in addition to global
-RMSE/cosine. One broken channel must not hide inside a healthy global average. Always
-check shape, dtype and finiteness (no NaN/Inf) first.
+Check shape, type and finite values first. Report mean absolute error, RMSE, cosine distance, largest error and the
+error per channel. One broken channel must not hide inside a good average.
 
-## 3. The bar: relative to the precision baseline
+References come from independent Python programs, run as black boxes by [`tools/oracle`](../../tools/oracle).
+Inputs and small fixtures are in Git. The recorded tensors are too large, so each Mac needs its own copy,
+checked against pinned digests.
 
-Where a higher-precision witness can be produced (FP32, or FP64 on CPU for small
-slices), measure the distance of the **official BF16 reference** to that witness. Our
-BF16 pipeline passes a stage for a given model and case if its distance to the
-corresponding witness is at most the BF16-to-witness distance for that same model,
-case and stage plus a declared margin (proposal: **+25 %**). Where no witness is feasible,
-use reference self-variation (repeat runs, alternative valid kernels) as the baseline
-and document it. This gives tolerances derived from evidence, set before any
-candidate is evaluated (NFR-002, OD-08).
+## 2. What the tools check today
 
-Quantized modes (G8) are judged per stage against the BF16 pipeline with their own
-predeclared bars; their final image is checked for validity and quality review, not
-for numerical closeness, because low-bit trajectories legitimately diverge.
-
-### Qwen-Image-2.1-Turbo
-
-The user set the Turbo-only rule on 2026-12-30 after reviewing the
-measurements. The FP32 Engine trajectory starts from the witness text
-and noise and stays within 0.05 times the recorded BF16-to-FP32
-distance at every stage and metric. Zero baseline requires zero
-distance. The BF16 isolated stages on recorded inputs stay within
-1.25 times that baseline, subject to the four case-, step- and
-metric-specific caps in the pinned tolerance fixture. The isolated
-gate exercises the Engine text encoder. Complete BF16 free trajectories
-are measured and visually reviewed. Their numerical distances are
-report-only. Repeat determinism remains required.
-[Decision and exception](T2-qwen-turbo-qualification.md#acceptance-decision)
-
-## 4. Release blockers
-
-Any of these blocks a release (and a milestone acceptance):
-
-1. A toleranced stage clearly above its frozen bar.
-2. An exact stage that is no longer exact.
-3. A wrong image (invalid, non-finite, or failing the visual review on fixture prompts).
-4. A run that exceeded the memory plan it announced at admission (RUN-004/005).
-
-## 5. Borderline results are published, the bar does not move
-
-Stages that pass within a small margin of the bar are listed with their numbers in
-`docs/validation/RESULTS.md` (per model, per build, per macOS version). Thresholds are
-never loosened to turn a fail into a pass; a change needs a user decision and a new
-tolerance-file revision.
-
-## 6. Test tiers
-
-| Tier | Needs | Runs |
+| Command | Needs | Decides |
 |---|---|---|
-| Pure | no weights, no GPU assumptions (synthetic tensors, fixtures, contract tests, state machines) | every change, any Mac, CI |
-| GPU | MLX on Apple Silicon, small synthetic weights | opt-in `RESUT_GPU_TESTS=1`, physical Mac |
-| Model | real pinned weights + reference fixtures | opt-in, reference Mac; results recorded with build identity |
+| `sh swift/build.sh test` | `RESUT_GPU_LOCK` set to a shared lock file | Pass or fail |
+| The same with `RESUT_GPU_TESTS=1` | Same lock and an Apple GPU | Pass or fail |
+| `resut-dev verify … --stage exact` | Model files and recorded references | Pass or fail |
+| `resut-dev verify … --stage reference` | The same, and the GPU | **FLUX.2 klein:** pass or fail. **Other models:** prints distances only |
 
-Reports always state which tiers ran (REL-005).
+Set `RESUT_LOOPBACK_TESTS=1` for the local download test. For GPU tests with real models,
+set `RESUT_SNAPSHOT` to the pinned model folder. Run once per Qwen model to test prompt processing.
+For the FLUX 3 service test, also set `RESUT_REFERENCE` to the folder containing `flux3-image-klein`.
 
-## 7. Memory-plan check on every run
+**Known gap.** The rule for the other four models compared Swift with Rust, and Rust is no longer
+here. Until they have limits of their own, compare the printed distances with those of the last release on the same
+Mac. If one is larger, report it. The reviewer and the owner decide. New limits need the owner's approval.
 
-Each generation records its admission estimate (peak, headroom) and the observed
-peak; verification reports whether the run stayed within its announced plan. A
-watchdog that refuses or stops a job exceeding its budget is part of core resource
-safety and stays in the Minimal build.
+[Commands and cases](../accuracy.md#check-it-yourself)
 
-## 8. Reference oracle and fingerprints
+## 3. Frozen limits
 
-Reference fixtures are produced by isolated Python tooling in `tools/oracle/` running
-the pinned independent reference as a black box. Fixtures store inputs, token IDs,
-noise, schedules and compact **fingerprints** (shape, dtype, per-channel norms and
-sampled values) of intermediate tensors; full tensors stay in `artifacts/`.
-Possible later scope (needs approval, not a requirement): a `resut check <model> <stage>`
-command that re-runs the comparison on a user's Mac against shipped fingerprints.
+Limits are fixed before a candidate is tested. Three times the owner approved a change after a measurement had missed its
+limit: on 6 and 14 December 2026 for the Rust version ([cases and reasons](tolerances.toml)), and during the Swift rewrite for
+the Qwen decoders ([rule 4](../adr/0038-compute-and-accuracy.md#accuracy-rule)).
 
-## 9. Domain-purity check
+- Only the owner may change a limit, never an agent. Each change needs a new revision of the tolerance file.
+- Results close to a limit are published with their numbers.
+- Only `tolerances.toml` is read by the current tools, for FLUX.2 klein. The other files record the limits of the Rust version.
 
-A pure-tier test asserts that shared runtime crates contain no model-family or
-image-specific vocabulary outside the model and pipeline crates, protecting ARC-003
-and ARC-005 (reuse for training/video later).
+## 4. What blocks a release
 
-## 10. Stated limits
+1. A stage above its limit, or an exact check that is no longer exact.
+2. A wrong or damaged image, judged by eye.
+3. A job that used more memory than its plan announced.
 
-Same seed and request give the same image to the eye on the same machine, but bytes
-may differ across macOS/MLX versions because kernel rounding can change. Results are
-always recorded with OS, MLX and build identity; cross-version bitwise equality is not
-claimed.
+## 5. After a change
 
-## 11. Order of long reference and model runs
+| Change | Run |
+|---|---|
+| Documentation | Link check and a look at the page |
+| Commands, service, files, formats | CPU tests in all four variants, installer test |
+| Kernels, graphs, order of operations, precision | The above, GPU tests, `verify` for all cases of every affected model, images by eye, memory peaks |
+| macOS, Xcode or Metal toolchain | The two smallest cases of all five models. All cases before the next release |
 
-Reference passes and model-tier runs can take hours, and the GPU runs one job at a
-time. A defect found at the end of a long pass wastes the whole pass (Q1, 2026-12-21:
-a BF16 reference that ignored the prompt went unnoticed through two passes, about four
-GPU hours, although the smallest case showed it within a minute). Therefore:
+Record the commit, macOS and Xcode versions, and say which checks were **not** run. Never report a result
+from hardware it did not run on.
 
-1. **Smoke gate first.** Before any multi-hour pass, run the smallest fixture cases in
-   both the primary precision and the witness precision, compare every stage with the
-   metrics in §2, and look at the images. Stage distances far beyond rounding (for
-   example a text-encoder cosine distance above about 0.05 where 0.001–0.005 is
-   expected) or a missing prompt subject stop the run before the long passes start.
-2. **Smallest cases first, native size last.** Order cases by cost; the native-size
-   case, usually most of a pass, runs only after all smaller cases have passed their
-   checks. Review each finished case while later ones run instead of waiting for the
-   whole pass.
-3. **Lock per case, not per pass.** Take `$RESUT_GPU_LOCK` around each case or worker,
-   so short jobs (an Engine smoke image, a regression comparison) can run between
-   cases instead of waiting hours behind a pass.
-4. **Engine image early.** As soon as a candidate builds, generate one fixture image
-   with the Engine and compare it visually with the reference. Disagreement on which
-   one follows the prompt is investigated before more passes run.
-5. **Repeat passes are proportionate.** A determinism repeat covers the small and
-   medium cases; repeating the native case needs a stated reason in the validation
-   record.
+## 6. Order of long runs
 
-## 12. Replay after numerical platform changes
+Reference runs and large images can take hours, and the GPU does one job at a time. Once, a
+reference that ignored the prompt was noticed only after four GPU hours, although the smallest case showed
+it within a minute. Therefore:
 
-A change to the pinned MLX version or its patches, or a macOS or Metal
-toolchain update on the reference Mac, can change kernel rounding or
-behavior. After any such change, run the two smallest cases of every
-catalog model against its existing references and inspect the images.
-Before the next Engine release, run every case of every catalog model.
-For Turbo, verify the pinned CPU evidence, then run both the FP32 and
-isolated BF16 gates for each selected case. Review the report-only BF16
-trajectory and images and check the repeat verdict where applicable.
-[Turbo replay procedure](T2-qwen-turbo-qualification.md#model-tier-on-the-reference-mac)
+1. **Smoke check first.** Run the smallest cases in BF16 and FP32, compare each stage and look at the images.
+   Stop if the prompt's subject is missing or a distance is far beyond rounding.
+2. **Small before large.** The largest size runs last, after all others passed.
+3. **Lock each case, not the whole run.** Hold `$RESUT_GPU_LOCK` for one case at a time, so short jobs can run in between.
+4. **Draw an Engine image early** and compare it with the reference by eye.
+5. **Repeat only what helps.** Small and medium cases are enough to show that results repeat.
 
-Record the macOS, MLX and toolchain versions with the results. Apply
-[§4](#4-release-blockers) and [§5](#5-borderline-results-are-published-the-bar-does-not-move)
-to exceedances. A platform change leaves the limits in force. Capture the
-original again only when the model pin or the independent reference
-stack changes.
+## 7. Limits of this method
+
+It covers a few prompts per model, on one Mac. Bytes can differ between macOS versions. It shows that the
+Engine follows the model, not that the model draws well.

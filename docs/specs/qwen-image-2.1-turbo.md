@@ -27,9 +27,12 @@ and append one FP32 zero.
 ```
 
 The [scheduler config][scheduler] specifies fixed shift 1.0, dynamic
-shifting disabled, and a null terminal shift. Times are FP32
-`1000 × sigma`, rounded as in the base denoiser time contract. Euler
-uses the FP32 delta, BF16-rounded product, widened sum and BF16 result.
+shifting disabled, and a null terminal shift. In the published reference, times are FP32
+`1000 × sigma`, rounded as in the base denoiser time contract. The reference Euler step
+uses an FP32 delta, rounds the product to BF16, adds in FP32 and rounds the result to BF16.
+The [Engine](../adr/0038-compute-and-accuracy.md#precision) uses FP32 for time, velocity,
+the current sample and the Euler update.
+
 Use true CFG 1, with one prediction per step and reused prefix keys
 and values. Accept only the fixed count of eight steps. Omit guidance.
 

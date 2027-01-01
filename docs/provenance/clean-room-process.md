@@ -1,8 +1,8 @@
 # Clean-room process
 
 This workflow implements GOV-001 and GOV-002. The license inventory tracks
-GOV-003 and GOV-006. The decision owner approves the workflow at G0 and
-records the decision in [PLAN.md](../../PLAN.md).
+GOV-003 and GOV-006. The decision owner approved it on 2026-12-05.
+[The whole development process](../development-process.md)
 
 ## Roles and permitted inputs
 
@@ -21,9 +21,8 @@ user's normal Hugging Face cache, by explicit acquisition at the authorized gate
 ## Workspaces and context
 
 - The Engine repository holds project records, approved handoffs and original
-  implementation. The local research workspace is
-  `../research`, a sibling of the Engine repository outside
-  Git working trees. Treat it as research-only. Keep raw research notes,
+  implementation. The research workspace is a
+  separate folder outside all Git working trees. Treat it as research-only. Keep raw research notes,
   third-party checkouts, source screenshots, oracle exploration and
   source-bearing logs there. Keep raw reference tensors in the authorized
   ignored evidence location with a provenance note as applicable to G3.

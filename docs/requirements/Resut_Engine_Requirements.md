@@ -5,7 +5,7 @@
 |---|---|
 | Document revision | 1.3 |
 | Date | 2027-01-01 |
-| Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2026-12-18: source-only releases (section 13.1); amended 2027-01-01: native Swift Engine ([ADR 0038](../adr/0038-native-swift-engine.md)) |
+| Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2026-12-18: source-only releases (section 13.1); amended 2027-01-01: native Swift Engine ([ADR 0038](../adr/0038-compute-and-accuracy.md)) |
 | Product name | Resut Engine; claim: “Dreams made visible.” |
 | Target platform | Native macOS on Apple Silicon; macOS 27 as initial development target |
 | Reference system | Mac mini M5 Pro, 64 GB unified memory |
@@ -16,7 +16,7 @@
 
 Build Resut, an independent, CLI-first local image-generation engine in Swift, with Metal and MPSGraph from the macOS SDK and no third-party packages. Optimize for fast, correct, reproducible execution on Apple Silicon rather than broad model coverage. Adopt useful architectural concepts from Splash and Siliconed, without copying their implementations. Make the engine an instrumented research platform for agent-assisted optimization, while retaining a production build free of optional instrumentation.
 
-The Engine delivers the Swift runtime, persistent daemon, CLI, public interface contracts and optional instrumentation. Releases up to 0.5.1 were written in Rust on MLX. They stay available under their tags and are not developed further. Kherp and Lamadu are examples of external clients that can invoke the public CLI. Neither those applications nor changes to them are deliverables.
+The Engine delivers the Swift runtime, persistent daemon, CLI, public interface contracts and optional instrumentation. Releases up to 0.5.1 were written in Rust on MLX. They stay available under their tags and are not developed further. Other applications can use the public CLI. They are not part of this project.
 
 Use **Resut** as the umbrella name and the product identifiers in section 13. “Dreams made visible.” reflects the dream-related naming inspiration and makes no claim about generated output or name exclusivity.
 
@@ -102,9 +102,9 @@ Initial upstream identifiers (verify and pin immutable revisions at model regist
 The [current pinned catalog](../models.md)
 also includes FLUX 3 Image Klein and both Qwen-Image-2.1 models.
 See the approved decisions for
-[FLUX 3 product selection](../adr/0034-flux3-accelerated-products.md),
+[FLUX 3 calculation](../adr/0038-compute-and-accuracy.md#precision),
 [Qwen Turbo](../adr/0036-qwen-image-turbo.md) and
-[staged weight loading](../adr/0037-staged-direct-weight-reads.md).
+[reading model files](../adr/0031-hugging-face-cache.md#reading-safely-while-others-use-the-cache).
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
@@ -234,7 +234,7 @@ Use Swift package traits and conditional compilation. The [build guide](../insta
 
 ### 8.2 External evidence bundles and MCP retirement
 
-The decision owner retired the MCP server on 2026-12-30, because no client used it outside its own acceptance exercise. The Engine keeps publishing the schemas and fixtures, including the evidence bundles that Benchmark exports. The revision 1 feature value `mcp` stays valid, and the Engine advertises an empty `mcp_tools` array. [ADR 0038](../adr/0038-native-swift-engine.md)
+The decision owner retired the MCP server on 2026-12-30, because no client used it outside its own acceptance exercise. The Engine keeps publishing the schemas and fixtures, including the evidence bundles that Benchmark exports. The revision 1 feature value `mcp` stays valid, and the Engine advertises an empty `mcp_tools` array. [ADR 0038](../adr/0038-compute-and-accuracy.md)
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
@@ -326,9 +326,11 @@ Research/specification team must produce a pinned, independently runnable refere
 
 ### Verification strategy
 
-[Proposed G3 verification strategy](../validation/verification-strategy.md) (repository path `docs/validation/verification-strategy.md`) describes the method to propose and freeze at G3.
+The [verification strategy](../validation/verification-strategy.md) describes the method.
 
 ### 14.2 Feasibility spikes (ordered)
+
+These gates ordered the work on the first version. Their numbers (G0 to G10) still appear as references. Current open items are in the [plan](../../PLAN.md).
 
 | Gate | Question / experiment | Required evidence and exit condition |
 |---|---|---|
@@ -369,21 +371,9 @@ Research/specification team must produce a pinned, independently runnable refere
 | AT-25 | Release review | The release commit passed CI and the reference-system checks, workflows are least-privilege and pinned, and the tree and history review is recorded. G10 failure blocks publication. *(amended 2026-12-18)* |
 | AT-26 | Resut Engine identity | Checkout and builds use section 13 identities; documented CLI examples work against intended binaries. |
 
-## 15. Implementation order and agent handoff
+## 15. Working rules
 
-The phases describe dependency order. Break technical design into small, independently verifiable tasks referencing requirement IDs.
-
-| Phase | Deliverable | Gate / dependency |
-|---|---|---|
-| 0 | Engine local repository skeleton, engineering charter, provenance process, dependency and model research | G0 |
-| 2 | Compute backend feasibility and sanitized numerical specs/fixtures | G1, G3 |
-| 3 | CLI/IPC/job/evidence contracts, external schema and compatibility fixtures | G4 |
-| 4 | FLUX.2 Klein 4B BF16 runtime, model loading, daemon and CLI | G5 |
-| 5 | Z-Image-Turbo BF16 integration and shared architecture verification | G6 |
-| 6 | Optional instrumentation builds, published portable evidence schema and fixtures | G7 |
-| 7 | Validated optimizations and retained historical comparison evidence | G8 |
-| 8 | Independent source release on GitHub, lifecycle fixtures and end-to-end Engine checks | G9, G10 |
-| 9 | P1 editing, multi-reference, LoRA inference and future optimization investigations | Approved P0 baseline |
+The first version is built. The [plan](../../PLAN.md) lists open items, and [AGENTS.md](../../AGENTS.md) has the daily rules.
 
 For every task: state requirements and inputs; produce focused implementation; run relevant tests; retain actual command/output evidence; update ADR, source register and changelog as appropriate; mark complete only when acceptance checks pass. Do not make broad unrelated refactors. Do not silently relax thresholds, substitute models, change provider configuration, fabricate measurements or claim tests executed on hardware that was unavailable. If blocked by missing hardware, data, access or unsupported functionality, record the precise reproduction command, expected result, observed result and remaining requirement IDs. Keep blocked items separate from completed ones.
 
@@ -459,3 +449,4 @@ Derived defaults include macOS 27, proposed command/state/exit-code and feature 
 | 1.1 | 2026-12-29 | E7 retires Engine-produced 8-bit and 4-bit variants and preserves revision 1 document compatibility. |
 | 1.2 | 2026-12-30 | The user confirmed and corrected OPT-002: optimizations never damage images, and improvements are measurable across Engine versions. The rollback switch, a derived default, is dropped. |
 | 1.3 | 2027-01-01 | Owner approval. Describe the native Swift Engine in place of Rust and MLX: ARC-001, ARC-003, ARC-007, MOD-003, MOD-009, RUN-001, RUN-006, OBS-004, NFR-007, G1, AT-23, sections 1, 3, 8 and 13. Mark the retired MCP requirements as reserved. Requirement IDs and all other obligations are unchanged. |
+| 1.4 | 2027-01-01 | Editorial. Removed the finished order of work, the start prompt for the empty repository and the names of unrelated projects. No requirement changed. |

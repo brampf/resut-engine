@@ -4,7 +4,10 @@
 
 [Release notes](docs/validation/0.7.0-release-notes.md) · Source only.
 
-- Shorten the plan and the session log, and describe the Swift Engine in the requirements. The full versions stay in the Git history.
+- Clarify picture deletion, prompt limits, first-picture timings, memory estimates, command output and accuracy checks.
+- Rewrite decisions, checks, requirements and agent instructions for the Swift Engine. Records of the Rust
+  versions moved to the [archive tag](https://github.com/brampf/resut-engine/tree/swift-migration-evidence).
+- Describe [how Resut was made](docs/development-process.md).
 - Make CPU service tests independent of host memory and allow more time for synchronization on slow runners.
 - Replace the Rust runtime with a source-built Swift package using Metal
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available
@@ -31,7 +34,7 @@
 
 ## 0.5.1 (2026-12-30)
 
-[Release notes](docs/validation/0.5.1-release-notes.md) · Source only.
+[Release notes](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/0.5.1-release-notes.md) · Source only.
 
 - Speed up Z-Image-Turbo by skipping the terminal zero-length Euler step.
   The default schedule still reports nine steps and runs eight evaluations.
@@ -42,7 +45,7 @@
 
 ## 0.5.0 (2026-12-29)
 
-[Release notes](docs/validation/0.5.0-release-notes.md) · Source only.
+[Release notes](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/0.5.0-release-notes.md) · Source only.
 
 - **Breaking CLI change.** Remove 8-bit and 4-bit conversion and generation.
   Existing private versions are listed as retired and can be removed by
@@ -53,16 +56,16 @@
   evaluation use only.
 - Read Qwen and FLUX 3 weights directly into MLX memory by stage. Four
   consecutive 1024×1024 Turbo jobs took 35.7–37.1 s on the reference Mac.
-  [P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
+  [P7 validation](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/P7-repeat-jobs.md#final-gpu-review)
 - Accelerate FLUX 3 FP32 products through 2,088,960 pixels (1920×1088).
-  Larger images use exact FP32 products. [P6 validation](docs/validation/P6-flux3-accelerated.md)
+  Larger images use exact FP32 products. [P6 validation](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/P6-flux3-accelerated.md)
 - Fuse BF16 denoiser operations for FLUX.2 Klein, Z-Image-Turbo and Qwen
   base. All compared PNGs matched 0.4.0 byte for byte.
-  [P5 validation](docs/validation/P5-fused-denoisers.md)
+  [P5 validation](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/P5-fused-denoisers.md)
 
 ## 0.4.0 (2026-12-29)
 
-[Release notes](docs/validation/0.4.0-release-notes.md) · Source only.
+[Release notes](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/0.4.0-release-notes.md) · Source only.
 
 - Add [Qwen-Image-2.1](docs/models.md#qwen-image-21) under
   the Qwen Research License Agreement for **research and evaluation use only**.
@@ -76,18 +79,18 @@
   prompts without silently changing them. Earlier models keep 16-pixel alignment.
 - Add an optional license notice to model summaries and capabilities.
   Strict clients should [refresh five revision 1 schemas](schemas/README.md#model-readiness-and-ownership).
-- Complete [eight CLI sizes and the 8,191-token capacity check](docs/validation/Q4-qwen-image-qualification.md).
+- Complete [eight CLI sizes and the 8,191-token capacity check](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/Q4-qwen-image-qualification.md).
   Two qualification images missed prompt requirements for instrument
   count and cycling direction. Switching, cancellation and recovery passed.
   Regression PNGs for the three earlier models matched 0.3.0 byte for byte.
 - Enforce the [frozen Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml).
-  In the [five reference cases](docs/validation/0.4.0-release-notes.md#verification-time-and-memory),
+  In the [five reference cases](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/0.4.0-release-notes.md#verification-time-and-memory),
   1 of 325 comparisons exceeded its ceiling. The user accepted the pitcher
   step-zero cosine distance as a documented exception. The ceiling is unchanged.
 
 ## 0.3.0 (2026-12-29)
 
-[Release notes](docs/validation/0.3.0-release-notes.md) · Source only.
+[Release notes](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/0.3.0-release-notes.md) · Source only.
 This is the first tagged version.
 
 ### Models from the Hugging Face cache
@@ -117,14 +120,14 @@ This is the first tagged version.
 - Choose sides from 256 to 2560 in multiples of 16, up to 4,194,304
   pixels. Both QHD orientations and 2048² fit the reference Mac's
   default 48 GiB budget. Admission accounts for area and padded prompt
-  length. See [times and memory](docs/validation/N5-flux3-sizes.md).
+  length. See [times and memory](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/N5-flux3-sizes.md).
 
 ### Models and clients
 
 - Offline and live model listings use the same catalog and page order.
   Switch between all three models in one daemon. Unsupported precision
   requests fail before acquisition or queueing.
-- Use a matching CLI and daemon. Refresh [revision 1 schemas](docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
+- Use a matching CLI and daemon. Refresh [revision 1 schemas](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/adr/0004-compatibility.md#n4-long-prompts-before-first-publication)
   for the optional `max_prompt_tokens` field and longer requests and
   snapshots. Frame byte limits still apply. FLUX.2 and Z-Image keep
   their limit of 16,384 Unicode scalars.
@@ -141,10 +144,10 @@ are included in 0.3.0.
 
 - FLUX.2 and Z-Image generated QHD in BF16 in landscape and portrait on the reference
   Mac at the default budget. The decoder releases large temporaries earlier.
-  [P4 results and timing caveat](docs/validation/P4-qhd.md).
+  [P4 results and timing caveat](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/P4-qhd.md).
 - Known limitation: Z-Image images deteriorate towards the right or bottom
   edge at QHD, as they do in the original implementation.
-  [Reference comparison](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
+  [Reference comparison](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/P4-qhd.md#reference-comparison-at-qhd).
 - FLUX.2 and Z-Image side limits reach 2560 with a 4,194,304-pixel area cap. Capabilities
   report optional `max_image_area`. Refresh strict revision 1 capabilities
   and server-hello schema copies before connecting to the new daemon.
@@ -187,4 +190,4 @@ are included in 0.3.0.
 - Refusal under deliberate physical memory pressure is not qualified.
 
 The development history before this release is in [PLAN.md](PLAN.md) and the
-[validation records](docs/validation/RESULTS.md).
+[validation records](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/RESULTS.md).

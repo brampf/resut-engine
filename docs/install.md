@@ -75,6 +75,9 @@ running. Point it to the new `resut` in its settings.
 | Pictures and job history | `de.brampf.resut.engine` in Application Support in your user Library |
 | Private model copies, only if you made any | The same folder, or `RESUT_MODEL_STORE_ROOT` |
 
+**Keep the pictures you like.** The Engine's own folder is not an archive. Pictures there are deleted after
+30 days, and the oldest go earlier when they fill more than 10 GiB. Exported copies are never touched.
+
 `RESUT_DATA_ROOT` moves the Engine's folder. The Engine looks for models in
 `HF_HUB_CACHE`, then `HF_HOME/hub`, then the normal Hugging Face folder.
 Set these variables **before** starting the service, and do not put

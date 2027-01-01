@@ -43,7 +43,7 @@ The implementation entries record no access to the research files or to another 
 ## What did not go perfectly
 
 - **G0:** four replies from GitHub's commit interface contained source patches. They were not displayed, stayed in the research area and reached no implementer.
-- **Planning:** the [verification strategy](../validation/verification-strategy.md) uses ideas from a summary of Siliconed's public documentation. The first implementer read it before this was written down. It contains concepts, no source.
+- **Planning:** the first [verification strategy](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/verification-strategy.md) used ideas from a summary of Siliconed's public documentation. The first implementer read it before this was written down. It contains concepts, no source.
 - **Qwen-Image:** an earlier research session saw a short piece of pseudocode and a workflow fragment. Q1 records that neither was used or passed on.
 - **G9a:** a failed OpenSSL build printed an include line. No source file was opened.
 
@@ -59,3 +59,5 @@ Add one line per milestone: date, role, version, inputs, and any handoff or expo
 
 - 2027-01-01 · Implementer on `2ee0c58`, then reviewer. Made the CPU tests independent of the host's memory and core count. Inputs: GitHub's test logs and Engine code. No handoff, no exposure.
 - 2027-01-01 · Reviewer. Shortened this log, the plan and outdated requirement text. No product code, no exposure.
+- 2027-01-01 · Reviewer. Rewrote decisions, checks and agent instructions for the Swift Engine, moved Rust records to the archive tag and described the development process. No product code, no exposure.
+- 2027-01-01 · Implementer. Checked documentation against Engine code, tests and records. Markdown only, no exposure.

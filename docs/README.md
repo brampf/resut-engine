@@ -12,13 +12,14 @@ To understand it better:
 - **[Performance](performance.md)**: measurements and method
 - **[Accuracy](accuracy.md)**: how calculations are checked
 - **[Limitations](limitations.md)**: what to expect and what not to
+- **[How Resut was made](development-process.md)**: people, AI agents, rules, mistakes, and how to try it yourself
 
-Project records, written for contributors:
+For contributors and agents, start with [AGENTS.md](../AGENTS.md):
 
 - [Requirements](requirements/Resut_Engine_Requirements.md)
-- [Architecture decisions](adr/README.md), one short file per decision
+- [Design decisions](adr/README.md) that apply today
 - [Model specifications](specs/)
-- [Validation records](validation/README.md), including results that went against us
+- [Test and measurement records](validation/README.md), including results that went against us
 - [Provenance](provenance/): roles, sources and the license inventory
 - [Machine-readable contracts](../schemas/README.md)
 

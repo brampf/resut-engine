@@ -8,10 +8,10 @@ absolute times.
 
 | Word | Meaning |
 |---|---|
-| **First picture** | The background service has just started. Time includes loading the model |
+| **First picture** | The background service is running, but the model is not loaded yet. Time includes loading it |
 | **Next picture** | Same service, same model, one more picture. Also called *warm* |
 | **Median** | The middle value of all runs. One odd run does not distort it |
-| **Full precision** | The 16-bit format (BF16) the publishers release. No compressed versions |
+| **Full model** | Not shrunk to 8 or 4 bits. [Precision of each model](models.md) |
 
 All times are what you would wait: from the command to the checked and stored PNG.
 
@@ -38,18 +38,18 @@ grows with the square of the number of tiles.
 
 On 1 January 2027 we ran the same job through three programs with
 [Resut Benchmark](https://github.com/brampf/resut-benchmark): FLUX.2 klein, 512 × 512, four
-steps, full precision, the same model files, the same prompt and seed.
+steps, the same full model files, the same prompt and seed.
 
 | Program | Median | Fastest – slowest | Pictures | What the time includes |
 |---|---:|---:|---:|---|
 | **Resut Engine 0.7.0**, next picture | **2.49 s** | 2.21 – 2.62 s | 15 | Model already loaded |
-| **Resut Engine 0.7.0**, first picture | **3.88 s** | 3.84 – 3.95 s | 3 | Starting the service and loading |
-| MFLUX 0.24.0 | 3.98 s | 3.91 – 4.18 s | 15 | Starting and loading, every time |
-| Diffusers 0.43.0 with PyTorch | 9.25 s | 9.17 – 9.49 s | 15 | Starting and loading, every time |
+| **Resut Engine 0.7.0**, first picture | **3.88 s** | 3.84 – 3.95 s | 3 | Loading the model with the service already running |
+| MFLUX 0.24.0 | 3.98 s | 3.91 – 4.18 s | 15 | Starting the process and loading the model each time |
+| Diffusers 0.43.0 with PyTorch | 9.25 s | 9.17 – 9.49 s | 15 | Starting the process and loading the model each time |
 
 How to read this fairly:
 
-- **Starting from nothing, the Engine and MFLUX are equally fast.** The Engine pulls ahead on further pictures, because its service keeps the model ready.
+- **For a first picture, the Engine and MFLUX are close.** The comparison slightly favours us: MFLUX's time includes starting the program, while the Engine's service was already running. The Engine pulls ahead on further pictures, because it keeps the model ready.
 - Each program was run from its command line, one picture per run. People who write their own Python programs can keep models loaded there as well, and we did not measure that.
 - The versions of MFLUX and Diffusers are pinned for repeatability. Newer versions may be faster.
 - The programs interpret a seed differently, so they draw different pictures. This compares speed and not quality.

@@ -15,11 +15,10 @@ Backup before incompatible migration and keep the supported rollback
 boundary visible. Engine builds reject unknown store revisions rather than
 opening them writable.
 
-Default managed retention is 30 days and a 10 GiB output/evidence budget,
-excluding the separately managed model cache. At the budget, prune expired
-or oldest eligible unpinned terminal records. Preserve admitted jobs,
-in-progress temporary files, pinned records and objects referenced by
-retained records. Use a single ownership transaction for refcount changes.
+At startup and before saving a picture, the Engine removes completed jobs older than 30 days.
+It then removes the oldest completed jobs with pictures until the pictures fit within 10 GiB.
+A picture stays while any remaining job refers to it. Jobs and pictures cannot be pinned.
+The model cache is separate.
 If pruning cannot free enough space, refuse additional work and report an
 actionable resource failure. Exports outside the managed store are never
 pruned. Physical crash recovery and disk-full behavior are runtime tests.

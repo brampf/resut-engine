@@ -52,25 +52,17 @@ Validate each `instance` and compare the result to `valid`. The accepted
 instances also work with the same `outputs/notes.txt` artifact as
 revision 1.
 
-Refresh revision 1 schema copies for G7a's optional `admissible_max_square`
-and `measurement_lease` fields and the `measurement_lock` IPC command.
-
 - [CLI and socket protocol](../docs/adr/0001-local-ipc-and-cli.md)
 - [Local paths and permissions](../docs/adr/0002-paths-and-permissions.md)
 - [Resource limits and deadlines](../docs/adr/0003-runtime-limits.md)
 - [Compatibility and revision negotiation](../docs/adr/0004-compatibility.md)
-- [Schema generation and conformance](../docs/adr/0006-schema-conformance.md)
+- [Schemas and code must agree](../docs/adr/0006-schema-conformance.md)
 - [Portable artifacts, checksums and measurements](../docs/adr/0007-evidence-and-persistence.md)
 - [State machines and lifecycle](../docs/adr/0008-lifecycle.md)
 
-To regenerate after an authorized contract change, update the defining
-Rust types and regenerate into the applicable revision directory:
-
-```sh
-cargo run --locked -p resut-contracts --features schema --example export_schemas -- schemas/v1
-cargo run --locked -p resut-contracts --features schema --example export_schemas -- schemas/v2 2
-cargo test --locked -p resut-contracts
-```
+**To change a format,** get the owner's approval, then edit the schema, the Swift type in
+`swift/Sources/ResutContracts` and the fixtures together. The contract tests compare all three.
+An incompatible change needs a new revision.
 
 ## Model management
 
@@ -112,7 +104,7 @@ Hub blob lock, publishes verified files without replacement and adds
 relative links at the pinned revision. It never creates or updates refs.
 A detached snapshot can disappear during `hf cache prune`. A conflict
 requires repair by the cache owner. `--offline` may publish from local
-staging or verified repository blobs. It never invokes curl. A missing
+staging or verified repository blobs. It never goes online. A missing
 input yields `download_required` before publication. FLUX 3 and both
 Qwen pins require a complete authorized local snapshot or existing Engine
 assets and refuse online acquisition. `--offline` and `--plan` are
@@ -166,7 +158,7 @@ the agreement name, research and evaluation restriction and pinned link.
 Earlier model entries omit the field. Strict readers upgrading from
 before 0.4.0 should refresh
 `capabilities`, `server-hello`, `ipc-response`, `model-download-result` and
-`model-operation-event` for this field. The exports for 0.5.1 match both 0.5.0 and 0.4.0.
+`model-operation-event` for this field. The formats have not changed since 0.4.0.
 Turbo appears as its own model and revision.
 
 Read the desired `installed_precisions` row for each pin. Its `state`
@@ -246,7 +238,7 @@ inventory rows as list and inspect. The `profiles` and `precision` arrays
 describe `reference` and BF16, and the model-level `admissible_max_square`
 comes from BF16. Retired rows omit `admissible_max_square`. Generation
 results report enabled FLUX 3 acceleration as
-`accelerated_fp32_products: true` in effective optimizations.
+`accelerated_fp32_products: true` or `split_bf16_products: true` in effective optimizations.
 
 IPC, CLI document, discovery and model manifest schemas remain at
 revision 1. Strict 0.4.0 readers accept the retired row's existing
@@ -288,8 +280,3 @@ the sole advertised count (8 for Qwen Turbo, 40 for Qwen base, 16 for
 FLUX 3). Omit `guidance`. Qwen's
 `max_prompt_tokens` of 8,205 counts the whole rendering. Refusals report
 the retained count after removing the 14 system rows.
-
-P4 adds the optional pixel bound before first publication. Clients that
-ignore extra response fields continue to work. Strict readers must refresh
-both revision 1 capabilities and server-hello schemas and any generated
-types. [Compatibility](../docs/adr/0004-compatibility.md).

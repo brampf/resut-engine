@@ -2,9 +2,9 @@
 
 GPU reference captures are complete. The user approved the Turbo-only
 acceptance rule on 2026-12-30. The enforced gates passed
-in review for all five cases. [Engine qualification](T2-qwen-turbo-qualification.md)
+in review for all five cases. [Engine qualification](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/T2-qwen-turbo-qualification.md)
 The user approved closing
-the gap left by [T1](T1-qwen-turbo.md) on 2026-12-30. This handoff covers
+the gap left by [T1](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/T1-qwen-turbo.md) on 2026-12-30. This handoff covers
 MOD-004, RUN-007, NFR-002 and AT-02 for the Turbo checkpoint. Use the
 [Turbo spec delta](../specs/qwen-image-2.1-turbo.md) and the
 [Q1 reference](Q1-qwen-image-reference.md) for shared geometry and methods.
@@ -171,7 +171,7 @@ and reflection. Compare all 19 stages with the five §2 metrics and
 check the eight Euler mismatch counts. Stop for unexpected rounding,
 a missing main subject, unexplained stage drift (for example text cosine
 distance above about 0.05), memory pressure, failure or a missing time
-report. [Verification strategy §§2 and 11](verification-strategy.md#11-order-of-long-reference-and-model-runs)
+report. [Verification strategy §§2 and 11](verification-strategy.md#6-order-of-long-runs)
 
 ```sh
 t2_run bf16 pear

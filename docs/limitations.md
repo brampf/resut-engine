@@ -4,7 +4,7 @@ What Resut Engine does not do, and where you should be careful.
 
 ## Scope
 
-- **Text to picture only.** No photo editing, no reference pictures, no LoRAs, no training, no video.
+- **Text to picture only.** No photo editing, no reference pictures, no LoRAs (small add-ons for a style), no training, no video.
 - **Five models at fixed versions.** Another version of the same model is refused, because we could not vouch for the result.
 - **Apple silicon only.** There is no Windows, Linux or Intel version.
 - **One picture at a time.** Further jobs wait in line. The Engine serves one person, not a team.
@@ -24,6 +24,8 @@ If you need any of this, look at broader tools such as
 
 ## Pictures
 
+- **Very long descriptions are cut.** FLUX.2 klein and Z-Image read roughly the first 350 to 400 English words
+  and ignore the rest. The Engine does not warn you yet.
 - Models misunderstand things. Counting, left and right, and long lettering go wrong regularly.
 - Z-Image can lose detail near the edges of very large pictures.
 - A seed repeats a picture on the same Mac with the same Engine and macOS. Other versions can change details, and sometimes the background.

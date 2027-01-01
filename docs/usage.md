@@ -25,6 +25,9 @@ id=$(jq -r '.outcome.outputs[0].id' build/pear.json)
 
 An existing file is never overwritten.
 
+**Keep the pictures you like.** The Engine's own folder is not an archive. Pictures there are deleted after
+30 days, and the oldest go earlier when they fill more than 10 GiB. Exported copies are never touched.
+
 ## Write your own request
 
 A request is a small JSON file. This one draws a lighthouse:
@@ -52,8 +55,8 @@ JSON
 | `model`, `revision` | The exact version of the model. [List](models.md) |
 | `prompt` | What you want to see. Describe subject, place, light and style |
 | `width`, `height` | 256 to 2560 pixels, in steps of 16 (32 for Qwen), at most 4,194,304 pixels in total |
-| `seed` | 16 hexadecimal digits. Change it for a different picture, keep it to repeat one |
-| `parameters` | `precision` is always `bf16`, the published precision. Leave `steps` out to use the model's default |
+| `seed` | 16 lowercase hexadecimal digits (`0–9`, `a–f`). Change it for a different picture, keep it to repeat one |
+| `parameters` | `precision` is always `bf16`. [How the models use it](models.md). Leave `steps` out to use the model's default |
 
 **Repeat a picture.** The same request gives the same picture on the same Mac and
 Engine version. A new macOS or Engine version can change small details.
@@ -110,7 +113,7 @@ Two details for clients: `store_bytes` and `cache_bytes` separate private and sh
 
 The Engine accepts requests only from your own user account. Exports need a directory you own.
 
-Older releases had an MCP server. It is not part of 0.7.
+There is no MCP server, the usual plug for AI assistants. Assistants that can run commands can use `resut` directly.
 
 ## Everyday commands
 
@@ -134,7 +137,7 @@ other apps, or choose a model that needs less. [Measured use](performance.md#mem
 
 | Message or symptom | What to do |
 |---|---|
-| `resource_refused` | Not enough memory right now. Choose a smaller size or close other apps |
+| `resource_refused` | Something ran out, and the message says what. Memory: choose a smaller size or close other apps. Disk: free some space. Connections: close a client |
 | The model is not ready | Run `model inspect`. A file may be missing or changed |
 | The command and the service do not match | Stop the service with its own `resut`, then start it again from one build |
 | The Engine cannot see a model you have | The service was started with a different cache folder. Set the variable and restart |

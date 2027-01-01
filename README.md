@@ -53,9 +53,8 @@ one kind of computer, and every calculation in our own hands.
 
 - **Small enough to read.** About 10,700 lines of Swift and Metal and no outside
   packages. The previous version, in Rust, pulled in 179.
-- **Fast, without cutting corners.** Every model runs at its full published
-  precision. There are no shrunken 4-bit or 8-bit versions, and a speed-up that
-  visibly harms the picture does not ship.
+- **Fast, without cutting corners.** Every model runs in full. There are no shrunken 8-bit or 4-bit
+  versions, and a speed-up that visibly harms the picture does not ship.
 - **Checked number by number.** We compare intermediate results with a more
   precise calculation of the same picture, not only the final image by eye.
   [How that works](docs/accuracy.md)
@@ -72,10 +71,12 @@ one kind of computer, and every calculation in our own hands.
   <img src="docs/images/speed-light.svg" width="720" alt="Seconds to one 512 by 512 picture with FLUX.2 klein. Resut Engine, next picture: 2.5. Resut Engine, first picture: 3.9. MFLUX: 4.0. Diffusers: 9.3.">
 </picture>
 
-For the very first picture, Resut and [MFLUX](https://github.com/filipstrand/mflux) are level.
-The difference comes afterwards: the Engine stays ready, while the other two were started anew
-for each picture, as they are from the command line. Inside a Python program of your own they could
-keep the model loaded too. [Conditions and ranges](docs/performance.md#compared-with-other-tools)
+For a first picture, Resut and [MFLUX](https://github.com/filipstrand/mflux) are close. Both have to load the
+model, and MFLUX's time also includes starting the program, while our service was already running.
+The real difference comes afterwards: the Engine keeps the model ready, and the other two start anew
+for each picture, as they do from the command line. Inside a Python program of your own they could
+keep the model loaded too.
+[Conditions and ranges](docs/performance.md#compared-with-other-tools)
 
 Here is every supported model on the same Mac (M5 Pro, 64 GB). Times are for one
 more picture after the first, unless marked.
@@ -165,7 +166,7 @@ gives the same picture again on the same Mac and version.
 
 ## Good to know
 
-- It creates pictures from text. It cannot edit photos, train models or load LoRAs.
+- It creates pictures from text. It cannot edit photos, train models or load LoRAs, the small add-ons that teach a model a style.
 - Five models at fixed versions, one picture at a time, Apple silicon only.
 - You build it from source. There is no installer.
 - Detailed results come from one Mac. Treat them as a reference, not a promise.
@@ -183,9 +184,10 @@ gives the same picture again on the same Mac and version.
 | [Performance](docs/performance.md) | All measurements and how they were taken |
 | [Accuracy](docs/accuracy.md) | How we know the pictures are calculated correctly |
 | [Limitations](docs/limitations.md) | What it cannot do and where it can go wrong |
+| [How it was made](docs/development-process.md) | One person and several AI agents: roles, rules, mistakes, and how to try it |
 
 For contributors: [requirements](docs/requirements/Resut_Engine_Requirements.md) ·
 [decisions](docs/adr/) · [validation records](docs/validation/) ·
-[origin of the code](docs/provenance/clean-room-process.md) · [plan](PLAN.md)
+[origin of the code](docs/provenance/clean-room-process.md) · [plan](PLAN.md) · [agent instructions](AGENTS.md)
 
 [Changes](CHANGELOG.md) · [MIT License](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)

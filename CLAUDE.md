@@ -1,5 +1,3 @@
 @AGENTS.md
 
-Claude is the independent milestone reviewer. Review the candidate in
-[PLAN.md](PLAN.md) against the requirements and acceptance checks.
-Report findings without editing product code. Codex implements fixes.
+Unless the owner assigns something else, Claude plans and reviews here and does not write product code.

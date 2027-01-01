@@ -129,7 +129,7 @@ rounding the result, with small kernel-order differences against a
 widened FP32 control. The BF16 product rounded before bias produces
 substantially more differing values. The observed rounding applies
 to the single-row maps of the recorded schedule, including the final
-modulation. See the [R2 measurements](../validation/R2-zimage-fp32-gap.md).
+modulation. See the [R2 measurements](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/R2-zimage-fp32-gap.md).
 The residual equations are
 
 ```math

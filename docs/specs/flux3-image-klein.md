@@ -120,7 +120,7 @@ All 250 FP32 tensors rounded to BF16 equal the FLUX.2 tensors elementwise, and t
 
 ## Minimum active weights
 
-Each table row in the TSV is keyed by original asset and tensor. Use active rows only, preserving original dtypes. The final column is a conditional five-shard size following the [ADR 0009](../adr/0009-offline-flux-model-store.md) packing convention extended to F32. Count compact JSON with sorted keys, no metadata, new contiguous offsets in source payload order, eight-byte length and space padding to a 64-byte payload boundary per shard. No Engine conversion ran.
+Each table row in the TSV is keyed by original asset and tensor. Use active rows only, preserving original dtypes. The final column is a conditional five-shard size following the [ADR 0009](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/adr/0009-offline-flux-model-store.md) packing convention extended to F32. Count compact JSON with sorted keys, no metadata, new contiguous offsets in source payload order, eight-byte length and space padding to a 64-byte payload boundary per shard. No Engine conversion ran.
 
 | Component | All / active tensors | Active payload bytes | With aligned headers |
 | --- | ---: | ---: | ---: |

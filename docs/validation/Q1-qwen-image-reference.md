@@ -2,7 +2,7 @@
 
 **User decision, 2026-12-29.** The [frozen trajectory tolerances](tolerances-qwen.toml)
 use the [corrected run](#attempt-2-corrected-reference) exactly as proposed.
-In [Q3](Q3-qwen-image-inference.md#native-2048-and-overall-result), 1 of
+In [Q3](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result), 1 of
 325 comparisons exceeded its ceiling. The user accepted the pitcher
 step-zero cosine distance as a documented exception up to its recorded
 value. The ceiling is unchanged. Teacher-forced limits remain pending.

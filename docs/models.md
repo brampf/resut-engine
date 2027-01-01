@@ -6,13 +6,16 @@ its own license. **Please read the license before you use a model.**
 
 | Model | Steps | Files | Longest prompt | License |
 |---|---:|---:|---|---|
-| FLUX.2 klein 4B | 4 | 16.0 GB | 16,384 characters | Apache 2.0 |
-| Z-Image Turbo | 9 | 33 GB | 16,384 characters | Apache 2.0 |
+| FLUX.2 klein 4B | 4 | 16.0 GB | 512 tokens | Apache 2.0 |
+| Z-Image Turbo | 9 | 33 GB | 512 tokens | Apache 2.0 |
 | Qwen-Image-2.1 Turbo | 8 | 32.5 GB | 8,191 tokens | Research and evaluation only |
 | FLUX 3 Image Klein | 16 | 20.3 GB | 8,192 tokens | Mostly non-commercial |
 | Qwen-Image-2.1 | 40 | 33.1 GB | 8,191 tokens | Research and evaluation only |
 
-A token is a piece of a word. 8,000 tokens are roughly 6,000 English words.
+A token is a word or a piece of one. 512 tokens are roughly 350 to 400 English words, 8,000 are about 6,000.
+**FLUX.2 klein and Z-Image silently ignore everything after their 512 tokens**, so put the important things first.
+The other models refuse a prompt that is too long.
+
 All models accept sides from 256 to 2560 pixels and up to 4,194,304 pixels in
 total. [Speed and memory of each model](performance.md)
 
@@ -33,8 +36,9 @@ To get the other models you need the
 
 If you made a private full-precision copy with an earlier version, the Engine prefers that copy over the cache.
 
-**Precision.** All models run from their published 16-bit files. FLUX 3 and both Qwen models use 32 bits
-for the decoder, and the 40-step Qwen also for reading the prompt.
+**Precision.** All models run in full, never shrunk to 8 or 4 bits. That means 16-bit numbers (BF16) for
+most of the model. Z-Image is published partly in 32 bits, and the Engine rounds that part to 16, as is usual. Where
+accuracy needs it, the Engine calculates in 32 bits: everywhere in FLUX 3, and for the decoder of both Qwen models. [How the Engine calculates](adr/0038-compute-and-accuracy.md#precision)
 
 ## FLUX.2 klein 4B
 
@@ -50,7 +54,7 @@ From Black Forest Labs. Four steps, and scenes that hold together even at 2560 Ã
 ## Z-Image Turbo
 
 From Tongyi-MAI. Slower than klein, with fine surfaces and light. Near the edges of very
-large pictures, detail can break down. [Examples we looked at](validation/P4-qhd.md#independent-review)
+large pictures, detail can break down. [Examples we looked at](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/docs/validation/P4-qhd.md#independent-review)
 
 - Model: `Tongyi-MAI/Z-Image-Turbo`
 - Revision: `f332072aa78be7aecdf3ee76d5c247082da564a6`

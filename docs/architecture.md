@@ -34,7 +34,7 @@ All clients use the same public command line. Studio has no secret way in.
 |---|---|---|
 | 1. Check | Is the request valid, and will it fit into memory? | Schema validation, admission against a memory plan |
 | 2. Read | The sentence becomes a list of numbers that carry its meaning | Tokenizer and transformer text encoder |
-| 3. Start | The seed produces a field of random noise | Gaussian noise identical to the reference implementation |
+| 3. Start | The seed produces a field of random noise | Gaussian noise calculated from the seed |
 | 4. Draw | In 4 to 40 steps, the model removes noise and a picture emerges | Diffusion transformer with an Euler solver |
 | 5. Develop | The compact result becomes pixels | Convolutional VAE decoder |
 | 6. Keep | The PNG is stored with a record of how it was made | Atomic write, checksum, provenance in SQLite |
@@ -72,7 +72,7 @@ We tried several ways to do the large multiplications.
 part of macOS, was the best for the large pieces. It also uses the newest GPU hardware without us
 writing code for each chip. Small operations, where a fixed memory limit matters more, run in our
 own Metal programs. Core ML had no established way to use these models at full precision straight
-from their files. [Decision](adr/0038-native-swift-engine.md)
+from their files. [Decision](adr/0038-compute-and-accuracy.md)
 
 ### Full precision instead of compressed models
 
@@ -101,7 +101,7 @@ costs a moment. For Qwen it means holding about 15 GB of model at a time and not
 Before a job starts, the Engine adds up model, working memory and a reserve. If the sum
 exceeds the budget, or macOS reports memory pressure, it refuses with a reason. A refusal is
 annoying, but better than a Mac that stops responding. The estimate is cautious, so it
-sometimes refuses a picture that might have worked. [Rules](adr/0023-pressure-aware-residency.md)
+sometimes refuses a picture that might have worked. [Rules](adr/0023-memory-budget.md)
 
 ### One picture at a time
 
@@ -120,10 +120,8 @@ You build the Engine yourself. That takes longer than a download, and you can se
 
 ## How it was written
 
-AI agents wrote the code, under rules set by a person who made the decisions. Separate agents
-researched, implemented and reviewed. Implementers worked from written specifications, published
-papers and recorded numbers, and never opened the source of other image engines.
-[The rules](provenance/clean-room-process.md) and [the log](provenance/sessions.md) are public.
+AI agents wrote the code, under rules set by a person who made the decisions.
+[How that worked](development-process.md)
 
 ## Where it came from
 

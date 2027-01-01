@@ -1,78 +1,86 @@
 # AGENTS.md — Resut Engine
 
-Read [README.md](README.md), [PLAN.md](PLAN.md), the
-[requirements](docs/requirements/Resut_Engine_Requirements.md) and
-[verification strategy](docs/validation/verification-strategy.md) first.
-Use the active milestone's explicit assignments. Keep one role per session.
+A native image generator for Apple silicon, in Swift, Metal and MPSGraph. Five pinned models, a command line
+tool (`resut`) and a local service (`resutd`). No outside packages.
 
-- Codex implementers write Swift, Metal, tests and docs. They cannot approve their work.
-- Researchers supply sanitized specs and fixtures. Implementers and reviewers
-  must never open the research workspace or third-party inference source,
-  including cached and generated copies. The system SDK, public documentation
-  and this project's own source are permitted. Record role, inputs, handoff
-  hashes and any exposure in `docs/provenance/sessions.md` (GOV-001/002), as one
-  short entry per milestone.
-- Claude reviews milestones in a separate read-only session. Report against
-  requirement IDs and gates. Only the decision owner approves requirement or
-  tolerance changes, merges, publication, tags, releases and keys.
+## Read only what your task needs
 
-Never reuse an implementation session for research or vice versa.
-Researchers must not write product code or pass upstream code, pseudocode,
-screenshots or copied comments to implementers. Keep the research corpus
-outside all repositories. Do not label a compromised process clean-room.
+| Task | Read |
+|---|---|
+| Any | This file and [PLAN.md](PLAN.md): current state and open items |
+| Commands, service, files, formats | [schemas/README.md](schemas/README.md) and the [decision](docs/adr/README.md) for that area |
+| Model math, GPU code, memory | [How the Engine calculates](docs/adr/0038-compute-and-accuracy.md), [memory budget](docs/adr/0023-memory-budget.md), the [spec](docs/specs/) of that model, [verification strategy](docs/validation/verification-strategy.md) |
+| User documentation | [docs/README.md](docs/README.md) |
+| Scope or acceptance | The matching IDs in the [requirements](docs/requirements/Resut_Engine_Requirements.md). Search for the ID, the file is long |
+| How we work together | [Development process](docs/development-process.md) |
 
-## Boundaries
+Skip `docs/validation/G3…`, `N1…`, `Q1…` and `T2…` unless you repeat a reference. Everything about the Rust versions
+up to 0.5.1 is in the tag `swift-migration-evidence` and does not describe this code. If documents disagree, the order is:
+requirements, decisions, this file, everything else. Report the contradiction.
 
-The Engine must never depend on, link, take requirements from or require
-any client. Clients build on the Engine CLI and schemas. Public contracts live in `schemas/`.
-Use English, MIT for original work, Swift 6 strict concurrency, Metal and
-system frameworks only. Preserve `resut`, `resutd` and the
-`de.brampf.resut.engine` namespace. Keep model assets pinned. No implicit
-downloads or weights, tokens, private paths, personal details, host identifiers
-or raw evidence in Git. Use ignored `build/` for outputs and `artifacts/` for
-local captures. Keep small deterministic fixtures in `tests/fixtures/`.
-Python belongs only in isolated reference tooling. Production never depends on
-experiments. Ship source only. No signing, binary distribution, packaging or updater code.
-Never change global settings, permissions or system configuration to pass tests.
-Use the normal Hugging Face cache. Keep provenance notes for local captures.
-Never create signing keys, tags or releases or make repositories public
-without explicit owner authorization.
+## Code map
 
-- These repositories are public-release material. Tracked files (above all README and
-  project documentation), commit messages and PRs never contain personal information
-  or anything identifying the user's specific machine or local environment: absolute
-  local paths, home or user names, workspace location, host names, serial numbers or
-  device identifiers, local accounts, tool or agent configuration, credentials.
-  Describing the reference hardware setup in general (chip, memory, OS version) is
-  fine, and so is the configured git author identity. Use repository-relative paths
-  and `$RESUT_GPU_LOCK`, and describe workspace-only material (logs, research) without
-  its location. Before every commit, check the changed README and documentation for
-  such references and remove them.
+| Path | Contents |
+|---|---|
+| `swift/Sources/ResutContracts` | Public formats, limits, errors |
+| `swift/Sources/ResutEngine` | Service, queue, history, model files, downloads, memory plans |
+| `swift/Sources/ResutMetal` | GPU layer and Metal kernels |
+| `swift/Sources/ResutModels` | Tokenizer, text encoders, denoisers, decoders, checks |
+| `swift/Sources/{resut,resutd,resut-dev}` | Command line, service, developer checks |
+| `swift/Tests`, `tests/fixtures` | Tests and their small inputs |
+| `schemas` | The published JSON formats |
+| `tools/oracle` | Python for reference recordings only. Never part of the product |
 
-## Check and deliver
+## Build and test
 
-From the checkout root set `RESUT_GPU_LOCK` to the shared lock file. Run
-`sh swift/build.sh`, `sh swift/Tests/install.sh` and `sh swift/build.sh test`.
-Test writes use isolated temporary roots. Never mutate the user's cache or
-contact a running user daemon. Add real regression tests. Check all affected
-build variants as listed in README.
+From the repository root:
 
-GPU runs require explicit opt-in (`RESUT_GPU_TESTS=1`) on the reference Mac.
-Follow verification strategy §11, with the shared lock per case, a short
-visual check in both precisions first, smallest cases first, an early
-Engine image for comparison and native size last. Never loosen a frozen check,
-substitute models or report an unmeasured result.
+```sh
+mkdir -p build
+export RESUT_GPU_LOCK="$PWD/build/engine.lock"   # on a shared Mac, the same path in all checkouts
+sh swift/build.sh
+sh swift/build.sh test
+sh swift/Tests/install.sh
+```
 
-Work on the assigned milestone branch only. Check `git diff --check` and
-`git diff --numstat`, review privacy and record the actual test tier and
-remaining gaps. Update PLAN, README and CHANGELOG as appropriate. Commit
-coherent slices when authorized. Never push or publish without authorization.
+These need no model. Changes to the service, telemetry or package also need the
+[other three variants](docs/install.md#build-variants). GPU tests are opt-in with `RESUT_GPU_TESTS=1`.
+[What to run after which change](docs/validation/verification-strategy.md#5-after-a-change).
 
-## Review
+## Roles
 
-Use `m/<ID>-short-name` for milestones and `spike/<gate>` for spikes.
-Record spike commands, versions, observations and the decision in
-`docs/validation/`. When acceptance checks pass, set PLAN status to
-`review` with the candidate commit, checks, tier and known limits.
-Claude reports blocking findings to the implementing session. Merge to
-main only after independent approval and the full suite on the candidate.
+One role per session. Nobody approves their own work.
+
+| Role | Does | Does not |
+|---|---|---|
+| Researcher | Reads permitted sources, runs references as black boxes, writes specs and fixtures | Write product code or pass on source code, pseudocode, screenshots or comments |
+| Implementer | Writes Swift, Metal, tests and documentation | Open research files or the source of other image engines, including cached copies |
+| Reviewer | Checks a candidate against requirement IDs and reports findings | Edit product code |
+| Owner | Decides on requirements, limits, merges, pushes, tags and releases | |
+
+Implementers may use this repository, Apple's SDK and public documentation allowed by the
+[clean-room rules](docs/provenance/clean-room-process.md). Exclude pages that show another engine's implementation.
+Add one short line per milestone to
+[sessions.md](docs/provenance/sessions.md), including any accidental exposure.
+
+## Rules
+
+- **Independence.** The Engine never depends on Studio, Benchmark or another client.
+- **No outside packages.** Swift 6 with strict concurrency and system frameworks only. MIT for original work. English everywhere.
+- **Stable names:** `resut`, `resutd`, `de.brampf.resut.engine`. Published formats change only under [0004](docs/adr/0004-compatibility.md).
+- **Limits are frozen.** Only the owner may change a limit. Never replace a model or report something you did not measure.
+- **Models** stay pinned and come from the normal Hugging Face cache. No silent downloads, no weights in Git.
+- **The user's Mac.** Do not change system settings, the model cache or a running service to make a test pass. Tests use temporary folders.
+- **Output** goes to `build/`, local recordings to `artifacts/`. Both are ignored by Git.
+- **Source only.** No binaries, signing, installers or updaters.
+- **Privacy.** This repository is public. Files, commits and pull requests contain no personal details, absolute local
+  paths, host names, device identifiers, credentials or settings of local tools. Chip, memory and macOS version
+  are fine. Check every change for this before you commit.
+
+## Deliver
+
+1. Work on a branch: `m/<ID>-short-name` for milestones, `spike/<name>` for experiments.
+2. Add real regression tests. Run `git diff --check`.
+3. Update PLAN, CHANGELOG and the affected pages. Documentation describes what **is**. History belongs in the changelog and in Git.
+4. Name the commit, the checks you ran and the ones you did not. Then ask for a review.
+5. Merging, pushing, tags and releases need the owner's approval.

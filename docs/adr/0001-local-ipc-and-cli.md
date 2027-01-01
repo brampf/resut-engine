@@ -10,11 +10,11 @@ separator. The decoder rejects a zero or excessive length before allocation,
 and treats a partial frame as a broken connection. The socket is local. The
 optional HTTP adapter is deferred.
 
-The client sends a [hello][client] before sending a command. The first server
-frame is a [server hello][server] with capabilities and the selected IPC
-revision, or an actionable incompatibility error and capabilities. An
-incompatible connection closes before processing any command. A client sends
-one [request][request] on a compatible connection and half-closes its write
+The client sends a [hello][client] before sending a command. Normally the [server hello][server]
+includes capabilities and either the selected IPC revision or an incompatibility error.
+A malformed hello or a full server can instead produce an [error response][response]
+without capabilities as the first frame. On either error, the connection closes.
+A client sends one [request][request] on a compatible connection and half-closes its write
 side after transmitting it. The daemon sends one [response][response] or a
 sequence of event responses. A connection carrying a maintenance lease remains
 open for the lease lifetime and the client keeps its write side open. Pipelines
@@ -35,18 +35,17 @@ or `status` for the durable state.
 | `generate --request FILE --json`, `job wait ID --json` | Terminal generation result |
 | `generate --request FILE --events jsonl`, `job wait ID --events jsonl` | Job event objects |
 | `start\|stop\|status --json` | Daemon status, including CLI-synthesized `stopped` status using the invoking build identity |
-| `hardware`, `model`, `job list\|status\|cancel`, `artifact`, `maintenance`, `metrics`, `trace` with `--json` | IPC response document with the corresponding reply |
-| `resut mcp`, `resut-mcp` | Separate read-only MCP session over stdio when available |
+| `maintenance` commands and `measurement lock` with `--json` | Daemon status |
+| `model download --json` | Download plan with `--plan`, otherwise a download result |
+| Other `model` commands, `hardware`, `job list\|status\|cancel`, `artifact` with `--json` | IPC response with the matching reply |
 
-`--detach` and `--events jsonl` are mutually exclusive. Positional model
-operations take a model ID and immutable `--revision`. Import takes
-`--directory`. List operations take `--limit` and optional opaque `--cursor`.
+`--detach` and `--events jsonl` are mutually exclusive. Model inspect, convert, import and remove
+require a model ID and `--revision`. Download takes a model ID or URL and rejects `--revision`.
+A URL may name the pinned revision. With no revision or with `main`, the catalog supplies it.
+Import takes `--directory`. List operations take `--limit` and optional opaque `--cursor`.
 Artifact inspect/export take an artifact ID, with `--directory` for export.
 Maintenance exposes `status`, `drain`, `resume`, `lock`, and `health`.
-The accompanying IPC schema lists command arguments and reply shapes. Build
-identity also serves the MCP build-info tool. MCP evidence readers use the
-same evidence bundle and error documents. Tool-specific MCP result projections
-belong to the read-only server milestone.
+The accompanying IPC schema lists command arguments and reply shapes.
 
 | Exit | Stable codes or outcome |
 | --- | --- |

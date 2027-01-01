@@ -6,7 +6,7 @@ therefore not enough. This page explains what we do instead.
 
 ## The idea
 
-Computers round. The published models store numbers in a compact 16-bit format
+Computers round. Most model weights are stored in a compact 16-bit format
 (BF16), and every program rounds a little differently. So "identical to another
 program" is the wrong goal, because the other program rounds too.
 
@@ -28,12 +28,16 @@ flowchart LR
 
 | Kind | What | Rule |
 |---|---|---|
-| **Exact** | Word pieces, starting noise, schedule of steps, sizes | Every bit must match. Any difference is a bug |
+| **Exact** | Word pieces, schedule of steps, sizes, starting noise¹ | Every bit must match. Any difference is a bug |
 | **Close enough** | Text numbers, every recorded step, decoder, final image | The distance to the 32-bit witness must stay within a limit that was fixed in advance |
 
-Limits are written down before a candidate is tested, and no limit becomes looser to turn a
-failure into a pass. A change of rules is a recorded decision with its reasons. We made some on
-the way, and [they are documented](adr/0038-native-swift-engine.md).
+¹ For FLUX 3 and both Qwen models. For FLUX.2 klein and Z-Image the check starts from recorded noise, so it does not
+prove that the Engine makes the right noise from a seed.
+
+**Did a limit ever move?** Yes, and we prefer to say so. Limits are written down before a version is tested, and no agent may
+change one. Three times the owner approved a change after a measurement had missed its limit: on 6 and 14 December 2026 for
+the Rust version ([cases and reasons](validation/tolerances.toml)), and during the Swift rewrite for the decoder of both Qwen
+models ([rule 4](adr/0038-compute-and-accuracy.md#accuracy-rule)).
 
 ## What came out
 
@@ -62,7 +66,16 @@ blurred background, because small rounding differences grow over many steps.
 
 ## Check it yourself
 
-`sh swift/build.sh test` runs all checks that need neither a model nor a GPU.
+Most checks need neither a model nor a GPU. Run them from the repository root. The lock file makes sure that
+two test runs never disturb each other:
+
+```sh
+mkdir -p build
+export RESUT_GPU_LOCK="$PWD/build/engine.lock"
+sh swift/build.sh test
+```
+
+Set `RESUT_LOOPBACK_TESTS=1` as well to test downloads. The test data comes from your own Mac, not from the internet.
 
 A full replay needs the model and recorded reference data, which is too large for this repository.
 If you have both:
@@ -75,12 +88,12 @@ dev=build/swift/product/release/resut-dev
 
 | `MODEL` | Reference directory | `CASE` |
 |---|---|---|
-| `flux2-klein-4b`, `z-image-turbo` | G3a directory with `manifest.json` | `pear`, `boat`, `pitcher` |
-| `qwen-image-2.1`, `qwen-image-2.1-turbo` | Parent of the model directory (Q1, T2) | also `repairs`, `native` |
-| `flux3-image-klein` | Parent of the model directory (N1) | also `repairs` |
+| `flux2-klein-4b`, `z-image-turbo` | Folder containing `manifest.json` | `pear`, `boat`, `pitcher` |
+| `qwen-image-2.1`, `qwen-image-2.1-turbo` | Parent of the folder named after `MODEL` | also `repairs`, `native` |
+| `flux3-image-klein` | Folder containing `flux3-image-klein` | also `repairs` |
 
 Use `--stage reference` under `lockf -k "$RESUT_GPU_LOCK"` for the GPU part. Missing or changed
 files make the check fail. The comparison with the Rust version can only be repeated from the
 [`swift-migration-evidence`](https://github.com/brampf/resut-engine/tree/swift-migration-evidence) tag.
 
-More: [verification strategy](validation/verification-strategy.md) · [all results](validation/RESULTS.md)
+More: [verification strategy](validation/verification-strategy.md) · [all records](validation/README.md)

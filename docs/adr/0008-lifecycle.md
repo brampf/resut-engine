@@ -59,7 +59,7 @@ and processing continue. The holder is an identifier supplied by the
 measurement harness. The TTL is an integer from 1 to 3600 seconds. Both
 leases defer a competing lifecycle lock, drain, resume and stop with
 retryable `unavailable`. The endpoint's `measurement.lock` protects the
-measurement lease. Since [E4](0025-model-management.md), offline store
+measurement lease. Offline store
 mutations reserve the stopped endpoint through `daemon.lock`, including
 for alternate stores invoked against the same runtime root. The
 daemon's independent model-store read lock also protects the serving
