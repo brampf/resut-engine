@@ -4,7 +4,7 @@ Requirements ARC-001/006/007 and G1 follow-up 1.
 
 Use the Xcode Metal component and matching macOS SDK. For local native
 builds affected by SDK-qualified discovery, prepend the checked-in
-[`tools/metal`](../../tools/metal/) directory to PATH for that command.
+[`tools/metal`](https://github.com/brampf/resut-engine/tree/swift-migration-evidence/tools/metal) directory to PATH for that command.
 The wrapper intercepts the SDK-qualified Metal invocation used by G1. It
 finds the existing compiler independently of the SDK-qualified launch,
 passes the selected SDK explicitly as the sysroot and keeps Metal's module
@@ -25,13 +25,13 @@ kernel including `metal_stdlib`.
 The G5b workspace builds MLX for pure-tier commands as well as GPU runs.
 Use the [README setup and test commands](../validation/engine-development.md#development-checks)
 from a clean Apple Silicon checkout. The explicit setup script verifies
-the SHA-256 of every archive against [the native input lock](../../tools/native/inputs.lock)
+the SHA-256 of every archive against [the native input lock](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/inputs.lock)
 before extraction. Its staging and installed directories are under ignored
 `build/native/`. The lock pins Kitware CMake 4.2.3, the MLX 0.32.2
 commit, {fmt} 12.1.0, nlohmann/json 3.11.3, gguflib, and metal-cpp 26.
 MLX C at `a341b4925024b88b2c593468f16e12f5e17315da` is bundled in
 `mlx-sys 0.7.0`, which is pinned by the registry checksum in
-[Cargo.lock](../../Cargo.lock). `cargo fetch --locked --target aarch64-apple-darwin`
+[Cargo.lock](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/Cargo.lock). `cargo fetch --locked --target aarch64-apple-darwin`
 populates the Rust cache explicitly.
 
 The environment selects that CMake executable and passes the checked-in

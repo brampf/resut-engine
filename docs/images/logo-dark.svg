@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 2 288 218" width="288" height="218" role="img" aria-label="Resut Engine">
+  <title>Resut Engine</title>
+  <g fill="none" stroke="#A3A1F5" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28 100Q160 -30 292 100Q160 205 28 100Z"/>
+    <path d="M58 54Q160 -28 262 54"/>
+    <circle cx="160" cy="92" r="33"/>
+    <path d="M149 153Q143 184 146 211Q160 185 170 153"/>
+    <path d="M201 150C211 180 228 204 252 204C276 204 282 174 262 170C248 168 244 186 256 188"/>
+  </g>
+  <circle cx="160" cy="92" r="11" fill="#A3A1F5"/>
+</svg>

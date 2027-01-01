@@ -136,7 +136,7 @@ target and run all three comparisons under the shared lock.
 )
 ```
 
-[The comparison script](../../tools/e5-compare) starts a fresh daemon for
+[The comparison script](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/e5-compare) starts a fresh daemon for
 each old and new run. Each E5 run has an empty private store. It checks
 the selected source, measures inspection separately and requires a cache
 miss for the first job. It compares exported PNGs byte for byte with

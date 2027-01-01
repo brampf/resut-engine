@@ -1,239 +1,26 @@
 # PLAN — Resut Engine
 
 Requirements: [docs/requirements/Resut_Engine_Requirements.md](docs/requirements/Resut_Engine_Requirements.md).
-Roles and review flow: [AGENTS.md](AGENTS.md). Workspace and session setup:
-`../WORKSPACE.md` (local, outside Git).
+Roles and review flow: [AGENTS.md](AGENTS.md).
 
 Status values: `todo` · `in-progress` · `review` (candidate named, Claude reviews) ·
 `needs-user` (decision pending) · `done` · `blocked` (reason).
 
 ## Current state
 
-**Engine 0.5.1 — done, 2026-12-30.** Merged through `release/0.5.1`
-into `main` and tagged `v0.5.1`, as the user approved. It was prepared
-as 0.6.0. The user chose 0.5.1 on 2026-12-30 because every change since
-0.5.0 is compatible under REL-002.
-The [release notes](docs/validation/0.5.1-release-notes.md) cover the
-Z-Image speedup, APFS cache-load recovery and Turbo qualification.
+**SW7 · 0.7.0 source switch, review (2027-01-01).** Candidate `585a329`.
+The [Swift-only tree](docs/validation/SW7-switch.md) passed on the reference Mac:
+148 tests with GPU and loopback, a clean clone following the README, unchanged
+512² images for all five models, Studio's engine journey and its five-model
+shared-cache test. All four variants passed the CPU suite at `95fb52d`, and the
+FLUX 3 images at 1024² and 2560×1440 were unchanged there. Only storage path checks changed after
+it. Studio's 19 interface tests passed. Open: hosted CI with Xcode 27.3. Merge, publication
+and the release tag require separate owner approval.
 
-Headless formatting and both locked all-target Clippy feature sets
-passed. Locked workspace tests with an empty Hub passed with defaults
-(178 passed) and without defaults (176 passed). Both had zero failures
-and 39 opt-ins ignored. Both schema exports matched all 22 checked-in
-documents byte for byte. CLI, IPC, discovery and the checked-in schemas
-match `v0.5.0`. These checks ran before the version number changed from
-0.6.0 to 0.5.1. The known `store_in_use` test flake did not recur.
-The sandbox denied the priority adjustment requested through `nice`.
-The checks ran at their inherited priority.
+[Final comparison](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31) ·
+[Dual-engine evidence](https://github.com/brampf/resut-engine/tree/swift-migration-evidence)
 
-Claude reviewed the candidate without findings. The
-[final release checks](docs/validation/0.5.1-release-notes.md#final-release-checks)
-passed on a clean clone of `6e17158` and on the reference GPU.
-
-**T2 Qwen-Image-2.1-Turbo numerical qualification — done, 2026-12-30.**
-The user approved the Turbo-only rule on 2026-12-30 after reviewing
-the results. The FP32 trajectory and isolated BF16 gates use the
-pinned T2 evidence and capped native step-1 exception. All five
-earlier FP32 controls were within the new ceiling. The BF16 free
-trajectory exceeded 128 of 475 historical proposed limits and
-remains report-only. The arithmetic source of the native BF16
-offset remains open.
-[T2 decision, results and replay commands](docs/validation/T2-qwen-turbo-qualification.md)
-
-Both gates passed for all five cases in review on `728cc89`, with the
-four capped exceptions. Repeats were bit-identical.
-
-**P8 Z-Image-Turbo terminal step — done, 2026-12-30.**
-CPU checks, GPU parity and review passed. All compared PNGs match 0.5.0
-byte for byte.
-[P8 validation](docs/validation/P8-z-image-terminal-step.md)
-
-**Engine 0.5.0 — done, 2026-12-29.** Merged through `release/0.5.0`
-into `main` and tagged `v0.5.0`, as the user approved. Checked candidate
-`d1bf846`, followed only by this record. Claude reviewed the code since `v0.4.0`
-for this release and found no blockers. The
-[release notes](docs/validation/0.5.0-release-notes.md) cover full-model
-serving, Qwen Turbo, FLUX 3 acceleration and staged weight loading.
-
-Headless formatting and both locked all-target Clippy feature sets
-passed. Locked workspace tests with an empty Hub passed with defaults
-(156 passed) and without defaults (154 passed). Both had zero failures
-and 35 opt-ins ignored. Both schema exports matched all 22 checked-in
-documents byte for byte. The checked-in schemas match `v0.4.0`.
-Turbo's independent numerical qualification was open at 0.5.0 and
-completed in T2. Other hardware remains unverified.
-
-The [final release checks](docs/validation/0.5.0-release-notes.md#final-release-checks)
-passed on a clean clone and on the reference GPU.
-
-**P7 repeat jobs as fast as the first — done, 2026-12-29.**
-Claude accepted candidate `8a22322` on `m/p7-repeat-jobs` with no
-blocking findings. Implementation commit `a9df5b5` is based on
-`32c8d8b`. Qwen Turbo, Qwen base and FLUX 3 read each stage directly
-into MLX memory under the existing admission budgets and allocator
-cache limit. [ADR 0037](docs/adr/0037-staged-direct-weight-reads.md)
-
-Sandboxed formatting, Clippy and locked empty-Hub CPU tests passed
-across six configurations (154–160 passed, 35 opt-ins skipped in each).
-Both schema exports matched all 22 documents in the checkout and at
-`v0.4.0`. Claude repeated formatting and the default workspace suite
-(156 passed). The Turbo invariants smoke and five-model switch passed.
-
-Four consecutive 1024² Turbo jobs took 35.7–37.1 s. The mapped loader
-took about 40 s on its first T1 run and a median of 52.6 s on later
-jobs. The slight upward drift in later denoising steps seen in phase 1
-did not recur across the four final jobs. All reviewed PNGs matched
-the mapped loader byte for byte, including the 174.1 s Turbo run at
-2048². [Final P7 validation](docs/validation/P7-repeat-jobs.md#final-gpu-review)
-
-**T1 Qwen-Image-2.1-Turbo — done, 2026-12-29.**
-Claude accepted candidate `0d7154a` on `m/t1-qwen-turbo` with no blocking
-findings. Implementation commit `52a6c12` is based on `28246e1`.
-The decision owner selected the eight-step Turbo pin as the recommended
-Qwen model after using the 40-step base. Both serve from separately
-verified snapshots. Turbo uses the published fixed sigma grid and widens
-its BF16 decoder to FP32. The base evidence and revision 1 schemas are
-unchanged. [ADR 0036](docs/adr/0036-qwen-image-turbo.md)
-
-The headless tier passed formatting, six all-target Clippy configurations
-with warnings denied, and locked workspace tests with an empty Hub
-(151 default, 149 no-default, 35 opt-ins compiled and ignored in both).
-Both schema exports matched 0.4.0. The independent metadata-only tokenizer
-test passed with both pinned processor files.
-
-Claude repeated formatting and the default workspace suite (151 passed).
-The Turbo GPU smoke and five-model switch passed, including identical
-repeat PNGs, cancellation and recovery. Cold Turbo runs took 39.9 s and
-40.3 s at 1024² and 183.1 s at native 2048². T2 later completed independent
-reference captures and numerical qualification. P7 identified mapped page
-refaults as the main startup cost in the same-daemon slowdown.
-[T1 validation](docs/validation/T1-qwen-turbo.md#measured-gpu-results)
-
-**E7 full models only — done, 2026-12-29.**
-Candidate `affd6b6` on `m/e7-full-models-only` from `62a2219`.
-Claude found that Studio's live inventory lost retired rows. The
-correction reports them in capabilities alongside list and inspect.
-Generation profiles, precision and admission describe BF16.
-The decision owner retired Engine-produced U8 and U4. Generation and
-acquisition use full pinned weights with the established runtime
-arithmetic. Retired private versions remain visible and individually
-removable. BF16 can come from the store or Hub beside either retired slot
-layout. [ADR 0035](docs/adr/0035-full-models-only.md) records the
-lower-memory tradeoff and the revision 1 compatibility decision.
-
-The headless tier passed formatting and all-target Clippy with warnings
-denied for default, no-default, explicit telemetry, profiling, diagnostics
-and all features. The locked empty-Hub workspace suite passed 147 tests
-with defaults and 145 without defaults, with 33 opt-ins compiled and
-ignored in each. Synthetic regressions cover live and offline inventory,
-legacy slots, BF16 discovery and reuse, targeted removal and retired
-precision refusal. Both schema exports matched the checked-in schemas
-and `v0.4.0` byte for byte. The frozen tolerances and reference fixtures
-are unchanged.
-
-Claude reviewed `affd6b6`, repeated formatting, Clippy and the default
-workspace suite (147 passed), and ran the
-[GPU checks in order](docs/validation/engine-development.md#e7-gpu-review).
-All 30 passed on the reference Mac, including the native 2048² jobs of
-FLUX.2, Z-Image and Qwen. One 512² PNG per model matched `62a2219` byte
-for byte. On a disposable copy of a real 8-bit store, list reported both
-retired versions beside ready BF16 models, conversion to U8 was refused,
-and removing the FLUX.2 version left everything else in place.
-
-**P6 accelerated FLUX 3 products — done, 2026-12-29.**
-Claude reviewed `945a76f` and all GPU checks passed. The decision owner
-then limited acceleration to images through 2,088,960 pixels (1920×1088)
-at any aspect ratio. Larger images use exact products because one of
-three comparisons at 2560×1440 lost a fine detail with acceleration.
-Claude reviewed the limit in `fe55bd7`. Images on both sides of it match
-the comparison images byte for byte. [ADR 0034](docs/adr/0034-flux3-accelerated-products.md)
-records the policy. [P6 validation](docs/validation/P6-flux3-accelerated.md)
-lists the checks and comparisons.
-
-**E6 model tests use the Hugging Face cache — done, 2026-12-29.**
-Candidate `ed16fb8` on `m/e6-cache-tests` over `4ad330f`. The BF16 model
-and daemon tests and the native measurement scripts read the pinned
-FLUX.2, Z-Image and FLUX 3 snapshots through the daemon's own loading
-path. Product code, fixtures, expected hashes and tolerances are
-unchanged. Packed U8 and U4 tests keep their stores.
-
-Claude reviewed the change. Formatting, Clippy and the workspace suite
-passed without Metal. On the reference Mac all 18 changed GPU tests
-passed, including both native 2048² jobs and the FLUX 3 replay, and
-`public_observability_variants` also passed in the minimal, profiling
-and diagnostics builds. `measure-daemon klein` completed from the cache.
-`measure-mcp.rb` had a syntax check only.
-
-**P5 fused denoiser arithmetic — done, 2026-12-29.** Candidate
-`0df1605` on `m/p5-fused-denoisers` over `v0.4.0`. Shared BF16 fusion
-reduced QHD job time for Klein, Z-Image and Qwen by 4.5%, 6.9% and
-6.6%. The bounded overlap experiment did not reliably clear 2% and
-was left out. [Measurements and limits](docs/validation/P5-fused-denoisers.md).
-
-Formatting, six Clippy configurations, both workspace CPU suites and
-schema comparisons passed. Exact CPU and Metal operation tests, all
-four public BF16 comparisons, packed checks, the three non-native
-frozen suites and cancellation with recovery passed. All compared
-PNGs matched the release. The existing pitcher exception applies.
-Native 2048² was skipped. Qwen QHD has one pair.
-
-Claude reviewed the code and evidence, repeated Clippy and the default
-workspace tests, and accepted the change for a merge into `main`.
-The GPU performance state observed in the Qwen QHD run remains unexplained.
-P7 addressed the separate startup and repeat-job loading cost.
-
-**Engine 0.4.0 — done, 2026-12-29.** Merged through `release/0.4.0`
-(`ca00b0d`) into `main` and tagged `v0.4.0`. The first merge had the
-same tree as the reviewed branch. Formatting, both Clippy feature sets and the full workspace tests passed there (148
-default, 146 minimal). The product code is unchanged since the tested
-build `62eb088`. The [source candidate](docs/validation/0.4.0-release-notes.md)
-is `6d1c2ea` plus the completed visual record on `m/q2-qwen-image`.
-Formatting, six Clippy configurations, focused CPU tests, both workspace
-feature sets and both schema comparisons passed. The enforcing
-replay passed its [crate checks and two GPU cases](docs/validation/Q3-qwen-image-inference.md#frozen-replay-checks--2026-12-29).
-
-Claude verified GPU causality and four deterministic cases on `05ce1db`.
-The [FP32 controls](docs/validation/Q3-qwen-image-inference.md#diagnostic-results)
-on `47cc74f` support BF16 rounding through text conditioning as the main
-contributor to the pitcher exceedance. The [native comparison](docs/validation/Q3-qwen-image-inference.md#native-2048-and-overall-result)
-had zero exceedances in one free run. On 2026-12-29 the user froze the
-[Qwen trajectory tolerances](docs/validation/tolerances-qwen.toml) exactly
-as proposed. Overall, 1 of 325 comparisons exceeded its ceiling. The user
-accepted the pitcher step-zero cosine distance as a documented exception
-up to the recorded value. The ceiling is unchanged. Teacher-forced
-distances still have no verdict.
-
-Claude's [Q4 checks](docs/validation/Q4-qwen-image-qualification.md) on
-`b25f8f7` passed the 0.3.0 PNG regression, four-model switching, repeat
-generation, cancellation and recovery. All eight sizes and the 8,191-token
-2048² capacity run completed within 30 minutes per job. The latter took
-1,002 seconds, with a 22.03 GB MLX peak against a 49.74 GB plan. The
-Engine refused 8,192 before generation. `16b4517` corrected download help
-and `13ffc8c` corrected the driver's expected refusal text.
-
-Both QHD images failed prompt instructions at seed `2a` (two violins
-and a cyclist riding the wrong way). Direction and posture varied with
-seed at smaller sizes as well. The sample cannot establish relative
-reliability by size.
-
-The clean 0.4.0 build from `62eb088` repeated the PNG regression, switching,
-cancellation and recovery checks. Studio 0.4.0 passed its live check
-against that build with all four models, and its UI journeys.
-
-On 2026-12-29 the user authorized the `v0.3.0` and `v0.4.0` tags. They
-precede publication because hosted checks run only while the repository
-is public. The tags rest on local checks.
-
-**Engine 0.3.0 — done.** Tagged `v0.3.0` on 2026-12-29.
-N2 through N5 and E5 are accepted. The [release notes](docs/validation/0.3.0-release-notes.md)
-cover the three models, gated FLUX 3 installation and measured limits.
-The earlier 0.1.0 candidate was never published separately.
-
-Studio 0.3.0 integration passed against this build with all three models.
-
-**Release decision** On 2026-12-29 the user authorized the tag. It precedes
-publication because hosted checks run only while the repository is public.
-The tag rests on local checks. The user still decides on publication.
+The following milestone records describe earlier builds and their original commands.
 
 ## Completed milestones
 

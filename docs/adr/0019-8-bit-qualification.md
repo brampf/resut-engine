@@ -16,7 +16,7 @@ The free trajectory feeds each mode its own prior output. This isolates
 the quality gate before introducing a persistent format or public mode.
 
 Klein exceeded the original frozen free-running ceilings on boat. The
-qualification stop preserved the [original probe](../../drafts/g8b).
+qualification stop preserved the [original probe](https://github.com/brampf/resut-engine/tree/swift-migration-evidence/drafts/g8b).
 
 The bounded follow-up found byte-identical packing on MLX 0.32.2 and
 0.32.5 for all 100 Klein matrices and bit-identical output on their

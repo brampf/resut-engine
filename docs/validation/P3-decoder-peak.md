@@ -1,7 +1,7 @@
 # P3 · Shared VAE decoder peak
 
 19 December 2026 · M5 Pro, 64 GiB, macOS 27.3, Xcode 27.3, Rust 1.99.1,
-MLX 0.32.2 and mlx-rs 0.34.0. [ADR 0014](../adr/0014-z-image-bf16-pipeline.md#shared-decoder-memory-p3).
+MLX 0.32.2 and mlx-rs 0.34.0. [ADR 0014](../adr/0014-z-image-bf16-pipeline.md#shared-decoder-memory-p3-and-p4).
 
 ## Whole-job results for the six waits
 

@@ -1,7 +1,7 @@
 # Engine development and external measurements
 
-Run these procedures from the Engine checkout. For the source-build quickstart, use the
-[README](../../README.md).
+Run these historical commands from the [Rust 0.5.1 source](https://github.com/brampf/resut-engine/tree/v0.5.1).
+For the Swift Engine see the [README](../../README.md).
 
 ## Generate the pear workload through the CLI
 
@@ -384,7 +384,7 @@ lockf -n -k "$RESUT_GPU_LOCK" env RESUT_DIAGNOSTICS=1 sh tools/native/measure-da
 
 Use native arm64 macOS, rustup and a selected full Xcode installation with
 its Metal Toolchain. Rust, rustfmt and Clippy are pinned in
-[`rust-toolchain.toml`](../../rust-toolchain.toml) and rustup installs them on
+[`rust-toolchain.toml`](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/rust-toolchain.toml) and rustup installs them on
 first use. Check Xcode before fetching the native inputs. If the Metal
 preflight fails, install the component with
 `xcodebuild -downloadComponent MetalToolchain`, then rerun the check.
@@ -397,7 +397,7 @@ cargo fetch --locked --target aarch64-apple-darwin
 ```
 
 Setup verifies and unpacks CMake, MLX and the other archives in
-[`tools/native/inputs.lock`](../../tools/native/inputs.lock) under
+[`tools/native/inputs.lock`](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/inputs.lock) under
 `build/native/`. The environment uses those inputs and makes Cargo and
 CMake FetchContent offline. If Xcode's launcher cannot discover an
 already installed Metal compiler, set `RESUT_METAL_COMPILER` to the

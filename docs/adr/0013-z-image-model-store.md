@@ -4,7 +4,7 @@
 
 G6a implements MOD-002/004/006/007 and AT-06 for
 `Tongyi-MAI/Z-Image-Turbo@f332072aa78be7aecdf3ee76d5c247082da564a6`.
-The [asset receipt](../../crates/model-store/src/z-image-assets.json) pins
+The [asset receipt](../../swift/Sources/ResutEngine/Assets/z-image-assets.json) pins
 19 files from the local cache, including both sharded-component indexes.
 The original manifest pairs the receipt with the approved tensor-role table
 and the recorded Apache-2.0 license. Both indexes must agree with the

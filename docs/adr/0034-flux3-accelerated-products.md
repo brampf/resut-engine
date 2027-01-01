@@ -16,7 +16,7 @@ their existing BF16 and packed kernel choices. The diagnostic process-wide
 setting affected the Qwen FP32 decoder without speeding it up.
 See the [P6 validation record](../validation/P6-flux3-accelerated.md).
 
-Build a single MLX 0.32.2 with a pinned [patch](../../tools/native/mlx-fp32-products.patch).
+Build a single MLX 0.32.2 with a pinned [patch](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/mlx-fp32-products.patch).
 Its atomic defaults to exact and has a C setter. MLX consults it while
 encoding eligible operations. Native setup verifies the patch digest and
 includes it in the native input lock. The cached environment variable in

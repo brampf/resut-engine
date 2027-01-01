@@ -1081,7 +1081,7 @@ on each line.
 | `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
 | Klein BF16 conversion manifest | `7f91bd0b12d4c1736a12b7bded97f258ae05de2014d23227ebb13ef4b2fed420` |
 | Z-Image BF16 conversion manifest | `a463f8a4aef18858cf390d828308a9affc9f6d4fc51a05c0d18cf5b99b3904d2` |
-| `drafts/g8b/qualification.patch` | `c39f033b9eeef71e2275cc766a06a5251d9e4af72a228901daaef41c962546d9` |
+| [`drafts/g8b/qualification.patch`](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g8b/qualification.patch) | `c39f033b9eeef71e2275cc766a06a5251d9e4af72a228901daaef41c962546d9` |
 | `build/g8b-checks/bf16-g3a.metrics` | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
 | `build/g8b-checks/q8-synthetic.log` | `9bf417689407e7b454dd2a6742db2ac94fbf8ef6a9fddb1ef7fe32eee7e449b4` |
 | `build/g8b-checks/q8-paired.log` | `bb71a071cc9033de22ea6045f3a8eb37b7ecb914a1f6583573b39a2ad8f22e4f` |
@@ -2055,7 +2055,7 @@ a3790cedfa962e9be3ae3a32e19ee6da7031070d354d4c7d9cac1c2508db6007  docs/provenanc
   exposure. This record does not certify the research session.
 - **Local checks** Read the pinned snapshot's link names, license heading,
   indexes, seven weight headers and 20 non-weight files for integrity and
-  tokenizer tests. The [store receipt](../../crates/model-store/src/qwen-image-assets.json)
+  tokenizer tests. The [store receipt](../../swift/Sources/ResutEngine/Assets/qwen-image-assets.json)
   adds the eight shared Xet names to the Q1 content pins. No weight
   payloads, login, inference or GPU access. [Checks and limits](../validation/Q2-qwen-image-store.md).
 
@@ -2392,7 +2392,7 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   the comparison.
 - **Outputs** Turbo spec delta SHA-256
   `a015b140086df91839ee041f86654f63dcfd45fa273ce3bbb741ebcc171e532c`.
-  [Turbo receipt](../../crates/model-store/src/qwen-image-turbo-assets.json)
+  [Turbo receipt](../../swift/Sources/ResutEngine/Assets/qwen-image-turbo-assets.json)
   SHA-256 `01242f419ee9a1d0a426d1777d9c6013a0750fa2977292fc9b433cc9d89f36dd`.
   [Turbo roles](../specs/qwen-image-2.1-turbo-tensor-roles.tsv) SHA-256
   `41014c9b1d8ec64f948f73e7e87716906cbf7f5dac83e4c9ff51c5202c7f2472`.
@@ -2675,6 +2675,170 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   Hub. No research corpus, third-party target source, real weights or GPU
   tests. No accidental exposure observed. No research handoff.
 
+## 2026-12-30 · SW0 Swift implementation
+
+Session SW0-impl-1, implementation and CPU testing on `m/swift-engine` at
+`4e4aa29`. Inputs were the assignment, AGENTS, PLAN, README build instructions,
+G1/G10 build notes, native build scripts and pins, workspace manifests, Engine
+model-mlx ops, tests, VAE, Qwen3 and service excerpts, installed Apple SDK and
+Metal headers, Swift interfaces and local Apple documentation (release 2236).
+Received SHA-256 digests before edits:
+
+- SW plan `17da6a0afbb1a259254fd75668df03eca96cf358ea6ef4e27177b73eb189aca0`
+- flux2-klein-4b.md `c86edfdcc3b5b0d24dfffec331ead0c3f7f598299bf18052587d9731f0858c2d`
+- qwen3-and-vae.md `f3eb9ef2365315b0a78bb205aa576e3fb771a876ea661b018141be15d9d0d5ea`
+
+Sandboxed, offline. No research workspace, third-party inference source, client
+or model contents opened. Dependency build diagnostics only. No known exposure.
+Outgoing draft source and findings in Git for separate GPU execution and review.
+
+## 2026-12-30 · SW1 Swift implementation
+
+SW1-impl-1, implementation and CPU testing, `m/swift-engine` at `b760530`.
+Same sanitized Klein and Qwen3/VAE handoffs as SW0, plus the Klein role
+table, SW plan, coordinator timings, Engine flux, model-mlx and model-mapped
+code and tests, G3 reference notes, fixtures, frozen limits, Apple SDK
+headers, pinned tokenizer and four safetensors headers. No research corpus
+or third-party implementation source opened. Offline black-box calls only.
+
+Seed compatibility uses Threefry2x32-20 (Salmon et al., *Parallel Random
+Numbers: As Easy as 1, 2, 3*, 2011) and observed CPU results. The service
+uses the hex seed as a 64-bit key, samples FP32 normals and casts to BF16.
+An offline CPU-only build of the pinned MLX dependency supplied black-box
+witnesses for 8, 32768, 131072 and 1843200 values. Full BF16 hashes are in
+the Swift tests. The Rust tokenizer supplied the Unicode token witnesses.
+
+The 15288-byte `Normal.bin` is numeric calibration data. To reproduce it,
+evaluate the CPU FP32 inverse error function on i / 2²⁴ for integers from
+0 through 2²⁴−1, multiply by FP32 √2, then cast to BF16. Starting with
+previous value zero, emit only changes in increasing index order as a
+little-endian UInt32 index followed by the UInt16 BF16 bits. SHA-256
+`5b6ae64c5db8e6be0ae8e3722cd529a35237793b879fbd2d5bd8e30441e12372`.
+No learned coefficients or target source are part of the table.
+
+SW1-impl-1 continued at `c40046c` with the coordinator's GPU verification
+rows and job measurements, the Engine's R1 validation note and block index
+(SHA-256 `6eed4f582521d0eb6da14143e2f11ee2d8abb23577a6f9d6b2d13acf8bdf2c68`),
+the same Rust operations and specs, and installed MPSGraph, MPSNDArray
+and Metal residency headers. CPU phase checks used the R1 index hashes.
+No external block captures or GPU execution in this sandbox.
+
+SW1-impl-1 continued at `d13f806` with coordinator probe rows and timing
+results, the same R1 index and G3a fixtures, the Engine's Swift graphs and
+SW0 MPP kernels, and installed Metal tools. The CPU tier checks the R1
+reader, sweep selection and FP64 sample calculations. Kernel execution
+and trajectory results remain with the coordinator.
+
+SW1-impl-1 continued at `14c63a6` with the coordinator's round 3 precision
+and sweep measurements, the Engine's G6b bisect in RESULTS, FLUX model
+test and fixture index, and schema 8 frozen tolerances. Pitcher stage
+metadata and exact inputs were checked locally. Its external tensor files
+and all GPU measurements for the new variants require the coordinator.
+
+SW1-impl-1 continued at `6100b7c` with coordinator round 4 trajectory,
+small-product and timing results and the owner's core decision. Reviewed
+the Engine Klein and Qwen/VAE specs, tensor roles, G3a fixture index,
+schema 8 limits, Swift pipeline, Rust FLUX predictor and model tests,
+and shared Engine MLX operations. Built the isolated Rust control offline
+and checked Swift graph dtypes, cached inputs, exact stages and Metal
+compilation locally. No third-party inference source or research workspace
+was used. Same-input GPU evidence and the teacher decision remain open.
+
+SW1-impl-1 continued at `5d5cd39` with the independent review, coordinator
+timings and 15 teacher reports. Checked the Engine contracts, model-store
+clone and verification logic, asset catalog, Klein and Qwen/VAE specs,
+Swift and draft sources, and installed clonefile, MPSCommandBuffer and
+MPSGraphExecutable headers. Local work used cached assets read-only,
+Swift CPU tests, offline Metal compilation and an offline Rust draft build.
+Review fixes await GPU execution and the teacher decision.
+
+SW1-impl-1 continued at `706675f` with the second review and coordinator
+cold-start observations. Used Engine sources, Apple SDK interfaces and
+read-only pinned assets for fresh-clone CPU scans and tokenizer timings.
+Checked release SwiftPM, CPU tests and available exact fixtures. External
+pitcher noise, GPU timings and the teacher decision remain open.
+
+SW1-impl-1 continued at `1d9815f` with the owner’s retrospective teacher
+decision, coordinator GPU results, local teacher records, Engine Euler
+implementation, reference fixtures and existing witness tools. The old
+reports omit mean absolute error and the saved Swift32 tensors. The new
+24-pair evidence requires a separate GPU run.
+
+SW1-impl-1 continued at `eafd21e` with the third independent review,
+Engine request and isolation code, teacher tools and Swift verifier.
+The build manifest identifies the two producer binaries and Metal resources.
+The coordinator runs the GPU evidence collection.
+
+SW3a implementation at `28b57da` used the Engine CLI, daemon, contracts,
+MCP and store sources, Swift package, ADRs, published schemas and fixtures.
+Compared the local Rust baseline CLI as a black box. Inspected main through
+`4438be3` for service changes without merging. No external inference source
+or research materials were used.
+
+SW3b implementation at `64cbe9d` used Engine store, CLI, contracts and
+daemon sources, the pinned Klein catalog and tensor roles, Apple system
+APIs and the local Rust 0.5.0 binaries. Read the cached snapshot for CPU
+verification and used isolated test roots for all writes. Checked release
+changes on main through `932c76b` without merging. No third-party inference
+source, research corpus or external download was used.
+
+SW3c implementation on `552fa65` used the Engine daemon, CLI, contracts,
+model store, Klein service and PNG encoder, repository schemas and fixtures,
+the SW2 measurements and Apple system APIs. CPU checks used temporary
+roots, local Rust binaries, socket pairs and a fake generator. No GPU,
+third-party inference source, research corpus or external download was used.
+
+SW3a and SW3b review fixes on `d72dd6b` used the independent review,
+Engine store and daemon sources, system APIs, synthetic fixtures and
+the Rust 0.5.0 CLI. Offline interoperability used the pinned Hub as a
+read-only source and temporary stores for all mutations. No third-party
+inference source, research corpus, GPU or public download was used.
+
+SW3c review fixes on `b0fd22c` used the independent service review,
+Engine Rust registration, admission, job and export code, Swift sources,
+system SDK, local fixtures and the Rust 0.5.0 CLI. Tests used temporary
+stores, socket pairs and a synthetic generator. Exact input checks read
+the pinned snapshot with temporary receipts. No third-party inference
+source, research corpus, GPU or public download was used.
+
+SW3c verification memory follow-up on `e7bcea7` used Engine Swift code,
+system APIs, synthetic files and read-only pinned assets. The CPU timing
+compared serial and three-reader hashing. Store interoperability used
+temporary roots. No GPU, third-party inference source, research corpus or
+public download was used.
+
+SW3 review 5 and 3d, 2026-12-30. Codex implementation and CPU tests.
+Inputs were the review of `e7bcea7`, Engine Rust and Swift sources, schemas,
+fixtures, the system SDK and read-only pinned assets. At the owner's request,
+checked Studio's CLI selection, contracts and live test entry points read-only
+for integration. No client dependency, third-party inference source, research
+corpus, GPU run or public download.
+
+SW4, 2026-12-30. Codex implementer and CPU tester. Inputs were the Engine's
+SW3 review, registry, Swift and Rust sources, ADRs 0013 and 0014, P8 decision,
+Z-Image and shared Qwen3/VAE specs, role tables, G3a fixtures and captures,
+frozen tolerances, pinned cache files, existing BF16 noise calibration and
+Apple SDK. Used the Rust control as a black box. Its CPU random call required
+Metal here. No GPU execution, third-party inference source, research corpus
+or downloads.
+
+SW4 trajectory follow-up, 2026-12-30. Same implementation role. Compared
+G3a capture inputs, measured BF16 versus FP32 and checked Apple scalar and
+Accelerate logarithms against the coordinator's Rust noise dump. Used the
+prior SW4 inputs, host results and R2 findings. No GPU execution or downloads.
+
+SW4b follow-up, 2026-12-30. Same implementation role. Read the host
+sweeps and independently recomputed the Rust control distances from its
+trajectory dumps and G3a FP32 captures. Benchmarked CPU reads and conversion
+on anonymous clones of the pinned Z-Image and Klein assets. No GPU execution,
+third-party inference source, research corpus or downloads.
+
+SW3 review 7 and SW4 integration, 2026-12-30. Same implementation role.
+Used the independent review, ADR 0023, Engine Rust admission, model store,
+history, telemetry and runtime tests, the Swift implementation and prior
+loader measurements. CPU tests with synthetic stores. No GPU execution,
+third-party inference source, research corpus or downloads.
+
 ## Engine 0.5.1 release implementation session, 2026-12-30
 
 - **Role and scope** Codex implementer and CPU tester on
@@ -2698,3 +2862,30 @@ de79b87a59bb095b376ba1b58e2f44612b34c43fee2b66184d905bf991dbb471  ADR 0034
   model access or downloads. No research corpus, third-party target
   implementation or client source was opened. No accidental exposure.
   [Release notes and verification handoff](../validation/0.5.1-release-notes.md).
+
+## SW5 Qwen implementation, 2026-12-30
+
+Codex implementer on the Swift milestone branch at b0f0dd2. Read the Engine
+contracts and Rust implementations, Q1–Q4, T1–T2, ADRs 0032, 0033, 0036 and
+0037, release notes, integration review, pinned catalogs, tensor roles,
+tokenizers, weight headers, exact fixtures and local Q1/T2 captures. Base spec
+SHA-256 `43cf91889d99718bbc158c861506752dca504c35ef199b8f73c753e89d3cc759`,
+Turbo delta `a015b140086df91839ee041f86654f63dcfd45fa273ce3bbb741ebcc171e532c`.
+CPU tier only. No third-party inference source, research corpus or client
+source opened. No downloads or accidental exposure.
+
+SW4 review 8 fixes and SW5 follow-up, 2026-12-30, implementer on 3ffd717.
+Read the review, owner decision, Engine service and inference paths, pinned
+G3a, Q1 and T2 captures and host timing records. CPU checks included a
+read-only page-touch probe on anonymous Turbo clones. The scope and clean-room
+boundary above are unchanged. No GPU execution or accidental exposure.
+
+SW7 source switch, steps 4–5, 2027-01-01. Implementer on `3531e24`.
+Used the switch plan, repository source and build configuration, release
+records, license inventory and validation results. No new handoff, model
+access, third-party inference source, research corpus or accidental exposure.
+CPU tier only.
+
+2027-01-01 · Implementer on `95fb52d`. Checked temporary root handling
+using the Engine store, isolation code, test fixtures and a Foundation
+path probe. CPU tests only. No new handoff or accidental exposure.

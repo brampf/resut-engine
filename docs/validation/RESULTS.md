@@ -314,7 +314,7 @@ no-regression runs comparing main with `ead823a` were within budget.
 The reviewer owns the detailed Benchmark record. The clean Standard
 pairs used for the initial review are under
 `build/g8c-baseline-bin/` and `build/g8c-candidate-bin/`.
-[Reviewer instructions](../../README.md#4-bit-conversion-and-reviewer-runs).
+[Reviewer instructions](https://github.com/brampf/resut-engine/blob/37bb8bac6bd4007fb0dffc2b08e735ec8d663697/README.md#4-bit-conversion-and-reviewer-runs).
 
 ## G8b — Production 8-bit quantization
 
@@ -408,7 +408,7 @@ The independent reviewer owns the formal Benchmark ABBA comparison
 against main and the comparison against the MFLUX 8-bit mode. The clean
 Standard pairs for baseline `cdf3a94` and candidate `fb8b7cd` are
 under `build/g8b-baseline-bin/` and `build/g8b-candidate-bin/`.
-[Client selection and build commands](../../README.md#8-bit-conversion-and-generation).
+[Client selection and build commands](https://github.com/brampf/resut-engine/blob/37bb8bac6bd4007fb0dffc2b08e735ec8d663697/README.md#8-bit-conversion-and-generation).
 
 ### Verification tiers
 
@@ -439,7 +439,7 @@ On 2026-12-14 the user approved a bounded investigation. The original
 and extended probes ran on the reference M5 Pro, 64 GiB, macOS 27.2.1,
 with Rust 1.99.1 and the Engine's pinned MLX 0.32.2 via mlx-rs 0.34.0.
 All Metal and model commands used `lockf -k "$RESUT_GPU_LOCK"`.
-The [original probe](../../drafts/g8b/README.md) is in Git. The
+The [original probe](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g8b/README.md) is in Git. The
 investigation diff, commands and raw receipts are under ignored
 `build/g8b-investigation/`.
 
@@ -846,7 +846,7 @@ investigation is assigned to Claude using the
 ### OBS-008 paired measurement
 
 The thresholds were committed in `a3bac0b` before measurement. The
-[external harness](../../tools/native/measure-mcp.rb) timed the public
+[external harness](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/tools/native/measure-mcp.rb) timed the public
 `resut generate` call with a monotonic clock and sampled the daemon's
 Darwin lifetime peak physical footprint after each trial. Each ABBA
 comparison used a fresh daemon per block, one cold and five warm requests
@@ -1003,7 +1003,7 @@ and SQLite file modes were verified, and the aged test job and its
 diagnostic result expired on daemon restart.
 
 The reviewer owns paired Benchmark acceptance. Use the exact build
-commands in the [G7b record](../../PLAN.md#g7b--instrumentation-build-variants-and-telemetry)
+commands in the [G7b record](../../PLAN.md#g7b--instrumentation-build-variants-and-telemetry-obs-001009)
 to build from `813f962`.
 
 ## G8a BF16 memory reduction

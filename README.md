@@ -1,598 +1,191 @@
-# Resut Engine
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" width="170" alt="Resut Engine logo, an open eye drawn in outline">
+  </picture>
+</p>
 
-Resut Engine generates images locally on Apple Silicon using Rust and MLX.
-Use `resut` to manage models and jobs, and `resutd` to run them. Observable
-and Research builds also include the optional read-only `resut-mcp` server.
+<h1 align="center">Resut Engine</h1>
 
-[Engine 0.5.1](docs/validation/0.5.1-release-notes.md) speeds up
-Z-Image-Turbo, fixes a cache-loading race on APFS and adds independent
-reference checks for [Qwen-Image-2.1-Turbo](#qwen-image-21), the recommended
-Qwen model for **research and evaluation use only**. The first example
-uses FLUX.2 Klein 4B. The catalog also includes FLUX 3 Image Klein and
-the 40-step Qwen base model.
+<p align="center">
+  <b>Turns a sentence into a picture, on your own Mac.</b><br>
+  Written from scratch in Swift and Metal for Apple silicon.<br>
+  No cloud, no Python, no third-party packages.
+</p>
 
-Releases contain source and release notes. The Engine ships no weights or binaries.
-Build the Engine on the Mac that will run it.
+<p align="center">
+  <a href="#try-it">Try it</a> ·
+  <a href="#how-fast-is-it">Speed</a> ·
+  <a href="#supported-models">Models</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="https://github.com/brampf/resut-studio">Studio app</a> ·
+  <a href="https://github.com/brampf/resut-benchmark">Benchmark</a>
+</p>
 
-## Prerequisites
+<p align="center">
+  <img src="docs/images/fox.jpg" width="32%" alt="A red fox asleep in the snow beside a birch trunk">
+  <img src="docs/images/lighthouse.jpg" width="32%" alt="A white lighthouse on a stormy rocky coast">
+  <img src="docs/images/paper.jpg" width="32%" alt="A mountain valley at sunset in layered paper">
+  <br>
+  <img src="docs/images/owl.jpg" width="32%" alt="Portrait of a tawny owl on a mossy branch">
+  <img src="docs/images/teapot.jpg" width="32%" alt="A celadon teapot steaming in window light">
+  <img src="docs/images/street.jpg" width="32%" alt="A wet old town street at night">
+  <br>
+  <sub>All made with Resut Engine at 1024 × 1024. Top: FLUX.2 klein, about 9 seconds each.
+  Bottom: Z-Image Turbo, about 23 seconds each. <a href="docs/usage.md#the-pictures-in-the-readme">Prompts and seeds</a></sub>
+</p>
 
-- **Apple Silicon and macOS.** Check with `uname -m` and `sw_vers -productVersion`.
-  The reference Mac is an M5 Pro with 64 GB of unified memory on macOS 27.3.
-  Check memory with `sysctl -n hw.memsize` (bytes). Other memory sizes and
-  system versions are unverified.
-- **Full Xcode.** Xcode 27.3 (27C47) and its matching macOS SDK were used
-  on the reference system. Check the selected version with `xcodebuild -version`
-  and the SDK with `xcrun --sdk macosx --show-sdk-version`. Check Git with
-  `git --version`. [Apple Xcode downloads](https://developer.apple.com/xcode/resources/).
-- **Xcode Metal Toolchain.** In Xcode Settings → Components, install Metal
-  Toolchain if needed. The command-line equivalent is
-  `xcodebuild -downloadComponent MetalToolchain`. After cloning, run
-  `./tools/native/preflight` to check the selected Xcode, SDK and Metal
-  compiler through the same launcher the build uses.
-  [Apple component instructions](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
-- **Rust through rustup.** Check `rustup --version`. The checkout pins
-  Rust 1.99.1 with rustfmt and Clippy. If rustup is missing, use the
-  official installer below. [Rust installation guide](https://rustup.rs/).
-- **Free disk space.** Check with `df -h "$HOME"`. After Xcode, the
-  measured Standard build used about 1.5 GiB and native inputs, Rust
-  and Cargo about 0.85 GiB together. Allow another 14.9 GiB for Klein
-  (15,980,131,745 bytes) if the pinned snapshot is missing. A complete
-  snapshot needs no additional BF16 weight files.
+Resut Engine runs open image models such as FLUX, Z-Image and Qwen-Image locally.
+You give it a description, a size and a number called a seed. It returns a PNG and
+a record of exactly how that picture was made.
 
-Paste one block at a time into Terminal's default zsh and continue after
-it succeeds. If rustup is already installed, skip the installer block.
+It is a command line tool with a small background service. If you would rather
+click than type, **[Resut Studio](https://github.com/brampf/resut-studio)** is the
+Mac app for it. If you want to compare versions or other tools yourself,
+**[Resut Benchmark](https://github.com/brampf/resut-benchmark)** does that fairly.
 
-```sh
-(
-  set -e
-  installer=$(mktemp)
-  trap 'rm -f -- "$installer"' EXIT
-  curl --disable --fail --show-error --silent --location --proto '=https' --proto-redir '=https' https://sh.rustup.rs -o "$installer"
-  sh "$installer" -y --profile minimal --default-toolchain none --no-modify-path
-)
-```
+## Why another image engine?
 
-```sh
-export PATH="$HOME/.cargo/bin:$PATH"
-rustup --version
-```
+Good tools for this already exist. Most are built on large, general-purpose
+machine learning frameworks, and they support far more models and features than
+Resut does. We wanted to find out what happens if you go the other way: a few models,
+one kind of computer, and every calculation in our own hands.
 
-## Clone and build
+- **Small enough to read.** About 10,700 lines of Swift and Metal and no outside
+  packages. The previous version, in Rust, pulled in 179.
+- **Fast, without cutting corners.** Every model runs at its full published
+  precision. There are no shrunken 4-bit or 8-bit versions, and a speed-up that
+  visibly harms the picture does not ship.
+- **Checked number by number.** We compare intermediate results with a more
+  precise calculation of the same picture, not only the final image by eye.
+  [How that works](docs/accuracy.md)
+- **Careful with memory.** The Engine estimates what a picture needs before it
+  starts. If it does not fit, you get a clear refusal and not a frozen Mac.
+- **Made to be built upon.** Every command can answer in JSON with a
+  [published format](schemas/README.md). Studio uses nothing else.
+- **Yours.** Nothing leaves your Mac when you create a picture. Source is MIT licensed.
 
-A Git clone is required. GitHub's automatically generated source archives
-cannot be built because they lack the Git metadata used for build identity.
-If you already have the `v0.5.1` source checkout, skip this block.
+## How fast is it?
 
-```sh
-git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine" &&
-cd "$HOME/resut-engine" &&
-git switch --detach v0.5.1
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-dark.svg">
+  <img src="docs/images/speed-light.svg" width="720" alt="Seconds to one 512 by 512 picture with FLUX.2 klein. Resut Engine, next picture: 2.5. Resut Engine, first picture: 3.9. MFLUX: 4.0. Diffusers: 9.3.">
+</picture>
 
-From the checkout root, fetch the verified native inputs and the exact
-Cargo dependencies. Cargo installs the pinned Rust toolchain on first
-use if it is missing. Native setup needs no Homebrew or global CMake.
+For the very first picture, Resut and [MFLUX](https://github.com/filipstrand/mflux) are level.
+The difference comes afterwards: the Engine stays ready, while the other two were started anew
+for each picture, as they are from the command line. Inside a Python program of your own they could
+keep the model loaded too. [Conditions and ranges](docs/performance.md#compared-with-other-tools)
 
-```sh
-(
-  set -e
-  ./tools/native/preflight
-  ./tools/native/setup
-  cargo fetch --locked --target aarch64-apple-darwin
-)
-```
+Here is every supported model on the same Mac (M5 Pro, 64 GB). Times are for one
+more picture after the first, unless marked.
 
-Build Standard and copy its Metal library alongside the two executables.
-Setup applies the hash-locked MLX patch for scoped product selection.
-The native environment makes Cargo and CMake FetchContent offline after setup.
+| Model | 512 × 512 | 1024 × 1024 | 2560 × 1440 | Extra memory while drawing¹ |
+|---|---:|---:|---:|---:|
+| FLUX.2 klein | **2.4 s** | **9.0 s** | 37 s | 20 GB |
+| Z-Image Turbo | 5.4 s | 23 s | 1 min 51 s | 23 GB |
+| Qwen-Image-2.1 Turbo | 7.0 s | 30 s | 2 min 14 s | 18–21 GB |
+| FLUX 3 Image Klein | 13 s | 52 s | 8 min 4 s² | 14 GB |
+| Qwen-Image-2.1 | 28 s | 2 min 15 s | 10 min 33 s² | 20 GB |
 
-```sh
-(
-  set -e
-  . ./tools/native/env.sh
-  cargo build --locked --release -p resut --bins
-  cp "$MLX_RS_METAL_PATH/mlx.metallib" build/target/release/
-  build/target/release/resut --version --json
-)
-```
+¹ Highest system memory above idle at 1024 × 1024. ² First picture after start.
 
-Check that `engine_version` is `0.5.1`. For a clean release checkout,
-`dirty` should be `false`. Use the commit to identify the exact build.
-Run the next block now to select the built CLI and Klein revision. Run
-it again in every new terminal before continuing the quickstart. The
-checkout, installed tools, cached inputs, built files, downloaded models,
-Engine data and exported PNGs survive a new terminal window. The daemon
-also keeps running until stopped. If you have switched builds, set
-`resut_cli` to the CLI path you selected for that build. The native build
-environment is needed inside the build blocks.
-```sh
-export PATH="$HOME/.cargo/bin:$PATH"
-cd "$HOME/resut-engine" &&
-resut_cli="$PWD/build/target/release/resut" &&
-model=black-forest-labs/FLUX.2-klein-4B &&
-revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
-```
+Your Mac will differ. [How we measure, and what these numbers leave out](docs/performance.md)
 
-## Get the Klein model
+## Supported models
 
-A complete, pinned Apache-2.0 Klein snapshot in your Hugging Face cache
-is ready for BF16 generation. You can go straight to **Generate, export
-and stop**. To see the first SHA-256 check and cancel it with Ctrl-C, run
+| Model | Good at | Download | You may use it for |
+|---|---|---:|---|
+| [FLUX.2 klein 4B](docs/models.md#flux2-klein-4b) | Speed, everyday pictures | 16 GB | Anything, Apache 2.0 |
+| [Z-Image Turbo](docs/models.md#z-image-turbo) | Fine surfaces and light | 33 GB | Anything, Apache 2.0 |
+| [Qwen-Image-2.1 Turbo](docs/models.md#qwen-image-21) | Lettering, portraits, hands | 32 GB | **Research and evaluation only** |
+| [FLUX 3 Image Klein](docs/models.md#flux-3-image-klein) | Lettering, detailed scenes | 20 GB | **Mostly non-commercial**, see its license |
+| [Qwen-Image-2.1](docs/models.md#qwen-image-21) | The original 40-step Qwen model | 33 GB | **Research and evaluation only** |
+
+The Engine contains no models. They come from their publishers through Hugging Face,
+and each keeps its own license. If you already have one in your Hugging Face
+cache, the Engine uses it where it is.
+
+## Try it
+
+You need an Apple silicon Mac with Xcode 27.3 or later. We have tested on 64 GB of memory.
+Smaller Macs may refuse large pictures or models.
 
 ```sh
-"$resut_cli" model inspect "$model" --revision "$revision" --events jsonl
-```
-
-The check records a small private receipt. It runs again when a file
-changes or when you request `--rehash`. If the snapshot is absent, review
-the offline plan and explicitly download it with
-
-```sh
-"$resut_cli" model download "$model" --plan &&
-"$resut_cli" model download "$model" &&
-"$resut_cli" model inspect "$model" --revision "$revision"
-```
-
-Expect `available`. Downloads resume and publish verified files to the
-shared Hub cache. Existing blobs and references are left intact. Downloads
-use exact commits, so a snapshot without a branch or tag can be pruned.
-Preview the effect with `hf cache prune --dry-run`. The Engine keeps
-resumable downloads in private staging.
-`--offline` uses only verified local files and reports `download_required`
-if a file is missing. Repair conflicting shared entries in your cache manager.
-
-The cache location comes from `HF_HUB_CACHE`, then `HF_HOME/hub`, then
-`~/.cache/huggingface/hub`. Set it before `resut start`. Live list,
-inspect, capabilities and generation keep the starter's setting until
-restart. Downloads and offline inventory (including `--store-root`,
-`--rehash` or model `--events jsonl`) use the current CLI environment.
-Keep the Engine roots separate from the shared cache.
-
-[Publisher snapshot](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/tree/e7b7dc27f91deacad38e78976d1f2b499d76a294) ·
-[Publisher license](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/e7b7dc27f91deacad38e78976d1f2b499d76a294/LICENSE.md).
-
-## Generate, export and stop
-
-Start the daemon and generate a 256×256 pear image using the checked-in
-request. The request fixes the model revision, prompt, seed and four
-denoising steps. The first request includes loading the model.
-
-```sh
-"$resut_cli" start --json &&
-"$resut_cli" maintenance health --json &&
-"$resut_cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json > "$PWD/build/pear-result.json"
-```
-
-Export the artifact while the daemon is running. Look at the PNG in
-Preview. The SHA-256 for the recorded reference run was
-`03355bb3d520294e141e9254b53c107001e435b8eb4d77feeedbd2e18fc49097`.
-The export directory is outside the checkout and Engine store.
-
-```sh
-(
-  set -e
-  artifact_id=$(plutil -extract outcome.outputs.0.id raw -o - build/pear-result.json)
-  exports="$HOME/Resut Exports"
-  mkdir -p "$exports"
-  "$resut_cli" artifact export "$artifact_id" --directory "$exports" --json
-  shasum -a 256 "$exports/$artifact_id.png"
-  open -a Preview "$exports/$artifact_id.png"
-)
-```
-
-```sh
-"$resut_cli" stop --json
-```
-
-Stop drains work and shuts down the daemon. A held measurement or
-maintenance lease can defer stop. Release the holder and retry before
-switching builds or removing data. [Lifecycle commands](docs/adr/0008-lifecycle.md).
-
-## Use the build with a client
-
-Keep `resut`, `resutd`, `mlx.metallib` and, where built, `resut-mcp`
-together. Configure the client's Engine CLI field with the absolute path
-to **`resut`**, including its filename. For the build above, print the
-exact path to copy into that field.
-
-```sh
-printf '%s\n' "$resut_cli"
-```
-
-The default is `$HOME/resut-engine/build/target/release/resut` with
-`$HOME` expanded. An MCP client configures the sibling `resut-mcp`
-executable as a separate stdio command with explicit evidence roots.
-
-## Choose a build variant
-
-Use a distinct target directory for an additional variant. Change
-`variant` in the block below and point clients to the printed CLI path.
-Stop the daemon from its current build before starting another build on
-the same per-user endpoint.
-
-| Variant | Cargo features | Additional executable |
-| --- | --- | --- |
-| Minimal | None | |
-| Standard | `telemetry` (default) | |
-| Observable | `profiling` includes telemetry | `resut-mcp` |
-| Research | `diagnostics` includes profiling and telemetry | `resut-mcp` |
-
-```sh
-(
-  set -e
-  variant=observable
-  set -- -p resut --no-default-features
-  case "$variant" in
-    minimal) ;;
-    standard) set -- "$@" --features telemetry ;;
-    observable) set -- "$@" --features profiling -p resut-mcp ;;
-    research) set -- "$@" --features diagnostics -p resut-mcp ;;
-    *) exit 1 ;;
-  esac
-  . ./tools/native/env.sh
-  variant_target="$PWD/build/variants/$variant"
-  cargo build --locked --release --bins --target-dir "$variant_target" "$@"
-  cp "$MLX_RS_METAL_PATH/mlx.metallib" "$variant_target/release/"
-  "$variant_target/release/resut" --version --json
-  printf '%s\n' "$variant_target/release/resut"
-)
-```
-
-## Update or go back
-
-Review the release notes and compatibility policy before starting a new
-version. Keep the current checkout and build. Clone another tag into a
-separate directory, then run the native setup and Standard build blocks
-from that directory. Replace `REPLACE_WITH_NEW_TAG` before pasting.
-
-```sh
-git clone https://github.com/brampf/resut-engine.git "$HOME/resut-engine-next" &&
-cd "$HOME/resut-engine-next" &&
-git switch --detach REPLACE_WITH_NEW_TAG
-```
-
-The default store, retained jobs, outputs and settings are shared across
-source builds. A compatible rebuild leaves them in place. If the newer
-release documents a data migration incompatible with the older build, stop
-the original daemon and back up the shared data before starting the new
-build. To go back after such a migration, stop the newer daemon and restore
-that backup before starting the older build. Data written after the backup
-belongs to the newer version.
-
-After building the new checkout, stop the original daemon, select the
-new CLI, check its build identity and start it. Use the same default data
-root for compatible versions. If you use an external client, update its
-CLI path to the printed path.
-
-```sh
-"$HOME/resut-engine/build/target/release/resut" stop --json &&
-cd "$HOME/resut-engine-next" &&
-resut_cli="$PWD/build/target/release/resut" &&
-"$resut_cli" --version --json &&
-"$resut_cli" start --json &&
-printf '%s\n' "$resut_cli"
-```
-
-To go back, use the original build. If you removed it, rebuild it first
-with the native setup and Standard build blocks. Point any external
-client back to the printed path.
-
-```sh
-"$HOME/resut-engine-next/build/target/release/resut" stop --json &&
-cd "$HOME/resut-engine" &&
-resut_cli="$PWD/build/target/release/resut" &&
-"$resut_cli" --version --json &&
-"$resut_cli" start --json &&
-printf '%s\n' "$resut_cli"
-```
-
-## Remove a build or its data
-
-Stop the daemon with the active CLI before removing models, data or
-build outputs.
-
-```sh
-"$resut_cli" stop --json
-```
-
-To remove the Engine's files for Klein, stop the daemon and run the
-following command. Shared cache files belong to the cache and remain
-available. Use your cache manager to remove those files. When a snapshot
-disappears, the daemon rejects new requests that need it and releases
-idle weights. Restoring the complete pin makes it usable again.
-
-```sh
-"$resut_cli" model remove "$model" --revision "$revision" --json
-```
-
-To erase all default Engine data instead of removing one model, move
-`~/Library/Application Support/de.brampf.resut.engine` to the Trash in
-Finder. That removes its models, job records, managed images and settings.
-PNGs in `~/Resut Exports` and the Rust toolchain are separate.
-
-Build removal is independent of data removal. After stopping the daemon
-and doing any targeted model removal, delete the Standard build outputs
-with the next block. It removes the original checkout's target directory.
-Use the newer checkout's target directory or `build/variants/<variant>`
-for an additional build. You can delete a whole checkout in Finder
-instead if you no longer need its source or local changes.
-
-```sh
-rm -rf -- "$HOME/resut-engine/build/target"
-```
-
-## Supported models and CLI examples
-
-Select the exact pinned revision and use `reference` with full weights.
-Each row in `installed_precisions` identifies its source and readiness.
-`store_bytes` and `cache_bytes` separate private and shared model data.
-
-| Model | Revision | Profiles |
-| --- | --- | --- |
-| FLUX.2 Klein 4B, distilled | `e7b7dc27f91deacad38e78976d1f2b499d76a294` | `reference` / BF16 |
-| Z-Image-Turbo | `f332072aa78be7aecdf3ee76d5c247082da564a6` | `reference` / BF16 |
-| FLUX 3 Image Klein, distilled | `3b767ff9b5261d71645e2ec49d87d298d955238d` | `reference` / BF16 storage, FP32 arithmetic and decoder |
-| [Qwen-Image-2.1-Turbo](#qwen-image-21), recommended Qwen model, research and evaluation only | `fc13ba1986fcb905854dc8de2f52eee395f49b5b` | `reference` / BF16 checkpoint, FP32 decoder |
-| [Qwen-Image-2.1](#qwen-image-21), research and evaluation only | `d26bb61231c349cf6b7896fa83353113880e1ba3` | `reference` / BF16 language and denoising, FP32 decoder |
-
-Existing BF16 Engine conversions take precedence. Otherwise the Engine reads the supported pinned
-snapshot directly. It rounds the Z-Image FP32 transformer to BF16 one
-tensor at a time. On the same APFS volume, private unlinked clones
-isolate all active shards from later cache changes. If APFS updates only
-the source ctime during loading, the Engine rechecks the affected shard
-against its catalog digest. Without cloning, other file or metadata
-changes during generation can interrupt a later read.
-Qwen and FLUX 3 read each stage directly into MLX memory. This uses
-dirty memory during the stage, which can increase host pressure on Macs
-with less memory. [Hub verification](docs/adr/0031-hugging-face-cache.md)
-and [staged weight loading](docs/adr/0037-staged-direct-weight-reads.md).
-
-Version 0.5.0 removed 8-bit and 4-bit conversion and generation.
-Existing private versions remain visible with their disk size
-in `capabilities`, `model list` and `model inspect`. Stop the daemon and use
-`model remove MODEL --revision SHA --precision u8` or `--precision u4`
-to reclaim the corresponding private files. See the
-[model management contract](schemas/README.md#model-management). The
-[model license inventory](docs/provenance/license-inventory.md) records
-the publisher declarations for these revisions.
-
-Run these examples with a build selected and its daemon running, before
-removing the build. They list jobs and inspect model availability.
-
-```sh
-"$resut_cli" --version --json &&
-"$resut_cli" status --json &&
-"$resut_cli" capabilities --json &&
-"$resut_cli" job list --json &&
-"$resut_cli" model list --json
-```
-
-Use `generate --detach` for the job ID and `job status ID`, `job wait ID`
-or `job cancel ID` from another process. Use `--events jsonl` on
-generation or wait to stream events. See the [CLI and lifecycle contract](docs/adr/0008-lifecycle.md).
-
-### Qwen-Image-2.1
-
-For Qwen generation, use **Qwen-Image-2.1-Turbo** (`Qwen/Qwen-Image-2.1-Turbo`).
-It uses the publisher's eight fixed steps. The
-[Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE)
-allows **research and evaluation use only**. Review the agreement before
-use. Authorized users obtain the pinned files with the Hugging Face client.
-[Install the Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli).
-
-```sh
-hf download Qwen/Qwen-Image-2.1-Turbo --revision fc13ba1986fcb905854dc8de2f52eee395f49b5b --exclude 'assets/*'
-```
-
-The Engine verifies all **18 files (32,451,624,677 bytes)**, including
-`.gitattributes`, in the shared cache. The excluded publisher preview
-images are optional. A complete snapshot works directly from the cache.
-The Engine leaves Qwen downloads to the Hugging Face client.
-
-The slower **40-step base** model remains available as `Qwen/Qwen-Image-2.1`
-under the same agreement. Of the 28 files in its pinned revision, the
-Engine verifies and uses 27 (33,131,616,761 bytes). It ignores the QR image.
-
-```sh
-hf download Qwen/Qwen-Image-2.1 --revision d26bb61231c349cf6b7896fa83353113880e1ba3
-```
-
-With the daemon running, use this Turbo request from the checkout root.
-
-```sh
+git clone https://github.com/brampf/resut-engine.git
+cd resut-engine
 mkdir -p build
-cat >build/qwen-request.json <<'JSON'
-{
-  "request_revision": 1, "task": "text_to_image",
-  "model": "Qwen/Qwen-Image-2.1-Turbo",
-  "revision": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
-  "prompt": "One cobalt blue pitcher and three lemons on a white linen tablecloth.",
-  "width": 1024, "height": 1024, "seed": "000000000000002a",
-  "profile": "reference", "parameters": {"precision": "bf16"}
-}
-JSON
-"$resut_cli" generate --request "$PWD/build/qwen-request.json" --json >build/qwen-result.json
+export RESUT_GPU_LOCK="$PWD/build/engine.lock"
+sh swift/build.sh
+sh swift/install.sh "$PWD/build/engine-0.7.0"
+cli="$PWD/build/engine-0.7.0/resut"
+
+# Get FLUX.2 klein, about 16 GB. Skip this if you already have it.
+"$cli" model download black-forest-labs/FLUX.2-klein-4B
+
+# Start the background service and draw a pear.
+"$cli" start
+"$cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json > build/pear.json
+
+# Save the picture to the build folder.
+id=$(jq -r '.outcome.outputs[0].id' build/pear.json)
+"$cli" artifact export "$id" --directory "$PWD/build"
 ```
 
-Omit `steps` or send the exact count (8 for Turbo, 40 for base). Omit
-`guidance`. Both models use BF16 language and denoising with FP32 decoding
-and RGB output. Turbo's stored BF16 decoder weights widen exactly to FP32.
-Use sides from 256 through 2560 in **multiples of 32**,
-with at most 4,194,304 pixels. For example, 1280×736 is accepted and
-1280×720 is refused. The other three models use multiples of 16.
-The advertised 8,205 rendered tokens include 14 system tokens. The
-remaining 8,191 include user and assistant delimiters. Longer prompts
-are refused without truncation. An empty prompt becomes a single space.
+Next: [installation in detail](docs/install.md) · [your own pictures and more examples](docs/usage.md)
 
-On the reference M5 Pro with 64 GB, Turbo with direct reads took
-**13.9–14.3 s at 640×640** and **35.7–37.1 s at 1024×1024** over three
-and four consecutive jobs respectively. One native 2048×2048 job took
-**174.1 s**. All reviewed PNGs matched the mapped loader byte for byte.
-Turbo passed the FP32 trajectory and isolated BF16 stage gates under
-the approved Turbo-only rule. The full BF16 trajectory has separate
-measurements and visual review.
-[T2 acceptance rule and results](docs/validation/T2-qwen-turbo-qualification.md#review-replay-of-the-enforced-gates).
+## The Resut family
 
-Qwen can miss direction and object arrangement instructions. The
-[0.5.0 release notes](docs/validation/0.5.0-release-notes.md#known-limitations)
-describe the prompt comparison and the base model's numerical exception.
+| | What it does |
+|---|---|
+| **Resut Engine** (here) | Draws the pictures. |
+| [**Resut Studio**](https://github.com/brampf/resut-studio) | The Mac app: describe a picture, choose a model, keep a history. |
+| [**Resut Benchmark**](https://github.com/brampf/resut-benchmark) | Measures the Engine against earlier versions and other tools, and says when a result is not reliable. |
 
-### FLUX 3 Image Klein
+The Engine does not need the other two.
 
-The only profile is `reference`. The request precision `bf16` selects
-the reference weights. The Engine widens the text and transformer weights
-to FP32 and uses the decoder's stored FP32 weights. Through 2,088,960
-pixels (1920×1088), eligible operations in the text encoder, denoiser and
-decoder use accelerated reduced-precision products on FP32 arrays. Area
-determines the mode for every aspect ratio. Larger images use exact FP32
-products because one of three accelerated comparisons at 2560×1440 lost
-a fine detail. Accumulation and the 16 flow-map updates use FP32. The
-result reports `accelerated_fp32_products: true` in its effective
-optimizations for accelerated jobs.
+## How it works, in one minute
 
-A diagnostic build took about 60 seconds per image at 1024×1024 and 16
-steps, compared with about 136 seconds with exact products. Both peaked at
-19.4 GiB in MLX. The accelerated path in N4 passed all 260 frozen
-comparisons. Six additional image pairs at 1920×1088 support the
-existing area limit.
-[P6 comparisons](docs/validation/P6-flux3-accelerated.md#additional-image-pairs-at-19201088-2026-12-30).
-
-Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
-and the [component terms](docs/provenance/license-inventory.md#n1--flux-3-image-klein).
-Accept the terms and obtain access at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein),
-then download the complete pinned snapshot with an authenticated
-Hugging Face client. The Engine uses that cache directly.
-
-```sh
-model=black-forest-labs/flux-3-image-klein
-revision=3b767ff9b5261d71645e2ec49d87d298d955238d
-hf download "$model" --revision "$revision" &&
-"$resut_cli" model inspect "$model" --revision "$revision" &&
-"$resut_cli" start --json &&
-"$resut_cli" generate --request "$PWD/tests/fixtures/n4-pear.json" --json
+```mermaid
+flowchart LR
+  A["Your sentence"] --> B["<b>Text encoder</b><br>turns words into numbers"]
+  S["Seed"] --> N["Random noise"]
+  B --> D["<b>Denoiser</b><br>removes noise in 4 to 40 steps,<br>guided by the words"]
+  N --> D
+  D --> V["<b>Decoder</b><br>turns the result into pixels"]
+  V --> P["PNG + record"]
 ```
 
-Use a full scene description with subject placement, lighting and any
-quoted lettering. Short prompts give weaker results. The Engine preserves
-your prompt and accepts **8,192 rendered tokens including chat delimiters**
-at every supported size. Discovery reports
-`max_prompt_tokens`. Longer prompts are refused before weights load,
-with the actual count and limit. The request JSON and IPC command must
-each fit in 65,536 bytes including their respective overhead. A scene
-can fit the limit and still lose details in the image.
+The picture starts as pure noise. At each step, the model predicts what does not belong
+in it. Nearly all the time goes into that middle part, which is why it got most of
+the attention. The same seed starts from the same noise, so the same request
+gives the same picture again on the same Mac and version.
 
-The low 32 bits of the seed determine the noise. Use 16 steps and omit
-guidance. Width and height can each be **256 to 2560 in multiples of
-16**, with **at most 4,194,304 pixels** altogether. Both 2560×1440 and
-1440×2560 fit. The largest square is 2048×2048. For a width of 1920
-use 1088 or 1072 for the height. The Engine refuses 1080 because it is
-not divisible by 16. It never rounds your request.
+[Architecture and the trade-offs behind it](docs/architecture.md)
 
-Read the side limits and `max_image_area` from `resut capabilities --json`.
-The reported `admissible_max_square` also accounts for the running
-daemon's budget at the full prompt limit. Submission uses your actual
-padded prompt length and checks residency again at dispatch.
+## Good to know
 
-The [N5 size sweep](docs/validation/N5-flux3-sizes.md) records the exact
-product path with the earlier loader, including a 2048² capacity run
-at the full prompt limit.
+- It creates pictures from text. It cannot edit photos, train models or load LoRAs.
+- Five models at fixed versions, one picture at a time, Apple silicon only.
+- You build it from source. There is no installer.
+- Detailed results come from one Mac. Treat them as a reference, not a promise.
 
-## Compatibility
+[All limitations](docs/limitations.md)
 
-Engine 0.5.1 keeps CLI, IPC and discovery at revision 1. The public
-schemas match 0.5.0. Use the CLI and daemon from the same build. Read model
-rows, license notices and supported settings from capabilities. Clients
-that accept 0.5.x need no update. External evidence retains revisions 1
-and 2.
-[Release compatibility](docs/validation/0.5.1-release-notes.md#compatibility).
-Before 1.0, a breaking public change bumps the minor version and
-documents migration.
-[Public schemas](schemas/README.md) · [Compatibility policy](docs/adr/0004-compatibility.md).
+## Documentation
 
-## Security boundaries
+| | |
+|---|---|
+| [Install](docs/install.md) | Requirements, build variants, updating and removing |
+| [Use](docs/usage.md) | Requests, progress, jobs, automation, examples |
+| [Models](docs/models.md) | What each is good at, how to get it, licenses, sizes |
+| [Architecture](docs/architecture.md) | How it is built and which trade-offs we made |
+| [Performance](docs/performance.md) | All measurements and how they were taken |
+| [Accuracy](docs/accuracy.md) | How we know the pictures are calculated correctly |
+| [Limitations](docs/limitations.md) | What it cannot do and where it can go wrong |
 
-The private Unix socket checks the peer's effective user ID. Keep the
-per-user endpoint, checkout and data roots private. The daemon
-operates on pinned and verified local model assets. It does not listen
-on the network or download models. Output export is confined to an owned
-destination with physical path components and rejects overwrite.
-MCP only reads explicitly authorized evidence roots. It returns metadata
-and omits prompts, compiler flags and file contents.
-[Paths and permissions](docs/adr/0002-paths-and-permissions.md) ·
-[MCP boundary](docs/adr/0018-read-only-mcp.md).
+For contributors: [requirements](docs/requirements/Resut_Engine_Requirements.md) ·
+[decisions](docs/adr/) · [validation records](docs/validation/) ·
+[origin of the code](docs/provenance/clean-room-process.md) · [plan](PLAN.md)
 
-## Support and limits
-
-| Hardware and OS | Verification |
-| --- | --- |
-| Apple M5 Pro, 64 GB, macOS 27.3 | Reference Mac CPU, GPU and model evidence |
-| All other Mac hardware, memory sizes and OS releases | Unverified |
-
-Physical support is verified on the configuration above. The
-normal-pressure switching, disk-full, crash and damaged-store cases
-have physical evidence. Refusal under deliberate physical memory
-pressure remains unqualified.
-
-FLUX.2 and Z-Image accept sides from 256 to 2560 in multiples of 16, with at
-most 4,194,304 pixels in total. Check the optional `max_image_area` in
-`resut capabilities --json` as well as both side ranges. Memory admission
-can further restrict size. On the reference Mac the default 48 GiB
-budget admitted **2560×1440 and 1440×2560 in BF16** for both models.
-Klein met the 1920×1088 timing criterion in the
-[P4 measurements](docs/validation/P4-qhd.md). In the P8 comparison,
-Z-Image took 57.97 s at 1920×1088, down from 65.75 s in 0.5.0, with
-identical PNG bytes. Its default schedule still reports nine steps.
-Progress and timing count the eight evaluations that run.
-[P8 measurements](docs/validation/P8-z-image-terminal-step.md#gpu-results).
-
-**Z-Image quality drops at QHD.** In all five reviewed prompts, detail broke
-down towards the right edge in landscape or the bottom in portrait. The
-original Diffusers implementation shows the same defects. Prefer Klein at QHD, or use Z-Image at 1920×1088, where
-the review did not show this. [Image review](docs/validation/P4-qhd.md#independent-review) · [Reference comparison](docs/validation/P4-qhd.md#reference-comparison-at-qhd).
-
-Earlier FLUX.2 and Z-Image 2048² runs used explicit larger budgets. The
-[claims and support matrix](docs/validation/G10-support.md) lists
-the evidence, tested envelopes and outstanding limits.
-
-## External measurements and development
-
-Use the [external measurement procedure](docs/validation/engine-development.md#external-measurements-and-evidence)
-for controlled sessions and evidence schemas. The
-[pear workload sequence](docs/validation/engine-development.md#generate-the-pear-workload-through-the-cli)
-covers cold, warm and model-switching runs, with external wall-time and
-daemon physical-footprint measurement. The
-[observability procedure](docs/validation/engine-development.md#observability)
-documents variants, collector switches and measurement scope.
-
-[Native setup and development checks](docs/validation/engine-development.md#development-checks) ·
-[Source-release verification](docs/validation/G10-source-release.md) ·
-[Requirements](docs/requirements/Resut_Engine_Requirements.md).
-
-### Opt-in tests
-
-BF16 model and serving tests use the complete pinned Hugging Face
-snapshots for FLUX.2 Klein, Z-Image or FLUX 3, depending on the test.
-The Engine checks `HF_HUB_CACHE`, then `HF_HOME/hub`, then
-`$HOME/.cache/huggingface/hub`. Test stores are private and start empty.
-A missing or incomplete pin fails the test. The tests use existing files
-without downloading. The Qwen opt-ins also require its complete authorized pin.
-
-To verify those three pins without Metal, load the native build
-environment and run the opt-in CPU check. It uses the real cache and
-writes verification receipts in its private test root.
-
-```sh
-export RESUT_CPU_ONLY=1 CARGO_TARGET_DIR="$PWD/build/target-cpu"
-. ./tools/native/env.sh
-cargo test --locked --release -p resut-model-store --test model_cache \
-    pinned_bf16_snapshots -- --exact --ignored --nocapture
-```
-
-Run GPU tests only on the reference Mac with `RESUT_GPU_TESTS=1`
-and the shared GPU lock. See the [native setup](docs/validation/engine-development.md#development-checks)
-and [GPU review commands](docs/validation/engine-development.md#e7-gpu-review).
-
-## License
-
-Original Engine code is MIT. Model assets carry their own terms.
-[Engine license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md).
+[Changes](CHANGELOG.md) · [MIT License](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)

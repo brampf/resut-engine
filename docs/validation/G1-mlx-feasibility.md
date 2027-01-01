@@ -1,5 +1,8 @@
 # G1 — Rust and MLX feasibility on the reference Mac
 
+Historical commands using drafts or paired comparisons refer to the
+[`swift-migration-evidence` tree](https://github.com/brampf/resut-engine/tree/swift-migration-evidence).
+
 ## Recommendation
 
 **Go for Rust and MLX on the tested reference configuration.** Recommend
@@ -35,7 +38,7 @@ consulted on 2026-12-05 include [mlx-rs API][mlx-rs],
 
 Use the repository root with native Rust, Xcode and CMake on PATH. Cargo may
 fetch the locked crates and CMake's native dependencies on the first build.
-The source is in [the standalone draft](../../drafts/g1-mlx/Cargo.toml).
+The source is in [the standalone draft](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g1-mlx/Cargo.toml).
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/build/g1-target"
