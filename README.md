@@ -125,11 +125,12 @@ cli="$PWD/build/engine-0.7.0/resut"
 
 # Start the background service and draw a pear.
 "$cli" start
-"$cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json
-```
+"$cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json > build/pear.json
 
-The answer contains an artifact ID. Save the picture with
-`"$cli" artifact export ID --directory "$PWD/build"`.
+# Save the picture to the build folder.
+id=$(jq -r '.outcome.outputs[0].id' build/pear.json)
+"$cli" artifact export "$id" --directory "$PWD/build"
+```
 
 Next: [installation in detail](docs/install.md) · [your own pictures and more examples](docs/usage.md)
 

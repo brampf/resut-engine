@@ -12,14 +12,15 @@ Prefer an app? [Resut Studio](https://github.com/brampf/resut-studio) does all o
 "$cli" model download black-forest-labs/FLUX.2-klein-4B --plan   # what would be downloaded
 "$cli" model download black-forest-labs/FLUX.2-klein-4B          # only if you don't have it
 "$cli" start
-"$cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json
+"$cli" generate --request "$PWD/tests/fixtures/g5c/pear.json" --json > build/pear.json
 ```
 
 The first use of a model checks all its files against known checksums, which
-takes a few seconds per model. The result contains an artifact ID for the picture:
+takes a few seconds per model. The result is a JSON document with the picture's ID. Use it to save the PNG:
 
 ```sh
-"$cli" artifact export ID --directory "$PWD/build"
+id=$(jq -r '.outcome.outputs[0].id' build/pear.json)
+"$cli" artifact export "$id" --directory "$PWD/build"
 ```
 
 An existing file is never overwritten.
