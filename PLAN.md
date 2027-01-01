@@ -14,7 +14,7 @@ The [Swift-only tree](docs/validation/SW7-switch.md) passed on the reference Mac
 512² images for all five models, Studio's engine journey and its five-model
 shared-cache test. All four variants passed the CPU suite at `95fb52d`, and the
 FLUX 3 images at 1024² and 2560×1440 were unchanged there. Only storage path checks changed after
-it. Open: Studio interface tests, hosted CI with Xcode 27.3. Merge, publication
+it. Studio's 19 interface tests passed. Open: hosted CI with Xcode 27.3. Merge, publication
 and the release tag require separate owner approval.
 
 [Final comparison](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31) ·
