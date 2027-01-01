@@ -486,3 +486,12 @@ for its independent Turbo captures. The source candidate includes the
 oracle tooling, deterministic input fixture and validation records.
 The upstream Python packages, model weights and raw reference captures
 remain external. [T2 reference setup](../validation/T2-qwen-turbo-reference.md#pins-inputs-and-cpu-checks).
+
+## Publication decision for FLUX 3 and Qwen test data
+
+On 2027-01-01 the decision owner chose to keep the small input fixtures,
+tolerance values and measured results for FLUX 3 Image Klein and both
+Qwen-Image-2.1 models in the public source. They let others check the
+accuracy claims. The repository contains no weights, conversions, raw
+reference tensors or sample images from these models. This records the
+owner's decision and its known remaining risk. It is not legal advice.

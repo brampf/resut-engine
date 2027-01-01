@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — 0.7.0
+## 0.7.0 (January 2027)
+
+[Release notes](docs/validation/0.7.0-release-notes.md) · Source only.
 
 - Replace the Rust runtime with a source-built Swift package using Metal
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available
