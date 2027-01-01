@@ -118,8 +118,8 @@ cd resut-engine
 mkdir -p build
 export RESUT_GPU_LOCK="$PWD/build/engine.lock"
 sh swift/build.sh
-sh swift/install.sh "$PWD/build/engine-0.7.0"
-cli="$PWD/build/engine-0.7.0/resut"
+sh swift/install.sh "$PWD/build/engine-0.7.1"
+cli="$PWD/build/engine-0.7.1/resut"
 
 # Get FLUX.2 klein, about 16 GB. Skip this if you already have it.
 "$cli" model download black-forest-labs/FLUX.2-klein-4B

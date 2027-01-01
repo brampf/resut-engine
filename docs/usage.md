@@ -2,7 +2,7 @@
 
 `resut` is the command you type. It talks to `resutd`, a service that runs in the
 background and draws one picture at a time. In the examples, `$cli` is the path to your
-`resut`, for example `cli="$PWD/build/engine-0.7.0/resut"`. Run them from the source directory.
+`resut`, for example `cli="$PWD/build/engine-0.7.1/resut"`. Run them from the source directory.
 
 Prefer an app? [Resut Studio](https://github.com/brampf/resut-studio) does all of this with buttons.
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 (January 2027)
+
+[Release notes](docs/validation/0.7.1-release-notes.md) · Source only.
 
 - `capabilities` now reports the largest size that fits in memory for models you have not downloaded, too. Until now it
   reported 0 for them.
