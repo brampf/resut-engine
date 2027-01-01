@@ -33,7 +33,7 @@ import struct ResutEngine.Catalog
   #expect(rgb.data.first == 76)
 }
 
-@Test func fluxProductsAndCoverage() throws {
+@Test func fluxProducts() throws {
   #expect(FluxMode(pixels: 2_088_960) == .corrected)
   #expect(FluxMode(pixels: 2_088_961) == .split)
   #expect(try FluxMode.developer(2560 * 1440, nil) == .split)
@@ -46,9 +46,6 @@ import struct ResutEngine.Catalog
   #expect(FluxMode.corrected.effective(.fallback) == "strict_fallback")
   #expect(FluxMode.corrected.effective(.corrected(1.00032)) == "corrected")
   #expect(FluxMode.split.effective(.fallback) == "split")
-  #expect(try fluxStages("trajectory").count == 13)
-  #expect(try fluxStages("denoiser").count == 10)
-  #expect(throws: (any Error).self) { try fluxStages("other") }
 }
 
 @Test func fluxGraphContracts() throws {
@@ -196,4 +193,16 @@ func fluxGroupCancellation() throws {
     Issue.record("ignored cancellation")
   } catch is CancellationError {}
   #expect(count == 2 && dst.data().allSatisfy { $0 == 2 })
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func fluxHeldOutCorrection() throws {
+  let arena = try FluxArena(Runtime())
+  guard case .corrected(let gain) = try arena.calibrate() else {
+    #expect(arena.gain == 1)
+    return
+  }
+  let before = try arena.probe(3072, "positive", seed: 8128).relative
+  let after = try arena.probe(3072, "positive", seed: 8128, gain: gain).relative
+  #expect(after * 3 <= before && before > 0)
 }

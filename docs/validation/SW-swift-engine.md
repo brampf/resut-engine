@@ -1,5 +1,8 @@
 # SW · Native Swift Engine (target 0.7.0)
 
+Historical commands using drafts or paired comparisons refer to the
+[`swift-migration-evidence` tree](https://github.com/brampf/resut-engine/tree/swift-migration-evidence).
+
 Plan and gates. Decision owner's assignment, 2026-12-30: implement the Engine in
 Swift as a Swift package, using the system SDK in place of third-party libraries,
 with the focus on the mathematical operations, memory use and hardware
@@ -1217,7 +1220,7 @@ sh drafts/swift/run.sh
 
 The control requires already prepared offline native inputs and seeds its
 ignored lockfile from the Rust workspace. The runner takes the lock separately
-for every process and stops on failure. See [run.sh](../../drafts/swift/run.sh)
+for every process and stops on failure. See [run.sh](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/swift/run.sh)
 for the exact order. Run only on the reference Mac.
 
 Initial SW0 CPU tier: release SwiftPM build and all four Swift Testing tests passed,

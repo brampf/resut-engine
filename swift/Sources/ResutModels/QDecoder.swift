@@ -45,22 +45,18 @@ extension Pipeline {
     let rgba = try floats(decoded.data(), "F32")
     return pixels((0..<rgba.count / 4 * 3).map { rgba[$0 + $0 / 3] })
   }
-  func qDecode(_ source: Tensor, _ packed: Bool, checkpoint: () throws -> Void) throws -> Tensor {
+  func qDecode(_ source: Tensor, checkpoint: () throws -> Void) throws -> Tensor {
     try stage("vae_decode", "vae") { w in
       let g = geometry
       var values = try floats(source.data(), source.type == .float32 ? "F32" : "BF16")
-      if packed {
-        struct Stats: Decodable { let latents_mean, latents_std: [Float] }
-        let file = try model.snapshot.asset("vae/config.json", nil)
-        let s = try JSONDecoder().decode(Stats.self, from: file.read(0, file.size))
-        guard s.latents_mean.count == 64, s.latents_std.count == 64 else {
-          throw Failure("latent statistics")
-        }
-        for i in values.indices {
-          values[i] = values[i] * s.latents_std[i % 64] + s.latents_mean[i % 64]
-        }
-      } else {
-        values = values.indices.map { values[$0 % 64 * g.n + $0 / 64] }
+      struct Stats: Decodable { let latents_mean, latents_std: [Float] }
+      let file = try model.snapshot.asset("vae/config.json", nil)
+      let s = try JSONDecoder().decode(Stats.self, from: file.read(0, file.size))
+      guard s.latents_mean.count == 64, s.latents_std.count == 64 else {
+        throw Failure("latent statistics")
+      }
+      for i in values.indices {
+        values[i] = values[i] * s.latents_std[i % 64] + s.latents_mean[i % 64]
       }
       // Encode a batch before waiting. Retain only the current band at high resolution.
       let layout = QwenMemory(g.width, g.height)

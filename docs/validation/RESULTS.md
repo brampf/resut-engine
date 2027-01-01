@@ -439,7 +439,7 @@ On 2026-12-14 the user approved a bounded investigation. The original
 and extended probes ran on the reference M5 Pro, 64 GiB, macOS 27.2.1,
 with Rust 1.99.1 and the Engine's pinned MLX 0.32.2 via mlx-rs 0.34.0.
 All Metal and model commands used `lockf -k "$RESUT_GPU_LOCK"`.
-The [original probe](../../drafts/g8b/README.md) is in Git. The
+The [original probe](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g8b/README.md) is in Git. The
 investigation diff, commands and raw receipts are under ignored
 `build/g8b-investigation/`.
 

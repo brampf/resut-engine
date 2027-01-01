@@ -5,7 +5,6 @@ import ResutMetal
 
 enum FluxMode: String {
   case strict, corrected, split
-  case reference  // frozen graph witness and draft baseline
   init(pixels: Int) {
     self = EffectiveSettings.fluxProducts(pixels) == EffectiveSettings.splitProducts ? .split : .corrected
   }
@@ -63,12 +62,7 @@ final class FluxArena {
     let k = try kernel(key)
     guard let e = cb.makeComputeCommandEncoder() else { throw Failure("MPP encoder") }
     defer { e.endEncoding() }
-    let threads =
-      key.hasPrefix("soft")
-      ? 32
-      : key.hasPrefix("online")
-        ? 128
-        : 64
+    let threads = key.hasPrefix("online") ? 128 : 64
     guard threads <= k.maxTotalThreadsPerThreadgroup else {
       throw Failure("unsupported group size")
     }
@@ -86,8 +80,6 @@ struct FluxLayer {
   let arena: FluxArena, n: Int, mode: FluxMode
   var gpu: Runtime { arena.gpu }
   var work = [(Submission, String) throws -> Void]()
-  var dump = false
-  var observations = [String: Tensor]()
   mutating func graph(
     _ g: Graph, _ args: [String: Tensor], _ outputs: [Node], _ dest: [Tensor], _ w: Weights
   ) throws {
@@ -101,7 +93,7 @@ struct FluxLayer {
     let pair = mode == .split
     let a = try pair ? arena.tensor("pack" + String(k), [2 * m, k], .bFloat16) : x
     let reuse = name == "attn.to_k" || name == "attn.to_v"
-    let kernel = mode == .reference ? "strict" : mode.rawValue
+    let kernel = mode.rawValue
     work.append { [arena] cb, prefix in
       let b = try w.get(prefix + name + ".weight")
       guard b.shape == [width, k] else { throw Failure("wrong projection shape") }
@@ -143,52 +135,16 @@ struct FluxLayer {
     let cosines = try gpu.tensor(axes, .float32, bytes(angles.map(cosf)))
     let sines = try gpu.tensor(axes, .float32, bytes(angles.map(sinf)))
     let context = try arena.tensor("context", [n, d])
-    if mode != .reference {
-      let rows = max(n, 128)
-      let heads = try ["rq", "rk", "rv"].map { try arena.tensor($0, [24, rows, 128]) }
-      work.append { [arena, n] cb, key in
-        let gains = try ["q", "k"].map { try w.get(key + "attn.norm_" + $0 + ".weight") }
-        try arena.dispatch(
-          cb, "prepareHeads", [q, k, v] + gains + [cosines, sines] + heads, [UInt32(n), 0, 0],
-          rows * 12)
-      }
-      work.append { [arena, n, mode] cb, _ in
-        try arena.attention(cb, heads + [context], n, corrected: mode == .corrected)
-      }
-    } else {
-      let g = Graph(["attn.norm_q.weight": [128], "attn.norm_k.weight": [128]])
-      let c = g.input("fcos", axes, .float32)
-      let s = g.input("fsin", axes, .float32)
-      func heads(_ key: String) -> Node {
-        g.heads(g.input(key, [n, d], .float32), n, 24)
-      }
-      func rope(_ key: String) throws -> Node {
-        let norm = g.normalized(heads(key), axes: [-1], center: false)
-        let gain = try g.cast(g.weight("attn.norm_" + key + ".weight"), .float32)
-        let t = g.shape(g.mul(norm, gain), [1, 24, n, 64, 2])
-        let r = g.slice(t, 4, 0, 1)
-        let i = g.slice(t, 4, 1, 1)
-        let rot = g.cat([g.sub(g.mul(r, c), g.mul(i, s)), g.add(g.mul(i, c), g.mul(r, s))], 4)
-        return g.shape(rot, [1, 24, n, 128])
-      }
-      let qa = try rope("q")
-      let ka = try rope("k")
-      let va = heads("v")
-      let feeds = ["q": q, "k": k, "v": v, "fcos": cosines, "fsin": sines]
-      let band = n > 6144 ? 512 : n
-      let spans = stride(from: 0, to: n, by: band).map { first in
-        let query = band == n ? qa : g.slice(qa, 2, first, min(band, n - first))
-        return g.g.scaledDotProductAttention(
-          query: query, key: ka, value: va, mask: nil, scale: 1 / sqrt(Float(128)), name: nil)
-      }
-      let h = spans.count == 1 ? spans[0] : g.cat(spans, 2)
-      var targets = [g.shape(g.perm(g.cast(h, .float32), [0, 2, 1, 3]), [n, d])]
-      var outputs = [context]
-      if dump {
-        targets += [qa, ka, va]
-        for name in ["rq", "rk", "rv"] { outputs.append(try arena.tensor(name, [1, 24, n, 128])) }
-      }
-      try graph(g, feeds, targets, outputs, w)
+    let rows = max(n, 128)
+    let heads = try ["rq", "rk", "rv"].map { try arena.tensor($0, [24, rows, 128]) }
+    work.append { [arena, n] cb, key in
+      let gains = try ["q", "k"].map { try w.get(key + "attn.norm_" + $0 + ".weight") }
+      try arena.dispatch(
+        cb, "prepareHeads", [q, k, v] + gains + [cosines, sines] + heads, [UInt32(n), 0, 0],
+        rows * 12)
+    }
+    work.append { [arena, n, mode] cb, _ in
+      try arena.attention(cb, heads + [context], n, corrected: mode == .corrected)
     }
     args["attn"] = try project(context, "attn.to_out.0", d, w)
     let ff = try project(z, "ff.linear_in", 6 * d, w)
@@ -200,9 +156,6 @@ struct FluxLayer {
       u, ["f": ff], [u.mul(u.mul(l, u.g.sigmoid(with: l, name: nil)), u.slice(f, 1, 3 * d, 3 * d))],
       [hidden], w)
     args["ff"] = try project(hidden, "ff.linear_out", d, w)
-    observations = [
-      "q": q, "k": k, "v": v, "sdpa": context, "attention": args["attn"], "ff": args["ff"],
-    ].compactMapValues { $0 }
     let b = Graph([:])
     let sum = b.add(b.input("attn", [n, d], .float32), b.input("ff", [n, d], .float32))
     let delta = ranges.enumerated().map { i, r in

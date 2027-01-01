@@ -15,7 +15,6 @@ struct Snapshot {
   let converted: Bool
   var active: Set<String> { catalog.active }
   var roles: [String: [String: Spec]] { catalog.roles }
-  static let manifest = "swift/Sources/ResutEngine/Assets/flux-assets.json"
 }
 
 extension Snapshot {

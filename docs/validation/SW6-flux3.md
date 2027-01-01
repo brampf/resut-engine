@@ -1,5 +1,8 @@
 # SW6 · FLUX 3 Image Klein · service candidate
 
+Historical commands using drafts or paired comparisons refer to the
+[`swift-migration-evidence` tree](https://github.com/brampf/resut-engine/tree/swift-migration-evidence).
+
 ## Contract and exact replay
 
 [Spec](../specs/flux3-image-klein.md) and [N1](N1-flux3-reference.md)

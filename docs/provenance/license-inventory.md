@@ -179,7 +179,7 @@ registry declarations. The source-release notices cover the full locked workspac
 
 [selected-mlx-c]: https://github.com/ml-explore/mlx-c/blob/a341b4925024b88b2c593468f16e12f5e17315da/LICENSE
 [selected-mlx]: https://github.com/ml-explore/mlx/blob/1f8e74e3f12f31365464a6867c6579f0e9b29d85/LICENSE
-[g1-lock]: ../../drafts/g1-mlx/Cargo.lock
+[g1-lock]: https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g1-mlx/Cargo.lock
 [g4-lock]: ../../Cargo.lock
 
 ## G5a Cargo dependency additions

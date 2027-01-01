@@ -147,13 +147,13 @@ extension Graph {
 extension Pipeline {
   func qDenoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, _ capture: Bool,
-    _ forced: [Int: Prediction], _ trajectory: Bool, _ checkpoint: () throws -> Void,
+    _ checkpoint: () throws -> Void,
     _ completed: (Double?) throws -> Void, _ whileRunning: () throws -> Void
   ) throws -> (Tensor, [String: Tensor]) {
     try stage("denoiser", "transformer") { w in
       let t = conditioning.shape[0]
       let n = geometry.n
-      let dtype: MPSDataType = qWide ? .float32 : .bFloat16
+      let dtype: MPSDataType = .bFloat16
       let positions = geometry.joint(t)
       var cache = [[Tensor]]()
       var outputs = [String: Tensor]()
@@ -187,9 +187,9 @@ extension Pipeline {
         }
         let stateBytes = count * 4096 * 4
         let arena = try gpu.buffer(
-          !text && trajectory
+          !text
             ? QwenMemory(geometry.width, geometry.height).arena : 2 * stateBytes)
-        if !text && trajectory { qScratch = arena }
+        if !text { qScratch = arena }
         let pair = try [
           Tensor(arena, [count, 4096], .float32),
           Tensor(arena, [count, 4096], .float32, offset: stateBytes),
@@ -202,7 +202,7 @@ extension Pipeline {
         if text {
           let mask = (0..<t * t).map { $0 % t <= $0 / t ? Float(0) : -Float.infinity }
           args["mask"] = try gpu.tensor(
-            [1, 1, t, t], dtype, qWide ? bytes(mask) : bytes(mask.map(bf)))
+            [1, 1, t, t], dtype, bytes(mask.map(bf)))
         }
         return { [self] input, time, out, check, prepare in
           let a = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
@@ -235,20 +235,10 @@ extension Pipeline {
       finishReadAhead("denoiser")
       try checkpoint()
       try prefix(conditioning, 0, nil, checkpoint, {})
-      func promote(_ t: Tensor) throws -> Tensor {
-        if t.type == .float32 { return t }
-        return try gpu.tensor(t.shape, .float32, bytes(floats(t.data(), "BF16")))
-      }
-      var x = try promote(noise)
-      for i in schedule.times.indices where trajectory || forced[i] != nil {
+      var x = try gpu.tensor(noise.shape, .float32, bytes(floats(noise.data(), "BF16")))
+      for i in schedule.times.indices {
         try checkpoint()
         let suffix = String(format: "%02d", i)
-        if let f = forced[i] {
-          let v = try gpu.tensor([n, 64], .float32)
-          try image(promote(f.latent), wide(f.time), v, checkpoint, {})
-          outputs["teacher_" + suffix] = v
-        }
-        if !trajectory { continue }
         let v = try gpu.tensor([n, 64], .float32)
         let next = try gpu.tensor([n, 64], .float32)
         try image(x, schedule.qTime(i), v, checkpoint) {

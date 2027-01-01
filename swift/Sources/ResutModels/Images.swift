@@ -6,10 +6,6 @@ import UniformTypeIdentifiers
 import zlib
 
 func pixels(_ raw: [Float]) -> [Float] { raw.map { min(1, max(0, ($0 + 1) * 0.5)) } }
-func nchw(_ raw: [Float]) -> [Float] {
-  let size = raw.count / 3
-  return raw.indices.map { raw[($0 % size) * 3 + $0 / size] }
-}
 struct RGB {
   let width: Int, height: Int, data: Data
   init(_ g: Geometry, _ values: [Float], qwen: Bool = false) throws {

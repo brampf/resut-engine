@@ -93,3 +93,30 @@ base uses 40 and FLUX 3 uses 16. Admission depends on geometry, prompt,
 available memory and other resident models.
 
 [Changes](CHANGELOG.md) · [License](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)
+
+## Reference checks
+
+Run `sh swift/build.sh test` from the checkout root for CPU checks with
+tracked fixtures. For a full exact replay, set `RESUT_SNAPSHOT` to the
+pinned snapshot directory, `RESUT_REFERENCE` to the capture root below,
+and `MODEL` and `CASE` to one entry from the table.
+
+| MODEL | Capture root | Cases |
+|---|---|---|
+| `flux2-klein-4b`, `z-image-turbo` | G3a directory containing manifest.json | pear, boat, pitcher |
+| `qwen-image-2.1`, `qwen-image-2.1-turbo` | Q1 or T2 parent of the model directory | pear, boat, pitcher, repairs, native |
+| `flux3-image-klein` | N1 parent of the model directory | pear, boat, pitcher, repairs |
+
+```sh
+dev=build/swift/product/release/resut-dev
+"$dev" verify --model "$MODEL" --snapshot "$RESUT_SNAPSHOT" \
+  --reference "$RESUT_REFERENCE" --case "$CASE" --stage exact
+```
+
+This CPU command authenticates both capture files. Missing or changed
+inputs fail. For a GPU replay, run the same command under
+`lockf -k "$RESUT_GPU_LOCK"` with `--stage reference`. It also reports
+distances to the captured FP32 trajectory and enforces FLUX.2 Klein’s
+frozen trajectory limits. Other distances are diagnostic. Only the
+[`swift-migration-evidence` tag](https://github.com/brampf/resut-engine/tree/swift-migration-evidence)
+can reproduce the paired Swift and Rust qualification.

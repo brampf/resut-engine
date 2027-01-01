@@ -198,6 +198,18 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(hash(s) == "ee183a365aa0504227b4bc8098db2c7d4b952133575c4d95b185bc42609e6fc2")
 }
 
+extension Coverage {
+  static let teacher: Set<String> = [
+    "text_encoder", "denoiser_00", "denoiser_02", "denoiser_03", "scheduler_00", "scheduler_02",
+    "scheduler_03", "vae_decode",
+  ]
+  static let zTeacher: Set<String> = [
+    "text_encoder", "vae_decode", "denoiser_00", "denoiser_04", "denoiser_07", "denoiser_08",
+    "scheduler_00", "scheduler_04", "scheduler_07", "scheduler_08",
+  ]
+  static let trajectory = teacher.union(["final_image"])
+}
+
 @Test func kleinReferenceCoverage() throws {
   let fixtures = try Fixtures.load()
   let bars = try Bars()
@@ -398,4 +410,27 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   }
   reader.finish()
   #expect(calls.withLock { $0 } == 5)
+}
+
+@Test func referenceRequiresBothCaptures() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let header = Data(#"{"value":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#.utf8)
+  let data = bytes([UInt64(header.count)]) + header + bytes([Float(1)])
+  var entries = [String: [String: Any]]()
+  for path in ["bf16/test", "fp32/test"] {
+    let file = root.appendingPathComponent(path)
+    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: file)
+    entries[path] = ["bytes": data.count, "sha256": digest(data)]
+  }
+  let manifest = try JSONSerialization.data(withJSONObject: entries)
+  try manifest.write(to: root.appendingPathComponent("manifest.json"))
+  let fixture = Fixtures.Case(inputs: .init(prompt: "", width: 256, height: 256), steps: 4,
+    reference_tensor_file: "model/bf16/test", reference_tensor_file_sha256: digest(data), stages: [:])
+  func read() throws -> References { try References(root, fixture, qManifest: digest(manifest)) }
+  _ = try read()
+  try fm.removeItem(at: root.appendingPathComponent("fp32/test"))
+  #expect(throws: (any Error).self) { try read() }
 }

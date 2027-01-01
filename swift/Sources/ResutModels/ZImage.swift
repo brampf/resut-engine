@@ -89,13 +89,8 @@ func zPhases(_ geo: Geometry, _ length: Int) -> ([Float], [Float]) {
 }
 
 extension Pipeline {
-  struct ZInput {
-    let latent, text: Tensor
-    let time: Float
-  }
   func zDenoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool,
-    forced: [Int: ZInput], trajectory: Bool,
     checkpoint: () throws -> Void, completed: (Double?) throws -> Void,
     whileRunning: () throws -> Void
   ) throws -> (Tensor, [String: Tensor]) {
@@ -118,19 +113,18 @@ extension Pipeline {
       let frame = try gpu.tensor(geo.frame)
       var current = noise
       var outputs = [String: Tensor]()
-      func evaluate(_ input: ZInput, _ step: Int?) throws -> Tensor {
+      for i in 0..<schedule.evaluations {
+        let time = (1000 - schedule.times[i]) / 1000
         try checkpoint()
-        let angles = (0..<128).map { 1000 * input.time * expf(-logf(10000) * Float($0) / 128) }
+        let angles = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
         let features = try gpu.tensor(
           [1, 256], .float32, bytes(angles.map { cosf($0) } + angles.map { sinf($0) }))
-        let raw = try gpu.tensor(geo.frame, wideZ ? .float32 : .bFloat16)
+        let raw = try gpu.tensor(geo.frame, .bFloat16)
         let next = try gpu.tensor(geo.sample, .float32)
-        try submit(whileRunning: { if step == 0 { try whileRunning() } }) { cb in
-          if step != nil {
-            try gpu.dispatch(cb, "narrow", [current, frame], [0], count: frame.count)
-          }
+        try submit(whileRunning: { if i == 0 { try whileRunning() } }) { cb in
+          try gpu.dispatch(cb, "narrow", [current, frame], [0], count: frame.count)
           try start.encode(
-            cb, ["features": features, "latent": input.latent, "text": input.text],
+            cb, ["features": features, "latent": frame, "text": conditioning],
             [view(0, m), view(0, l, m), t], weight: w.get)
           for (name, count, offset, layers) in [
             ("context_refiner", l, m, 2), ("noise_refiner", m, 0, 2), ("layers", n, 0, 30),
@@ -151,38 +145,26 @@ extension Pipeline {
             }
           }
           try last.encode(cb, ["x": view(0, geo.n), "t": t], [raw], weight: w.get)
-          if let i = step {
-            try gpu.dispatch(
-              cb, "zStep", [current, raw, next],
-              [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: next.count)
-          }
+          try gpu.dispatch(
+            cb, "zStep", [current, raw, next],
+            [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: next.count)
         }
-        if let i = step {
-          current = next
-          #if Diagnostics
-            observeStep?(i, raw, next)
-          #endif
-          #if Profiling
-            try completed(lastDeviceMS)
-          #else
-            try completed(nil)
-          #endif
-        }
-        return raw
-      }
-      for i in schedule.times.indices {
-        let suffix = String(format: "_%02d", i)
-        if let input = forced[i] { outputs["teacher.denoiser" + suffix] = try evaluate(input, nil) }
-        // P8 skips the zero interval. The fixed-input teacher still evaluates it.
-        if trajectory && i < schedule.evaluations {
-          let raw = try evaluate(
-            ZInput(latent: frame, text: conditioning, time: (1000 - schedule.times[i]) / 1000), i)
-          if capture {
-            outputs["denoiser" + suffix] = raw
-            outputs["scheduler" + suffix] = current
-          }
+        current = next
+        #if Diagnostics
+          observeStep?(i, raw, next)
+        #endif
+        #if Profiling
+          try completed(lastDeviceMS)
+        #else
+          try completed(nil)
+        #endif
+        if capture {
+          let suffix = String(format: "_%02d", i)
+          outputs["denoiser" + suffix] = raw
+          outputs["scheduler" + suffix] = current
         }
       }
+      // P8 skips the zero interval but still records its unchanged sample.
       if capture { outputs[String(format: "scheduler_%02d", schedule.times.count - 1)] = current }
       return (current, outputs)
     }

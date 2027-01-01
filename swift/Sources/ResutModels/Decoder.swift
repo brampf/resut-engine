@@ -117,9 +117,9 @@ extension Pipeline {
     try out.encode(cb, ["x": x, "context": context], [dst]) { try w.get(prefix + $0) }
   }
   func decode(
-    _ source: Tensor, packed: Bool, checkpoint: () throws -> Void = { try Task.checkCancellation() }
+    _ source: Tensor, checkpoint: () throws -> Void = { try Task.checkCancellation() }
   ) throws -> Tensor {
-    if qwen { return try qDecode(source, packed, checkpoint: checkpoint) }
+    if qwen { return try qDecode(source, checkpoint: checkpoint) }
     return try stage("vae_decode", "vae") { w in
       let full = model.snapshot.catalog.bundle.flux3
       let dtype: MPSDataType = full ? .float32 : .bFloat16
@@ -177,26 +177,22 @@ extension Pipeline {
         let latent: Tensor
         if full {
           var a = try floats(source.data(), "F32")
-          if packed {
-            a = try geometry.fluxUnpack(
-              a, mean: floats(w.get("bn.running_mean").data(), "F32"),
-              variance: floats(w.get("bn.running_var").data(), "F32"), primary: false)
-          }
+          a = try geometry.fluxUnpack(
+            a, mean: floats(w.get("bn.running_mean").data(), "F32"),
+            variance: floats(w.get("bn.running_var").data(), "F32"), primary: false)
           guard a.count == 32 * h * width else { throw Failure("invalid decoder input") }
           a = a.indices.map { a[$0 % 32 * h * width + $0 / 32] }
           latent = try gpu.tensor(shape, .float32, bytes(a))
-        } else if packed && z {
+        } else if z {
           latent = try gpu.tensor(shape)
           try gpu.dispatch(
             cb, "zDecode", [source, latent], [UInt32(h * width)], count: latent.count)
-        } else if packed {
+        } else {
           latent = try gpu.tensor(shape)
           try gpu.dispatch(
             cb, "unpack",
             [source, w.get("bn.running_mean"), w.get("bn.running_var"), latent],
             [UInt32(geometry.w)], count: latent.count)
-        } else {
-          latent = source
         }
         let projected = try z ? latent : gpu.tensor(shape, dtype)
         if !z { try conv(cb, w, "post_quant_conv", latent, projected) }

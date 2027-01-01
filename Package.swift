@@ -43,9 +43,6 @@ let package = Package(
     .executableTarget(
       name: "resut-dev", dependencies: ["ResutModels"], path: "swift/Sources/resut-dev"),
     .testTarget(
-      name: "FluxSpike", dependencies: ["ResutModels", "ResutMetal"],
-      path: "drafts/swift/flux3", exclude: ["run.sh"]),
-    .testTarget(
       name: "ResutTests", dependencies: ["ResutModels", "ResutMetal", "ResutEngine"],
       path: "swift/Tests/ResutTests"),
   ])

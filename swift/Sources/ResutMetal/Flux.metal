@@ -36,7 +36,6 @@ kernel void product(device float *a, device bfloat *b, device float *c,
         op.run(l,r,d);
     }
 }
-template [[host_name("relaxed")]] kernel void product<true,0>(device float*,device bfloat*,device float*,constant uint4&,uint2);
 template [[host_name("strict")]] kernel void product<false,0>(device float*,device bfloat*,device float*,constant uint4&,uint2);
 template [[host_name("corrected")]] kernel void product<true>(device float*,device bfloat*,device float*,constant uint4&,uint2);
 
@@ -73,20 +72,6 @@ kernel void score(device T *q,device T *k,device float *s,constant uint3 &p,uint
 }
 template [[host_name("scoreR")]] kernel void score<float>(device float*,device float*,device float*,constant uint3&,uint3);
 template [[host_name("scoreExact")]] kernel void score<float,false>(device float*,device float*,device float*,constant uint3&,uint3);
-template<typename T>
-kernel void soft(device float *s, device T *o, constant uint3 &p,uint row [[threadgroup_position_in_grid]],uint i [[thread_index_in_simdgroup]]) {
-    s+=row*p.x; o+=row*p.x;
-    float high=-INFINITY,sum=0;
-    for(uint j=i;j<p.x;j+=32) high=max(high,s[j]);
-    high=simd_max(high);
-    for(uint j=i;j<p.x;j+=32) sum+=exp((s[j]-high)*rsqrt(128.f));
-    float inv=1/simd_sum(sum);
-    for(uint j=i;j<p.x;j+=32) {
-        float v=exp((s[j]-high)*rsqrt(128.f))*inv;
-        o[j]=T(v);
-    }
-}
-template [[host_name("softR")]] kernel void soft<float>(device float*,device float*,constant uint3&,uint,uint);
 template<typename T,bool relax=true>
 kernel void value32(device T *s,device T *v,device float *o,constant uint3 &p,uint3 t [[threadgroup_position_in_grid]]) {
     int n=p.x,m=p.y,x=t.x*ATILE,y=t.y*ATILE;

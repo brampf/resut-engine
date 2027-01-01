@@ -74,7 +74,7 @@ class Graph {
     perm(shape(x, [1, n, h, 128]), [0, 2, 1, 3])
   }
   func attend(_ q: Node, _ k: Node, _ v: Node, _ n: Int, _ h: Int, mask: Node? = nil) -> Node {
-    // FP32 witness and masked long prompts can take an unfused SDPA path.
+    // FP32 attention and masked long prompts can take an unfused SDPA path.
     // Split only query rows. Every slice still sees all the original keys.
     if n > 512 && h == 32 && (q.dataType == .float32 || mask != nil) {
       return cat(
@@ -194,7 +194,7 @@ class Graph {
   }
 }
 
-// Qwen conditioning and FP32 witnesses widen only the current graph’s feeds.
+// FP32 text encoders widen only the current graph’s feeds.
 final class QWitness: Graph {
   override func input(_ name: String, _ shape: [Int], _ type: MPSDataType = .bFloat16) -> Node {
     super.input(name, shape, .float32)

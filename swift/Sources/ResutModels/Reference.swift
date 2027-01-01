@@ -12,7 +12,6 @@ struct Fixtures: Decodable {
     let inputs: Inputs, steps: Int, reference_tensor_file: String,
       reference_tensor_file_sha256: String, stages: [String: Meta]
     var z: Bool { reference_tensor_file.hasPrefix("z-image-turbo/") }
-    var pipeline: String { z ? "z-image-turbo" : "flux2-klein-4b" }
     func exact(_ tokenizer: Tokenizer?) throws -> [String: (Data, [Int], String)] {
       let geo = try Geometry(inputs.width, inputs.height)
       let s = try Schedule(geo, steps, z: z)
@@ -54,7 +53,7 @@ struct Fixtures: Decodable {
       return result
     }
   }
-  struct Teacher: Decodable { let expected: String, inputs: [String: String], step_index: Int? }
+  struct Teacher: Decodable { let expected: String, inputs: [String: String] }
   let cases: [String: Case], teacher_forced: [String: Teacher]
   static func load(_ model: String = "flux2-klein-4b") throws -> Fixtures {
     try JSONDecoder().decode(
@@ -80,7 +79,6 @@ struct References {
     let files: [String: File]
   }
   let bf16: SafeFile, fp32: SafeFile, fixture: Fixtures.Case
-  let fp32Digest: String
   init(_ root: URL, _ fixture: Fixtures.Case, qManifest: String? = nil) throws {
     self.fixture = fixture
     let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
@@ -116,8 +114,7 @@ struct References {
     }
     bf16 = try load(path)
     let witness = path.replacingOccurrences(of: "bf16/", with: "fp32/")
-    guard let hash = m.files[witness]?.sha256 else { throw Failure("missing FP32 capture") }
-    fp32Digest = hash
+    guard witness != path else { throw Failure("invalid witness path") }
     fp32 = try load(witness)
   }
   func data(_ name: String, witness: Bool = false) throws -> Data {

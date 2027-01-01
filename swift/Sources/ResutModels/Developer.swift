@@ -102,7 +102,7 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
           initial, conditioning, schedule,
           whileRunning: { try p.prepare("vae") })
       }
-      let decoded = try p.decode(latent, packed: true)
+      let decoded = try p.decode(latent)
       let pngStart = milliseconds()
       let rgb =
         try flux
@@ -144,40 +144,8 @@ func generate(_ requestURL: URL, _ root: URL, _ out: URL, _ jobs: Int, _ receipt
 }
 
 public func developer(_ args: [String]) throws {
-  if args.count == 2, args[0] == "noise-check" {
-    let source = try Data(contentsOf: URL(fileURLWithPath: args[1]))
-    let values = try Noise().words(seed: 42, count: 32768).map(normal32)
-    let target = try floats(source, "F32")
-    guard source.count == values.count * 4 else { throw Failure("invalid noise length") }
-    try emit([
-      "swift": digest(bytes(values)), "rust": digest(source),
-      "different": zip(values, target).filter { $0 != $1 }.count,
-      "max_absolute": zip(values, target).map { abs($0 - $1) }.max() ?? 0,
-    ])
-    guard source == bytes(values) else { throw Failure("FP32 noise differs") }
-    return
-  }
-  if args == ["teacher-manifest"] { return try emit(TeacherBuild.binaries()) }
-  if args.first == "teacher-check", args.count == 1 || args.count == 3 {
-    let build = try TeacherBuild.checked()
-    let model =
-      ProcessInfo.processInfo.environment["RESUT_TEACHER_MODEL"] ?? BundleSpec.klein.pipeline
-    guard BundleSpec.all.contains(where: { $0.pipeline == model }) else {
-      throw Failure("unknown teacher model")
-    }
-    let fixtures = try Fixtures.load(model)
-    for name in args.count == 1 ? ["pear", "boat", "pitcher"] : [args[1]] {
-      guard let f = fixtures.cases[name] else { throw Failure("unknown teacher case") }
-      for stage in args.count == 1
-        ? (f.z ? Coverage.zTeacher : Coverage.teacher).sorted() : [args[2]]
-      {
-        try TeacherEvidence(name, stage, f, build: build).checkReport()
-      }
-    }
-    return
-  }
   let usage =
-    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher|repairs|native [--stage exact|teacher|trajectory|A|B|C|sweep|NAME] | compare A.png B.png"
+    "resut-dev generate --request FILE --snapshot DIR [--receipts DIR] --out FILE --jobs N | verify --snapshot DIR [--model PIPELINE] [--receipts DIR] --reference DIR --case pear|boat|pitcher|repairs|native --stage exact|reference | compare A.png B.png"
   func url(_ path: String) -> URL { URL(fileURLWithPath: path) }
   if args.count == 3, args[0] == "compare" {
     try emit(RGB(url(args[1])).compare(RGB(url(args[2]))))
@@ -204,11 +172,11 @@ public func developer(_ args: [String]) throws {
       guard bundle != nil else { throw Failure("unknown model") }
     }
     guard let ref = flags["--reference"], let name = flags["--case"],
-      flags.count == (flags["--stage"] == nil ? 3 : 4)
+      flags.count == 4, let stage = flags["--stage"], ["exact", "reference"].contains(stage)
     else { throw Failure(usage) }
     try verify(
       snapshot: Snapshot(url(root), receipts: receipts, bundle: bundle), root: url(ref), name: name,
-      stage: flags["--stage"])
+      stage: stage)
   default: throw Failure(usage)
   }
 }

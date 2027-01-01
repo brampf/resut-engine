@@ -36,20 +36,18 @@ Each numbered step below is a separate commit. Stop on any failed check.
    Swift builds put the SHA-256 of Package.swift in v1’s legacy
    `cargo_lock_sha256` field. `sh swift/Tests/install.sh` checks the installed
    CLI against the manifest. Rust still hashes Cargo.lock. Schemas are unchanged.
-   Before retiring the tooling, rerun interop and check both clients.
+   Final service interop passed. CLI interop passed with only the intentional
+   build-manifest hash difference excluded.
 
-3. **Retire migration tooling.** Remove the FluxSpike test target and all
-   of drafts/ (including g1-mlx, g8b and swift/{control,teacher,flux3}).
-   Retain production kernel tests, CPU exact replays, independent reference
-   checks and generation in resut-dev. Separate them from TeacherBuild,
-   Rust dump readers, teacher-only test entry points and `teacher-manifest`.
-   Remove commands that require controls, including these scripts under swift/:
-   `compare-{cli,service}.sh`, `test-roots.sh`, `z-{image,sweep}.sh`,
-   `qwen.sh`, `flux3.sh`, `test-{qwen,flux3}-resume.sh` and `evidence.jq`.
-   Keep geometry.sh. Preserve the Swift-only exact commands in the test
-   instructions before retiring wrappers. Verify missing evidence cannot
-   turn into a successful partial qualification. Historical paired comparisons
-   run only from the tagged tree.
+3. **Retire migration tooling — done.** Removed FluxSpike, drafts, sweeps,
+   paired comparison scripts, teacher tools and control readers. The
+   [evidence tag](https://github.com/brampf/resut-engine/tree/swift-migration-evidence)
+   retains those commands and their original qualification rules.
+   The Swift suite keeps kernel tests, fixture checks and exact replay.
+   See [test commands](SW7-README.md#reference-checks) for authenticated
+   captures and independent comparisons. Missing captures fail. Retired
+   paired commands cannot fall back to an exact-only run.
+
 4. **Remove Rust and replace CI.** Delete crates/, .cargo/config.toml,
    Cargo.toml, Cargo.lock, rust-toolchain.toml and tests/support/. Keep
    tests/fixtures/. Remove tools/native/ and tools/metal/, tools/e5-compare,

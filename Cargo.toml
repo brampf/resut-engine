@@ -1,7 +1,6 @@
 [workspace]
 members = ["crates/contracts", "crates/daemon", "crates/flux", "crates/flux3", "crates/mcp", "crates/model-mlx", "crates/model-mapped", "crates/model-store", "crates/qwen-image", "crates/resut", "crates/z-image"]
 resolver = "3"
-exclude = ["drafts/g1-mlx"]
 
 [workspace.package]
 version = "0.5.1"

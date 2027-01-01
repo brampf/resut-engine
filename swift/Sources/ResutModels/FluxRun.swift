@@ -41,10 +41,8 @@ extension Pipeline {
     }
   }
 
-  // With isolated inputs every evaluation starts from its recorded sample and time pair.
   func fluxRun(
     _ input: FluxInput, _ caption: Tensor, _ initial: Tensor, _ mode: FluxMode,
-    isolated: [Int: (Tensor, Float, Float)]? = nil,
     calibration: FluxCalibration? = nil, checkpoint: () throws -> Void = {},
     observe: (Int, Tensor, Tensor) throws -> Void = { _, _, _ in }
   ) throws -> Tensor {
@@ -117,9 +115,9 @@ extension Pipeline {
       var sample = initial
       finishReadAhead("transformer")
       try submit { try captionOp.encode($0, ["text": caption], [base], weight: w.get) }
-      for i in isolated?.keys.sorted() ?? Array(0..<16) {
+      for i in 0..<16 {
         try Task.checkCancellation()
-        let (x, a, b) = isolated?[i] ?? (sample, schedule.model[i], schedule.model[i + 1])
+        let (x, a, b) = (sample, schedule.model[i], schedule.model[i + 1])
         let dst = pair[i % 2]
         let args = try ["from": time(a), "to": time(b), "zero": zero, "sample": x]
         try groups(9, checkpoint: checkpoint) { cb, group in

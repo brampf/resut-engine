@@ -94,10 +94,9 @@ func fluxReferences(_ root: URL, _ name: String) throws -> References {
     dir, f, qManifest: "fc907a78d6a5598c79c85a32e7924bea24280ab891ecbadab0b719097055bc9b")
 }
 
-func fluxExact(_ snapshot: Snapshot, _ root: URL, _ name: String) throws {
+func fluxExact(_ snapshot: Snapshot, _ ref: References, _ name: String) throws {
   let inputs = try FluxFixtures.load()
   guard let f = inputs.cases[name] else { throw Failure("unknown FLUX 3 case") }
-  let ref = try fluxReferences(root, name)
   let g = try Geometry(f.inputs.width, f.inputs.height)
   let tokenizer = try snapshot.tokenizer()
   let t = try FluxInput(tokenizer.encode(f.inputs.prompt, flux3: true).ids)

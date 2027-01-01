@@ -41,7 +41,7 @@ struct Record: Codable, Sendable {
 // the complete JSON record shared with revision 1 Rust readers.
 final class History {
   private let db: OpaquePointer
-  private let lock: FileHandle
+  let lock: FileHandle
   let objects: Dir
   init(_ path: String) throws {
     guard let dir = try Dir.root(path, create: true) else { throw Failure("missing data root") }
@@ -103,7 +103,12 @@ final class History {
     }
     try prune(0)
   }
-  deinit { sqlite3_close(db) }
+  deinit {
+    sqlite3_close(db)
+    // A duplicate descriptor can outlive us (including between fork and exec).
+    // Release the shared flock explicitly once the index has closed.
+    _ = flock(lock.fileDescriptor, LOCK_UN)
+  }
   private func transaction(_ body: () throws -> Void) throws {
     try sql("BEGIN IMMEDIATE")
     do {

@@ -95,9 +95,7 @@ final class Pipeline {
   let model: ResidentModel
   var qwen: Bool { model.snapshot.qwen }
   var z: Bool { model.snapshot.z }
-  var graphFactory: ([String: [Int]]) -> Graph = { Graph($0) }
-  var qWide = false  // FP32 text encoder and verification graphs.
-  var wideZ = false
+  var qWide = false  // FP32 text encoder.
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }
   let geometry: Geometry
@@ -265,8 +263,7 @@ final class Pipeline {
       let name = String(key.dropFirst(prefix.count))
       shapes[name] = t.shape
     }
-    let graph =
-      qWide && w.tensors["decoder.conv_in.weight"] == nil ? QWitness(shapes) : graphFactory(shapes)
+    let graph = qWide ? QWitness(shapes) : Graph(shapes)
     graph.decoder32 = model.snapshot.stagedMapping && w.tensors["decoder.conv_in.weight"] != nil
     let targets = try build(graph)
     let b = try Block(gpu, graph.g, graph.feeds, targets)
@@ -356,9 +353,6 @@ final class Pipeline {
   #if Diagnostics
     var observeStep: ((Int, Tensor, Tensor) -> Void)?
   #endif
-  struct Prediction {
-    let latent: Tensor, text: Tensor, time: UInt16
-  }
   func initial(_ rng: Noise, _ seed: UInt64) throws -> Tensor {
     if qwen { return try gpu.tensor([geometry.n, 64], .bFloat16, bytes(geometry.qNoise(seed))) }
     if z {
@@ -371,19 +365,18 @@ final class Pipeline {
   }
   func denoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
-    forced: [Int: Prediction] = [:], zForced: [Int: ZInput] = [:], trajectory: Bool = true,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
     completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
   ) throws -> (Tensor, [String: Tensor]) {
     if qwen {
       return try qDenoise(
-        noise, conditioning, schedule, capture, forced, trajectory, checkpoint, completed,
+        noise, conditioning, schedule, capture, checkpoint, completed,
         whileRunning)
     }
     if z {
       return try zDenoise(
-        noise, conditioning, schedule, capture: capture, forced: zForced, trajectory: trajectory,
+        noise, conditioning, schedule, capture: capture,
         checkpoint: checkpoint, completed: completed, whileRunning: whileRunning)
     }
     return try stage("denoiser", "transformer") { w in
@@ -433,7 +426,7 @@ final class Pipeline {
           return nil
         #endif
       }
-      func evaluate(_ p: Prediction, _ dst: Tensor, update: (Submission) throws -> Void = { _ in })
+      func evaluate(_ i: Int, _ dst: Tensor, update: (Submission) throws -> Void)
         throws
       {
         try checkpoint()
@@ -441,9 +434,9 @@ final class Pipeline {
           let begin = milliseconds()
         #endif
         let next = try gpu.enqueue { cb in
-          let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(p.time))
+          let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(schedule.modelTime(i)))
           try start.encode(
-            cb, ["time": t, "text": p.text, "latent": p.latent], [states[0], mods], weight: w.get)
+            cb, ["time": t, "text": conditioning, "latent": current], [states[0], mods], weight: w.get)
           for i in 0..<25 {
             args["x"] = states[i % 2]
             let prefix =
@@ -473,17 +466,9 @@ final class Pipeline {
       do {
         for i in schedule.times.indices {
           let key = String(format: "%02d", i)
-          if let input = forced[i] {
-            let result = try gpu.tensor([geo.n, 128], .bFloat16)
-            try evaluate(input, result)
-            observed["teacher.denoiser_" + key] = result
-          }
-          if !trajectory { continue }
           let v = try capture ? gpu.tensor([geo.n, 128]) : velocity
           let dst = try capture ? gpu.tensor([geo.n, 128]) : samples[i % 2]
-          try evaluate(
-            Prediction(latent: current, text: conditioning, time: schedule.modelTime(i)), v
-          ) { cb in
+          try evaluate(i, v) { cb in
             try gpu.dispatch(
               cb, "euler", [current, v, dst],
               [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: dst.count)

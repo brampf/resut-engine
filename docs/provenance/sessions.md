@@ -1081,7 +1081,7 @@ on each line.
 | `artifacts/g3a/manifest.json` | `7996601d271a67878815cf21d20ccc17ab1d14c7ef2cba6c1d338c466c8b6aba` |
 | Klein BF16 conversion manifest | `7f91bd0b12d4c1736a12b7bded97f258ae05de2014d23227ebb13ef4b2fed420` |
 | Z-Image BF16 conversion manifest | `a463f8a4aef18858cf390d828308a9affc9f6d4fc51a05c0d18cf5b99b3904d2` |
-| `drafts/g8b/qualification.patch` | `c39f033b9eeef71e2275cc766a06a5251d9e4af72a228901daaef41c962546d9` |
+| [`drafts/g8b/qualification.patch`](https://github.com/brampf/resut-engine/blob/swift-migration-evidence/drafts/g8b/qualification.patch) | `c39f033b9eeef71e2275cc766a06a5251d9e4af72a228901daaef41c962546d9` |
 | `build/g8b-checks/bf16-g3a.metrics` | `483e315c081683dc1e684f7641bca4e13491628cc9a188c0aae8266765f3c93d` |
 | `build/g8b-checks/q8-synthetic.log` | `9bf417689407e7b454dd2a6742db2ac94fbf8ef6a9fddb1ef7fe32eee7e449b4` |
 | `build/g8b-checks/q8-paired.log` | `bb71a071cc9033de22ea6045f3a8eb37b7ecb914a1f6583573b39a2ad8f22e4f` |

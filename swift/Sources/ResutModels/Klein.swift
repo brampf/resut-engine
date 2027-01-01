@@ -162,7 +162,7 @@ package final class ImageGenerator: Generator {
         completed: step, whileRunning: { try p.prepare("vae") })
     }
     try checkpoint(nil)
-    let decoded = try p.decode(latent, packed: true) { try checkpoint(nil) }
+    let decoded = try p.decode(latent) { try checkpoint(nil) }
     #if Telemetry
       boundary("vae", "vae_decode")
       trace?.allocated(p.gpu.device.currentAllocatedSize)

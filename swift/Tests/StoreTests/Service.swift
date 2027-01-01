@@ -1700,3 +1700,19 @@ func fallbackChargeSurvivesRefresh() throws {
   #expect(loads.withLock { $0 } == 1)
   _ = try run(s, Command(.stop))
 }
+
+@Test func historyLockEndsWithOwner() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  // dup shares the open file description, just like a child before exec.
+  let inherited: Int32
+  do {
+    let owner = try History(t.root)
+    inherited = dup(owner.lock.fileDescriptor)
+    try #require(inherited >= 0)
+    #expect(throws: Failure.self) { try History(t.root) }
+    withExtendedLifetime(owner) {}
+  }
+  defer { close(inherited) }
+  _ = try History(t.root)
+}

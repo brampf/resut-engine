@@ -10,10 +10,10 @@ struct FluxError {
     dot += d * exact
     norm += exact * exact
   }
-  mutating func add(_ actual: Tensor, _ exact: Tensor, count: Int? = nil) {
+  mutating func add(_ actual: Tensor, _ exact: Tensor) {
     let a = actual.pointer.assumingMemoryBound(to: Float.self)
     let b = exact.pointer.assumingMemoryBound(to: Float.self)
-    for i in 0..<(count ?? exact.count) { add(Double(a[i]), Double(b[i])) }
+    for i in 0..<exact.count { add(Double(a[i]), Double(b[i])) }
   }
   var slope: Double { dot / norm }
   var relative: Double { sqrt(square / norm) }
@@ -43,7 +43,7 @@ enum FluxCalibration: Equatable {
 extension FluxArena {
   // Fixed synthetic inputs only. A BF16 weight already fits the multiplier.
   func probe(
-    _ k: Int, _ kind: String, _ blocked: Bool = true, seed: UInt64 = 1_234_567, gain: Float = 1
+    _ k: Int, _ kind: String, seed: UInt64 = 1_234_567, gain: Float = 1
   ) throws -> FluxError {
     let dual = kind == "score" || kind == "value"
     let m = dual ? 128 : 64
@@ -58,9 +58,7 @@ extension FluxArena {
       return kind == "positive" ? abs(v) : v
     }
     for i in 0..<x.count {
-      var v = next()
-      if kind == "rounded" { v = Float(bitPattern: UInt32(bf(v)) << 16) }
-      if kind == "dominant" && i % k == 0 { v = k == 128 ? 8 : k == 3072 ? 32 : 64 }
+      let v = next()
       x.pointer.assumingMemoryBound(to: Float.self)[i] = v
       if dual {
         y.pointer.assumingMemoryBound(to: Float.self)[i] = next()
@@ -74,17 +72,12 @@ extension FluxArena {
       try dispatch(
         cb, dual ? op + "Exact" : "strict", [x, y, exact], dual ? [128, 128, 0] : p, 1, 1)
       try dispatch(
-        cb, dual ? op + "R" : blocked ? "corrected" : "relaxed", [x, y, fast],
+        cb, dual ? op + "R" : "corrected", [x, y, fast],
         dual ? [128, 128, 0] : p, 1, 1, extra: gain.bitPattern)
     }
     var error = FluxError()
     error.add(fast, exact)
     return error
-  }
-
-  func calibrated(_ mode: FluxMode) throws -> FluxMode {
-    guard mode == .corrected else { return mode }
-    return try calibrate() == .fallback ? .strict : mode
   }
 
   func calibrate() throws -> FluxCalibration {
