@@ -26,6 +26,15 @@ the `external-measurements` instance to `bundle.json` and pair it with the
 match the example. Other artifact metadata in the fixtures exercises
 document conformance.
 
+## Warnings
+
+A successful result can carry `warnings`, a list of texts. Each begins with a stable code, a colon and a space, such as
+`prompt_truncated: This model reads only …`. Check the code and not the sentence, and ignore codes you do not know.
+
+| Code | Meaning |
+|---|---|
+| `prompt_truncated` | FLUX.2 klein or Z-Image ignored the end of a description that was too long |
+
 ## External evidence
 
 Select the evidence schema using `bundle_revision` before decoding the

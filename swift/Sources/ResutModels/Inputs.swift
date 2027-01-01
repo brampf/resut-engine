@@ -78,6 +78,7 @@ struct Schedule {
 
 struct Tokens {
   let ids: [Int64], mask: [Int64]
+  var warnings: [String] = []
 }
 struct Tokenizer {
   private struct Config: Decodable {
@@ -189,6 +190,7 @@ struct Tokenizer {
     return ids
   }
   func encode(_ prompt: String, flux3: Bool = false) -> Tokens {
+    // Stop only after seeing a token beyond the limit. An exact fit is not truncated.
     let limit = (qwen || flux3) ? Int.max : 512
     let prompt = qwen && prompt.isEmpty ? " " : prompt
     let rendered =
@@ -205,23 +207,25 @@ struct Tokenizer {
       for match in split.matches(
         in: normalized as String, range: NSRange(location: 0, length: normalized.length))
       {
-        if ids.count >= limit { break }
+        if ids.count > limit { break }
         ids += bpe(normalized.substring(with: match.range))
       }
     }
     for m in special.matches(
       in: rendered as String, range: NSRange(location: 0, length: rendered.length))
     {
-      if ids.count >= limit { break }
+      if ids.count > limit { break }
       ordinary(NSRange(location: start, length: m.range.location - start))
       if let id = added[rendered.substring(with: m.range)] { ids.append(id) }
       start = NSMaxRange(m.range)
     }
-    if ids.count < limit { ordinary(NSRange(location: start, length: rendered.length - start)) }
+    if ids.count <= limit { ordinary(NSRange(location: start, length: rendered.length - start)) }
     if qwen || flux3 { return Tokens(ids: ids, mask: Array(repeating: 1, count: ids.count)) }
-    let valid = min(ids.count, 512)
+    let valid = min(ids.count, limit)
     return Tokens(
-      ids: Array(ids.prefix(512)) + Array(repeating: pad, count: 512 - valid),
-      mask: (0..<512).map { $0 < valid ? 1 : 0 })
+      ids: Array(ids.prefix(limit)) + Array(repeating: pad, count: limit - valid),
+      mask: (0..<limit).map { $0 < valid ? 1 : 0 },
+      warnings: ids.count > limit
+        ? ["prompt_truncated: This model reads only the first 512 tokens of a description. The rest was ignored."] : [])
   }
 }

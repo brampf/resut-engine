@@ -25,7 +25,7 @@ If you need any of this, look at broader tools such as
 ## Pictures
 
 - **Very long descriptions are cut.** FLUX.2 klein and Z-Image read roughly the first 350 to 400 English words
-  and ignore the rest. The Engine does not warn you yet.
+  and ignore the rest. The Engine gives a warning when that happens.
 - Models misunderstand things. Counting, left and right, and long lettering go wrong regularly.
 - Z-Image can lose detail near the edges of very large pictures.
 - A seed repeats a picture on the same Mac with the same Engine and macOS. Other versions can change details, and sometimes the background.

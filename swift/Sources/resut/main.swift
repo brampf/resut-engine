@@ -57,6 +57,12 @@ func run(_ args: [String]) throws {
   }
   let words = args.filter { $0 != "--json" }
   guard args.count - words.count <= 1 else { throw invalid("duplicate --json") }
+  func printWarnings(_ outcome: JobOutcome?) {
+    guard !args.contains("--json") else { return }
+    for warning in outcome?.warnings ?? [] {
+      try? FileHandle.standardError.write(contentsOf: Data("Warning: \(Client.warningMessage(warning))\n".utf8))
+    }
+  }
   switch words {
   case ["--version"]: try output(BuildIdentity.current())
   case ["start"], ["stop"], ["status"]: try output(Client.lifecycle(words[0]))
@@ -86,6 +92,7 @@ func run(_ args: [String]) throws {
     guard let delivery else {
       let r = try client.call(command)
       if let status = r.reply.status { try output(status) } else { try output(r) }
+      printWarnings(r.reply.job?.outcome)
       return
     }
     try client.request(command)
@@ -101,6 +108,7 @@ func run(_ args: [String]) throws {
         }
         if let result = reply.result, delivery == .wait {
           try output(result)
+          printWarnings(result.outcome)
           exit(result.outcome.exitCode)
         }
         guard let event = reply.event, delivery == .events else {

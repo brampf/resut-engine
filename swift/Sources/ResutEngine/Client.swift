@@ -2,6 +2,10 @@ import Foundation
 import ResutContracts
 
 package struct Client {
+  package static func warningMessage(_ warning: String) -> String {
+    warning.replacing(#/^[a-z][a-z0-9_]*: /#, with: "")
+  }
+
   let socket: Channel
   package let capabilities: Capabilities
   init(_ channel: Channel) throws {

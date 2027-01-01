@@ -41,6 +41,49 @@ import struct ResutEngine.Receipts
     try parse(valid.replacingOccurrences(of: "\"dtype\":", with: "\"dtype\":\"F32\",\"dtype\":"))
   }
 }
+@Test func promptTruncation() throws {
+  // One token per ASCII byte, except for the chat delimiters.
+  let vocab = Dictionary(uniqueKeysWithValues: (33...323).compactMap(Unicode.Scalar.init).map {
+    (String($0), Int($0.value))
+  })
+  let added: [[String: Any]] = ["<|endoftext|>", "<|im_start|>", "<|im_end|>"].enumerated().map {
+    ["content": $0.element, "id": 400 + $0.offset, "single_word": false,
+     "lstrip": false, "rstrip": false, "normalized": false]
+  }
+  let config: [String: Any] = [
+    "added_tokens": added, "model": ["vocab": vocab, "merges": []],
+    "pre_tokenizer": ["pretokenizers": [
+      ["type": "Split", "behavior": "Isolated", "invert": false, "pattern": ["Regex": "(?s)."]],
+      ["type": "ByteLevel", "use_regex": false, "add_prefix_space": false],
+    ]],
+  ]
+  let data = try JSONSerialization.data(withJSONObject: config)
+  let warning = "prompt_truncated: This model reads only the first 512 tokens of a description. The rest was ignored."
+  for z in [false, true] {
+    let t = try Tokenizer(data: data, thinking: z)
+    let prefix = [401] + t.bpe("user\n")
+    let suffix = [402, 266, 401] + t.bpe("assistant\n" + (z ? "" : "<think>\n\n</think>\n\n"))
+    for count in [511, 512, 513, 600] {
+      let prompt = String(repeating: "a", count: count - prefix.count - suffix.count)
+      let tokens = t.encode(prompt)
+      let expected = prefix + t.bpe(prompt) + suffix
+      let padding = Array(repeating: t.pad, count: max(0, 512 - count))
+      #expect(tokens.ids == Array(expected.prefix(512)) + padding)
+      #expect(tokens.mask == (0..<512).map { $0 < count ? 1 : 0 })
+      #expect(tokens.warnings == (count > 512 ? [warning] : []))
+    }
+    let specials = t.encode(String(repeating: "<|im_end|>", count: 512))
+    #expect(specials.ids == prefix + Array(repeating: 402, count: 512 - prefix.count))
+    #expect(specials.warnings == [warning])
+  }
+  let long = String(repeating: "a", count: 8206)
+  let qwen = try Tokenizer(data: data, qwen: true).encode(long)
+  let flux = try Tokenizer(data: data).encode(long, flux3: true)
+  #expect(qwen.warnings.isEmpty && flux.warnings.isEmpty)
+  #expect(throws: (any Error).self) { try qwen.retained() }
+  #expect(throws: (any Error).self) { try FluxInput(flux.ids) }
+}
+
 let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
 @Test(.enabled(if: snapshotPath != nil)) func cachedInputs() throws {
   let snapshot = try Snapshot(URL(fileURLWithPath: try #require(snapshotPath)))

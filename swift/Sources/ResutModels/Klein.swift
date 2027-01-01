@@ -50,7 +50,7 @@ package final class ImageGenerator: Generator {
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
     checkpoint: (Event?) throws -> Void
   ) throws
-    -> Data
+    -> GeneratedImage
   {
     #if Telemetry
       var started = milliseconds()
@@ -184,6 +184,6 @@ package final class ImageGenerator: Generator {
       started = milliseconds()
       defer { boundary("png") }
     #endif
-    return try rgb.png()
+    return (try rgb.png(), tokens.warnings)
   }
 }

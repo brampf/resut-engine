@@ -49,6 +49,18 @@ private func run(_ s: Service, _ command: Command) throws -> [Reply] {
   }
   return replies
 }
+private let truncationWarning =
+  "prompt_truncated: This model reads only the first 512 tokens of a description. The rest was ignored."
+
+@Test func plainWarningMessage() {
+  #expect(Client.warningMessage(truncationWarning)
+    == "This model reads only the first 512 tokens of a description. The rest was ignored.")
+  #expect(Client.warningMessage("other_code: Detail: more") == "Detail: more")
+  #expect(Client.warningMessage("Plain warning: more") == "Plain warning: more")
+  #expect(Client.warningMessage("no code") == "no code")
+  #expect(Client.warningMessage("code:missing space") == "code:missing space")
+}
+
 private final class Fake: Generator {
   var strictFallback = false
   func resolve(_ settings: inout EffectiveSettings) {
@@ -68,7 +80,7 @@ private final class Fake: Generator {
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace? = nil,
     checkpoint: (ResutContracts.Event?) throws -> Void
   ) throws
-    -> Data
+    -> GeneratedImage
   {
     if prompt == "validated" && settings.steps != 7 { throw Failure("lost validated settings") }
     if prompt == "fail" { throw Failure("injected") }
@@ -89,7 +101,7 @@ private final class Fake: Generator {
     }
     loading = false
     try checkpoint(.init("denoiser", 1, 1))
-    return bytes
+    return (bytes, prompt == "warn" ? [truncationWarning] : [])
   }
 }
 @Test func daemonQueue() throws {
@@ -121,10 +133,11 @@ private final class Fake: Generator {
   c.events = false
   #expect(try run(s, c).first?.result?.outcome.state == .cancelled)
   #expect(try run(s, generation(.wait, "fail")).last?.result?.outcome.state == .failed)
-  let events = try run(s, generation(.events)).compactMap { $0.event }
+  let events = try run(s, generation(.events, "warn")).compactMap { $0.event }
   #expect(events.map { $0.sequence } == Array(0..<events.count))
   let result = try #require(events.last?.event.result)
   #expect(result.outcome.state == .succeeded)
+  #expect(result.outcome.warnings == [truncationWarning])
   c.events = true
   c.job_id = result.job_id
   #expect(try run(s, c).count == 1)
@@ -147,6 +160,29 @@ private final class Fake: Generator {
   var inspect = Command(.artifact_inspect)
   inspect.artifact_id = export.artifact_id
   #expect(throws: StructuredError.self) { try run(s, inspect) }
+}
+@Test func detachedWarningsSurviveRestart() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  let id: String
+  do {
+    let s = try Service(config(t), t)
+    id = try #require(run(s, generation(.detach, "warn")).first?.submission?.job_id)
+    s.shutdown()
+    s.worker()  // Drain the accepted job before reopening its history.
+  }
+  let s = try Service(config(t), t)
+  var status = Command(.job_status)
+  status.job_id = id
+  #expect(try run(s, status).first?.job?.outcome?.warnings == [truncationWarning])
+  var wait = Command(.job_wait)
+  wait.job_id = id
+  wait.events = false
+  #expect(try run(s, wait).first?.result?.outcome.warnings == [truncationWarning])
+  wait.events = true
+  let replay = try run(s, wait)
+  #expect(replay.count == 1)
+  #expect(replay.first?.event?.event.result?.outcome.warnings == [truncationWarning])
 }
 @Test func recoverAndExpire() throws {
   let t = Sandbox()
@@ -473,8 +509,8 @@ private func pair() throws -> (Channel, Channel) {
     let h = try History(t.root)
     r.snapshot.state = .running
     try h.save(r, insert: true)
-    let png = try Fake(.init(value: 0)).generate(req.prompt, settings) { _ in }
-    name = try h.publish(png, req).id + ".png"
+    let image = try Fake(.init(value: 0)).generate(req.prompt, settings) { _ in }
+    name = try h.publish(image.png, req).id + ".png"
     #expect(try h.objects.serviceFile(name).metadata().st_size == bytes.count)
   }
   let next = try History(t.root)

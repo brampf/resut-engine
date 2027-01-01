@@ -7,6 +7,7 @@ extension Generator {
   package func resolve(_ settings: inout EffectiveSettings) throws {}
   package func releaseIdleResources() {}
 }
+package typealias GeneratedImage = (png: Data, warnings: [String])
 package protocol Generator: AnyObject {
   var loading: Bool { get }
   func resolve(_ settings: inout EffectiveSettings) throws
@@ -15,7 +16,7 @@ package protocol Generator: AnyObject {
   func generate(
     _ prompt: String, _ settings: EffectiveSettings, trace: Trace?,
     checkpoint: (Event?) throws -> Void
-  ) throws -> Data
+  ) throws -> GeneratedImage
 }
 struct ServiceConfig: Sendable {
   #if Telemetry
@@ -725,7 +726,7 @@ final class Service: @unchecked Sendable {
         }
         let result = Cancellation.$loading.withValue(next.cancellation) {
           autoreleasepool {
-            Result<Data, Error> {
+            Result<GeneratedImage, Error> {
               var pending = cold
               #if Telemetry
                 let start = uptime()
@@ -762,10 +763,10 @@ final class Service: @unchecked Sendable {
               #if Telemetry
                 trace?.precision(settings)
               #endif
-              let png = try adapter.generate(
+              let image = try adapter.generate(
                 record.snapshot.request.prompt, settings, trace: trace, checkpoint: check)
               try check()
-              return png
+              return image
             }
           }
         }
@@ -780,10 +781,12 @@ final class Service: @unchecked Sendable {
           try fail(&record, .cancelled, "job was cancelled")
         } else {
           switch result {
-          case .success(let png):
+          case .success(let image):
             let outcome: JobOutcome
             do {
-              var success = try JobOutcome(history.publish(png, record.snapshot.request), settings)
+              let output = try history.publish(image.png, record.snapshot.request)
+              var success = JobOutcome(output, settings)
+              success.warnings = image.warnings
               #if Telemetry
                 success.measurements = trace?.finish(record.plan, cold, loads)
               #endif

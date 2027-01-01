@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- FLUX.2 klein and Z-Image tell you when a description was too long and its end was ignored: as a `Warning:` on the
+  command line and as `prompt_truncated` in the JSON result. The pictures are unchanged.
+
 ## 0.7.0 (January 2027)
 
 [Release notes](docs/validation/0.7.0-release-notes.md) · Source only.

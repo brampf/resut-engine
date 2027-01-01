@@ -138,6 +138,7 @@ other apps, or choose a model that needs less. [Measured use](performance.md#mem
 | Message or symptom | What to do |
 |---|---|
 | `resource_refused` | Something ran out, and the message says what. Memory: choose a smaller size or close other apps. Disk: free some space. Connections: close a client |
+| `Warning: This model reads only the first 512 tokens …` | The picture is fine, but the end of your description was ignored. Shorten it, or put the most important things first |
 | The model is not ready | Run `model inspect`. A file may be missing or changed |
 | The command and the service do not match | Stop the service with its own `resut`, then start it again from one build |
 | The Engine cannot see a model you have | The service was started with a different cache folder. Set the variable and restart |

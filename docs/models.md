@@ -13,7 +13,7 @@ its own license. **Please read the license before you use a model.**
 | Qwen-Image-2.1 | 40 | 33.1 GB | 8,191 tokens | Research and evaluation only |
 
 A token is a word or a piece of one. 512 tokens are roughly 350 to 400 English words, 8,000 are about 6,000.
-**FLUX.2 klein and Z-Image silently ignore everything after their 512 tokens**, so put the important things first.
+**FLUX.2 klein and Z-Image ignore everything after their 512 tokens** and give a warning, so put the important things first.
 The other models refuse a prompt that is too long.
 
 All models accept sides from 256 to 2560 pixels and up to 4,194,304 pixels in

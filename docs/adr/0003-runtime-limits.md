@@ -20,7 +20,7 @@ applicable terminal event budget. Large traces and images use artifact IDs
 and authorized exports. The format allows 65,536 Unicode scalars (individual text values).
 FLUX.2 klein and Z-Image reject prompts above 16,384 scalars. A token is a word or part of one.
 FLUX.2 klein and Z-Image use only the first 512 tokens, roughly 350 to 400 English words.
-The model's template counts toward the limit. The Engine ignores the rest without warning.
+The model's template counts toward the limit. The Engine ignores the rest and adds the warning `prompt_truncated` to the result.
 FLUX 3 rejects prompts above 8,192 tokens and Qwen above 8,191.
 Typed field limits are in the schemas. The daemon checks the actual
 IPC envelope length as well as the request document length. Queue or connection
