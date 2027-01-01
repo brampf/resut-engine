@@ -2889,3 +2889,7 @@ CPU tier only.
 2027-01-01 · Implementer on `95fb52d`. Checked temporary root handling
 using the Engine store, isolation code, test fixtures and a Foundation
 path probe. CPU tests only. No new handoff or accidental exposure.
+
+2027-01-01 · Implementer on `2ee0c58`. Used the reported CPU failures,
+Engine service code and local test fixtures. CPU tier only. No new
+handoff or accidental exposure.

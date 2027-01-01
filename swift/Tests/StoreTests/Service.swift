@@ -21,6 +21,8 @@ extension Service {
     try self.init(config, t.root, profiles: [profile])
   }
 }
+private let fakePhysicalMemory = 64 << 30
+
 private func config(_ t: Sandbox) throws -> ServiceConfig {
   let data = try Data(contentsOf: URL(fileURLWithPath: "schemas/fixtures/capabilities.json"))
   struct Example: Decodable { let instance: Capabilities }
@@ -30,7 +32,7 @@ private func config(_ t: Sandbox) throws -> ServiceConfig {
   ).instance
   var env = t.env
   env["RESUT_WAITING_JOBS"] = "1"
-  return try ServiceConfig(env, caps, pressure: { nil })
+  return try ServiceConfig(env, caps, physicalMemory: fakePhysicalMemory, pressure: { nil })
 }
 private func generation(_ delivery: Delivery = .detach, _ prompt: String = "ok") throws -> Command {
   var c = Command(.generate)
@@ -72,7 +74,7 @@ private final class Fake: Generator {
     if prompt == "fail" { throw Failure("injected") }
     if prompt == "gate" {
       started.signal()
-      guard gate?.wait(timeout: .now() + 5) == .success else { throw Failure("gate timeout") }
+      guard gate?.wait(timeout: .now() + 30) == .success else { throw Failure("gate timeout") }
     }
     if prompt == "burst" {
       for n in 1...25 { try checkpoint(.init("denoiser", n, 25)) }
@@ -105,7 +107,7 @@ private final class Fake: Generator {
     #expect(done.wait(timeout: .now() + 7) == .success)
   }
   let active = try #require(run(s, generation(.detach, "hold")).first?.submission?.job_id)
-  try #require(started.wait(timeout: .now() + 4) == .success)
+  try #require(started.wait(timeout: .now() + 30) == .success)
   let queued = try #require(run(s, generation()).first?.submission?.job_id)
   #expect(try run(s, Command(.status)).first?.status?.active_job == active)
   #expect(throws: StructuredError.self) { try run(s, generation()) }
@@ -186,7 +188,7 @@ private final class Fake: Generator {
   let files = pair.map { FileHandle(fileDescriptor: $0, closeOnDealloc: true) }
   let a = try Channel(files[0])
   let b = try Channel(files[1])
-  Thread.detachNewThread { s.handle(b, until: uptime() + 3) }
+  Thread.detachNewThread { s.handle(b, until: uptime() + 30) }
   let client = try Client(a)
   #expect(try client.call(Command(.status)).reply.status?.state == .ready)
   try files[1].write(contentsOf: Data([0, 1, 0, 1]))
@@ -258,7 +260,7 @@ private final class Fake: Generator {
     let b = try Channel(files[1])
     done.enter()
     Thread.detachNewThread {
-      s.handle(b, until: uptime() + 3, reject: reject)
+      s.handle(b, until: uptime() + 30, reject: reject)
       done.leave()
     }
     return a
@@ -267,7 +269,7 @@ private final class Fake: Generator {
   try client.request(generation(.events))
   var terminal = 0
   for seq in 0..<20 {
-    let e = try #require(client.receive(timeout: 2, events: true).reply.event)
+    let e = try #require(client.receive(timeout: 30, events: true).reply.event)
     #expect(e.sequence == seq)
     if let result = e.event.result {
       terminal += 1
@@ -282,7 +284,7 @@ private final class Fake: Generator {
   let malformed = try connection()
   try malformed.file.write(contentsOf: Data([0, 0, 0, 2, 123, 125]))
   #expect(
-    try Wire.decode(IpcResponse.self, malformed.read(until: uptime() + 2)).reply.error?.code
+    try Wire.decode(IpcResponse.self, malformed.read(until: uptime() + 30)).reply.error?.code
       == .invalid_input)
 }
 
@@ -291,7 +293,7 @@ private final class Fake: Generator {
   defer { t.clean() }
   let pressure = DispatchSemaphore(value: 0)
   let cfg = try ServiceConfig(
-    t.env, config(t).caps,
+    t.env, config(t).caps, physicalMemory: fakePhysicalMemory,
     pressure: {
       pressure.wait(timeout: .now()) == .success ? "pressure" : nil
     })
@@ -303,20 +305,21 @@ private final class Fake: Generator {
   }
   defer {
     s.shutdown()
-    #expect(done.wait(timeout: .now() + 2) == .success)
+    #expect(done.wait(timeout: .now() + 30) == .success)
   }
   let job = try generation(.events)
   #expect(try run(s, job).contains { $0.event?.event.stage == "model_load" })
   #expect(try !run(s, job).contains { $0.event?.event.stage == "model_load" })
   pressure.signal()
-  for _ in 0..<100 where s.capabilities().models.first?.state != .available { usleep(10000) }
+  let deadline = uptime() + 30
+  while s.capabilities().models.first?.state != .available && uptime() < deadline { usleep(10000) }
   #expect(s.capabilities().models.first?.state == .available)
   #expect(try run(s, job).contains { $0.event?.event.stage == "model_load" })
 }
 
 private func expectEOF(_ channel: Channel) throws {
   var p = pollfd(fd: channel.fd, events: Int16(POLLIN), revents: 0)
-  try #require(poll(&p, 1, 2000) > 0)
+  try #require(poll(&p, 1, 30_000) > 0)
   var byte: UInt8 = 0
   #expect(recv(channel.fd, &byte, 1, 0) == 0)
 }
@@ -371,21 +374,22 @@ private func pair() throws -> (Channel, Channel) {
     s.shutdown()
   }
   let a = try #require(run(s, generation(.detach, "gate")).first?.submission?.job_id)
-  try #require(started.wait(timeout: .now() + 2) == .success)
+  try #require(started.wait(timeout: .now() + 30) == .success)
   let b = try #require(run(s, generation()).first?.submission?.job_id)
   let done = DispatchSemaphore(value: 0)
   Thread.detachNewThread {
     #expect((try? run(s, Command(.stop)).first?.status?.state) == .stopping)
     done.signal()
   }
-  for _ in 0..<100 where try run(s, Command(.status)).first?.status?.state == .ready {
+  let deadline = uptime() + 30
+  while try run(s, Command(.status)).first?.status?.state == .ready, uptime() < deadline {
     usleep(10000)
   }
   #expect(try run(s, Command(.status)).first?.status?.state == .draining)
   #expect(throws: StructuredError.self) { try run(s, generation()) }
   #expect(done.wait(timeout: .now()) == .timedOut)
   gate.signal()
-  try #require(done.wait(timeout: .now() + 3) == .success)
+  try #require(done.wait(timeout: .now() + 30) == .success)
   var status = Command(.job_status)
   for id in [a, b] {
     status.job_id = id
@@ -402,7 +406,7 @@ private func pair() throws -> (Channel, Channel) {
     events += 1
     if events == 1 {
       Thread.detachNewThread { s.worker() }
-      try #require(sent.wait(timeout: .now() + 3) == .success)
+      try #require(sent.wait(timeout: .now() + 30) == .success)
     }
   }
   #expect(events == 1)
@@ -417,7 +421,7 @@ private func pair() throws -> (Channel, Channel) {
   let calls = Mutex(0)
   let until = uptime() + 0.35
   let cfg = try ServiceConfig(
-    t.env, config(t).caps,
+    t.env, config(t).caps, physicalMemory: fakePhysicalMemory,
     pressure: {
       calls.withLock { $0 += 1 }
       return uptime() < until ? "pressure" : nil
@@ -561,7 +565,7 @@ private final class TinyStorage: WeightStorage {
   try install()
   for remove in [false, true] {
     _ = try run(s, generation(.detach, "gate"))
-    try #require(started.wait(timeout: .now() + 2) == .success)
+    try #require(started.wait(timeout: .now() + 30) == .success)
     let before = loads.withLock { $0.count }
     var wait = Command(.job_wait)
     wait.events = false
@@ -706,16 +710,17 @@ private final class TinyStorage: WeightStorage {
       if prompt == "large" { return 1000 }
       calls.withLock { $0 += 1 }
       entered.signal()
-      try #require(responded.wait(timeout: .now() + 2) == .success)
+      try #require(responded.wait(timeout: .now() + 30) == .success)
       return 13
     }
   }
   var env = t.env
   env["RESUT_MEMORY_BUDGET_BYTES"] = "200"
   let s = try Service(
-    ServiceConfig(env, config(t).caps, pressure: { nil }), t.root, profiles: [profile])
+    ServiceConfig(env, config(t).caps, physicalMemory: fakePhysicalMemory, pressure: { nil }),
+    t.root, profiles: [profile])
   Thread.detachNewThread {
-    guard entered.wait(timeout: .now() + 4) == .success else { return }
+    guard entered.wait(timeout: .now() + 30) == .success else { return }
     _ = try? run(s, .init(.status))
     responded.signal()
   }
@@ -742,7 +747,7 @@ private final class TinyStorage: WeightStorage {
   let waiting = DispatchSemaphore(value: 0)
   let invalid = DispatchSemaphore(value: 0)
   let config = try ServiceConfig(
-    t.env, config(t).caps,
+    t.env, config(t).caps, physicalMemory: fakePhysicalMemory,
     pressure: {
       waiting.signal()
       return invalid.wait(timeout: .now()) == .success ? nil : "pressure"
@@ -759,11 +764,11 @@ private final class TinyStorage: WeightStorage {
       Issue.record(error)
     }
   }
-  try #require(waiting.wait(timeout: .now() + 2) == .success)
+  try #require(waiting.wait(timeout: .now() + 30) == .success)
   try snapshot.unlink(asset.path)
   _ = s.capabilities()
   invalid.signal()
-  #expect(done.wait(timeout: .now() + 3) == .success)
+  #expect(done.wait(timeout: .now() + 30) == .success)
 }
 
 @Test func receiptMissPreservesVerification() throws {
@@ -789,10 +794,10 @@ private final class TinyStorage: WeightStorage {
   let s = try Service(config(t), t)
   for hello in [true, false] {
     let (a, b) = try pair()
-    Thread.detachNewThread { s.handle(b, until: uptime() + 2) }
+    Thread.detachNewThread { s.handle(b, until: uptime() + 30) }
     if !hello { _ = try Client(a) }
     try a.file.write(contentsOf: Data([0, 1, 0, 1]))
-    let error = try Wire.decode(IpcResponse.self, a.read(until: uptime() + 2)).reply.error
+    let error = try Wire.decode(IpcResponse.self, a.read(until: uptime() + 30)).reply.error
     #expect(error?.code == .size_limit_exceeded)
   }
 }
@@ -811,7 +816,7 @@ private final class TinyStorage: WeightStorage {
     Service.$verificationBlocked.withValue({ blocked.signal() }) { s.worker() }
     done.signal()
   }
-  try #require(blocked.wait(timeout: .now() + 2) == .success)
+  try #require(blocked.wait(timeout: .now() + 30) == .success)
   _ = try run(s, cancel)
   s.shutdown()
   #expect(done.wait(timeout: .now() + 1) == .success)
@@ -929,7 +934,8 @@ private final class TinyStorage: WeightStorage {
     var env = t.env
     env["RESUT_TRACE_EVERY"] = "2"
     env["RESUT_TRACE_CAPACITY"] = "1"
-    let s = try Service(ServiceConfig(env, caps, pressure: { nil }), t)
+    let cfg = try ServiceConfig(env, caps, physicalMemory: fakePhysicalMemory, pressure: { nil })
+    let s = try Service(cfg, t)
     let done = DispatchSemaphore(value: 0)
     let blocked = DispatchSemaphore(value: 0)
     var cancel = Command(.job_cancel)
@@ -941,11 +947,11 @@ private final class TinyStorage: WeightStorage {
     }
     defer {
       s.shutdown()
-      #expect(done.wait(timeout: .now() + 5) == .success)
+      #expect(done.wait(timeout: .now() + 30) == .success)
     }
     do {
       defer { s.verification.unlock() }
-      try #require(blocked.wait(timeout: .now() + 2) == .success)
+      try #require(blocked.wait(timeout: .now() + 30) == .success)
       _ = try run(s, cancel)
     }
     for n in 0..<3 {
@@ -1039,7 +1045,7 @@ private final class TinyStorage: WeightStorage {
     let adapter = Fake(started, finish)
     adapter.onRelease = {
       unloading.signal()
-      _ = release.wait(timeout: .now() + 5)
+      _ = release.wait(timeout: .now() + 30)
     }
     return adapter
   }
@@ -1053,16 +1059,16 @@ private final class TinyStorage: WeightStorage {
     finish.signal()
     release.signal()
     s.shutdown()
-    #expect(done.wait(timeout: .now() + 3) == .success)
+    #expect(done.wait(timeout: .now() + 30) == .success)
   }
   _ = try run(s, generation(.detach, "gate"))
-  try #require(started.wait(timeout: .now() + 2) == .success)
+  try #require(started.wait(timeout: .now() + 30) == .success)
   var cancel = Command(.job_cancel)
   cancel.job_id = try #require(run(s, generation()).first?.submission?.job_id)
   try dir.unlink(asset.path)
   try install()
   finish.signal()
-  try #require(unloading.wait(timeout: .now() + 3) == .success)
+  try #require(unloading.wait(timeout: .now() + 30) == .success)
   #expect(throws: StructuredError.self) { try run(s, .init(.maintenance_lock)) }
   _ = try run(s, cancel)
   #expect(try run(s, .init(.maintenance_lock)).first?.status?.maintenance_locked == true)
@@ -1084,7 +1090,7 @@ private final class TinyStorage: WeightStorage {
   }
   defer {
     s.shutdown()
-    #expect(done.wait(timeout: .now() + 3) == .success)
+    #expect(done.wait(timeout: .now() + 30) == .success)
   }
   #expect(try run(s, job).contains { $0.event?.event.stage == "model_load" })
   let receipt = try #require(Receipt(t.root, store.root, shared: false))
@@ -1114,7 +1120,7 @@ private struct Mixed {
     var env = t.env
     env["RESUT_MEMORY_BUDGET_BYTES"] = String(budget)
     let cfg = try ServiceConfig(
-      env, config(t).caps,
+      env, config(t).caps, physicalMemory: fakePhysicalMemory,
       pressure: {
         signal.once.wait(timeout: .now()) == .success
           ? "transient" : signal.flag.withLock { $0 ? "pressure" : nil }
@@ -1163,7 +1169,7 @@ private struct Mixed {
   func stop() {
     gate.signal()
     s.shutdown()
-    #expect(done.wait(timeout: .now() + 4) == .success)
+    #expect(done.wait(timeout: .now() + 30) == .success)
   }
   func submit(_ i: Int, _ prompt: String = "ok") throws -> String {
     var c = try generation(.detach, prompt)
@@ -1244,7 +1250,7 @@ private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws ->
   m.start()
   defer { m.stop() }
   let first = try m.submit(0, "gate")
-  try #require(m.started.wait(timeout: .now() + 2) == .success)
+  try #require(m.started.wait(timeout: .now() + 30) == .success)
   let second = try m.submit(0)
   let last = try m.submit(1)
   m.gate.signal()
@@ -1291,7 +1297,7 @@ private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws ->
   let queued = try m.submit(0)
   m.start()
   defer { m.stop() }
-  try #require(m.started.wait(timeout: .now() + 3) == .success)
+  try #require(m.started.wait(timeout: .now() + 30) == .success)
   m.pressure.flag.withLock { $0 = reclaim }
   m.gate.signal()
   let outcome = try m.wait(id)
@@ -1324,7 +1330,7 @@ private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws ->
   defer { m.stop() }
   _ = try m.submit(0)
   _ = try m.submit(1, "gate")
-  try #require(m.started.wait(timeout: .now() + 2) == .success)
+  try #require(m.started.wait(timeout: .now() + 30) == .success)
   let switched = try m.submit(2)
   _ = try m.submit(0)
   m.pressure.once.signal()
@@ -1353,7 +1359,7 @@ private func checkModelSwitch(_ setup: @escaping @Sendable (Int, Fake) throws ->
   let ids = try [m.submit(1, "gate"), m.submit(0), m.submit(1), m.submit(0)]
   m.start()
   defer { m.stop() }
-  try #require(m.started.wait(timeout: .now() + 3) == .success)
+  try #require(m.started.wait(timeout: .now() + 30) == .success)
   #expect(m.states()[1] == .loading)
   m.gate.signal()
   for id in ids { #expect(try m.wait(id).state == .succeeded) }
@@ -1398,7 +1404,7 @@ private func storedPlan(_ t: Sandbox, _ id: String) throws -> (String, Plan) {
 
 // This budget used to select simultaneous bindings. Only the admission
 // check needs a large host: the fake generator reads one tiny asset.
-@Test(.enabled(if: ProcessInfo.processInfo.physicalMemory >= 36 << 30))
+@Test
 func qwenDispatchAlwaysStages() throws {
   let t = Sandbox()
   defer { t.clean() }
@@ -1415,7 +1421,7 @@ func qwenDispatchAlwaysStages() throws {
   try t.dir(store.snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
   var env = t.env
   env["RESUT_MEMORY_BUDGET_BYTES"] = String(36 << 30)
-  let cfg = try ServiceConfig(env, config(t).caps, pressure: { nil })
+  let cfg = try ServiceConfig(env, config(t).caps, physicalMemory: fakePhysicalMemory, pressure: { nil })
   var klein = try ModelProfile.klein { _ in Fake(.init(value: 0)) }
   klein.catalog = Catalog(testAssets: [asset])
   try t.dir(t.store().snapshot).file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
@@ -1578,7 +1584,7 @@ func qwenDispatchAlwaysStages() throws {
   c.delivery = .detach
   c.request?.prompt = "hold"
   let id = try #require(run(s, c).first?.submission?.job_id)
-  try #require(started.wait(timeout: .now() + 5) == .success)
+  try #require(started.wait(timeout: .now() + 30) == .success)
   status.job_id = id
   let live = try #require(run(s, status).first?.job)
   #expect(live.state == .running && live.effective_settings?.optimizations.isEmpty == true)
@@ -1598,7 +1604,7 @@ func qwenDispatchAlwaysStages() throws {
   let m = try Mixed(t, 220) { _, fake in
     fake.onRelease = {
       entered.signal()
-      _ = release.wait(timeout: .now() + 5)
+      _ = release.wait(timeout: .now() + 30)
     }
   }
   var db: OpaquePointer?
@@ -1612,7 +1618,7 @@ func qwenDispatchAlwaysStages() throws {
   m.start()
   defer { release.signal(); m.stop() }
   _ = try m.submit(0)
-  try #require(entered.wait(timeout: .now() + 3) == .success)
+  try #require(entered.wait(timeout: .now() + 30) == .success)
   #expect(m.s.failed && !m.s.stopped)
   do {
     _ = try m.submit(1)
@@ -1630,7 +1636,7 @@ func qwenDispatchAlwaysStages() throws {
     if index == 0 {
       fake.onRelease = {
         entered.signal()
-        _ = release.wait(timeout: .now() + 5)
+        _ = release.wait(timeout: .now() + 30)
       }
     } else if index == 1 {
       fake.onRelease = { gone.signal() }
@@ -1651,11 +1657,11 @@ func qwenDispatchAlwaysStages() throws {
   defer { release.signal(); m.stop() }
   try #require(m.wait(m.submit(0)).state == .succeeded)
   let second = try m.submit(1, "gate")
-  try #require(m.started.wait(timeout: .now() + 3) == .success)
+  try #require(m.started.wait(timeout: .now() + 30) == .success)
   try replace(.klein)
   let third = try m.submit(2)
   m.gate.signal()
-  try #require(entered.wait(timeout: .now() + 3) == .success)
+  try #require(entered.wait(timeout: .now() + 30) == .success)
   try replace(.z)
   release.signal()
   #expect(try m.wait(second).state == .succeeded)
@@ -1663,7 +1669,7 @@ func qwenDispatchAlwaysStages() throws {
 }
 
 
-@Test(.enabled(if: ProcessInfo.processInfo.physicalMemory >= 24 << 30))
+@Test
 func fallbackChargeSurvivesRefresh() throws {
   let t = Sandbox()
   defer { t.clean() }
@@ -1681,7 +1687,7 @@ func fallbackChargeSurvivesRefresh() throws {
   profile.catalog = Catalog(testAssets: [asset], roles: [asset.path: [:]])
   var env = t.env
   env["RESUT_MEMORY_BUDGET_BYTES"] = String(24 << 30)
-  let cfg = try ServiceConfig(env, config(t).caps, pressure: { nil })
+  let cfg = try ServiceConfig(env, config(t).caps, physicalMemory: fakePhysicalMemory, pressure: { nil })
   let s = try Service(cfg, t.root, profiles: [profile])
   Thread.detachNewThread { s.worker() }
   defer { s.shutdown() }

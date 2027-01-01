@@ -4,6 +4,7 @@
 
 [Release notes](docs/validation/0.7.0-release-notes.md) · Source only.
 
+- Make CPU service tests independent of host memory and allow more time for synchronization on slow runners.
 - Replace the Rust runtime with a source-built Swift package using Metal
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available
   in Rust 0.5.x only. Published schemas and evidence exports are retained.

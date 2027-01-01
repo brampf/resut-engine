@@ -21,11 +21,12 @@ struct ServiceConfig: Sendable {
   #if Telemetry
     let sampling: Sampling
   #endif
-  let env: [String: String], budget: Int
+  let env: [String: String], budget: Int, admissionLimit: Int
   var caps: Capabilities
   let pressure: @Sendable () -> String?
   init(
     _ env: [String: String], _ capabilities: Capabilities,
+    physicalMemory: Int = Int(ProcessInfo.processInfo.physicalMemory),
     pressure: @escaping @Sendable () -> String? = memoryPressure
   ) throws {
     self.env = env
@@ -37,8 +38,8 @@ struct ServiceConfig: Sendable {
       }
       return n
     }
-    let physical = Int(ProcessInfo.processInfo.physicalMemory)
-    budget = try setting("RESUT_MEMORY_BUDGET_BYTES", physical / 4 * 3, physical)
+    budget = try setting("RESUT_MEMORY_BUDGET_BYTES", physicalMemory / 4 * 3, physicalMemory)
+    admissionLimit = env["RESUT_MEMORY_BUDGET_BYTES"] == nil ? physicalMemory / 2 : budget
     #if Telemetry
       sampling = try Sampling(env, setting)
     #endif
@@ -576,12 +577,9 @@ final class Service: @unchecked Sendable {
     let solo = try slot.plan(
       req.width, req.height, config.budget, buffered ? .bufferedOriginal : slot.backing, allowance,
       warm: protectQueue && slot.adapter != nil && !slot.stale && !buffered, other: other)
-    let limit =
-      config.env["RESUT_MEMORY_BUDGET_BYTES"] == nil
-      ? Int(ProcessInfo.processInfo.physicalMemory / 2) : config.budget
     let protected = protectQueue ? others.filter(needed).reduce(0) { $0 + $1.residentBytes } : 0
     let decision = try solo.placement(
-      other: other, protected: protected, limit: limit, current: slot.residentBytes)
+      other: other, protected: protected, limit: config.admissionLimit, current: slot.residentBytes)
     let victims = decision.retained == other ? [] : others.filter { !needed($0) }
     return (decision, victims)
   }
