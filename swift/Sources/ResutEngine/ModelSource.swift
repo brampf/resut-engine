@@ -1,6 +1,18 @@
 import Foundation
 import ResutContracts
 
+extension BundleSpec {
+  var unavailable: StructuredError {
+    StructuredError(
+      .unavailable,
+      "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. "
+        + (localOnly
+          ? importHelp
+          : "Run resut model download " + model + " --precision bf16"),
+      field: "/parameters/precision")
+  }
+}
+
 enum SourceKind { case converted, mappedOriginal, bufferedOriginal }
 
 // The daemon keeps a shared store lease while a private conversion is in use.
@@ -178,16 +190,10 @@ final class Slot {
     initial = IpcResponse(ModelSummary(m), m)
     inventory = initial
   }
-  func requireSource(_ request: GenerationRequest) throws {
+  func requireSource() throws {
     if let cacheError { throw cacheError }
     guard identity != nil, inventory.reply.model?.state == .available else {
-      throw StructuredError(
-        .unavailable,
-        "No installed conversion or complete verified pinned snapshot in the shared Hugging Face cache. "
-          + (profile.catalog.bundle.localOnly
-            ? profile.catalog.bundle.importHelp
-            : "Run resut model download " + request.model + " --precision bf16"),
-        field: "/parameters/precision")
+      throw profile.catalog.bundle.unavailable
     }
   }
   func plan(

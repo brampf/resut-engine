@@ -473,6 +473,24 @@ package struct ProtocolLimits: Codable, Sendable {
   package var startup_timeout_ms, queue_timeout_ms, job_timeout_ms, drain_timeout_ms: Int
 }
 
+package struct PromptCount: Contract {
+  package static let schema = "v1/prompt-count"
+  package enum Policy: String, Codable, Sendable { case ignored, refused }
+  package let prompt_count_revision: Int
+  package let model, revision: String
+  package let tokens, max_tokens: Int
+  package let over_limit: Policy
+
+  package init(_ bundle: BundleSpec, rendered: Int, fixed: Int) {
+    prompt_count_revision = 1
+    model = bundle.model
+    revision = bundle.pin
+    tokens = max(0, rendered - fixed)
+    max_tokens = (bundle.capability.max_prompt_tokens ?? 512) - fixed
+    over_limit = bundle.qwen || bundle.flux3 ? .refused : .ignored
+  }
+}
+
 package struct Quantization: Codable, Sendable {
   package enum Tag: String, Codable, Sendable {
     case `none`, grouped
@@ -596,6 +614,7 @@ extension Wire {
     ModelManifest.self,
     ModelOperationEvent.self,
     ModelTransition.self,
+    PromptCount.self,
     ServerHello.self,
     StructuredError.self,
     EvidenceBundleV2.self,

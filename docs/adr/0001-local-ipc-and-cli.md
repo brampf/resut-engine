@@ -31,6 +31,7 @@ or `status` for the durable state.
 | Command family in machine mode | Successful stdout |
 | --- | --- |
 | `--version --json`, `capabilities --json` | Build identity, capabilities respectively |
+| `prompt count --model MODEL --revision SHA --json` | [Prompt count](../../schemas/v1/prompt-count.schema.json). The description comes on standard input, because other processes can see arguments. Needs no running service |
 | `generate --request FILE --detach --json` | Submission acknowledgement with job ID |
 | `generate --request FILE --json`, `job wait ID --json` | Terminal generation result |
 | `generate --request FILE --events jsonl`, `job wait ID --events jsonl` | Job event objects |

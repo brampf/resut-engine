@@ -14,6 +14,8 @@ let usage = """
     Qwen-Image-2.1-Turbo is the recommended Qwen model (8 fixed steps).
     Qwen-Image-2.1 remains available with 40 fixed steps.
   resut start|stop|status|capabilities|hardware|--version [--json]
+    resut prompt count --model MODEL --revision SHA [--store-root PATH] [--json]
+      Read the description from standard input as UTF-8.
     resut generate --request ABSOLUTE_PATH [--detach | --events jsonl] [--json]
     resut job list [--limit N] [--cursor ID] [--json]
     resut job status|cancel ID [--json]
@@ -64,6 +66,8 @@ func run(_ args: [String]) throws {
     }
   }
   switch words {
+  case _ where words.starts(with: ["prompt", "count"]):
+    try output(promptCount(words.dropFirst(2)))
   case ["--version"]: try output(BuildIdentity.current())
   case ["start"], ["stop"], ["status"]: try output(Client.lifecycle(words[0]))
   case ["capabilities"]:

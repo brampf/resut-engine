@@ -2,6 +2,15 @@ import Foundation
 import ResutContracts
 import ResutEngine
 
+func modelRevision(_ source: String, _ revision: String?) throws -> String {
+  guard validID(source) else { throw invalid("invalid model ID") }
+  guard let revision else { throw invalid("missing --revision") }
+  guard revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
+    throw invalid("--revision must be a lowercase 40-digit Git hash")
+  }
+  return revision
+}
+
 private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> ModelOutput {
   var args = words.makeIterator()
   guard let action = args.next() else { throw invalid("missing model operation") }
@@ -90,11 +99,7 @@ private func execute(_ words: [String], _ op: ResutEngine.Operation) throws -> M
       throw invalid("model list requires a limit from 1 to 100 and a cursor issued by this store")
     }
   } else {
-    guard validID(source) else { throw invalid("invalid model ID") }
-    guard let revision = flags["--revision"] else { throw invalid("missing --revision") }
-    guard revision.range(of: #"^[0-9a-f]{40}\z"#, options: .regularExpression) != nil else {
-      throw invalid("--revision must be a lowercase 40-digit Git hash")
-    }
+    let revision = try modelRevision(source, flags["--revision"])
     guard ["inspect", "convert", "import", "remove"].contains(action) else {
       throw invalid("unknown model operation; see resut --help")
     }

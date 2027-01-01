@@ -282,3 +282,35 @@ private func shard(_ t: Sandbox) throws -> (ModelStore, Asset, Data) {
       t.hub, t.root, t.hub, catalog, ResutEngine.Operation(), false, receiptOnly: true)
   }
 }
+
+@Test func tokenizerOnly() throws {
+  let t = Sandbox()
+  defer { t.clean() }
+  var store = try t.store()
+  let a = token()
+  store.catalog = Catalog(testAssets: [a, asset])
+  #expect { try store.tokenizerData() } throws: {
+    ($0 as? StructuredError)?.code == .unavailable
+  }
+  // No other model files or receipts. Read even while a store writer holds the lock.
+  let root = try t.dir(t.root)
+  let lock = try root.lock(store.op)
+  defer { withExtendedLifetime(lock) {} }
+  store.op.cancellation.cancel()  // A regression into lock acquisition must fail without waiting.
+  let snapshot = try t.dir(store.snapshot)
+  let file = try snapshot.file(a.path, O_RDWR | O_CREAT)
+  try file.write(contentsOf: bytes)
+  #expect(try store.tokenizerData() == bytes)
+  try file.seek(toOffset: 0)
+  try file.write(contentsOf: Data(repeating: 1, count: bytes.count))
+  #expect { try store.tokenizerData() } throws: {
+    ($0 as? StructuredError)?.code == .integrity_failed
+  }
+  let entry = try root.ensure("models").ensure(pipeline).ensure(pin)
+  try entry.file("runtime/" + a.path, O_RDWR | O_CREAT).write(contentsOf: bytes)
+  #expect(try store.tokenizerData() == bytes)
+  try entry.file("original/" + a.path, O_RDWR | O_CREAT).write(contentsOf: bytes + Data([0]))
+  #expect { try store.tokenizerData() } throws: {
+    ($0 as? StructuredError)?.code == .integrity_failed
+  }
+}

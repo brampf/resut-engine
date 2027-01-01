@@ -123,6 +123,7 @@ There is no MCP server, the usual plug for AI assistants. Assistants that can ru
 | `resut model list` | Models, where their files are, and whether they are ready |
 | `resut model inspect MODEL --revision SHA` | Check one model. Add `--rehash` to read all files again |
 | `resut model remove MODEL --revision SHA` | Remove private copies. The shared cache stays |
+| `resut prompt count --model MODEL --revision SHA < description.txt` | How many tokens your description uses, and how many the model allows |
 | `resut hardware` | What the Engine knows about your Mac |
 | `resut --help` | Everything else |
 

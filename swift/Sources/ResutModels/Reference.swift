@@ -1,5 +1,6 @@
 import Foundation
 import ResutMetal
+import struct ResutEngine.Tokenizer
 
 let fixtureRoot = URL(fileURLWithPath: "tests/fixtures/reference", isDirectory: true)
 struct Fixtures: Decodable {

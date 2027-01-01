@@ -1,5 +1,6 @@
 import Foundation
 import ResutContracts
+import ResutEngine
 
 private func identifier(_ s: String, _ message: String = "invalid job or artifact ID") throws
   -> String
@@ -72,4 +73,36 @@ func serviceCommand(_ words: [String]) throws -> Command {
     return command
   default: throw malformed
   }
+}
+
+func promptCount(_ words: ArraySlice<String>) throws -> PromptCount {
+  var args = words.makeIterator()
+  var flags = [String: String]()
+  while let flag = args.next() {
+    guard ["--model", "--revision", "--store-root"].contains(flag), flags[flag] == nil,
+      let value = args.next(), !value.hasPrefix("--")
+    else { throw invalid("unknown, duplicate or misplaced option; see resut --help") }
+    flags[flag] = value
+  }
+  guard let model = flags["--model"] else { throw invalid("missing --model") }
+  let revision = try modelRevision(model, flags["--revision"])
+  guard let bundle = BundleSpec.all.first(where: { $0.model == model && $0.pin == revision }) else {
+    throw StructuredError(
+      .unsupported_capability, "model and revision are not a pinned bundle; use resut model list")
+  }
+  let limit = ProtocolLimits.defaults.request_bytes
+  var data = Data()
+  while let chunk = try FileHandle.standardInput.read(upToCount: limit + 1 - data.count) {
+    data.append(chunk)
+    guard data.count <= limit else {
+      throw StructuredError(.size_limit_exceeded, "standard input exceeds 65536 bytes")
+    }
+  }
+  guard let prompt = String(data: data, encoding: .utf8) else {
+    throw invalid("standard input must be UTF-8")
+  }
+  let store = try ModelStore(
+    root: flags["--store-root"], readOnly: true, operation: ResutEngine.Operation(),
+    catalog: Catalog(bundle))
+  return try Tokenizer.count(prompt, data: store.tokenizerData(), bundle: bundle)
 }

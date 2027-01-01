@@ -73,6 +73,27 @@ package struct ModelStore {
     self.catalog = try catalog ?? Catalog()
     op = operation
   }
+  // Read and authenticate the same bytes without taking the store or daemon lock.
+  package func tokenizerData() throws -> Data {
+    let bundle = catalog.bundle
+    guard let asset = catalog.assets.first(where: { $0.path == bundle.tokenizer }) else {
+      throw Failure("missing tokenizer pin")
+    }
+    let file: FileHandle
+    if let entry = try privateEntry(Dir.root(root)),
+      let source = try entry.child("original") ?? entry.child("runtime")
+    {
+      file = try source.file(asset.path)
+    } else {
+      do { file = try SnapshotFiles(snapshot, bundle).open(asset) }
+      catch let e as StructuredError where e.code == .not_found { throw bundle.unavailable }
+    }
+    guard let data = try file.read(upToCount: asset.bytes + 1), data.count == asset.bytes else {
+      throw corrupt(asset.path, "size mismatch")
+    }
+    try asset.check(hex(SHA256.hash(data: data)))
+    return data
+  }
   func shared(_ rehash: Bool = false, receiptOnly: Bool = false) throws -> VerifiedSnapshot {
     try VerifiedSnapshot(
       snapshot, data, hub, catalog, op, rehash, receiptOnly: receiptOnly, previous: previous)

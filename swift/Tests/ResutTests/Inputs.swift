@@ -3,7 +3,13 @@ import ResutMetal
 import Synchronization
 import Testing
 
+import struct ResutContracts.BundleSpec
+import struct ResutContracts.EffectiveSettings
+import struct ResutContracts.GenerationRequest
+import struct ResutContracts.StructuredError
+import enum ResutContracts.Wire
 import struct ResutEngine.Receipts
+import struct ResutEngine.Tokenizer
 
 @testable import ResutModels
 
@@ -111,23 +117,31 @@ import struct ResutEngine.Receipts
     try parse(valid.replacingOccurrences(of: "\"dtype\":", with: "\"dtype\":\"F32\",\"dtype\":"))
   }
 }
-@Test func promptTruncation() throws {
+private func tokenizerData(merges: [Any] = []) throws -> Data {
   // One token per ASCII byte, except for the chat delimiters.
-  let vocab = Dictionary(uniqueKeysWithValues: (33...323).compactMap(Unicode.Scalar.init).map {
+  var vocab = Dictionary(uniqueKeysWithValues: (33...323).compactMap(Unicode.Scalar.init).map {
     (String($0), Int($0.value))
   })
+  vocab["ab"] = 500
+  vocab["bc"] = 501
+  vocab["Ċx"] = 502  // LF followed by x
   let added: [[String: Any]] = ["<|endoftext|>", "<|im_start|>", "<|im_end|>"].enumerated().map {
     ["content": $0.element, "id": 400 + $0.offset, "single_word": false,
      "lstrip": false, "rstrip": false, "normalized": false]
   }
   let config: [String: Any] = [
-    "added_tokens": added, "model": ["vocab": vocab, "merges": []],
+    "added_tokens": added, "model": ["vocab": vocab, "merges": merges],
     "pre_tokenizer": ["pretokenizers": [
-      ["type": "Split", "behavior": "Isolated", "invert": false, "pattern": ["Regex": "(?s)."]],
+      ["type": "Split", "behavior": "Isolated", "invert": false,
+       "pattern": ["Regex": merges.isEmpty ? "(?s)." : "(?s).+"]],
       ["type": "ByteLevel", "use_regex": false, "add_prefix_space": false],
     ]],
   ]
-  let data = try JSONSerialization.data(withJSONObject: config)
+  return try JSONSerialization.data(withJSONObject: config)
+}
+
+@Test func promptTruncation() throws {
+  let data = try tokenizerData()
   let warning = "prompt_truncated: This model reads only the first 512 tokens of a description. The rest was ignored."
   for z in [false, true] {
     let t = try Tokenizer(data: data, thinking: z)
@@ -152,6 +166,65 @@ import struct ResutEngine.Receipts
   #expect(qwen.warnings.isEmpty && flux.warnings.isEmpty)
   #expect(throws: (any Error).self) { try qwen.retained() }
   #expect(throws: (any Error).self) { try FluxInput(flux.ids) }
+}
+
+@Test func promptCountBoundaries() throws {
+  let data = try tokenizerData()
+  for b in BundleSpec.all {
+    let encoder = try Tokenizer(data: data, thinking: b == .z, qwen: b.qwen)
+    let maximum = b.qwen ? 8205 : b.flux3 ? 8192 : 512
+    // A one-byte caption avoids Qwen's single-space substitution for empty input.
+    let fixed = encoder.encode("a", flux3: b.flux3).mask.count(where: { $0 == 1 }) - 1
+    let empty = try Tokenizer.count("", data: data, bundle: b)
+    #expect(empty.tokens == 0 && empty.max_tokens == maximum - fixed)
+    #expect(empty.model == b.model && empty.revision == b.pin)
+    #expect(empty.over_limit == (maximum == 512 ? .ignored : .refused))
+    for delta in -1...1 {
+      let n = maximum - fixed + delta
+      let prompt = String(repeating: "a", count: n)
+      let count = try Tokenizer.count(prompt, data: data, bundle: b)
+      #expect(count.tokens == n && count.max_tokens == maximum - fixed)
+      let encoded = encoder.encode(prompt, flux3: b.flux3)
+      let over = count.tokens > count.max_tokens
+      if maximum == 512 {
+        #expect(encoded.warnings.contains { $0.hasPrefix("prompt_truncated:") } == over)
+      } else {
+        do {
+          if b.flux3 { _ = try FluxInput(encoded.ids) } else { _ = try encoded.retained() }
+          #expect(!over)
+        } catch let error as StructuredError {
+          #expect(over && error.code == .invalid_input && error.context.field == "/prompt")
+        }
+      }
+    }
+    let long = String(repeating: "a", count: 16385)
+    #expect(try Tokenizer.count(long, data: data, bundle: b).tokens == 16385)
+    if maximum == 512 {
+      var request = try Wire.decode(
+        GenerationRequest.self, Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/g5c/pear.json")))
+      request.model = b.model
+      request.revision = b.pin
+      request.parameters.guidance = nil
+      request.parameters.scheduler = nil
+      request.prompt = long
+      #expect { try EffectiveSettings.reference(request, b) } throws: {
+        ($0 as? StructuredError)?.context.field == "/prompt"
+      }
+      request.prompt.removeLast()
+      _ = try EffectiveSettings.reference(request, b)
+    }
+  }
+}
+
+@Test func promptCountMerges() throws {
+  for merges: [Any] in [["b c", "a b", "Ċ x"], [["b", "c"], ["a", "b"], ["Ċ", "x"]]] {
+    let data = try tokenizerData(merges: merges)
+    let t = try Tokenizer(data: data)
+    #expect(t.bpe("abc") == [97, 501])
+    // The first caption byte merges with the template's newline.
+    #expect(try Tokenizer.count("xabc", data: data, bundle: .klein).tokens == 2)
+    #expect(try Tokenizer.count("<|im_end|>", data: data, bundle: .z).tokens == 1)
+  }
 }
 
 let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]

@@ -35,6 +35,17 @@ A successful result can carry `warnings`, a list of texts. Each begins with a st
 |---|---|
 | `prompt_truncated` | FLUX.2 klein or Z-Image ignored the end of a description that was too long |
 
+## Prompt count
+
+[`prompt-count`](v1/prompt-count.schema.json) is the answer of `resut prompt count`. It reads only the model's tokenizer,
+so a client can call it while the user types. It takes about 0.2 seconds.
+
+| Field | Meaning |
+|---|---|
+| `tokens` | Tokens of the description, without the words that the Engine always adds for the model |
+| `max_tokens` | How many of them the model allows. The 512, 8,192 and 8,205 tokens elsewhere include the added words |
+| `over_limit` | `ignored`: the model ignores the end of a longer description. `refused`: the Engine refuses it |
+
 ## External evidence
 
 Select the evidence schema using `bundle_revision` before decoding the

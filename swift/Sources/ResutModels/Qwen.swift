@@ -4,6 +4,7 @@ import ResutMetal
 
 import struct ResutContracts.StructuredError
 import struct ResutEngine.QwenMemory
+import struct ResutEngine.Tokenizer
 
 extension Tokens {
   func retained() throws -> Int {

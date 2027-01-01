@@ -440,7 +440,7 @@ final class Service: @unchecked Sendable {
           "model and revision are not a pinned bundle; see resut capabilities", field: "/model")
       }
       let settings = try slot.profile.validate(req)
-      try slot.requireSource(req)
+      try slot.requireSource()
       var allowance = 0
       if slot.profile.tokenizer != nil {
         guard let counter = slot.counter else { throw Failure("missing verified tokenizer") }
@@ -572,7 +572,7 @@ final class Service: @unchecked Sendable {
   ) throws -> (
     plan: Plan, victims: [Slot]
   ) {
-    try slot.requireSource(req)
+    try slot.requireSource()
     let others = ordered.filter { $0 !== slot && $0.residentBytes > 0 }
     let other = others.reduce(0) { $0 + $1.residentBytes }
     let solo = try slot.plan(
