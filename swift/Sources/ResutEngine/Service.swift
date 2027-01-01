@@ -211,18 +211,18 @@ final class Service: @unchecked Sendable {
         c.partial_bytes = m.partial_bytes
         c.cache_bytes = m.cache_bytes
         c.installed_precisions = m.installed_precisions
-        if let i = m.installed_precisions?.firstIndex(where: { $0.precision == .bf16 }) {
-          let max =
-            stride(
-              from: min(c.width.max, c.height.max), through: c.width.min, by: -c.width.multiple_of
-            ).first {
-              $0 * $0 <= (c.max_image_area ?? Int.max)
-                && (try? slot.plan($0, $0, config.budget, slot.backing, slot.profile.worstPromptBytes))
-                  != nil
-            } ?? 0
-          c.admissible_max_square = max
-          c.installed_precisions?[i].admissible_max_square = max
-        }
+        let bf16 = m.installed_precisions?.firstIndex { $0.precision == .bf16 }
+        // Without a verified source, plan for a fresh download in the local cache.
+        let source = bf16 == nil ? .mappedOriginal : slot.backing
+        let max =
+          stride(
+            from: min(c.width.max, c.height.max), through: c.width.min, by: -c.width.multiple_of
+          ).first {
+            $0 * $0 <= (c.max_image_area ?? Int.max)
+              && (try? slot.plan($0, $0, config.budget, source, slot.profile.worstPromptBytes)) != nil
+          } ?? 0
+        c.admissible_max_square = max
+        if let bf16 { c.installed_precisions?[bf16].admissible_max_square = max }
         return c
       }
       return caps

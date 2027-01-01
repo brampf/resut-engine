@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `capabilities` now reports the largest size that fits in memory for models you have not downloaded, too. Until now it
+  reported 0 for them.
 - New command `resut prompt count`: how many tokens a description uses and how many the model allows.
 - FLUX.2 klein and Z-Image tell you when a description was too long and its end was ignored: as a `Warning:` on the
   command line and as `prompt_truncated` in the JSON result. The pictures are unchanged.

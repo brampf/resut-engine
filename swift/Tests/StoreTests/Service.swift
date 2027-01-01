@@ -234,6 +234,59 @@ private final class Fake: Generator {
   } catch let e as StructuredError { #expect(e.code == .size_limit_exceeded) }
 }
 
+@Test func capabilitiesBeforeDownload() throws {
+  @Sendable func unused(_ files: ModelFiles) throws -> any Generator { throw Failure("unused") }
+  @Sendable func counter(_ data: Data) -> ModelProfile.Counter { { _ in 0 } }
+  var profiles: [ModelProfile] = try [
+    .klein(unused), .z(unused), .fluxThree(counter: counter, unused),
+    .image(true, counter: counter, unused), .image(false, counter: counter, unused),
+  ]
+  // Keep the plans built from the pinned sizes. Verify only a tiny synthetic snapshot.
+  for i in profiles.indices {
+    var bundle = profiles[i].catalog.bundle
+    bundle.tokenizer = asset.path
+    profiles[i].catalog = Catalog(testAssets: [asset], bundle: bundle)
+  }
+  for (gib, expected) in [
+    (12, [0, 0, 0, 0, 0]),
+    (18, [992, 0, 0, 0, 0]),
+    (24, [1760, 864, 0, 0, 0]),
+    (27, [2032, 1248, 0, 2016, 2016]),
+    (36, [2048, 1968, 880, 2048, 2048]),
+    (48, [2048, 2048, 2048, 2048, 2048]),
+  ] {
+    let t = Sandbox()
+    defer { t.clean() }
+    var env = t.env
+    env["RESUT_MEMORY_BUDGET_BYTES"] = String(gib << 30)
+    let cfg = try ServiceConfig(env, config(t).caps, physicalMemory: fakePhysicalMemory)
+    let s = try Service(cfg, t.root, profiles: profiles)
+    let absent = s.capabilities().models
+    #expect(absent.allSatisfy { $0.state == .absent && $0.installed_precisions?.isEmpty == true })
+    #expect(absent.compactMap(\.admissible_max_square) == expected, "\(gib) GiB")
+
+    var store = try t.store()
+    let snapshots = try profiles.map { profile in
+      store.catalog = profile.catalog
+      return try t.dir(store.snapshot)
+    }
+    let incomplete = s.capabilities().models
+    #expect(incomplete.allSatisfy { $0.state == .error && $0.installed_precisions?.isEmpty == true })
+    #expect(incomplete.compactMap(\.admissible_max_square) == expected, "\(gib) GiB")
+
+    for snapshot in snapshots {
+      try snapshot.file(asset.path, O_CREAT | O_RDWR).write(contentsOf: bytes)
+    }
+    var list = Command(.model_list)
+    list.page = Page(profiles.count, after: nil)
+    _ = try run(s, list)
+    let ready = s.capabilities().models
+    #expect(ready.allSatisfy { $0.state == .available })
+    #expect(ready.compactMap(\.admissible_max_square) == expected, "\(gib) GiB")
+    #expect(ready.compactMap { $0.installed_precisions?.first?.admissible_max_square } == expected)
+  }
+}
+
 @Test func absentCacheAndEndpointPermissions() throws {
   let t = Sandbox()
   defer { t.clean() }
@@ -820,7 +873,10 @@ private final class TinyStorage: WeightStorage {
   let file = try t.dir(t.store().snapshot).file(asset.path, O_RDWR)
   try file.write(contentsOf: Data(repeating: 1, count: bytes.count))
   #expect(throws: StructuredError.self) { try run(s, generation()) }
-  #expect(s.capabilities().models.first?.state == .error)
+  let damaged = try #require(s.capabilities().models.first)
+  #expect(damaged.state == .error)
+  #expect(damaged.installed_precisions?.isEmpty == true)
+  #expect(damaged.admissible_max_square == 2048)
   withExtendedLifetime(receipt) {}
 }
 
@@ -1740,6 +1796,7 @@ func fallbackChargeSurvivesRefresh() throws {
     #endif
   }
   #expect(loads.withLock { $0 } == 1)
+  #expect(s.capabilities().models.first?.admissible_max_square == 1552)
   _ = try run(s, Command(.stop))
 }
 

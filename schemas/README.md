@@ -292,8 +292,10 @@ See the [plan fixtures](fixtures/model-download-plan.json),
 Validate width and height independently against their inclusive bounds
 and multiples. When a model advertises a non-null `max_image_area`, also
 require `width × height <= max_image_area`. This geometry limit applies across
-precisions. `admissible_max_square` estimates a square side under the
-current memory plan. The daemon checks the requested rectangle itself.
+precisions. The model's `admissible_max_square` estimates the largest square
+side in pixels that fits the current memory budget with the longest prompt,
+even before you download the model. Zero means no supported size fits.
+The daemon checks the requested rectangle itself.
 
 Both Qwen-Image-2.1 models require multiples of 32. Omit `steps` or send
 the sole advertised count (8 for Qwen Turbo, 40 for Qwen base, 16 for
