@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 unset CDPATH
+sh swift/Tests/build-identity.sh
 for key in $(env | sed -nE 's/^((RESUT|HF)_[a-zA-Z0-9_]+)=.*/\1/p'); do unset "$key"; done
 installer="$PWD/swift/install.sh"
 root=$PWD

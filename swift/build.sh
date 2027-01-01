@@ -22,8 +22,7 @@ nice swift "$command" -c release --build-system native -debug-info-format none -
 # Preserve the build's identity when the CLI runs outside the checkout.
 if [ -x "$root/release/resut" ] && [ "$command" != clean ]; then
   {
-    git rev-parse HEAD
-    if [ -n "$(git status --porcelain)" ]; then echo dirty; else echo clean; fi
+    sh swift/build-identity.sh
     xcrun swift --version 2>/dev/null | head -1
     shasum -a 256 Package.swift | cut -d" " -f1
   } >"$root/release/resut.build-info.tmp"

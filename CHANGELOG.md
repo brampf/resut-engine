@@ -9,6 +9,7 @@
   supported revisions. Until now it returned `invalid_input` (exit code 2).
 - Two more accuracy checks: the noise that FLUX.2 klein and Z-Image make from a seed, and
   `resut-dev verify --stage isolated` for the single stages of FLUX.2 klein. All of them pass.
+- The Engine now also builds from the source archive on the release page. Until now it needed a Git clone.
 
 ## 0.7.0 (January 2027)
 
