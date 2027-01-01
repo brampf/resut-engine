@@ -135,6 +135,7 @@ package struct IsolatedFile {
 // identity on both sides of isolation. Never cache a pathname alone.
 package struct Receipts {
   let root: String
+  let physicalSnapshot: URL
   package init(_ url: URL, snapshot: URL) throws {
     // Resolve the existing parent too, since the receipt directory may be new.
     func canonical(_ path: URL) throws -> URL {
@@ -155,7 +156,8 @@ package struct Receipts {
         throw Failure("receipts must be outside the model cache")
       }
     }
-    try exclude(canonical(snapshot))
+    physicalSnapshot = try canonical(snapshot)
+    try exclude(physicalSnapshot)
     // realpath alone loses intermediate aliases such as current -> snapshots/pin
     // -> external. Walk the link expansions, checking each cache boundary.
     var pending = Array(snapshot.pathComponents.reversed())

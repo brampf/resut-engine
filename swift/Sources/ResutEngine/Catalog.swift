@@ -167,7 +167,7 @@ package struct VerifiedSnapshot {
   let fingerprintData: Data
   package init(_ url: URL, receipts: URL, catalog: Catalog) throws {
     let root = try Receipts(receipts, snapshot: url)
-    let path = url.resolvingSymlinksInPath()
+    let path = root.physicalSnapshot
     let source = try SnapshotFiles(path.path, catalog.bundle)
     let key =
       source.hub == nil

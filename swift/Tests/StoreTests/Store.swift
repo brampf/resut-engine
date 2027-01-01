@@ -10,10 +10,12 @@ let pin = BundleSpec.klein.pin
 let repository = BundleSpec.klein.repository
 struct Sandbox {
   // Keep the full UUID compact so nested checkouts leave room for sockaddr_un.
-  let base = withUnsafeBytes(of: UUID().uuid) { bytes in
-    let name = Data(bytes).base64EncodedString().replacingOccurrences(of: "/", with: "_")
-    return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appendingPathComponent("build/" + name)
+  let base: URL
+  init(parent: String = FileManager.default.currentDirectoryPath + "/build") {
+    let name = withUnsafeBytes(of: UUID().uuid) { bytes in
+      Data(bytes).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+    }
+    base = URL(fileURLWithPath: parent).appendingPathComponent(name)
   }
   var root: String { base.path + "/data" }
   var hub: String { base.path + "/hub" }
@@ -27,10 +29,10 @@ struct Sandbox {
   }
   func clean() { try? FileManager.default.removeItem(at: base) }
   func check(_ path: String) throws {
-    let candidate = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-    guard candidate.path.hasPrefix(base.resolvingSymlinksInPath().path + "/") else {
-      throw Failure("test path escapes sandbox")
-    }
+    guard path.hasPrefix(base.path + "/") else { throw Failure("test path escapes sandbox") }
+    // Walk existing components without following links. Missing children are allowed.
+    do { _ = try Dir.root(path, privateRoot: false) }
+    catch { throw Failure("test path escapes sandbox") }
   }
   func dir(_ path: String) throws -> Dir {
     try check(path)
@@ -188,6 +190,42 @@ let asset = Asset(
   _ = try t.dir(t.root)
   try FileManager.default.createSymbolicLink(atPath: t.hub, withDestinationPath: "..")
   #expect(throws: Failure.self) { try t.store() }
+}
+
+@Test func physicalTemporaryRoots() throws {
+  let parent = try #require(realpath(NSTemporaryDirectory(), nil))
+  defer { free(parent) }
+  let t = Sandbox(parent: String(cString: parent))
+  defer { t.clean() }
+  let catalog = Catalog(testAssets: [asset])
+  func checkOverlap() {
+    for (privatePath, cache) in [(t.root, t.root + "/nested/hub"), (t.root + "/nested/store", t.root)] {
+      var env = t.env
+      env["HF_HUB_CACHE"] = cache
+      for key in ["RESUT_DATA_ROOT", "RESUT_MODEL_STORE_ROOT", "RESUT_RUNTIME_ROOT"] {
+        var roots = env
+        roots["RESUT_DATA_ROOT"] = t.base.path + "/separate"
+        roots[key] = privatePath
+        #expect(throws: StructuredError.self) {
+          try ModelStore(root: nil, readOnly: true, operation: .init(), environment: roots, catalog: catalog)
+        }
+      }
+    }
+  }
+  checkOverlap()
+  _ = try Dir.root(t.root, create: true)
+  checkOverlap()
+  _ = try t.store()
+  try t.check(t.hub + "/missing")
+  #expect(throws: Failure.self) { try t.check(t.base.path + "-other") }
+  #expect(throws: Failure.self) { try t.check(t.root + "/../../outside") }
+  let snapshot = try t.dir(t.hub)
+  try snapshot.file(asset.path, O_RDWR | O_CREAT).write(contentsOf: bytes)
+  _ = try VerifiedSnapshot(
+    URL(fileURLWithPath: t.hub), receipts: t.base.appendingPathComponent("receipts"), catalog: catalog)
+  _ = try t.dir(t.root + "/nested/hub")
+  _ = try t.dir(t.root + "/nested/store")
+  checkOverlap()
 }
 
 @Test func combinedResidency() throws {

@@ -45,13 +45,27 @@ package struct ModelStore {
         throw failure(.unsafe_path, "expected an absolute UTF-8 path without parent traversal")
       }
     }
-    func parts(_ path: String) -> [String] {
-      URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.pathComponents.map {
-        $0.lowercased()
+    // Foundation can drop a physical prefix only after a directory exists.
+    // Resolve the existing ancestor and append the still-missing components.
+    func parts(_ path: String) throws -> [String] {
+      var parent = URL(fileURLWithPath: path, isDirectory: true)
+      var missing = [String]()
+      while true {
+        if let resolved = realpath(parent.path, nil) {
+          defer { free(resolved) }
+          let existing = String(cString: resolved).split(separator: "/").map { $0.lowercased() }
+          return existing + missing.reversed()
+        }
+        guard errno == ENOENT, parent.path != "/" else { throw storeIO("resolve root") }
+        let name = parent.lastPathComponent
+        if name != "." { missing.append(name.lowercased()) }
+        parent.deleteLastPathComponent()
       }
     }
-    for path in [root, data, runtime]
-    where parts(path).starts(with: parts(hub)) || parts(hub).starts(with: parts(path)) {
+    let cache = try parts(hub)
+    for path in [root, data, runtime] {
+      let components = try parts(path)
+      guard components.starts(with: cache) || cache.starts(with: components) else { continue }
       throw failure(
         .unsafe_path,
         "Engine data and model roots must be separate from the shared Hugging Face cache")
