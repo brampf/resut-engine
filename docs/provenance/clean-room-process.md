@@ -36,7 +36,7 @@ user's normal Hugging Face cache, by explicit acquisition at the authorized gate
   permits incidental reads, record the effective boundary and any access in the
   session register. A readable sibling directory is not evidence of isolation.
 - Record the session identity, role, dates, candidate/base, actual inputs,
-  scope, upstream revisions, handoffs and exposures in [sessions.md](sessions.md).
+  scope, upstream revisions, handoffs and exposures in [sessions.md](sessions.md), in one short entry per milestone.
   Record an empty field explicitly when it applies. Update the record when
   work or scope changes. Keep raw receipts and detailed incident evidence in
   the research workspace. Repository entries can cite evidence locations by

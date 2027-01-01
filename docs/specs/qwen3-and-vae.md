@@ -68,7 +68,7 @@ last tap and the final text-model RMS have no influence on the published
 conditioning. The FLUX causal-language-model wrapper can compute
 logits with a tied embedding and has no separate head tensor in the
 bundle. Logits are outside the conditioning path.
-[R1 provenance](../provenance/sessions.md#2026-12-06--r1-block-contracts).
+[R1 provenance](https://github.com/brampf/resut-engine/blob/80d4d4f26e75ce8aa910667b29e450e4df78ea5e/docs/provenance/sessions.md#2026-12-06--r1-block-contracts).
 
 ## VAE decoder
 

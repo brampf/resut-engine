@@ -1,5 +1,7 @@
 # 0005 Metal shader compiler discovery and native build setup
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements ARC-001/006/007 and G1 follow-up 1.
 
 Use the Xcode Metal component and matching macOS SDK. For local native

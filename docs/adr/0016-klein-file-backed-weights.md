@@ -1,5 +1,7 @@
 # 0016 File-backed BF16 text weights for FLUX.2 Klein
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements RUN-004/005/007 and OD-08, milestone G8a.
 
 The daemon retains Klein's BF16 text encoder, denoiser and VAE across jobs.

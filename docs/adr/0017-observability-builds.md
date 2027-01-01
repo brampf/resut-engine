@@ -1,5 +1,7 @@
 # 0017 Compile-time observability and per-job measurements
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements OBS-001–009. See [build commands and runtime settings](../validation/engine-development.md#observability).
 
 The source build selects a cumulative Cargo feature set. `telemetry`

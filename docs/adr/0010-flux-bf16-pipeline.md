@@ -1,5 +1,7 @@
 # 0010 FLUX BF16 pipeline and reference boundaries
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements ARC-003/005, MOD-003/004, NFR-002 and G4 follow-up 3.
 
 The `resut-flux` crate owns the pinned model mathematics, geometry, prompt

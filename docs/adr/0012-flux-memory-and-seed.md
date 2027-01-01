@@ -1,5 +1,7 @@
 # 0012 FLUX memory admission and seed mapping
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements RUN-004/005/007 and G1/G5b follow-ups.
 
 Count all four converted Safetensors shard byte lengths in the resident

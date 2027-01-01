@@ -160,7 +160,7 @@ The opt-in model diagnostics ran on the reference Apple M5 Pro,
 and MLX 0.32.2 via mlx-rs 0.34.0. Reference calls used MPS,
 deterministic algorithms and CPU fallback disabled. All model
 runs held the shared GPU lock. The Engine observation used only a
-detached research copy of `69b4383` and external diagnostics. The
+detached research copy of `e8d4555` and external diagnostics. The
 reference assets and G6a store were opened read-only. CPU-side
 checks verified the input manifest, phase fingerprints, decoder
 words and fixture contents. No crate or tolerance changes are in
@@ -388,7 +388,7 @@ digests. [Provenance](../provenance/sessions.md).
 ## Milestone record
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### R2 — Z-Image FP32 witness gap and decoder-shift spec (G6b research follow-up)
@@ -410,7 +410,7 @@ IDs, decisions, candidates and review wording are unchanged.
   `docs/provenance/sessions.md`; no product code changes; does not touch G6c work.
 - **Stop:** tolerance changes are the user's decision; a finding that requires product
   changes goes back to the coordinator as a follow-up, not into this session.
-- **Candidate:** `c12149597d37e6f5ae3a0ee9e38faa46596a47a8`.
+- **Candidate:** `f61eea8997779094dceaded444c17770964b2e3e`.
 - **Result:** the default MLX Metal FP32 path permits TF32 matrix kernels. The
   first substantial divergence appears in the input projections. Disabling
   TF32 cuts first-output RMSE about 700× for boat and 289× for pitcher.
@@ -423,7 +423,7 @@ IDs, decisions, candidates and review wording are unchanged.
   Measurements cover the first FP32 denoiser evaluation and the BF16 affine
   boundaries across all nine times. Runtime policy and tolerance decisions
   remain with the coordinator and user.
-- **Claude review (2026-12-06), candidate `8d2add3` (handoff `c121495`):** sanitization
+- **Claude review (2026-12-06), candidate `3ddf921` (handoff `f61eea8`):** sanitization
   **approved**. The spec changes are prose and equations (decoder normalization with
   explicit rounding, timestep/modulation operation dtypes, rotary phase construction);
   the findings file and fixtures (120 KiB) are measurements, digests and samples; links
@@ -436,9 +436,9 @@ IDs, decisions, candidates and review wording are unchanged.
   1.3× (boat) and 2.3× (pitcher) the fused-versus-explicit attention control. Accepting
   that residual is the user's decision. Implementation follow-up if accepted: run the
   Engine's FP32 witness diagnostic with TF32 disabled and record the setting.
-- **Round 2 candidate:** `c0658dcd55c5496dccc18622bb9113f2e92bcf10`.
+- **Round 2 candidate:** `ca218026200d9b5e33c5de44a0e2280f8cf5c828`.
   The user requested further investigation after the approved round-1 merge
-  (`c0d469d`). With TF32 disabled, first-output RMSE and maximum absolute error
+  (`c3491e0`). With TF32 disabled, first-output RMSE and maximum absolute error
   fall within the measured native-MPS-centered reference radii for pear, boat
   and pitcher. The pinned early MLP output projection matches PyTorch CPU
   byte-for-byte, and fixed-input late blocks show amplification through the
@@ -450,7 +450,7 @@ IDs, decisions, candidates and review wording are unchanged.
   FP32 reduction orders, TF32-disabled MLX and fixed-input block replays. Pure
   checks verified the 1,482 comparison rows, output bounds, repeatability and
   handoff hashes.
-- **Claude review, round 2 (2026-12-06), candidate `f4e2529` (handoff `c0658dc`):**
+- **Claude review, round 2 (2026-12-06), candidate `fe64a92` (handoff `ca21802`):**
   sanitization **approved**: findings, block series and summary fixtures are
   measurements, digests and protocol prose; no code, pseudocode, copied comments or
   source pointers; no crate, tensor-role or tolerance changes; 2.58 GiB raw evidence

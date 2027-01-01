@@ -10,7 +10,8 @@ Use the active milestone's explicit assignments. Keep one role per session.
   must never open the research workspace or third-party inference source,
   including cached and generated copies. The system SDK, public documentation
   and this project's own source are permitted. Record role, inputs, handoff
-  hashes and any exposure in `docs/provenance/sessions.md` (GOV-001/002).
+  hashes and any exposure in `docs/provenance/sessions.md` (GOV-001/002), as one
+  short entry per milestone.
 - Claude reviews milestones in a separate read-only session. Report against
   requirement IDs and gates. Only the decision owner approves requirement or
   tolerance changes, merges, publication, tags, releases and keys.

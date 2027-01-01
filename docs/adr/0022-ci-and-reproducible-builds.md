@@ -1,5 +1,7 @@
 # 0022 Hosted CI and repeatable native builds
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements REL-005, REL-008, REL-011 and NFR-007.
 
 [Engine CI](../../.github/workflows/ci.yml) runs on pushes to `main`, pull

@@ -1,5 +1,7 @@
 # G1 — Rust and MLX feasibility on the reference Mac
 
+> Record of the Rust Engine, 0.1 to 0.5.1. Its commands and measurements do not apply to 0.7.0. [Overview](README.md)
+
 Historical commands using drafts or paired comparisons refer to the
 [`swift-migration-evidence` tree](https://github.com/brampf/resut-engine/tree/swift-migration-evidence).
 
@@ -138,7 +140,7 @@ Compatibility across other Apple Silicon chips, SDKs and MLX revisions remains o
 ## Milestone record
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### G1 — MLX Rust backend on the reference Mac
@@ -159,7 +161,7 @@ IDs, decisions, candidates and review wording are unchanged.
   code that run with `cargo test` in the draft.
 - **Acceptance:** every bullet above is either demonstrated with evidence or recorded as a
   gap with the smallest proposed remedy. No Python anywhere in the Engine path.
-- **Candidate:** `008cb071db153317cc7510dc74f16d4eb1be1e1b` on
+- **Candidate:** `2b97a5817a826f6ad86ffdcf7cd2a45b8c1440b8` on
   `spike/g1` in the primary checkout.
 - **Evidence:** [G1 findings](G1-mlx-feasibility.md). The native
   arm64 CPU tier, formatting, and Clippy with and without Metal passed. Both
@@ -170,7 +172,7 @@ IDs, decisions, candidates and review wording are unchanged.
 - **Limits:** synthetic tensors, one host and one Metal build mode.
   Allocator counters do not measure transfer traffic or prove general
   memory-pressure recovery.
-- **Review:** candidate `008cb07` (+ status commit `a621938`). Reviewer re-ran the CPU tier
+- **Review:** candidate `2b97a58` (+ status commit `61f3562`). Reviewer re-ran the CPU tier
   and both Metal tests on the M5 Pro: all passed; oversize child exited 0 with the
   synchronous `[metal::malloc]` error. Follow-ups carried forward (not blocking a spike):
   1. `xcrun -sdk macosx metal` still reports a missing toolchain after the component

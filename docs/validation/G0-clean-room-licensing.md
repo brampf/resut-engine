@@ -48,7 +48,7 @@ request failed. The branch and candidate commit remain pending.
 ## Milestone record
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### G0 — Clean-room process and licensing

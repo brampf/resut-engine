@@ -90,7 +90,7 @@ own validation. [Session record](../provenance/sessions.md).
 ## Milestone record
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### R1 — Block-level model specs for implementation
@@ -106,7 +106,7 @@ IDs, decisions, candidates and review wording are unchanged.
 - **Acceptance:** Claude sanitization review (math and contracts only; no code,
   pseudocode transliteration or copied comments); every checkpoint tensor in both bundles is
   mapped to a role or explicitly marked unused.
-- **Candidate:** `801c161467baa823f9ed887b19a83f79a982b6f8`.
+- **Candidate:** `d5df9c4405932d6b900e4902631bbf48d952b22f`.
   The revised R1 spec removes the target-source pointer and describes the
   G3a BF16-cast reference. The pure audit covered 2,130 checkpoint tensor
   entries. The MPS model tier checked 17 fixed-input blocks across the
@@ -115,7 +115,7 @@ IDs, decisions, candidates and review wording are unchanged.
   the revised index byte-for-byte. Claude's renewed sanitization review
   is pending. [R1 findings](R1-block-reference.md).
 
-- **Claude review (2026-12-06), candidate `ce50c9a`:** sanitization **approved** for
+- **Claude review (2026-12-06), candidate `41b2171`:** sanitization **approved** for
   implementation use. Specs are prose and equations; tensor-role tables come from Safetensors
   headers (2,130 entries, every one assigned a role or marked unused); links go only to model
   cards, configs, the paper and public API docs. The target-source pointer was removed and

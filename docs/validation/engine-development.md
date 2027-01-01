@@ -1,5 +1,7 @@
 # Engine development and external measurements
 
+> Record of the Rust Engine, 0.1 to 0.5.1. Its commands and measurements do not apply to 0.7.0. [Overview](README.md)
+
 Run these historical commands from the [Rust 0.5.1 source](https://github.com/brampf/resut-engine/tree/v0.5.1).
 For the Swift Engine see the [README](../../README.md).
 

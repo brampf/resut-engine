@@ -3,9 +3,9 @@
 
 | Field | Value |
 |---|---|
-| Document revision | 1.2 |
-| Date | 2026-12-05 |
-| Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2026-12-18: source-only releases (section 13.1) |
+| Document revision | 1.3 |
+| Date | 2027-01-01 |
+| Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2026-12-18: source-only releases (section 13.1); amended 2027-01-01: native Swift Engine ([ADR 0038](../adr/0038-native-swift-engine.md)) |
 | Product name | Resut Engine; claim: “Dreams made visible.” |
 | Target platform | Native macOS on Apple Silicon; macOS 27 as initial development target |
 | Reference system | Mac mini M5 Pro, 64 GB unified memory |
@@ -14,9 +14,9 @@
 
 ## 1. Purpose and product identity
 
-Build Resut, an independent, CLI-first local image-generation engine in Rust using MLX as the foundational tensor framework. Optimize for fast, correct, reproducible execution on Apple Silicon rather than broad model coverage. Adopt useful architectural concepts from Splash and Siliconed, without copying their implementations. Make the engine an instrumented research platform for agent-assisted optimization, while retaining a production build free of optional instrumentation.
+Build Resut, an independent, CLI-first local image-generation engine in Swift, with Metal and MPSGraph from the macOS SDK and no third-party packages. Optimize for fast, correct, reproducible execution on Apple Silicon rather than broad model coverage. Adopt useful architectural concepts from Splash and Siliconed, without copying their implementations. Make the engine an instrumented research platform for agent-assisted optimization, while retaining a production build free of optional instrumentation.
 
-The Engine delivers the Rust runtime, persistent daemon, CLI, public interface contracts and optional instrumentation. Rust 0.5.x releases retain their read-only MCP server. The Swift Engine ships without it from 0.7.0. Kherp and Lamadu are examples of external clients that can invoke the public CLI. Neither those applications nor changes to them are deliverables.
+The Engine delivers the Swift runtime, persistent daemon, CLI, public interface contracts and optional instrumentation. Releases up to 0.5.1 were written in Rust on MLX. They stay available under their tags and are not developed further. Kherp and Lamadu are examples of external clients that can invoke the public CLI. Neither those applications nor changes to them are deliverables.
 
 Use **Resut** as the umbrella name and the product identifiers in section 13. “Dreams made visible.” reflects the dream-related naming inspiration and makes no claim about generated output or name exclusivity.
 
@@ -60,9 +60,9 @@ The diagram expresses logical boundaries. The CLI is a thin local daemon client.
 flowchart TD
   X[External clients] --> C[Engine CLI]
   C -->|local Unix domain socket| D[Persistent daemon]
-  D --> R[Rust inference runtime]
+  D --> R[Swift inference runtime]
   R --> M[Model-specific typed pipelines]
-  M --> L[MLX and optional custom Metal operations]
+  M --> L[MPSGraph and custom Metal operations]
   R -. optional instrumentation .-> T[Engine evidence store]
   T --> F[Frontier model / coding agent]
   A[Authorized external evidence bundles] --> F
@@ -72,17 +72,17 @@ flowchart TD
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| ARC-001 | P0 | C | The Engine MUST use Rust for its runtime, orchestration, conversion, CLI and daemon and MLX as the tensor foundation. It MUST NOT reimplement a general-purpose tensor framework. *(rewritten for independence)* | Native arm64 build and generation; dependency inventory shows MLX backend. |
+| ARC-001 | P0 | C | The Engine MUST use Swift for its runtime, orchestration, model loading, CLI and daemon, and Metal and MPSGraph for tensor work. It MUST use system frameworks only. It MUST NOT build a general-purpose tensor framework. *(amended 2027-01-01)* | Native arm64 build and generation; the package manifest lists no external dependency. |
 | ARC-002 | P0 | C | The Engine MUST have a standalone repository and release cycle and publish documented external interfaces. *(rewritten for independence)* | Build from its checkout alone; execute an external-client fixture through the public CLI. |
-| ARC-003 | P0 | C | The Engine MUST use typed Rust model pipelines with shared execution abstractions, without a generic node editor or required declarative graph language. Separate model mathematics, weights, schedulers, VAE, conditioning, resource planning and operation backend. *(rewritten for independence)* | Both initial architectures execute through the common job interface, without model-specific branches in the daemon transport or protocol. |
+| ARC-003 | P0 | C | The Engine MUST use typed Swift model pipelines with shared execution abstractions, without a generic node editor or required declarative graph language. Separate model mathematics, weights, schedulers, VAE, conditioning, resource planning and operation backend. *(amended 2027-01-01)* | Both initial architectures execute through the common job interface, without model-specific branches in the daemon transport or protocol. |
 | ARC-004 | P0 | D | Expose actual effective pipeline stages, dependencies and planner decisions in instrumented builds. Do not present an inferred graph as an observed trace. | Trace maps stage IDs to executed work and records selection rationale; unobserved internals marked unavailable. |
 | ARC-005 | P0 | C | Remain extensible to training and temporal/video workloads without implementing them. | ADR identifies reusable model parameter, tensor, job and artifact abstractions; inference-only kernels have documented differentiable fallback strategy or limitation. |
 | ARC-006 | P0 | C | The Engine MUST run natively on arm64 macOS without Python, Rosetta or cloud inference. Python MAY be used in isolated external reference tooling. *(rewritten for independence)* | Offline generation after provisioning on reference system; architecture inspection of the built binaries and process tree. |
-| ARC-007 | P0 | D | Prefer public Apple APIs and capability-based dispatch. MLX is the default compute path; optional custom Metal, GPU/ANE partitioning or Core AI research may not replace MLX without approved scope change. | Capability report and fallback test; unsupported GPU paths rejected or mapped to documented supported paths. |
+| ARC-007 | P0 | D | Prefer public Apple APIs and capability-based dispatch. MPSGraph and custom Metal kernels are the default compute path. Core ML, Core AI or GPU/ANE partitioning may not replace it without an approved scope change. *(amended 2027-01-01)* | Capability report and fallback test; unsupported GPU paths rejected or mapped to documented supported paths. |
 
 ## 4. Engineering charter: clean room, licensing and decision records
 
-The project adopts a disciplined clean-room workflow for model and engine implementation. Research can use scientific papers, public architecture documentation, model cards, configuration formats and independent black-box observations. Concepts from Splash and Siliconed are inspirational, not a license to transplant code or claim equivalent performance. MLX and other approved general-purpose libraries are normal dependencies, not targets of reimplementation.
+The project adopts a disciplined clean-room workflow for model and engine implementation. Research can use scientific papers, public architecture documentation, model cards, configuration formats and independent black-box observations. Concepts from Splash and Siliconed are inspirational, not a license to transplant code or claim equivalent performance. The frameworks of the macOS SDK are normal dependencies.
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
@@ -110,13 +110,13 @@ See the approved decisions for
 |---|---|---|---|---|
 | MOD-001 | P0 | C | Discover, register, inspect, download/import, validate, load, unload and remove local model variants using CLI. Support offline operation from validated local assets. | Import or download both initial model bundles; list capabilities; generate offline; remove only explicitly selected unreferenced assets. |
 | MOD-002 | P0 | D | Record upstream repository, immutable revision, file SHA-256, component roles, shapes and dtypes, license, model/pipeline compatibility and conversion version. Retain revision 1 decoding of historical quantization metadata. | Reject corrupt or missing active shards and mismatched versions with precise errors. Published manifests remain readable. |
-| MOD-003 | P0 | C | Implement Rust-native Safetensors ingestion and conversion into a documented MLX-compatible tensor representation using approved libraries. Do not execute arbitrary remote model code. | Convert pinned source model with repeatable tensor mapping; shape and tensor checks validate; no Python subprocess in own converter. |
+| MOD-003 | P0 | C | Read Safetensors files natively and bind their tensors to a documented layout without a converted copy. Do not execute arbitrary remote model code. *(amended 2027-01-01)* | Load a pinned source model with repeatable tensor mapping; shape and tensor checks validate; no Python subprocess. |
 | MOD-004 | P0 | C | Establish original-weight BF16 reference (or documented required higher precision for individual operations); specify all dtype/accumulator choices. | Stage-level comparison against an independent pinned reference; actual effective precision reported per component. |
 | MOD-005 | P0 | C/G | Serve full pinned models. Refuse creation and execution of Engine-produced 8-bit and 4-bit variants without fallback. List and inspect retired private versions with their sizes and unavailable state. Support targeted removal of each without affecting BF16 or shared inputs. | Check refusal, legacy-slot visibility and deletion, BF16 discovery alongside retired versions, and revision 1 compatibility. *(amended 2026-12-29)* |
 | MOD-006 | P0 | D | Keep original files immutable; atomic conversion/download completion, resumable downloads where supported, cache locking and checksum verification. | Interrupted conversion never appears as valid model; concurrent cache operations do not corrupt it. |
 | MOD-007 | P0 | D | Configurable central local model cache; report disk use and referenced/resident state; no hidden download or model license acceptance. | CLI lists expected assets and size before explicit acquisition; offline missing model returns actionable failure. |
 | MOD-008 | P1 | C | LoRA loading/application, image editing and multiple reference images exposed according to model capability; no implied support across all models. | Valid compatible adapter/reference input succeeds; incompatible architecture, invalid dimensions or unsupported editing task rejected. |
-| MOD-009 | Future | C | Support future trainable parameter access, distinct adapter/checkpoint artifacts and differentiable MLX operation paths without requiring inference users to install training dependencies. | Architecture ADR and seam tests; no dummy training commands or claimed trainability. |
+| MOD-009 | Future | C | Support future trainable parameter access, distinct adapter/checkpoint artifacts and differentiable operation paths without requiring inference users to install training dependencies. | Architecture ADR and seam tests; no dummy training commands or claimed trainability. |
 | MOD-010 | P0 | C | Offer Qwen-Image-2.1-Turbo as the recommended Qwen model alongside the base pin. Serve the pinned eight-step, no-guidance profile directly from the verified Hub snapshot. Widen Turbo decoder weights exactly from BF16 to FP32 and report stored and arithmetic types. | Check pin isolation, fixed schedule bits across sizes, input refusal, tokenizer parity, admission, switching, and revision 1 schema compatibility. Record Turbo GPU smoke and capacity separately from reference qualification. *(decision 2026-12-29)* |
 
 ## 6. Engine: runtime, scheduling and resources
@@ -127,12 +127,12 @@ A job is `queued`, `running`, `cancelling`, `succeeded`, `failed`, `cancelled` o
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| RUN-001 | P0 | C | Persistent daemon owns MLX resources, model residency, job queue and execution. CLI clients can exit independently. | Multiple sequential requests from separate processes reuse compatible resident weights; daemon remains alive. |
+| RUN-001 | P0 | C | Persistent daemon owns GPU resources, model residency, job queue and execution. CLI clients can exit independently. | Multiple sequential requests from separate processes reuse compatible resident weights; daemon remains alive. |
 | RUN-002 | P0 | C | Serial generation; asynchronous queue, bounded admission and FIFO default. One active inference job; no concurrent model mutation during execution. | Concurrent client submissions produce one running job and deterministic queued order; full queue reports actionable error. |
 | RUN-003 | P0 | D | Support explicit model switching, safe unloading, orderly shutdown, queued and running cancellation, timeouts and durable terminal status. | Cancel queued/running jobs; subsequent job succeeds; daemon restart marks orphaned active jobs interrupted and does not silently replay them. |
 | RUN-004 | P0 | C | Prioritize resident weights and fast execution within user-configurable memory budget. Estimate peak for chosen model, resolution, precision and pipeline before admission. | Infeasible request rejected before large allocations; planner records estimated peak, headroom and effective allocation strategy. |
 | RUN-005 | P0 | D | Track live allocation ownership, allocator cache/reserved memory where available, unified memory pressure and observable swap activity. Core resource safety remains in minimal build. | Memory-pressure scenario leads to controlled failure or documented safe recovery, not unbounded allocations; distinguish current/peak/estimated counters. |
-| RUN-006 | P0 | D | Avoid unnecessary materialization and host/device copies, exploit MLX lazy evaluation while enforcing synchronization at timing and lifecycle boundaries. | Profiling evidence supports operation boundaries; asynchronous submission time not reported as GPU completion time. |
+| RUN-006 | P0 | D | Avoid unnecessary materialization and host/device copies, reuse compiled graphs and mapped weights, and enforce synchronization at timing and lifecycle boundaries. | Profiling evidence supports operation boundaries; asynchronous submission time not reported as GPU completion time. |
 | RUN-007 | P0 | C | Use model-specific scheduling, precision and hardware selection with explicit capabilities. Reject unsupported parameters rather than silently changing the workload. | Invalid resolution/step/precision cases fail; report effective settings and hardware path for every successful job. |
 | RUN-008 | P0 | D | Safe model/embedding cache keys include model revision, weights/adapter identity, tokenizer, prompt and relevant conditioning/preprocessing/dtype configuration. Invalidate on changes and enforce bounds. | Repeated prompt test yields valid cache hit; altered model/adapter/conditioning cannot reuse stale embedding. |
 | RUN-009 | P0 | D | Release intermediate tensors as soon as safe; maintain bounded resident caches; record expected retained vs released memory. | Repeated jobs and unload tests show no unacceptable growth under approved leak threshold; retained allocator pools identified. |
@@ -207,7 +207,7 @@ Result envelope contains job ID, state, outputs (path or artifact ID, MIME, dime
 
 ## 8. Engine: compile-time instrumentation and evidence bundles
 
-Distinguish functional state, safety checks and optimization-required bookkeeping from optional observational instrumentation. Removing instrumentation must not remove admission control, cancellation, residency logic or required metadata. A minimal build is not a promise that MLX itself contains no internal counters. The requirement concerns optional project-owned instrumentation, whose absence must be independently verified.
+Distinguish functional state, safety checks and optimization-required bookkeeping from optional observational instrumentation. Removing instrumentation must not remove admission control, cancellation, residency logic or required metadata. A minimal build is not a promise that system frameworks contain no internal counters. The requirement concerns optional project-owned instrumentation, whose absence must be independently verified.
 
 ### 8.1 Build matrix
 
@@ -218,14 +218,14 @@ Distinguish functional state, safety checks and optimization-required bookkeepin
 | Observable | on | on | off |
 | Research | on | on | on |
 
-Feature names are proposed. Use Cargo optional dependencies and conditional compilation. Profiling/diagnostics may require telemetry. Build supported variants via separate package invocations/isolated target directories where necessary to prevent workspace feature unification. Variants built from one Git commit share the engine SemVer and carry different embedded build identities, never misleadingly identical binaries.
+Use Swift package traits and conditional compilation. The [build guide](../install.md) names the traits. Profiling and diagnostics may require telemetry. Build each variant with its own package invocation. Variants built from one Git commit share the engine SemVer and carry different embedded build identities, never misleadingly identical binaries.
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
 | OBS-001 | P0 | C | Optional telemetry, profiling and diagnostics must be removable at compile time. No project-owned measurement calls, trace allocations, optional threads or instrumentation-only dependencies in minimal runtime. | CI builds variants from same clean commit; dependency/feature tree, symbol or code inspection and runtime test confirm removal; report unavoidable dependency internals separately. |
 | OBS-002 | P0 | C | Generation must remain independent of evidence readers. | Minimal and Observable builds generate without a running evidence reader. |
 | OBS-003 | P0 | C | Runtime enable/disable and selective sampling of compiled-in collectors, bounded buffers and retention; failures/drop counts visible. | Toggle collectors without rebuilding; bounded instrumentation under stress; dropped events flagged. |
-| OBS-004 | P0 | D | Standard telemetry includes run/stage times, queue wait, load/compile time, completed denoising step times, VAE and output encoding time, available process/MLX memory counters and cache behavior. | Known fixture trace has consistent IDs, units, timing boundaries and source/availability metadata. |
+| OBS-004 | P0 | D | Standard telemetry includes run/stage times, queue wait, load/compile time, completed denoising step times, VAE and output encoding time, available process and allocator memory counters and cache behavior. | Known fixture trace has consistent IDs, units, timing boundaries and source/availability metadata. |
 | OBS-005 | P0 | D/G | Profiling captures supported operation/kernel dispatch timing and allocation lifetimes; diagnostics captures optional tensor shape/dtype, summary statistics and reference deltas. | Compare trace against instrumented fixture and Apple profiling tools where available; unsupported data explicitly null/unavailable. No invented hardware utilization. |
 | OBS-006 | P0 | D | Trace records effective execution decisions, selected hardware/precision, optimization toggles, model revision, build identity and evidence IDs. | Frontier reviewer can reconstruct an observed job's execution plan and link timing records to stages. |
 | OBS-007 | P0 | D | Full tensors, prompts and images may contain sensitive local content. Avoid raw tensor snapshots by default; opt-in diagnostics, bounded size, retention and authorization. | Default trace has no full tensor dump; configured export/cleanup tests prevent unauthorized access. |
@@ -234,16 +234,16 @@ Feature names are proposed. Use Cargo optional dependencies and conditional comp
 
 ### 8.2 External evidence bundles and MCP retirement
 
-On 2026-12-30 the decision owner retired the MCP server from 0.7.0 because no client uses it outside its own acceptance exercise. Rust 0.5.x releases keep the server under [ADR 0018](../adr/0018-read-only-mcp.md). The Swift Engine retains the published schemas and fixtures, including evidence bundles used for Benchmark exports. The v1 feature value `mcp` remains valid and Swift advertises an empty `mcp_tools` array. See [ADR 0038](../adr/0038-native-swift-engine.md).
+The decision owner retired the MCP server on 2026-12-30, because no client used it outside its own acceptance exercise. The Engine keeps publishing the schemas and fixtures, including the evidence bundles that Benchmark exports. The revision 1 feature value `mcp` stays valid, and the Engine advertises an empty `mcp_tools` array. [ADR 0038](../adr/0038-native-swift-engine.md)
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| MCP-001 | P0 | C | **Retired from 0.7.0 (2026-12-30).** Read-only MCP server. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
-| MCP-002 | P0 | D | **Retired from 0.7.0 (2026-12-30).** MCP pagination and filtering. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
-| MCP-003 | P0 | D | **Retired from 0.7.0 (2026-12-30).** MCP root and artifact authorization. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
-| MCP-004 | P0 | D | **Retired from 0.7.0 (2026-12-30).** Concurrent MCP reads. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
+| MCP-001 | P0 | C | Retired 2026-12-30 (user decision): Read-only MCP server. The ID stays reserved. | None. |
+| MCP-002 | P0 | D | Retired 2026-12-30 (user decision): MCP pagination and filtering. The ID stays reserved. | None. |
+| MCP-003 | P0 | D | Retired 2026-12-30 (user decision): MCP root and artifact authorization. The ID stays reserved. | None. |
+| MCP-004 | P0 | D | Retired 2026-12-30 (user decision): Concurrent MCP reads. The ID stays reserved. | None. |
 | MCP-005 | P0 | D | The Engine MUST own, version and publish the immutable external evidence bundle schema, version discriminators, portable artifact and checksum rules, and conformance fixtures for independent producers. | Validate a compatible independently produced bundle against the published schema and reject unsupported future schema versions and invalid fixtures. Verify the published fixtures exercise both acceptance and rejection. |
-| MCP-006 | P0 | D | **Retired from 0.7.0 (2026-12-30).** MCP investigation exercise. No client uses MCP outside its own acceptance exercise. | Applies only to Rust 0.5.x. |
+| MCP-006 | P0 | D | Retired 2026-12-30 (user decision): MCP investigation exercise. The ID stays reserved. | None. |
 
 The maintenance commands above serve users and external clients that replace a build or run controlled measurements. REL-014 defines the lifecycle requirements.
 
@@ -269,7 +269,7 @@ Proposed implementation uses SQLite for structured job and trace indexes and con
 | NFR-004 | P0 | D | Robust failure handling: no silently truncated successful output, uncontrolled retry, corrupt model cache or unbounded queue/storage. | Fault injection tests for OOM refusal, disk full, missing files, cancelled jobs and process crash. |
 | NFR-005 | P0 | D | Local-only default, per-user Unix socket permissions, safe file access, no implicit network downloads, no arbitrary code execution from model files, no cloud telemetry. | Security tests and offline network/process inspection. |
 | NFR-006 | P0 | C | The Engine MUST build and run as native arm64 code without Python. *(amended 2026-12-18)* | Inspect the architecture and dependency inventory of a clean source build and run it. |
-| NFR-007 | P0 | D | Maintain modular Rust interfaces, bounded unsafe/FFI audited boundaries, pinned lockfiles, deterministic test fixtures, no fabricated metrics or success claims. | Code review, formatter/linter/tests, FFI safety notes, reproducible build instructions. |
+| NFR-007 | P0 | D | Maintain modular Swift interfaces under strict concurrency, bounded and audited unsafe memory access, pinned inputs, deterministic test fixtures, no fabricated metrics or success claims. | Code review, formatter/linter/tests, memory safety notes, reproducible build instructions. |
 | NFR-008 | P0 | C | Release-ready MIT GitHub repository with English documentation, versioning and changelog. Engine releases are source-only, so Apple Developer ID signing, notarization and update signing do not apply. *(amended 2026-12-18)* | Release checklist; no instruction to disable system-wide security. |
 | NFR-009 | P0 | D | No unbounded logging or collector backpressure on inference. Document supported instrumentation overhead and measurement limitations. | Stress trace buffer and compare Minimal/Standard/Research; report loss and overhead. |
 | NFR-010 | P0 | D | All public capability claims correspond to tested functionality. | The published support matrix lists supported model variants, features, precision, limitations and verified hardware. |
@@ -278,14 +278,15 @@ Proposed implementation uses SQLite for structured job and trace indexes and con
 
 Repository `brampf/resut-engine». Public executables are `resut` (CLI) and `resutd` (daemon). Local data and socket namespace `de.brampf.resut.engine`.
 
-The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf` and this repository stays private until the user decides otherwise. Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. The document revision is independent of the product version. Internal implementation names may remain descriptive; public executables and interfaces use the product names in this section.
+The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf`. This repository is public since 1 January 2027 (user decision). Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. The document revision is independent of the product version. Internal implementation names may remain descriptive; public executables and interfaces use the product names in this section.
 
 ```text
 resut-engine/
-  Cargo.toml, Cargo.lock, rust-toolchain.toml
-  crates/{runtime,models,compute,model-store,conversion,daemon,cli,telemetry,contracts}/
-  schemas/  tests/  docs/{requirements,adr,research,validation}/  .github/workflows/
-  README.md  CHANGELOG.md  LICENSE  THIRD_PARTY_NOTICES.md  CONTRIBUTING.md  SECURITY.md
+  swift/Sources/{ResutContracts,ResutEngine,ResutMetal,ResutModels,resut,resutd,resut-dev}/
+  swift/Tests/  swift/build.sh  swift/install.sh
+  schemas/  tests/fixtures/  tools/oracle/
+  docs/{requirements,adr,specs,provenance,validation}/  .github/workflows/
+  README.md  CHANGELOG.md  LICENSE  THIRD_PARTY_NOTICES.md
 ```
 
 | ID | P | Origin | Requirement | Acceptance |
@@ -301,7 +302,7 @@ resut-engine/
 
 The user decided on 2026-12-18 that the Engine is released as source code for others to build, and that it ships no binaries. This replaces the earlier design of signed binary packages, release manifests, managed installation and update discovery.
 
-A release is a tag on a reviewed commit whose required checks passed, plus a GitHub Release with notes. Users build a Git clone of the tag with the documented toolchain. GitHub's automatically generated source archives lack Git metadata and are unsupported build inputs. Dependencies keep their pinned versions and verified hashes. There is no Homebrew formula and no crates.io publication of the Engine; ordinary build dependencies from crates.io are allowed. Enable immutable releases where supported (REF-36). Model acquisition follows section 5.
+A release is a tag on a reviewed commit whose required checks passed, plus a GitHub Release with notes. Users build a Git clone of the tag with the documented toolchain. GitHub's automatically generated source archives lack Git metadata and are unsupported build inputs. The Engine has no package dependencies. There is no Homebrew formula and no package registry publication. Enable immutable releases where supported (REF-36). Model acquisition follows section 5.
 
 No publisher signing key, signed metadata or updater exists. A user updates by checking out a newer tag and rebuilding. Shipping binaries later would be a new user decision that needs its own publisher authentication design.
 
@@ -332,7 +333,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | Gate | Question / experiment | Required evidence and exit condition |
 |---|---|---|
 | G0 | Clean-room process, dependency/asset licensing and permitted inputs | Approved provenance workflow, sanitized handoff, dependency and model license inventory; legal uncertainty recorded before source distribution. |
-| G1 | MLX Rust backend on reference Mac | Native arm64 build; BF16 tensor ops, required attention/normalization, random noise, memory counters, synchronization, conversion and FFI safety demonstrated. If binding gaps exist, assess small Rust/C/C++ interop using approved MLX interfaces; no Python fallback for Engine. |
+| G1 | Compute backend on reference Mac | Native arm64 build; BF16 tensor ops, required attention/normalization, random noise, memory counters, synchronization, weight loading and memory safety demonstrated; no Python fallback for Engine. Passed for the original backend and repeated for Metal and MPSGraph in the [Swift milestones](../validation/SW-swift-engine.md). *(amended 2027-01-01)* |
 | G3 | Reference artifacts and thresholds | Both model specs, fixture inputs and versioned expected outputs; freeze tolerance and quality budgets and compare-mode eligibility. |
 | G4 | Engine and external interface contracts | Freeze CLI/IPC and external evidence schemas, examples, compatibility policy, process/job state machine, paths/permissions, resource limits and published conformance fixtures usable by independent clients. |
 | G5 | First BF16 pipeline | FLUX.2 Klein 4B distilled matches G3 reference within thresholds; complete CLI and independent measurements through it; no optimization before correctness. |
@@ -363,7 +364,7 @@ Research/specification team must produce a pinned, independently runnable refere
 | AT-20 | Training/video extensibility review | No implemented training/video commands; architectural extension rationale documents parameter access, differentiability, temporal tensors and resource/job boundaries. |
 | AT-21 | Clean Engine source build | On an account without an existing checkout or build cache, the documented prerequisites and commands build the tagged source and generate an image. *(amended 2026-12-18)* |
 | AT-22 | Compatible Engine transition | Rebuild from a newer tag and go back; models, settings and outputs are preserved, and an external client detects supported and unsupported versions. *(amended 2026-12-18)* |
-| AT-23 | Supply-chain rejection | Pinned source and native build inputs with a wrong hash fail closed before use; `Cargo.lock` is enforced. *(amended 2026-12-18)* |
+| AT-23 | Supply-chain rejection | Model files with a wrong hash fail closed before use. The build fetches nothing and has no package dependencies. *(amended 2027-01-01)* |
 | AT-24 | Lifecycle recovery | Active/queued jobs or a held external measurement lock defer drain and stop as documented. A daemon crash or failed start recovers without corrupting data or mixing versions. *(amended 2026-12-18)* |
 | AT-25 | Release review | The release commit passed CI and the reference-system checks, workflows are least-privilege and pinned, and the tree and history review is recorded. G10 failure blocks publication. *(amended 2026-12-18)* |
 | AT-26 | Resut Engine identity | Checkout and builds use section 13 identities; documented CLI examples work against intended binaries. |
@@ -375,9 +376,9 @@ The phases describe dependency order. Break technical design into small, indepen
 | Phase | Deliverable | Gate / dependency |
 |---|---|---|
 | 0 | Engine local repository skeleton, engineering charter, provenance process, dependency and model research | G0 |
-| 2 | Rust/MLX feasibility and sanitized numerical specs/fixtures | G1, G3 |
+| 2 | Compute backend feasibility and sanitized numerical specs/fixtures | G1, G3 |
 | 3 | CLI/IPC/job/evidence contracts, external schema and compatibility fixtures | G4 |
-| 4 | FLUX.2 Klein 4B BF16 runtime, converter, daemon and CLI | G5 |
+| 4 | FLUX.2 Klein 4B BF16 runtime, model loading, daemon and CLI | G5 |
 | 5 | Z-Image-Turbo BF16 integration and shared architecture verification | G6 |
 | 6 | Optional instrumentation builds, published portable evidence schema and fixtures | G7 |
 | 7 | Validated optimizations and retained historical comparison evidence | G8 |
@@ -390,18 +391,14 @@ Optimization loop: measure baseline through the public CLI with an external harn
 
 Source exposure and role separation rules apply to follow-up coding agents too.
 
-### Suggested bootstrap prompt (for local design/development agent)
-
-> Use this document as the requirements baseline. Establish the standalone local repository and confirm the clean-room and licensing boundary. Review contradictions and unresolved gates, then establish architecture decisions, public contract fixtures, an ordered plan and feasibility experiments. Begin with external reference measurements and MLX feasibility. Use the independent P0 scope in sections 2 and 14; preserve acceptance thresholds and keep training, video and advanced optimization work gated. Use section 13 identities and maintain stable IDs, source records, changelog and traceable acceptance checks. Proceed in small, verifiable tasks without publishing.
-
 ## 16. Open decisions and risks
 
 These are deliberately deferred technical design choices, not unresolved product scope that requires starting over. Record an ADR and evidence before committing to each implementation.
 
 | ID | Decision / risk | Default or resolution |
 |---|---|---|
-| OD-01 | Identity and remaining release decisions | Resut and repository owner `brampf` are confirmed; `brampf/resut-engine` stays private until the user decides otherwise. Bundle identifier prefix `de.brampf.resut`; Engine local data/socket namespace `de.brampf.resut.engine`. The legal name review remains open. |
-| OD-02 | MLX binding/FFI version, supported macOS minimum and older-chip coverage | G1/G9 physical validation; pin compatible dependencies. macOS 27 initial development target is a derived assumption based on prior project discussion. |
+| OD-01 | Identity and remaining release decisions | Resut and repository owner `brampf` are confirmed; `brampf/resut-engine` is public since 2027-01-01. Bundle identifier prefix `de.brampf.resut`; Engine local data/socket namespace `de.brampf.resut.engine`. The legal name review remains open. |
+| OD-02 | Supported macOS minimum and older-chip coverage | G1/G9 physical validation. macOS 27 is the initial development target. |
 | OD-03 | Exact model revisions, shapes, resolution limits, defaults and numerical tolerances | G3 model-specific spec and fixtures; no universal hard-coded settings. |
 | OD-04 | Full model and precision matrix, runtime conversion details and historical evidence | G8. Original assets remain immutable. Unsupported precision is refused without fallback. |
 | OD-06 | API field names, exit codes, IPC framing, artifact policies and timeout defaults | G4 freeze and test contracts; examples in this document are proposed. |
@@ -411,11 +408,13 @@ These are deliberately deferred technical design choices, not unresolved product
 | OD-10 | Instrumentation availability, profiling perturbation and GPU/ANE metrics | G7 empirical tests; no guarantee of system-wide public utilization counters. |
 | OD-11 | Clean-room legal adequacy, patents, dependency/model redistribution | G0/G9 review; do not certify legal immunity. |
 | OD-12 | Future training, video, Core AI/ANE and weight streaming | Architectural accommodation only; separate feasibility scope and external measurement evidence. |
-| OD-13 | Public release form | Decided 2026-12-18: source-only GitHub releases, no binaries, so no Developer ID signing or notarization. No Homebrew or crates.io Engine distribution. |
+| OD-13 | Public release form | Decided 2026-12-18: source-only GitHub releases, no binaries, so no Developer ID signing or notarization. No Homebrew or package registry distribution. |
 | OD-14 | Engine manifest signing and release discovery | Closed 2026-12-18: not needed for source-only releases. |
 | OD-15 | Build location, CLI path and update contract | Source builds run from a user-chosen path (REL-013); protect external CLI paths, model store and evidence; no unmanaged process replacement. |
 
-## 17. Source register (continuation of project discussion)
+## 17. Source register
+
+Entries that only concerned Rust, MLX bindings or unused leads were removed in revision 1.3. Their numbers stay reserved.
 
 Sources below retain the previous discussion's REF identifiers where possible. Primary documentation/model cards were checked in earlier baseline revisions for the core implementation choices; inherited exploratory references are clearly marked and need pinning/revalidation before use in a clean-room specification. Links are research inputs for the research role only, not automatic permission for the implementation role to inspect target source. For each used source record immutable revision, access date, licensing and what information was extracted. No third-party code or model weights are embedded in this document.
 
@@ -423,8 +422,6 @@ Sources below retain the previous discussion's REF identifiers where possible. P
 |---|---|---|
 | REF-01 | https://github.com/incoai/splash | Verified public project description; inspiration for model-centric optimization; not code reuse. |
 | REF-02 | https://github.com/gwenn-ha-dev/Siliconed/blob/main/docs/ENGINE.md | Verified public engine documentation; memory planning and external measurement candidate. |
-| REF-03 | https://github.com/andreinknv/stable-diffusion.rs | Inherited exploratory candidate, not required dependency; revalidate before research use. |
-| REF-04 | https://github.com/OminiX-ai/OminiX-MLX | Inherited exploratory candidate; research only. |
 | REF-05 | https://github.com/vincenthz/image-forger | Inherited exploratory candidate; research only. |
 | REF-06 | https://machinelearning.apple.com/research/exploring-llms-mlx-m5 | Verified Apple MLX support for M5 GPU Neural Accelerators; separate from standalone ANE; no diffusion speed claim. |
 | REF-07 | https://developer.apple.com/core-ai/ | Inherited optional alternate compute research; no required dependency. |
@@ -433,23 +430,16 @@ Sources below retain the previous discussion's REF identifiers where possible. P
 | REF-10 | https://arxiv.org/abs/2508.02240 | Inherited confidence-gated forecasting research lead; revalidate identity and claims. |
 | REF-11 | https://github.com/black-forest-labs/flux2 | Inherited official implementation reference; black-box research role, no source transplant. |
 | REF-12 | https://huggingface.co/docs/diffusers/using-diffusers/reusing_seeds | Verified reproducibility caveats; same seed not sufficient. |
-| REF-15 | https://github.com/modelcontextprotocol/rust-sdk | Verified official Rust SDK and stdio support. |
-| REF-16 | https://modelcontextprotocol.io/specification/ | Historical protocol reference for the Rust 0.5.x MCP server. |
+| REF-16 | https://modelcontextprotocol.io/specification/ | Historical protocol reference for the retired MCP server. |
 | REF-17 | https://github.com/facebookresearch/GenEval2 | Inherited optional quality evaluator lead; not required or validated in this session. |
 | REF-18 | https://github.com/zai-org/ImageReward | Inherited optional quality evaluator lead; same caveat. |
 | REF-19 | https://github.com/ml-explore/mlx | Verified MLX project and unified-memory model; confirm exact release license. |
-| REF-20 | https://github.com/oxiglade/mlx-rs | Verified unofficial Rust binding and MIT/Apache-2.0 licensing description; API coverage remains G1. |
 | REF-21 | https://huggingface.co/black-forest-labs/FLUX.2-klein-4B | Verified initial 4B model card; Apache-2.0 label; verify all components and pinned revision. |
 | REF-22 | https://github.com/Tongyi-MAI/Z-Image | Inherited official architecture reference, pin during research. |
 | REF-23 | https://huggingface.co/Tongyi-MAI/Z-Image-Turbo | Verified initial model card; verify license and components at pinned revision. |
 | REF-24 | https://semver.org/ | Verified SemVer 2.0.0. |
 | REF-25 | https://keepachangelog.com/en/1.1.0/ | Inherited changelog convention. |
-| REF-26 | https://doc.rust-lang.org/cargo/reference/features.html | Verified feature unification and conditional feature guidance. |
-| REF-27 | https://ml-explore.github.io/mlx/build/html/usage/function_transforms.html | Inherited MLX differentiation reference; verify Rust binding support at future training spike. |
-| REF-28 | https://ml-explore.github.io/mlx/build/html/python/nn.html | Inherited training parameter research reference, not Rust runtime dependency. |
-| REF-29 | https://ml-explore.github.io/mlx/build/html/usage/compile.html | Inherited compilation research reference. |
-| REF-30 | https://github.com/safetensors/safetensors | Verified published format documentation; approved dependency subject to license review. |
-| REF-31 | https://doc.rust-lang.org/cargo/reference/resolver.html | Verified resolver guidance, separate invocations to avoid feature unification. |
+| REF-30 | https://github.com/safetensors/safetensors | Verified published format documentation. |
 | REF-32 | https://developer.apple.com/videos/play/tech-talks/111432/ | Verified Apple M5 GPU accelerator programming overview. |
 | REF-33 | https://huggingface.co/docs/diffusers/main/using-diffusers/reproducibility | Verified current reproducibility documentation, complementary to REF-12. |
 | REF-36 | https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases | Verified 2026-12-05; immutable assets/tags and release attestations. |
@@ -459,18 +449,13 @@ Sources below retain the previous discussion's REF identifiers where possible. P
 
 This baseline records requirements. Design, implementation, clean-room certification, licensing audit, physical verification and published performance claims remain future work. No namespace or trademark clearance or passed gate is established by this document. Do not invent identities, keys or a final visual identity.
 
-Derived defaults include macOS 27, proposed command/state/exit-code and feature names, FIFO, immutable evidence bundle exchange and PNG for P0. Rust binding completeness, instrumentation overhead and hardware support remain gated. Interface evolution is owned by the Engine within its releases. Training and video remain future extensions.
+Derived defaults include macOS 27, proposed command/state/exit-code and feature names, FIFO, immutable evidence bundle exchange and PNG for P0. Instrumentation overhead and hardware support remain gated. Interface evolution is owned by the Engine within its releases. Training and video remain future extensions.
 
 ### Revision history
-
-**Implementation note, 2027-01-01.** The owner approved the 0.7.0 switch
-to Swift, Metal and MPSGraph in [ADR 0038](../adr/0038-native-swift-engine.md).
-The Rust and MLX wording in ARC-001, ARC-003, MOD-003 and RUN-001 records
-the original implementation baseline. MOD-009 is future work. MCP-001
-remains retired under §8.2. The original requirement text is preserved.
 
 | Revision | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |
 | 1.1 | 2026-12-29 | E7 retires Engine-produced 8-bit and 4-bit variants and preserves revision 1 document compatibility. |
 | 1.2 | 2026-12-30 | The user confirmed and corrected OPT-002: optimizations never damage images, and improvements are measurable across Engine versions. The rollback switch, a derived default, is dropped. |
+| 1.3 | 2027-01-01 | Owner approval. Describe the native Swift Engine in place of Rust and MLX: ARC-001, ARC-003, ARC-007, MOD-003, MOD-009, RUN-001, RUN-006, OBS-004, NFR-007, G1, AT-23, sections 1, 3, 8 and 13. Mark the retired MCP requirements as reserved. Requirement IDs and all other obligations are unchanged. |

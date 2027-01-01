@@ -53,7 +53,7 @@ conversion directly.
 ## Milestone record
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### G5a — Model store and conversion for FLUX.2 Klein 4B
@@ -70,17 +70,17 @@ IDs, decisions, candidates and review wording are unchanged.
   missing or mismatched shards rejected with precise errors (AT-06); interrupted
   conversion never listed as valid; concurrent operations do not corrupt the store;
   machine output matches the G4 schemas.
-- **Candidate:** `c31e7df676886ec54dd2fad4d839d7c022890e57`.
+- **Candidate:** `1ef407a37e50196fed7285afb51cee628771119a`.
   [Store ADR](../adr/0009-offline-flux-model-store.md) and
   [acceptance evidence](G5a-model-store.md).
-- **Review follow-up:** review of `7574f5a` found that Serde accepted positional
+- **Review follow-up:** review of `c71dd0e` found that Serde accepted positional
   arrays for nested structs. The revised candidate rejects them on the strict
   JSON path and preserves duplicate-member rejection. The regressions cover
   ClientHello, IPC commands with tagged enums, and persisted model manifests.
 - **Checks:** pure tier on the reference M5 Pro Mac with Rust 1.99.1.
   `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
   and `cargo test --workspace` passed (22 tests). The original offline model
-  check on `7574f5a` imported all 18 pinned files and converted 609 BF16
+  check on `c71dd0e` imported all 18 pinned files and converted 609 BF16
   tensors into four Safetensors shards. SIGKILL left only uncommitted
   output. Concurrent retries returned identical manifests and independent
   SHA-256 checks matched all four converted files. The revised candidate
@@ -90,10 +90,10 @@ IDs, decisions, candidates and review wording are unchanged.
   asset bytes and occupies 28.1 GiB. Keep it for G5b. The default macOS layout
   was tested using an isolated home. Live MLX loading and Metal execution
   remain G5b checks. Independent re-review is pending.
-- **Review:** first candidate `7574f5a`: changes required. Strict decoding in
+- **Review:** first candidate `c71dd0e`: changes required. Strict decoding in
   `crates/contracts/src/json.rs` accepted a nested struct given as a JSON array
   (`{"discovery_revision":1,"ipc":[1,1]}` decoded as `ClientHello` although the
-  schema rejects it). Revised candidate `c31e7df` (+ status `e3afa96`): approved.
+  schema rejects it). Revised candidate `1ef407a` (+ status `c84c365`): approved.
   Reviewer re-ran `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
   and `cargo test --workspace` (all passed), re-probed nested positional and
   duplicate-member input (rejected), ran `resut model list` and `inspect` with a

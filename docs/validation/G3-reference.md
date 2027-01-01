@@ -344,7 +344,7 @@ measurements.
 ## Milestone records
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### G3 — Reference artifacts and proposed thresholds
@@ -371,12 +371,12 @@ IDs, decisions, candidates and review wording are unchanged.
   recorded in `docs/provenance/sessions.md`.
 - **Result:** [G3 reference report](G3-reference.md) and
   [proposed tolerances](tolerances.toml), candidate
-  `56c889d0f318b6d00049b40c662bfaa58e501f69`. Pure, GPU and model tiers ran
+  `298c7e8b1f58f13fc0ffe1e4f2587e4cd043fa01`. Pure, GPU and model tiers ran
   on the reference Mac. The two BF16 runs per model and the separate BF16
   and FP32 regeneration matched the recorded reference data byte-for-byte.
   The G3 sanitization review approved the candidate, which was merged.
   The tolerance freeze is tracked under G3a.
-- **Claude review (2026-12-06), candidate `56c889d` (+ `5ac8f74`):** sanitization **approved**
+- **Claude review (2026-12-06), candidate `298c7e8` (+ `6ce43a4`):** sanitization **approved**
   for implementation use. Specs are functional/mathematical (no code, no source excerpts);
   `tools/oracle/` is original hook-based observation of the public Diffusers API; source
   reads stayed in `research/g3` and are registered. Reviewer re-verified all 44 entries of
@@ -417,7 +417,7 @@ IDs, decisions, candidates and review wording are unchanged.
   bump if needed), `docs/validation/G3-reference.md`, sessions entry with handoff hashes.
 - **Acceptance:** deterministic replay still byte-identical; status `needs-user` for the
   freeze; sanitization rules unchanged.
-- **Candidate:** `d606bde860b9ae2db9fc76e59a9ee61ee2e57594`.
+- **Candidate:** `1d126ac368af74f019a292bc5303c16de5bb634c`.
   The review revision selects the Z-Image BF16-cast reference and derives
   each proposed trajectory bar from its own model, case and stage.
   Pure regeneration over the two independent MPS sweeps matched the two
@@ -426,7 +426,7 @@ IDs, decisions, candidates and review wording are unchanged.
   three informational stage tables and 18 `pending-g5` entries were checked.
   The tolerance freeze awaits the decision owner.
 
-- **Claude review (2026-12-06), candidate `ce9c36e`:** amendments 1–3 done; re-review of the
+- **Claude review (2026-12-06), candidate `f96db4f`:** amendments 1–3 done; re-review of the
   fix pass confirmed per-case bars (e.g. FLUX final image: pear 0.054, boat 0.029, pitcher
   0.133; previously pooled 0.133 for all) and the documented Z-Image precision decision
   (BF16-cast transformer as the MOD-004 reference, all-FP32 run as witness; rationale in

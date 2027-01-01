@@ -1,5 +1,7 @@
 # Verification results
 
+> Record of the Rust Engine, 0.1 to 0.5.1. Its commands and measurements do not apply to 0.7.0. [Overview](README.md)
+
 ## G8c — Production 4-bit qualification
 
 The user froze schema 8 in `1089f08`. The transcription test checks
@@ -1003,31 +1005,31 @@ and SQLite file modes were verified, and the aged test job and its
 diagnostic result expired on daemon restart.
 
 The reviewer owns paired Benchmark acceptance. Use the exact build
-commands in the [G7b record](../../PLAN.md#g7b--instrumentation-build-variants-and-telemetry-obs-001009)
+commands in the [G7b record](https://github.com/brampf/resut-engine/blob/80d4d4f26e75ce8aa910667b29e450e4df78ea5e/PLAN.md#g7b--instrumentation-build-variants-and-telemetry-obs-001009)
 to build from `813f962`.
 
 ## G8a BF16 memory reduction
 
-The implementation branch started at `7c7e9c5` and recorded the D3
-thresholds in `1ed1e86`. The [measurement procedure](engine-development.md#generate-the-pear-workload-through-the-cli)
-is in `c64c559`. It samples the daemon lifetime physical footprint and
+The implementation branch started at `4bc95a1` and recorded the D3
+thresholds in `187e8e9`. The [measurement procedure](engine-development.md#generate-the-pear-workload-through-the-cli)
+is in `d4d78bc`. It samples the daemon lifetime physical footprint and
 the job's MLX counters separately. The cohort has one cold job and five
 warm jobs on the reference Mac (M5 Pro, 64 GiB, arm64 macOS 27.2.1
 build 26B131, Rust 1.99.1).
 
 | Tier | Command or check | Result |
 | --- | --- | --- |
-| Build | `. ./tools/native/env.sh`, `cargo build --locked --release -p resut` | Passed on `7c7e9c5` product code. |
+| Build | `. ./tools/native/env.sh`, `cargo build --locked --release -p resut` | Passed on `4bc95a1` product code. |
 | Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed on the same product code. |
 | Measurement tooling | `sh -n tools/native/measure-daemon`, strict C17 compiler checks, mock CLI and local synthetic Unix peer | Passed. The mock produced a build row and six trial rows and exercised Darwin's lifetime footprint query. |
 | GPU baseline | `lockf -n -k "$RESUT_GPU_LOCK" sh tools/native/measure-daemon MODEL build/g8a-baseline` | Both cohorts completed after restoration of the shared lock. The lock identity stayed constant. |
 
-### Baseline on `7c7e9c5`
+### Baseline on `4bc95a1`
 
 Built from a clean detached checkout with the release command above. Copied
 the siblings `resut` and `resutd` into `build/g8a-baseline` and switched
 back to the milestone branch to run the measurement script. Both receipts
-reported `7c7e9c5` and `dirty=false`. Each cohort returned the same PNG SHA-256
+reported `4bc95a1` and `dirty=false`. Each cohort returned the same PNG SHA-256
 on all six requests. The physical-footprint high-water mark was reached
 in the cold request for both models. Byte counters are exact.
 
@@ -1076,7 +1078,7 @@ that path. The mapped view introduces a weight-loading operation, so both
 frozen suites and admission peaks are re-run. Rotary alignment stays outside
 the candidate to isolate the weight representation change.
 
-The clean mapped build `779d4d8` with the original 512 MiB cache reached
+The clean mapped build `829d0ff` with the original 512 MiB cache reached
 10,113,457,040 bytes (9.42 GiB) and 3.17 s warm median for Klein. Z-Image's
 PNG and MLX counters were unchanged, and its 7.53 s median met the timing
 bar. Its daemon lifetime peak of 22,518,447,392 bytes exceeded the strict
@@ -1089,7 +1091,7 @@ The final trial keeps the mapped weights and lowers the shared cache cap
 by 128 MiB to 384 MiB. It meets both models' footprint and timing targets
 and preserves the default-budget admissible-size boundaries.
 
-### Candidate `03e7353`
+### Candidate `37447eb`
 
 The release build reported `dirty=false` for both cohorts. The test machine
 used Xcode 27.2 (27B52) and the existing MLX 0.32.2 via mlx-rs 0.34.0.
@@ -1114,7 +1116,7 @@ lifetime footprint fit within the admission estimate.
 | --- | --- | --- |
 | Pure | `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` | Passed. 45 passed and 12 opt-ins were ignored. The mapped BF16 regression exercised an unaligned file offset and an array that outlives the source file handle. |
 | Synthetic GPU | README FLUX `--test gpu` opt-in | Metal BF16 matmul and Euler passed. |
-| Model GPU | README FLUX and Z-Image `--test model` opt-in | Both schema 5 acceptances, FLUX store smoke and metric sanity test passed. The two G3a logs matched `7c7e9c5` byte for byte across 573 numerical rows, including 555 gated values. |
+| Model GPU | README FLUX and Z-Image `--test model` opt-in | Both schema 5 acceptances, FLUX store smoke and metric sanity test passed. The two G3a logs matched `4bc95a1` byte for byte across 573 numerical rows, including 555 gated values. |
 | Model GPU diagnostics | README Z-Image `--lib` opt-in and separate `MLX_ENABLE_TF32=0` FP32 witness | Both default-setting diagnostics, the pure position check and the TF32-disabled FP32 replay passed. |
 | Public model and lifecycle | README release `--test daemon public_` opt-in | All four passed, including admission refusal, single and dual residency, queueing, cancellation, crash recovery and both 2048² jobs. |
 
@@ -1151,12 +1153,12 @@ pinned native environment. Copy each executable pair before switching
 revisions so the matching `resutd` remains next to its CLI.
 
 ```sh
-git switch --detach 7c7e9c5
+git switch --detach 4bc95a1
 . ./tools/native/env.sh
 cargo build --locked --release -p resut
 mkdir -p build/g8a-baseline
 cp build/target/release/resut build/target/release/resutd build/g8a-baseline/
-git switch --detach 03e7353
+git switch --detach 37447eb
 . ./tools/native/env.sh
 cargo build --locked --release -p resut
 mkdir -p build/g8a-candidate
@@ -1169,7 +1171,7 @@ build-versus-build verification.
 
 ## G7a store, evidence and lease interfaces
 
-Candidate `4e5b936cdf01190ea965b2e3e583f39ec414e480` ran on the
+Candidate `a931262be39b4b0b55a7beeade292db8138c466f` ran on the
 reference Apple M5 Pro with 64 GiB, arm64 macOS 27.2.1 (26B131), Xcode
 27.2 (27B52), Rust 1.99.1 and MLX 0.32.2 via mlx-rs 0.34.0. All model
 and Metal runs used `RESUT_GPU_TESTS=1` and held the shared GPU lock.
@@ -1250,8 +1252,8 @@ cross-project acceptance item.
 
 ### Claude review follow-up (2026-12-08)
 
-Candidate `58f393ed81b0f8b70b2a19ae9892f730ea9a4b14` addresses the
-review of `3a896f0`. The updated revision 2 fixtures accept external
+Candidate `cdf614b3f62be9e4d79642a63f4a78eee6142925` addresses the
+review of `c212ee1`. The updated revision 2 fixtures accept external
 manifests without a job ID and reject Engine manifests missing
 `producer.job_id` and external manifests carrying it. Both the Rust
 decoder and the independent Draft 2020-12 validator passed these cases.
@@ -1260,11 +1262,11 @@ decoder and the independent Draft 2020-12 validator passed these cases.
 and `cargo test --locked --workspace` passed on the follow-up. The
 workspace run passed 44 tests and reported 12 ignored opt-ins. The
 follow-up is scoped to the evidence contract and documentation. The
-Metal and store receipt results above are from `4e5b936`.
+Metal and store receipt results above are from `a931262`.
 
 ## G6c two-model daemon serving
 
-Candidate `4c4840388811f654f353570347775fae0fb02196`. The reference host was
+Candidate `fd9801f2f30f9bb76363d0049b480df65b17bc32`. The reference host was
 an Apple M5 Pro with 64 GiB, arm64 macOS 27.2.1 (26B131), Rust 1.99.1,
 Xcode 27.2 (27B52) and MLX 0.32.2 through mlx-rs 0.34.0. Tests used the
 offline native environment. GPU commands held the shared `gpu.lock`.
@@ -1356,7 +1358,7 @@ and disk-full stress remain outside G6c.
 
 ## G6b schema 5 decision and acceptance
 
-Candidate `5c94c6bcf610e07e052eba8a7b72488fa7dc5501` is ready for independent review.
+Candidate `764b972fb5f718d12348fbe47a36748b6849dc28` is ready for independent review.
 On 2026-12-06 the user decided “Widen both, freeze all.” The approved
 [schema 5 tolerances](tolerances.toml) have SHA-256
 `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`.
@@ -1387,14 +1389,14 @@ research question. The schema 5 run is in `build/g6b-round4-model.log`.
 ## G6b bisect and final verification
 
 
-Candidate `3b75b0c8b0b524eb5a143e970ea3210da9db54cc` follows the
-second changes-required review of `cebf122` and `0b40695`. The complete run passed 148 of 150 Z-Image trajectory metrics and
+Candidate `fb75efb3ada9808a2e1ddcbac1aea8e71418aca8` follows the
+second changes-required review of `fd5446d` and `fa6463d`. The complete run passed 148 of 150 Z-Image trajectory metrics and
 every exact check. Both remaining misses involve the first boat
 denoiser prediction and its resulting scheduler update under schema 4.
 
 ### Isolated G3a trajectories
 
-Every variant starts with the `0e8e312` arithmetic and uses the same
+Every variant starts with the `db53342` arithmetic and uses the same
 verified G6a BF16 conversion and original G3a tensors. Each model run
 measured 150 gating trajectory metrics, 15 final-denoiser diagnostics
 and 150 teacher-forced metrics across pear, boat and pitcher.
@@ -1411,7 +1413,7 @@ the smallest `100 × (1 − measured / frozen bound)` across each case's
 
 | Change from baseline | Misses, total (pear / boat / pitcher) | Minimum headroom per case | Fixed-input denoiser 00 cosine per case |
 | --- | ---: | --- | --- |
-| Baseline `0e8e312` | 6 (0 / 6 / 0) | +11.18% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
+| Baseline `db53342` | 6 (0 / 6 / 0) | +11.18% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
 | Decoder shift only | 6 (0 / 6 / 0) | +11.29% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
 | All single-row biased maps | 2 (0 / 2 / 0) | +13.43% / -33.35% / +3.52% | 0.00020971 / 7.2138e-05 / 0.0021166 |
 | Timestep MLP only | 29 (29 / 0 / 0) | -115.87% / +7.24% / +3.52% | 7.1791e-05 / 7.8166e-05 / 0.0019122 |
@@ -1420,7 +1422,7 @@ the smallest `100 × (1 − measured / frozen bound)` across each case's
 | Batched affine only | 2 (2 / 0 / 0) | -9.89% / +9.17% / +3.52% | 0.00016759 / 6.4111e-05 / 0.00033008 |
 | Other changes control | 6 (0 / 6 / 0) | +11.18% / -13.33% / +3.52% | 0.00011814 / 0.00010808 / 0.001937 |
 | Both affine groups, original rotary | 2 (0 / 2 / 0) | +13.43% / -1.46% / +3.52% | 6.02e-05 / 2.2716e-05 / 0.00022564 |
-| Prior combined review `cebf122` | 46 (40 / 6 / 0) | -220.99% / -47.84% / +3.52% | 0.00023689 / 2.4905e-05 / 0.00013601 |
+| Prior combined review `fd5446d` | 46 (40 / 6 / 0) | -220.99% / -47.84% / +3.52% | 0.00023689 / 2.4905e-05 / 0.00013601 |
 | Final candidate with exact decoder shift | 2 (0 / 2 / 0) | +13.43% / -1.46% / +3.52% | 6.02e-05 / 2.2716e-05 / 0.00022564 |
 
 The decoder shift changes only the 30 raw-decode and image metrics.
@@ -1432,7 +1434,7 @@ supports retaining the observer, helper extraction and replay checks.
 Rotary rounding alone increased boat misses from six to ten and
 worsened the minimum boat margin from −13.33% to −46.25%. The
 selected path forms the angles and evaluates sine and cosine in FP64,
-then stores the phases in FP32. That is the `0e8e312` rotary path.
+then stores the phases in FP32. That is the `db53342` rotary path.
 
 The timestep change alone explains much of the pear trajectory
 sensitivity. Its fixed-input stage-zero cosine improved from
@@ -1443,9 +1445,9 @@ cleared boat and introduced two pear misses. Combining the widened
 single-row and batched maps with the original angle path kept pear
 and pitcher inside every bar and reduced the surviving boat excesses
 to about 1.46%. This same combination lowered the fixed-input
-step-zero cosine for all three cases relative to `0e8e312`.
+step-zero cosine for all three cases relative to `db53342`.
 
-The interaction run isolates the pear regression in `cebf122`.
+The interaction run isolates the pear regression in `fd5446d`.
 The two affine groups are the same in that run, up to the
 arithmetic-neutral refactor. Restoring the original angle path
 reduced pear's Engine-conditioned first-denoiser cosine from
@@ -1486,7 +1488,7 @@ follow-up.
 
 ### FP32 attention kernel-order control
 
-The diagnostic used the same `cebf122` denoiser and the three original
+The diagnostic used the same `fd5446d` denoiser and the three original
 FP32 transformer shards, with the recorded FP32 frame, caption and
 time at step zero. It ran MLX fused scaled-dot-product attention and
 explicit FP32 query-key matmul, scaling, softmax and value matmul on
@@ -1610,7 +1612,7 @@ user froze these proposals in schema 5.
 
 Local experiment inputs are the `variants/` source overlays under
 `build/g6b-bisect/`. `run.sh` applies each overlay to a source archive
-of `0e8e312` and runs the same model acceptance harness. The FP32
+of `db53342` and runs the same model acceptance harness. The FP32
 probe is `fp32-tree/crates/z-image/src/kernel_review.rs` with
 `prepare-fp32.rb` selecting the denoiser revision. The corresponding
 kernel logs are `fp32-kernels.log` and `fp32-kernels-final.log`.
@@ -1618,8 +1620,8 @@ kernel logs are `fp32-kernels.log` and `fp32-kernels-final.log`.
 
 ## G6b review follow-up
 
-Historical candidate `cebf1225c3d97de8e8b97fdd9f9cad2723ae0849`, before the [bisect](#g6b-bisect-and-final-verification), addressed Claude's B1 and B2 findings on
-`0e8e312` and `37f7d7f`. G6b is **needs-user**. The corrected pipeline passed all exact checks and 104 of
+Historical candidate `fd5446df61ff790d509284943a43d9b9cbfd017a`, before the [bisect](#g6b-bisect-and-final-verification), addressed Claude's B1 and B2 findings on
+`db53342` and `0177c44`. G6b is **needs-user**. The corrected pipeline passed all exact checks and 104 of
 150 frozen trajectory metrics. There were 40 misses for pear and six
 for boat. Pitcher and all 255 FLUX checks passed.
 The frozen schema 4 file retains SHA-256
@@ -1849,7 +1851,7 @@ nine evaluations.
 
 ## G6b — Z-Image-Turbo BF16
 
-Initial candidate `0e8e312e5b82bf4ff442c4e6982b87ff18a768ab`,
+Initial candidate `db5334299b94c5a0486c378f24d7c2fbd1a53270`,
 before the [review follow-up](#g6b-review-follow-up). Six of 150 gating Z-Image trajectory metrics exceeded
 their frozen limits, all in boat at `denoiser_00` and `scheduler_00`.
 Pear and pitcher passed every trajectory gate. All three cases passed
@@ -2002,7 +2004,7 @@ the milestone.
 
 ## G5b — FLUX.2 Klein 4B BF16
 
-Candidate `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
+Candidate `da50b9894c285a3a5f43274e6725ce5f7ac8f101`.
 All **135 trajectory checks** and **120 teacher-forced checks** passed for
 pear, boat and pitcher. All trajectory measurements reproduced at logged
 precision. The two borderline passes were pear final RGB cosine
@@ -2173,7 +2175,7 @@ case. The three sampled Euler updates require exact zero deviation.
 
 ### Independent review build follow-up
 
-Native build candidate `314e311214ec9ab15146446e6cb63f33fb39548a`
+Native build candidate `006a65823c7da9811540d8106ed15674e8ad9c63`
 addresses the independent clean-checkout build finding. It adds explicit
 checksum-verified setup for CMake and the native sources, using the
 Cargo-locked MLX C package. Both Cargo and CMake FetchContent ran offline
@@ -2199,7 +2201,7 @@ pipeline, comparison and frozen file intact.
 ### Bounded pear precision investigation
 
 Inspected the unchanged pipeline on candidate
-`314e311214ec9ab15146446e6cb63f33fb39548a`. The investigation found
+`006a65823c7da9811540d8106ed15674e8ad9c63`. The investigation found
 no arithmetic or precision departure specified by the handoff.
 
 | Boundary | Spec audit |
@@ -2249,7 +2251,7 @@ The investigation ran only the targeted diagnostics. Local receipts are
 
 ## G5c — Public FLUX generation
 
-Candidate `0f4d7709706c5b113cc1d873a15a6133948d0c8b`. The reference host
+Candidate `2e3d8312c71bc2cb3d3942ebad8e804181c31bff`. The reference host
 was an Apple M5 Pro with 64 GiB, arm64 macOS 27.2.1 (26B131), Rust 1.99.1
 and Xcode 27.2 (27B52). The session used the pinned
 `tools/native/setup` and `. ./tools/native/env.sh`, with offline Cargo
@@ -2311,8 +2313,8 @@ Local command logs are under `build/g5c-*.log`.
 
 ### G5c review fixes
 
-Candidate `39057e7a205ec36f7b5ebfde5394de72cffc57bb` addresses B1 (RUN-005)
-and N1 from Claude's review of `0f4d770` and `c1a301c`. On the same
+Candidate `cced9aad664cefbaf85a971c3196f353414e10a4` addresses B1 (RUN-005)
+and N1 from Claude's review of `2e3d831` and `e2e0d7d`. On the same
 M5 Pro with 64 GiB, the release CLI ran the four-step pear request at
 three sizes using the default 48 GiB admission budget.
 
@@ -2344,7 +2346,7 @@ directory through the symlink.
 | Pure | `cargo test --locked --workspace` | 29 passed, five opt-in tests ignored. |
 | Model, public | `RESUT_GPU_TESTS=1 cargo test --locked --release -p resut --test daemon public_flux_daemon_acceptance -- --ignored --nocapture` | Passed, including the measured peaks, admission refusal and existing daemon lifecycle checks. |
 
-The G3a comparison stands on the verified `0f4d770` result. The pipeline
+The G3a comparison stands on the verified `2e3d831` result. The pipeline
 math, fixtures and frozen tolerances are unchanged. The external
 cold/warm timing and process-memory measurement remains with the
 reviewer. Local command logs are under `build/g5c-review-*.log`.
@@ -2352,7 +2354,7 @@ reviewer. Local command logs are under `build/g5c-review-*.log`.
 ## Milestone records
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### G4 — Public contracts and workspace foundation
@@ -2379,7 +2381,7 @@ IDs, decisions, candidates and review wording are unchanged.
   JSON Schemas and the Rust types; state-machine tests cover every allowed and forbidden
   transition; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`
   pass; ADRs cover each decision above. No daemon or model code yet.
-- **Candidate:** `e24d1483c45351ec98a99c278b22f7dd24c33890`.
+- **Candidate:** `b9f39587f55599dc56660b42f22389a152bd4a87`.
   [Public schema guide](../../schemas/README.md), [ADRs](../adr/) and
   [implementation provenance](../provenance/sessions.md).
 - **Checks:** pure tier on arm64 macOS 27.2.1 with Rust 1.99.1.
@@ -2398,7 +2400,7 @@ IDs, decisions, candidates and review wording are unchanged.
   JSON objects; generic Serde can also accept positional struct input.
   Strict JSON object shape and duplicate-member enforcement belong at
   the transport boundary.
-- **Review:** candidate `e24d148` (+ status commit `628efde`). Reviewer re-ran
+- **Review:** candidate `b9f3958` (+ status commit `93b3aa1`). Reviewer re-ran
   `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace`: all passed. Checked that fixtures are judged by an
   independent validator (`jsonschema`) on the published files and by Serde decoding,
@@ -2432,7 +2434,7 @@ IDs, decisions, candidates and review wording are unchanged.
 - **Acceptance:** all exact stages identical; every end-to-end and teacher-forced bar passes for all
   three cases; results in
   `docs/validation/RESULTS.md` including borderline passes; no optimization.
-- **Candidate:** `8b84d4b7b44a0210014c3c38d0024d5ce4846a73`.
+- **Candidate:** `da50b9894c285a3a5f43274e6725ce5f7ac8f101`.
   [G5b results](RESULTS.md) and
   [pipeline ADR](../adr/0010-flux-bf16-pipeline.md).
 - **Checks:** formatting, all-target Clippy and the pure workspace suite
@@ -2460,7 +2462,7 @@ IDs, decisions, candidates and review wording are unchanged.
   domain purity, passed with a fresh `build/clean-target`. The opt-in
   synthetic GPU check passed on the reference Mac. The reference
   comparison built with the workspace tests at that stage. The original
-  schema 3 comparison candidate was `3bffe561a7ffbac1171fd41401117784357e86f1`.
+  schema 3 comparison candidate was `4be4f738767f6aaeb8e32def88924c09d4f53000`.
 - **Bounded precision investigation:** the spec audit found no documented
   departure. The three fixed-input VAE unpack checks were bit-exact and the
   pear trace showed drift before decode. The isolated decoder on the
@@ -2468,14 +2470,14 @@ IDs, decisions, candidates and review wording are unchanged.
   witness.
 - **Review limit:** reference noise replay uses serialized samples.
   Seed-to-noise parity is outside the demonstrated coverage.
-- **Review (Claude, 2026-12-06):** final candidate `8b84d4b` (+ results `cecfda4`).
+- **Review (Claude, 2026-12-06):** final candidate `da50b98` (+ results `3271c7a`).
   Review history: (1) the first comparison run missed the frozen pear raw VAE cosine
   bar by 4.43%; the reviewer reproduced it exactly on the M5 Pro. (2) Blocking: the
   native MLX build depended on an uncommitted CMake download and pre-fetched sources
-  in `build/`, so a clean checkout could not build; fixed in `314e311` (pinned,
+  in `build/`, so a clean checkout could not build; fixed in `006a658` (pinned,
   hash-checked `tools/native/setup`, offline build afterwards) and verified by the
   reviewer from a fresh target directory. This closes G4 follow-up 3. (3) The user
-  chose a bounded investigation; it found no spec departure (`bf0a135`). (4) The user
+  chose a bounded investigation; it found no spec departure (`8af9953`). (4) The user
   approved, directly to the reviewer, widening only that bar to 0.0061 and freezing the
   FLUX teacher-forced bars (`tolerances.toml` schema 4, SHA-256
   `a3845c574b124396498e89dc1b060bf6a72556f45299ac13645939a8f35024b2`). The reviewer
@@ -2511,8 +2513,8 @@ IDs, decisions, candidates and review wording are unchanged.
   the CLI only) records cold and warm end-to-end time and memory for the pear workload;
   this closes G5.
 
-- **Candidate:** `39057e7a205ec36f7b5ebfde5394de72cffc57bb` for renewed
-  Claude review. The previous candidate `0f4d770` needed per-job MLX peaks
+- **Candidate:** `cced9aad664cefbaf85a971c3196f353414e10a4` for renewed
+  Claude review. The previous candidate `2e3d831` needed per-job MLX peaks
   and a clear diagnostic for symlinked root components. Both fixes are in
   the revised candidate. [Review verification](RESULTS.md#g5c-review-fixes).
 - **Checks:** Apple M5 Pro, 64 GiB, arm64 macOS 27.2.1, Rust 1.99.1.
@@ -2521,7 +2523,7 @@ IDs, decisions, candidates and review wording are unchanged.
   AT-04 and AT-05 with the real CLI and daemon. Measured MLX job peaks
   were below their estimates at 256, 1024 and 1536 square.
   The BF16 check, strict oversized-allocation probe and G3a reference
-  checks passed on `0f4d770`. Pipeline math and frozen schema 4 are
+  checks passed on `2e3d831`. Pipeline math and frozen schema 4 are
   unchanged. Pear final RGB and boat text-encoder cosine margins from
   that run were 0.74% and 3.40% respectively.
 - **Limits:** one pinned BF16 model and managed PNG output. Public seed
@@ -2531,10 +2533,10 @@ IDs, decisions, candidates and review wording are unchanged.
   hashes. The conservative 2048 × 2048 estimate is 106,697,198,022 bytes
   and admission refuses it on 64 GiB. Physical pressure and disk-full
   stress were outside this run.
-- **Review:** approved by Claude on `39057e7` (+ record `fc662be`). First candidate
-  `0f4d770` returned for RUN-005 (no measured per-job peak; only post-job counters)
+- **Review:** approved by Claude on `cced9aa` (+ record `9e9bf92`). First candidate
+  `2e3d831` returned for RUN-005 (no measured per-job peak; only post-job counters)
   and an opaque `Not a directory` error for symlinked roots; both fixed and checked.
-  External measurement (outside the repo, CLI only, release build of `c1a301c`;
+  External measurement (outside the repo, CLI only, release build of `e2e0d7d`;
   harness and raw outputs in the workspace-only G5c logs): pear
   256×256, 4 steps: start 0.05 s, cold generate 12.9 s (includes load verification
   and weight load), warm 1.43 s ×2, three bit-identical PNGs, one model load;
@@ -2563,7 +2565,7 @@ only in model crates. Same rules as G5: Codex implements, Claude reviews each
 milestone, GPU sessions run unsandboxed only with the user's confirmation, no reading
 of the research workspace, frozen tolerances are never relaxed. Order: G6a → G6b → G6c.
 
-**Plan approved by the user 2026-12-06** (candidate `425405d`: "Approve, start G6a").
+**Plan approved by the user 2026-12-06** (candidate `6d8d37c`: "Approve, start G6a").
 
 **G6 closure condition (user, 2026-12-06):** G6 closes only when G6c is done **and** the
 G6b FP32 boat/pitcher witness gap (R2) is either resolved or explicitly accepted by the
@@ -2602,7 +2604,7 @@ computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merge
   it (G5b precedent: investigation first, any tolerance change is the user's decision).
   Teacher-forced bars are frozen only by the user. No optimization, no quantization
   (MOD-005), no daemon work.
-- **Candidate:** `5c94c6bcf610e07e052eba8a7b72488fa7dc5501`. On 2026-12-06 the user approved
+- **Candidate:** `764b972fb5f718d12348fbe47a36748b6849dc28`. On 2026-12-06 the user approved
   “Widen both, freeze all,” amending only the two boat maximum
   absolute trajectory bounds and freezing the round-3 teacher-forced
   proposals in schema 5.
@@ -2621,10 +2623,10 @@ computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merge
   modulation and phase boundaries with operation dtypes to establish
   when the R1-observed rounding applies. Investigate the residual
   FP32 boat and pitcher gaps against the measured attention control.
-- **Review (Claude, 2026-12-06):** approved on evidence commit `d093eaa`
-  (candidate `5c94c6b`). The schema 5 diff changes only the two approved boat
+- **Review (Claude, 2026-12-06):** approved on evidence commit `de6a3d6`
+  (candidate `764b972`). The schema 5 diff changes only the two approved boat
   bounds (0.3418, 0.01554) and freezes the round-3 teacher-forced proposals as
-  recorded; product source is unchanged from the reviewed `3b75b0c`, and
+  recorded; product source is unchanged from the reviewed `fb75efb`, and
   `docs/specs/` is untouched. `tolerances.toml` SHA-256
   `34d995368c5d3f504f8d4743e8dbb64453eb4f72c285ab8468037cba0d2a234a`. Reviewer
   re-run on the reference Mac: fmt, all-target Clippy, `cargo test --workspace`,
@@ -2638,7 +2640,7 @@ computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merge
 ### G6c — Serve Z-Image through the daemon and CLI, model switching and admission
 
 - **Status:** done (Claude review 2026-12-06: approved; merged to `main`) · **Role:** Codex implementation session · **Branch:** `m/g6c-zimage-serving`
-- **Candidate:** `4c4840388811f654f353570347775fae0fb02196`. 
+- **Candidate:** `fd9801f2f30f9bb76363d0049b480df65b17bc32`.
 - **Checks:** Pure tier passed formatting, all-target Clippy and the full workspace
   suite (37 tests passed). The serialized opt-in tiers passed the synthetic Metal
   test, both frozen schema 5 reference suites, the FLUX smoke and Z-Image
@@ -2684,7 +2686,7 @@ computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merge
 - **Stop:** physical memory-pressure and disk-full stress stay out of scope unless the
   user asks; any change to frozen tolerances, confirmed requirements or the advertised
   public limits beyond the 2048 decision above goes to the user.
-- **Claude review (2026-12-06), candidate `a08c410` (code `4c48403`):** approved, no
+- **Claude review (2026-12-06), candidate `03c3518` (code `fd9801f`):** approved, no
   blocking findings. Admission refuses before allocation at submit and re-plans at
   FIFO dispatch; a switch unloads the other model and clears the cache before load;
   the high-water mark spans starting residency, load and inference; the decision is
@@ -2692,7 +2694,7 @@ computations for pear, boat and pitcher. G6a, G6b, G6c and R2 are done and merge
   fmt, all-target Clippy, `cargo test --workspace`, and with `RESUT_GPU_TESTS=1` both
   G3a model suites and all four public CLI tests (two-model lifecycle, FLUX lifecycle,
   both explicit-budget 2048 runs) pass.
-  **External CLI-only measurement** (pear 256², release build `a08c410` dirty=false,
+  **External CLI-only measurement** (pear 256², release build `03c3518` dirty=false,
   `logs/G6c-measure/`, outside the repo). Default budget: cold FLUX 12.7 s, warm FLUX
   1.4 s, cold Z-Image with FLUX retained 25.1 s, warm Z-Image 3.2 s, switch back to
   FLUX with both resident 1.6 s; fresh daemon cold Z-Image 22.8 s, warm 2.6 s, cold

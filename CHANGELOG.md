@@ -4,6 +4,7 @@
 
 [Release notes](docs/validation/0.7.0-release-notes.md) · Source only.
 
+- Shorten the plan and the session log, and describe the Swift Engine in the requirements. The full versions stay in the Git history.
 - Make CPU service tests independent of host memory and allow more time for synchronization on slow runners.
 - Replace the Rust runtime with a source-built Swift package using Metal
   and MPSGraph. Ship the CLI and daemon. The MCP server remains available

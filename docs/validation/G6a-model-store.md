@@ -2,7 +2,7 @@
 
 The offline model tier ran on the reference Mac mini with Apple M5 Pro
 and 64 GB, arm64 macOS 27.2.1 (26B131), Rust 1.99.1, and the workspace-write
-sandbox. The implementation is commit `3ad79970848331aa6850e045a822d8b3d8cd05ba`.
+sandbox. The implementation is commit `5d53e945d4084ae7998aadd708ff21b7773c0edd`.
 The release CLI was built with `. ./tools/native/env.sh` and
 `cargo build --locked --release -p resut` using the pinned local native inputs.
 
@@ -57,7 +57,7 @@ RESUT_G5A_EVIDENCE="$PWD/build/g5a-evidence" \
 ## Milestone record
 
 Moved verbatim from `PLAN.md` on 2026-12-07 (last full version at commit
-`c5b8643`); only heading levels and relative links were adjusted. Requirement
+`9330b49`); only heading levels and relative links were adjusted. Requirement
 IDs, decisions, candidates and review wording are unchanged.
 
 ### G6a — Model store and conversion for Z-Image-Turbo
@@ -83,7 +83,7 @@ IDs, decisions, candidates and review wording are unchanged.
 - **Stop:** if the snapshot in the cache does not match the pinned revision or a file
   hash, report and stop (no download, no substitution). If the model license or a
   file role is unclear, stop for the user.
-- **Candidate:** `3ad79970848331aa6850e045a822d8b3d8cd05ba`.
+- **Candidate:** `5d53e945d4084ae7998aadd708ff21b7773c0edd`.
   [G6a verification](G6a-model-store.md) records the offline
   model tier, AT-06 faults and SIGKILL recovery, machine schema checks, and
   G5a compatibility. Formatting, all-target Clippy and the focused store
@@ -91,7 +91,7 @@ IDs, decisions, candidates and review wording are unchanged.
   tests that could not initialize MLX in the sandbox. The reviewer must
   run `cargo test --workspace` and the G5c public daemon GPU acceptance on
   the reference Mac with Metal access before closing the gate.
-- **Review:** approved by Claude on `3ad7997` (+ record `d0ed3bc`), no blocking
+- **Review:** approved by Claude on `5d53e94` (+ record `7fd929f`), no blocking
   findings. The sandbox blocker is resolved: the reviewer ran, on the reference Mac
   with Metal, `cargo fmt --check`, all-target Clippy, `cargo test --workspace` (all
   pass, incl. the two FLUX exact tests), the GPU BF16 check, `verified_store_smoke`,

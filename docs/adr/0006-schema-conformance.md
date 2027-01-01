@@ -1,5 +1,7 @@
 # 0006 Rust and JSON Schema agreement
 
+> **Written for the Rust Engine.** Where it names Rust crates, Cargo or MLX, read it as history. [ADR 0038](0038-native-swift-engine.md) describes the Swift Engine.
+
 Requirements API-002/004/006/008, MCP-005, REL-003.
 
 Use typed Serde values in `resut-contracts` and emit standalone JSON Schema

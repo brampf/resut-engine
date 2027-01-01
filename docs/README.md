@@ -16,9 +16,9 @@ To understand it better:
 Project records, written for contributors:
 
 - [Requirements](requirements/Resut_Engine_Requirements.md)
-- [Architecture decisions](adr/), one short file per decision
+- [Architecture decisions](adr/README.md), one short file per decision
 - [Model specifications](specs/)
-- [Validation records](validation/), including results that went against us
+- [Validation records](validation/README.md), including results that went against us
 - [Provenance](provenance/): roles, sources and the license inventory
 - [Machine-readable contracts](../schemas/README.md)
 
