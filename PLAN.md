@@ -7,20 +7,19 @@
 Engine 0.7.0 is the first version written in Swift. It replaced the Rust version on
 1 January 2027 after the [final comparison](docs/validation/SW-swift-engine.md#sw7--final-comparison-with-rust-051-2026-12-31). The repository is public.
 
-The current release is [`v0.7.1`](https://github.com/brampf/resut-engine/releases/tag/v0.7.1). Next are the open items below.
+The current release is [`v0.7.2`](https://github.com/brampf/resut-engine/releases/tag/v0.7.2). Next are the open items below.
 
 The [memory plan](docs/adr/0023-memory-budget.md) reserves at least 2.5 GiB of workspace for FLUX.2 klein's FP32 text encoder.
 
 ## Open items
 
 1. **Repeat the accuracy checks after changes to the math.** [What to run after which change](docs/validation/verification-strategy.md#5-after-a-change)
-   Investigate any `WORSE` result against the [0.7.1 baseline](tests/fixtures/reference/accuracy-baseline.json).
+   Investigate any `WORSE` result against the [0.7.2 baseline](tests/fixtures/reference/accuracy-baseline.json).
 2. **Same seed, other program.** A seed gives the same image again in the Engine. It does not
    give the image another program draws from that seed. This stays a documented limit unless a client needs it.
-3. **Accuracy for 0.8.** All 40 open pictures pass since FLUX.2 klein and Qwen-Image-2.1 Turbo read the prompt in FP32. FLUX.2 klein also keeps time and sample in FP32.
-   [Results](docs/validation/V1-more-pictures.md#results) The owner accepted the smaller lead of two Turbo pictures (pear, portrait).
-   Open: Z-Image, which has the smallest lead (0.07 bits). Small changes did not help there. Keep night and market for release,
-   then replace the baseline.
+3. **Accuracy of Z-Image.** It has the smallest lead, 0.07 bits at the weakest point. Small changes did not help.
+   More would need the denoiser in FP32 and cost time. [Results](docs/validation/V1-more-pictures.md#release-072)
+   The reserved pictures night and market are known since 0.7.2. The next change to the math needs new ones.
 4. **Refusal under real memory pressure** was not triggered on purpose in the physical tests.
 5. **Qwen-Image-2.1-Turbo:** the source of a small offset in the first step is not known.
 6. **Preview of the memory decision.** A command that says whether a request would fit, without

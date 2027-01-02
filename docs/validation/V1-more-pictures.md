@@ -117,7 +117,7 @@ First change: FLUX.2 klein and Qwen Turbo read the prompt in FP32. The other thr
 **All cases pass.** Turbo raises the alarm against 0.7.1 (`WORSE`) in two: portrait, −0.92 bits at `denoiser_03`, and the older
 pear, −0.69 at `denoiser_05`. The cause is known: with the text error gone, the rounding errors of the denoiser no longer cancel
 out the same way. Both still beat the 16-bit reference at every point. **The owner accepted these two losses on 2027-01-02.** The check keeps
-reporting them until the baseline is replaced for the 0.8 release. Any other `WORSE` is new.
+reported them until the 0.7.2 release replaced the baseline.
 
 ### Attempts that cost no time
 
@@ -149,4 +149,17 @@ FLUX.2 klein after both changes:
 
 Compared with the first change, 42 of 56 points improved. Sign lost 0.5 bits and pear 0.2.
 
-The reserved results follow at release time.
+### Release 0.7.2
+
+Full run of all 50 pictures on 2 January 2027 with the build of `08f2fd1`, 47 minutes. **All meet the 16-bit rule.** The 40 open pictures
+gave the same values as above. This was the first look at the reserved ones. Lead of the finished picture in bits, and the lowest at any stage:
+
+| Model | night | market | Lowest stage |
+|---|---:|---:|---|
+| FLUX.2 klein | 1.86 | 2.14 | 1.30, night, `denoiser_03` |
+| Z-Image Turbo | 0.81 | 0.61 | 0.60, market, `denoiser_07` |
+| FLUX 3 Image Klein | 5.06 | 5.41 | 4.63, night, `denoiser_15` |
+| Qwen-Image-2.1 Turbo | 2.40 | 3.06 | 1.75, market, `denoiser_00` |
+| Qwen-Image-2.1 | 1.75 | 1.55 | 1.07, market, `denoiser_39` |
+
+Night and market are no longer unseen. A later release that changes the math needs new reserved pictures.

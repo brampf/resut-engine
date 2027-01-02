@@ -17,13 +17,14 @@ All times are what you would wait: from the command to the checked and stored PN
 
 ## Speed of each model
 
-Seconds, Engine 0.7.0.
+Seconds. The **next** and 2560 × 1440 times of FLUX.2 klein and Qwen-Image-2.1 Turbo are from Engine 0.7.2. All others are from 0.7.0. The other three
+models calculate exactly as before. First pictures of these two take a little longer than shown.
 
 | Model | 512², next | 512², first | 1024², next | 1024², first | 2560 × 1440 |
 |---|---:|---:|---:|---:|---:|
-| FLUX.2 klein | 2.40 | 3.91 | 9.02 | 10.16 | 37 |
+| FLUX.2 klein | 3.03 | 3.91 | 9.36 | 10.16 | 37 |
 | Z-Image Turbo | 5.40 | 7.92 | 23.43 | 25.60 | 111 |
-| Qwen-Image-2.1 Turbo | 7.03 | 12.68 | 30.06 | 38.14 | 134 |
+| Qwen-Image-2.1 Turbo | 7.13 | 12.68 | 30.76 | 38.14 | 137 |
 | FLUX 3 Image Klein | 12.73 | 14.58 | 51.55 | 53.25 | 484 (first) |
 | Qwen-Image-2.1, 40 steps | 27.69 | 33.14 | 135 | 143 | 633 (first) |
 
@@ -36,16 +37,19 @@ grows with the square of the number of tiles.
 
 ## Compared with other tools
 
-On 1 January 2027 we ran the same job through three programs with
+On 2 January 2027 we ran the same job through three programs with
 [Resut Benchmark](https://github.com/brampf/resut-benchmark): FLUX.2 klein, 512 × 512, four
 steps, the same full model files, the same prompt and seed.
 
 | Program | Median | Fastest – slowest | Pictures | What the time includes |
 |---|---:|---:|---:|---|
-| **Resut Engine 0.7.0**, next picture | **2.49 s** | 2.21 – 2.62 s | 15 | Model already loaded |
-| **Resut Engine 0.7.0**, first picture | **3.88 s** | 3.84 – 3.95 s | 3 | Loading the model with the service already running |
-| MFLUX 0.24.0 | 3.98 s | 3.91 – 4.18 s | 15 | Starting the process and loading the model each time |
-| Diffusers 0.43.0 with PyTorch | 9.25 s | 9.17 – 9.49 s | 15 | Starting the process and loading the model each time |
+| **Resut Engine 0.7.2**, next picture | **3.22 s** | 2.71 – 3.27 s | 15 | Model already loaded |
+| **Resut Engine 0.7.2**, first picture | **3.98 s** | 3.85 – 4.01 s | 3 | Loading the model with the service already running |
+| MFLUX 0.24.0 | 4.11 s | 3.92 – 4.25 s | 15 | Starting the process and loading the model each time |
+| Diffusers 0.43.0 with PyTorch | 9.33 s | 9.19 – 9.46 s | 15 | Starting the process and loading the model each time |
+
+The same comparison one day earlier, with Engine 0.7.0: 2.49 and 3.88 seconds for the Engine, 3.98 for MFLUX and 9.25 for Diffusers. The Engine has
+[traded some speed for accuracy](#more-exact-text-from-072) since.
 
 How to read this fairly:
 
@@ -55,7 +59,7 @@ How to read this fairly:
 - The programs interpret a seed differently, so they draw different pictures. This compares speed and not quality.
 - The three programs took turns in changing order, three rounds, with one unmeasured warm-up in each.
 - An idle copy of the Engine's service was running on the Mac. It used no processor time, but Benchmark's own rules would ask for a cleaner machine, so we call this result descriptive.
-- The table further up shows 2.40 seconds for the same model and size. That was another day and another prompt. Differences of this size between sessions are normal.
+- The table further up shows 3.03 seconds for the same model and size. That was another prompt and another series of runs. Differences of this size are normal.
 - We do not compare memory here. The three programs hold model files in different ways, and macOS counts them differently.
 
 ## Compared with our own earlier version
@@ -94,21 +98,20 @@ where it can. Activity Monitor does not count such pages for the app, so it show
 a few gigabytes. That looks wonderful, but it is not the whole truth. We therefore
 measure what changes for the entire Mac.
 
-## More exact text from 0.8
+## More exact text from 0.7.2
 
-The development version reads the prompt in 32 bits for two models. [Why](accuracy.md#what-came-out) Median seconds, versions alternating:
+Since 0.7.2 two models read the prompt in 32 bits. [Why](accuracy.md#what-came-out) Median seconds for one more picture, versions alternating:
 
-| Model | 512², next, 0.7.1 → new | 1024², next, 0.7.1 → new |
+| Model | 512², 0.7.1 → 0.7.2 | 1024², 0.7.1 → 0.7.2 |
 |---|---:|---:|
-| FLUX.2 klein | 2.38 → 2.87 | 8.98 → 9.09 |
-| Qwen-Image-2.1 Turbo | 7.35 → 7.60 | 30.71 → 31.30 |
+| FLUX.2 klein | 2.43 → 3.03 | 8.64 → 9.36 |
+| Qwen-Image-2.1 Turbo | 6.75 → 7.13 | 31.38 → 30.76 |
 
-Each value is the median of 4 to 16 pictures. The text stage itself takes 0.5 to 0.6 seconds longer for FLUX.2 klein and 0.3 for Turbo, at any
-size. At 1024² the total varies by more than that from picture to picture. FLUX.2 klein also needs 0.3 to 0.4 GB more memory. The
-[plan](adr/0023-memory-budget.md) covers it.
+Each value is the median of 4 to 15 pictures. The cost is 0.5 to 0.7 seconds with FLUX.2 klein and 0.3 to 0.4 with Turbo, at any size. At 1024² Turbo varies by
+more than that from picture to picture, so it happened to look faster here. At 2560 × 1440 the difference no longer matters.
+FLUX.2 klein also needs 0.3 to 0.5 GB more memory. The [plan](adr/0023-memory-budget.md) covers it. Turbo needs no more.
 
-A second change for FLUX.2 klein, [exact step times and no rounding between steps](accuracy.md#what-came-out), cost no measurable time:
-2.95 before and 2.98 seconds after at 512², 9.17 and 9.06 at 1024².
+The second change for FLUX.2 klein, [exact step times and no rounding between steps](accuracy.md#what-came-out), cost no measurable time.
 
 ## How we measure
 

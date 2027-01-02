@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 208" width="720" height="208" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
 <title id="t">Seconds to one 512 × 512 picture with FLUX.2 klein</title>
-<desc id="d">Resut Engine, next picture: 2.5 seconds; Resut Engine, first picture: 3.9 seconds; MFLUX 0.24.0: 4.0 seconds; Diffusers 0.43.0: 9.3 seconds</desc>
+<desc id="d">Resut Engine, next picture: 3.2 seconds; Resut Engine, first picture: 4.0 seconds; MFLUX 0.24.0: 4.1 seconds; Diffusers 0.43.0: 9.3 seconds</desc>
 <text x="0" y="18" font-size="15" font-weight="600" fill="#F0F6FC">Seconds to one 512 × 512 picture, FLUX.2 klein</text>
 <text x="0" y="38" font-size="12.5" fill="#9198A1">Shorter is better. Median on an M5 Pro with 64 GB, same model files and precision.</text>
 <text x="196" y="73" font-size="13" text-anchor="end" fill="#F0F6FC" font-weight="600">Resut Engine, next picture</text>
-<path d="M208 58h114.3a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-114.3z" fill="#8F8CF0"/>
-<text x="334.3" y="73" font-size="13" font-weight="600" fill="#F0F6FC">2.5 s</text>
+<path d="M208 58h147.9a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-147.9z" fill="#8F8CF0"/>
+<text x="367.9" y="73" font-size="13" font-weight="600" fill="#F0F6FC">3.2 s</text>
 <text x="196" y="111" font-size="13" text-anchor="end" fill="#F0F6FC" font-weight="600">Resut Engine, first picture</text>
-<path d="M208 96h180.5a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-180.5z" fill="#8F8CF0"/>
-<text x="400.5" y="111" font-size="13" font-weight="600" fill="#F0F6FC">3.9 s</text>
+<path d="M208 96h183.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-183.7z" fill="#8F8CF0"/>
+<text x="403.7" y="111" font-size="13" font-weight="600" fill="#F0F6FC">4.0 s</text>
 <text x="196" y="149" font-size="13" text-anchor="end" fill="#F0F6FC">MFLUX 0.24.0</text>
-<path d="M208 134h185.2a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-185.2z" fill="#656C76"/>
-<text x="405.2" y="149" font-size="13" font-weight="600" fill="#F0F6FC">4.0 s</text>
+<path d="M208 134h189.8a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-189.8z" fill="#656C76"/>
+<text x="409.8" y="149" font-size="13" font-weight="600" fill="#F0F6FC">4.1 s</text>
 <text x="196" y="187" font-size="13" text-anchor="end" fill="#F0F6FC">Diffusers 0.43.0</text>
 <path d="M208 172h436.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-436.0z" fill="#656C76"/>
 <text x="656.0" y="187" font-size="13" font-weight="600" fill="#F0F6FC">9.3 s</text>

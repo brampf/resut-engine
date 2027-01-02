@@ -83,7 +83,7 @@ The fixture pins the model and both tensor files, including each tensor's shape,
 Open cases without a baseline show `NOT RUN`. With `--reserved`, night and market get a full replay only.
 The 16-bit rule decides and the change column shows `-`. The baseline script requires both runs for every
 open case and rejects reserved cases. It also rejects a failed case unless `--missed MODEL-CASE` names it. A case recorded
-that way still shows `FAIL` as long as it fails. The 0.7.1 baseline contains one, `flux2-klein-4b-sign`.
+that way still shows `FAIL` as long as it fails. The 0.7.2 baseline contains none.
 
 **FLUX.2 klein with separate recordings.** `isolated` runs the text encoder, three denoising steps, three scheduler steps and the decoder
 alone, each on the recorded inputs of the reference. An error in one stage therefore cannot hide behind another.

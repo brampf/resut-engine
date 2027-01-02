@@ -68,7 +68,7 @@ one kind of computer, and every calculation in our own hands.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-dark.svg">
-  <img src="docs/images/speed-light.svg" width="720" alt="Seconds to one 512 by 512 picture with FLUX.2 klein. Resut Engine, next picture: 2.5. Resut Engine, first picture: 3.9. MFLUX: 4.0. Diffusers: 9.3.">
+  <img src="docs/images/speed-light.svg" width="720" alt="Seconds to one 512 by 512 picture with FLUX.2 klein. Resut Engine, next picture: 3.2. Resut Engine, first picture: 4.0. MFLUX: 4.1. Diffusers: 9.3.">
 </picture>
 
 For a first picture, Resut and [MFLUX](https://github.com/filipstrand/mflux) are close. Both have to load the
@@ -83,9 +83,9 @@ more picture after the first, unless marked.
 
 | Model | 512 × 512 | 1024 × 1024 | 2560 × 1440 | Extra memory while drawing¹ |
 |---|---:|---:|---:|---:|
-| FLUX.2 klein | **2.4 s** | **9.0 s** | 37 s | 20 GB |
+| FLUX.2 klein | **3.0 s** | **9.4 s** | 37 s | 20 GB |
 | Z-Image Turbo | 5.4 s | 23 s | 1 min 51 s | 23 GB |
-| Qwen-Image-2.1 Turbo | 7.0 s | 30 s | 2 min 14 s | 18–21 GB |
+| Qwen-Image-2.1 Turbo | 7.1 s | 31 s | 2 min 17 s | 18–21 GB |
 | FLUX 3 Image Klein | 13 s | 52 s | 8 min 4 s² | 14 GB |
 | Qwen-Image-2.1 | 28 s | 2 min 15 s | 10 min 33 s² | 20 GB |
 

@@ -1,17 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.7.2 (January 2027)
 
-- FLUX.2 klein now reserves at least 2.5 GiB of workspace for small images to cover prompt encoding.
-- **More accurate:** FLUX.2 klein and Qwen-Image-2.1 Turbo now read the prompt in 32 bits. The average error of finished FLUX.2 klein
-  pictures falls to less than a third. This costs about 0.5 seconds per picture, and 0.3 with Turbo.
-  The same seed gives a slightly different picture than in 0.7.1. [Results](docs/accuracy.md#what-came-out)
+[Release notes](docs/validation/0.7.2-release-notes.md) · Source only.
+
+- **More accurate:** FLUX.2 klein and Qwen-Image-2.1 Turbo now read the prompt in 32 bits. This costs 0.5 to 0.7 seconds per picture
+  with FLUX.2 klein and 0.3 to 0.4 with Turbo. The same seed gives a slightly different picture than in 0.7.1.
 - **More accurate at no cost:** FLUX.2 klein uses the exact time of each step and no longer rounds the picture between steps.
+  Together, its average error in finished pictures falls to about a quarter. [Results](docs/accuracy.md#what-came-out)
+- FLUX.2 klein reserves at least 2.5 GiB of workspace, because reading the prompt now needs more memory. Only pictures below about 418 × 418
+  are affected.
 - The accuracy check now decides for all five models, no longer only for FLUX.2 klein: at every recorded point, the Engine
-  must be at least as close to the exact result as the usual 16-bit program. [Results](docs/accuracy.md#what-came-out)
-- `swift/Tests/accuracy.sh` checks all models with one command and flags any stage that loses more than 0.5 bits against 0.7.1.
-  It also runs every stage alone. [Commands](docs/accuracy.md#check-it-yourself)
-- 20 more test pictures, and two per model kept aside for the release. With 0.7.1, FLUX.2 klein fails one of them. That is fixed by the change above.
+  must be at least as close to the exact result as the usual 16-bit program.
+- `swift/Tests/accuracy.sh` checks all models with one command, runs every stage alone as well, and flags any stage that loses more than
+  0.5 bits against the last release. [Commands](docs/accuracy.md#check-it-yourself)
+- 30 more test pictures. With 0.7.1, FLUX.2 klein fails one of them. That is fixed by the changes above.
 
 ## 0.7.1 (January 2027)
 
