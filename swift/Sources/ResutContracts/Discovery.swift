@@ -42,6 +42,7 @@ package struct BundleSpec: Sendable, Equatable {
   package var maxSteps = 50
   package var fp32Weights: Set<String> = []
   package var fp32Arithmetic: Set<String> = ["scheduler", "pixels"]
+  package var fp32Conditioning = false
   package var castComponent: String? = nil
   package var tokenizer = "tokenizer/tokenizer.json"
   package var extraRuntime: [String] = []
@@ -69,7 +70,8 @@ package struct BundleSpec: Sendable, Equatable {
   package var repository: String { "models--" + model.replacingOccurrences(of: "/", with: "--") }
   package static let klein = Self(
     model: GenerationRequest.klein, pin: GenerationRequest.pin, pipeline: "flux2-klein-4b",
-    assets: "flux", scheduler: "flux2_euler", minSteps: 1, steps: 4, guidance: 1, conversion: 1)
+    assets: "flux", scheduler: "flux2_euler", minSteps: 1, steps: 4, guidance: 1, conversion: 1,
+    fp32Arithmetic: ["text_encoder", "scheduler", "pixels"])
   package static let z = Self(
     model: "Tongyi-MAI/Z-Image-Turbo", pin: "f332072aa78be7aecdf3ee76d5c247082da564a6",
     pipeline: "z-image-turbo", assets: "z-image", scheduler: "z_image_euler", minSteps: 2, steps: 9,
@@ -94,7 +96,7 @@ package struct BundleSpec: Sendable, Equatable {
       assets: turbo ? "qwen-image-turbo" : "qwen-image", scheduler: "qwen_image_euler",
       minSteps: count, steps: count, guidance: 0, conversion: 3, maxSteps: count,
       fp32Weights: turbo ? ["pixels"] : ["vae", "pixels"],
-      fp32Arithmetic: turbo ? ["scheduler", "vae", "pixels"] : ["text_encoder", "scheduler", "vae", "pixels"],
+      fp32Arithmetic: ["text_encoder", "scheduler", "vae", "pixels"], fp32Conditioning: !turbo,
       tokenizer: "processor/tokenizer.json",
       extraRuntime: [
         "LICENSE", "README.md", "model_index.json", "processor/chat_template.jinja",
@@ -112,7 +114,7 @@ package struct BundleSpec: Sendable, Equatable {
     minSteps: 16, steps: 16, guidance: 0, conversion: 3, maxSteps: 16,
     fp32Weights: ["scheduler", "vae", "pixels"],
     fp32Arithmetic: ["text_encoder", "denoiser", "scheduler", "vae", "pixels"],
-    tokenizer: "text_encoder/tokenizer.json",
+    fp32Conditioning: true, tokenizer: "text_encoder/tokenizer.json",
     extraRuntime: [
       "config.json", "text_encoder/config.json", "text_encoder/tokenizer_config.json",
       "transformer/config.json", "vae/config.json", "LICENSE.md", "NOTICE.md", "README.md",

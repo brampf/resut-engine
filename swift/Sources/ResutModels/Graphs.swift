@@ -1,5 +1,10 @@
 import MetalPerformanceShadersGraph
 import ResutMetal
+import struct ResutContracts.BundleSpec
+
+extension BundleSpec {
+  var conditioningType: MPSDataType { fp32Conditioning ? .float32 : .bFloat16 }
+}
 
 typealias Node = MPSGraphTensor
 class Graph {
@@ -118,6 +123,17 @@ class Graph {
     let ff = try mul(silu(linear(f, "mlp.gate_proj")), linear(f, "mlp.up_proj"))
     return try [residual(y, linear(ff, "mlp.down_proj"))]
   }
+  func conditioning(_ bundle: BundleSpec, _ n: Int, _ rows: Int) -> Node {
+    let states: Node
+    if bundle.qwen {
+      states = slice(input("last", [n, 4096], .float32), 0, 14, rows)
+    } else if bundle == .z {
+      states = slice(input("last", [n, 2560], .float32), 0, 0, rows)
+    } else {
+      states = cat((0..<3).map { input("tap\($0)", [n, 2560], .float32) }, 1)
+    }
+    return cast(states, bundle.conditioningType)
+  }
   func start(_ n: Int) throws -> [Node] {
     let embed = "time_guidance_embed.timestep_embedder."
     let time = input("time", [1, 256])
@@ -195,7 +211,7 @@ class Graph {
 }
 
 // FP32 text encoders widen only the current graph’s feeds.
-final class QWitness: Graph {
+final class FP32TextGraph: Graph {
   override func input(_ name: String, _ shape: [Int], _ type: MPSDataType = .bFloat16) -> Node {
     super.input(name, shape, .float32)
   }

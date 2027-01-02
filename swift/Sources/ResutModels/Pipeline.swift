@@ -95,7 +95,6 @@ final class Pipeline {
   let model: ResidentModel
   var qwen: Bool { model.snapshot.qwen }
   var z: Bool { model.snapshot.z }
-  var qWide = false  // FP32 text encoder.
   var gpu: Runtime { model.gpu }
   var mappedBytes: Int { model.mappedBytes }
   let geometry: Geometry
@@ -133,8 +132,10 @@ final class Pipeline {
     return try model.prepare(component)
   }
   func rotary(text: Bool, n: Int = 512) throws -> (Tensor, Tensor) {
-    let type: MPSDataType = text && !qWide ? .bFloat16 : .float32
-    if let cached = phaseCache[text] { return cached }
+    let type: MPSDataType = text && !model.snapshot.catalog.bundle.fp32Text ? .bFloat16 : .float32
+    if let cached = phaseCache[text], cached.0.type == type, !text || cached.0.shape[0] == n {
+      return cached
+    }
     let positions = text ? (0..<n).map(Int64.init) : geometry.text + geometry.image
     let (c, s) = phases(
       positions, half: text ? 64 : 16, base: text ? (qwen ? 5e6 : 1e6) : 2000,
@@ -254,16 +255,16 @@ final class Pipeline {
       intervals += spans
     #endif
   }
-  func block(_ id: String, _ w: Weights, _ prefix: String, _ build: (Graph) throws -> [Node]) throws
-    -> Block
-  {
+  func block(
+    _ id: String, _ w: Weights, _ prefix: String, fp32: Bool = false, _ build: (Graph) throws -> [Node]
+  ) throws -> Block {
     if let b = blocks[id] { return b }
     var shapes = [String: [Int]]()
     for (key, t) in w.tensors where key.hasPrefix(prefix) {
       let name = String(key.dropFirst(prefix.count))
       shapes[name] = t.shape
     }
-    let graph = qWide ? QWitness(shapes) : Graph(shapes)
+    let graph = fp32 ? FP32TextGraph(shapes) : Graph(shapes)
     graph.decoder32 = model.snapshot.stagedMapping && w.tensors["decoder.conv_in.weight"] != nil
     let targets = try build(graph)
     let b = try Block(gpu, graph.g, graph.feeds, targets)
@@ -273,9 +274,7 @@ final class Pipeline {
   func text(_ tokens: Tokens, checkpoint: () throws -> Void = {}, whileRunning: () throws -> Void = {})
     throws -> Tensor
   {
-    let savedWide = qWide
-    if model.snapshot.catalog.bundle.fp32Text { qWide = true }
-    defer { qWide = savedWide }
+    let bundle = model.snapshot.catalog.bundle
     let n = qwen ? tokens.ids.count : 512
     let width = qwen ? 4096 : 2560
     let prefix = qwen ? "model.language_model." : "model."
@@ -292,16 +291,12 @@ final class Pipeline {
     else { throw Failure("invalid conditioning") }
     return try stage("text_encoder", "text_encoder") { w in
       let type: MPSDataType = .float32
-      let layer = try block("qwen", w, prefix + "layers.0.") { try $0.qwen(n, width) }
+      let layer = try block("qwen", w, prefix + "layers.0.", fp32: bundle.fp32Text) {
+        try $0.qwen(n, width)
+      }
       let rows = qwen ? n - 14 : z ? tokens.mask.reduce(0) { $0 + Int($1) } : n
-      let join = try block("taps" + String(rows), w, "") { g in
-        if qwen { return [g.qConditioning(n)] }
-        if z {
-          return [g.cast(g.slice(g.input("last", [n, width], type), 0, 0, rows))]
-        }
-        return [
-          g.cast(g.cat((0..<3).map { g.input("tap\($0)", [n, width], type) }, 1), .bFloat16)
-        ]
+      let join = try block("taps" + String(rows), w, "") {
+        [$0.conditioning(bundle, n, rows)]
       }
       let (c, s) = try rotary(text: true, n: n)
       let mask: [UInt16] = (0..<n * n).map {
@@ -310,11 +305,12 @@ final class Pipeline {
       }
       var args = try [
         "mask": gpu.tensor(
-          [1, 1, n, n], qWide ? .float32 : .bFloat16, qWide ? bytes(mask.map(wide)) : bytes(mask)),
+          [1, 1, n, n], bundle.fp32Text ? .float32 : .bFloat16,
+          bundle.fp32Text ? bytes(mask.map(wide)) : bytes(mask)),
         "cos": c, "sin": s,
       ]
       let ids = try gpu.tensor([n], .uInt32, bytes(tokens.ids.map(UInt32.init)))
-      let output = try gpu.tensor([rows, z || qwen ? width : 7680], qWide ? .float32 : .bFloat16)
+      let output = try gpu.tensor([rows, z || qwen ? width : 7680], bundle.conditioningType)
       let pair = try (0..<2).map { _ in try gpu.tensor([n, width], type) }
       if qwen { finishReadAhead("text_encoder") }
       var state = pair[0]

@@ -80,9 +80,6 @@ extension Geometry {
 }
 
 extension Graph {
-  func qConditioning(_ n: Int) -> Node {
-    cast(slice(input("last", [n, 4096], .float32), 0, 14, n - 14))
-  }
   func qStart(_ n: Int, _ text: Bool, _ captionType: MPSDataType) throws -> [Node] {
     let x = input("x", [n, text ? 4096 : 64], text ? captionType : .float32)
     let key = "time_text_embed.timestep_embedder."

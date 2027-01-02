@@ -79,7 +79,9 @@ Recorded on 1 January 2027 on an M5 Pro with 64 GB and macOS 27.3. All 65 record
   In the long prompt, BF16 visibly moves objects. In one pair, the dog's basket changes its place.
 - **Peak memory:** up to 51 GB for Z-Image in FP32, 46 GB for FLUX.2 klein, 29 GB for FLUX 3 and 22 GB for both Qwen models.
 
-The Engine, with the same results as 0.7.1 on all earlier cases, leads BF16 by this many bits in RMSE:
+### Engine 0.7.1
+
+These values come from a build that matches 0.7.1 exactly on all earlier cases. The Engine leads BF16 by this many bits in RMSE:
 
 | Model | sign | portrait | panorama | long | Lowest stage |
 |---|---:|---:|---:|---:|---|
@@ -102,5 +104,18 @@ models and stages, so read these as orders of magnitude:
 | FLUX 3 Image Klein | 0.000007 – 0.000013 | 0.0021 | 0.0000004 |
 | Qwen-Image-2.1 Turbo | 0.098 – 0.170 | 0.017 | 0.0000008 |
 | Qwen-Image-2.1 | 0.000043 – 0.000058 | 0.011 | 0.0000007 |
+
+### With the text encoder in FP32
+
+FLUX.2 klein and Qwen Turbo now read the prompt in FP32. The other three models give the same values as above.
+
+| Model | sign | portrait | panorama | long | Lowest stage |
+|---|---:|---:|---:|---:|---|
+| FLUX.2 klein | 1.97 | 2.12 | 2.04 | 2.14 | 0.81, panorama, `scheduler_00` |
+| Qwen-Image-2.1 Turbo | 3.15 | 2.29 | 3.16 | 2.14 | 1.28, long, `denoiser_00` |
+
+**All cases pass.** Turbo raises the alarm against 0.7.1 (`WORSE`) in two: portrait, −0.92 bits at `denoiser_03`, and the older
+pear, −0.69 at `denoiser_05`. The cause is known: with the text error gone, the rounding errors of the denoiser no longer cancel
+out the same way. The owner decides whether to accept these two before the release.
 
 The reserved results follow at release time.

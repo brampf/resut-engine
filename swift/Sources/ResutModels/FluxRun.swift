@@ -7,12 +7,13 @@ extension Pipeline {
     let n = input.ids.count
     let d = 2560
     let prefix = "model.language_model."
-    qWide = true
-    defer { qWide = false }
+    let bundle = model.snapshot.catalog.bundle
     return try stage("text_encoder", "text_encoder") { w in
-      let layer = try block("language", w, prefix + "layers.0.") { try $0.qwen(n, d) }
+      let layer = try block("language", w, prefix + "layers.0.", fp32: bundle.fp32Text) {
+        try $0.qwen(n, d)
+      }
       let pair = try (0..<2).map { _ in try gpu.tensor([n, d], .float32) }
-      let caption = try gpu.tensor([n, d * 8], .float32)
+      let caption = try gpu.tensor([n, d * 8], bundle.conditioningType)
       let ids = try gpu.tensor([n], .uInt32, bytes(input.ids.map(UInt32.init)))
       let (c, s) = phases(input.positions, half: 64, base: 5e6, reciprocal: true)
       let mask = try gpu.tensor([1, 1, n, n], .float32)

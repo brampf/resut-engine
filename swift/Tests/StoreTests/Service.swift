@@ -1559,7 +1559,7 @@ func qwenDispatchAlwaysStages() throws {
     r.parameters.steps = nil
     r.parameters.scheduler = nil
     let s = try EffectiveSettings.reference(r, b)
-    let text = b.qwen && b.steps == 40 ? "f32" : "bf16"
+    let text = b == .z ? "bf16" : "f32"
     let vae = b.qwen && b.steps == 40 ? "f32" : "bf16"
     #expect(
       s.precision.map(\.weights.rawValue) == ["bf16", "bf16", "bf16", vae, b.qwen ? "f32" : "bf16"])
@@ -1578,9 +1578,10 @@ func qwenDispatchAlwaysStages() throws {
         "text_encoder/arithmetic_dtype_" + text, "text_encoder/stored_weights_bf16",
         "denoiser/arithmetic_dtype_bf16", "denoiser/stored_weights_bf16",
         "scheduler/arithmetic_dtype_f32",
-        "vae/arithmetic_dtype_f32", "vae/stored_weights_" + vae, "pixels/arithmetic_dtype_f32",
+        "vae/arithmetic_dtype_" + (b.qwen ? "f32" : "bf16"), "vae/stored_weights_" + vae,
+        "pixels/arithmetic_dtype_f32",
       ]
-      #expect(rows.map { ($0.stage ?? "") + "/" + $0.metric } == (b.qwen ? expected : []))
+      #expect(rows.map { ($0.stage ?? "") + "/" + $0.metric } == (b == .z ? [] : expected))
       for row in rows {
         #expect(row.unit == .count && row.observation.value == 1)
         #expect(

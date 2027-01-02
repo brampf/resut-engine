@@ -26,9 +26,48 @@ import struct ResutContracts.BundleSpec
     #expect(b.capability.license == b.license)
     #expect(b.fp32Weights.contains("vae") != turbo)
     #expect(b.fp32Arithmetic.contains("vae"))
-    #expect(b.fp32Text == !turbo)
   }
 }
+@Test func textPrecision() throws {
+  for bundle in BundleSpec.all {
+    let keepsFP32 = bundle == .image(false) || bundle == .fluxThree
+    #expect(bundle.fp32Text == (bundle != .z))
+    #expect(!bundle.fp32Weights.contains("text_encoder"))
+    #expect(bundle.fp32Conditioning == keepsFP32)
+    #expect(bundle.conditioningType == (keepsFP32 ? .float32 : .bFloat16))
+    let width = bundle.qwen ? 4096 : bundle.flux3 ? 20480 : bundle == .z ? 2560 : 7680
+    let shape = [23, width]
+    let meta = Fixtures.Meta(
+      dtype: "bfloat16", shape: bundle == .z ? shape : [1] + shape, sha256: nil, file: nil,
+      channel_axis: nil, witness_dtype: "float32", witness_sha256: nil)
+    try checkObservation("text_encoder", shape, bundle.conditioningType, meta, bundle: bundle)
+    #expect(throws: Failure.self) {
+      try checkObservation("text_encoder", shape, keepsFP32 ? .bFloat16 : .float32, meta, bundle: bundle)
+    }
+  }
+}
+
+@Test func conditioningJoin() {
+  for bundle in [BundleSpec.klein, .image(true), .image(false), .z] {
+    let graph = Graph([:])
+    let rows = bundle.qwen ? 23 : bundle == .z ? 30 : 37
+    let output = graph.conditioning(bundle, 37, rows)
+    let width = bundle.qwen ? 4096 : bundle == .z ? 2560 : 7680
+    #expect(output.shape?.map(\.intValue) == [rows, width])
+    #expect(output.dataType == bundle.conditioningType)
+    #expect(graph.feeds.count == (bundle == .klein ? 3 : 1))
+    #expect(graph.feeds.values.allSatisfy { $0.dataType == .float32 })
+    // Only the final cast may produce BF16, after slicing or joining the FP32 states.
+    func checkInputs(_ node: Node) {
+      for input in node.operation.inputTensors {
+        #expect(input.dataType != .bFloat16)
+        checkInputs(input)
+      }
+    }
+    checkInputs(output)
+  }
+}
+
 @Test func retainedLimit() throws {
   let prefix = [Int64](repeating: 1, count: 14)
   func count(_ ids: [Int64]) throws -> Int { try Tokens(ids: prefix + ids, mask: []).retained() }
@@ -48,7 +87,7 @@ import struct ResutContracts.BundleSpec
             shapes[String(name.dropFirst(prefix.count))] = spec.shape
           }
         }
-        let g = wide && !decoder ? QWitness(shapes) : Graph(shapes)
+        let g = wide && !decoder ? FP32TextGraph(shapes) : Graph(shapes)
         g.decoder32 = decoder
         return g
       }
@@ -56,7 +95,7 @@ import struct ResutContracts.BundleSpec
         #expect(nodes.map { $0.shape?.map(\.intValue) ?? [] } == dims)
       }
       try check(graph("model.language_model.layers.0.").qwen(37, 4096), [[37, 4096]])
-      let captionType: MPSDataType = wide || !fast ? .float32 : .bFloat16
+      let captionType = catalog.bundle.conditioningType
       try check(graph().qStart(23, true, captionType), [[23, 4096], [4, 4096]])
       try check(graph().qStart(256, false, captionType), [[256, 4096], [4, 4096], [1, 4096]])
       try check(
@@ -66,7 +105,7 @@ import struct ResutContracts.BundleSpec
       try check(graph("transformer_blocks.0.").qBlock(544, 23), [[544, 4096]])
       try check(graph("model.language_model.layers.0.").qwen(513, 4096), [[513, 4096]])
       if !wide {
-        let caption = (fast ? Graph([:]) : QWitness([:])).qConditioning(37)
+        let caption = Graph([:]).conditioning(catalog.bundle, 37, 23)
         #expect(caption.dataType == captionType)
         check([caption], [[23, 4096]])
         for text in [true, false] {
@@ -148,14 +187,14 @@ import struct ResutContracts.BundleSpec
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
-func qwenUnroundedConditioning() throws {
+func conditioningRounding() throws {
   let gpu = try Runtime()
   // Halfway between adjacent BF16 values. Base retains it and Turbo rounds to one.
   let row = [Float](repeating: 1.00390625, count: 4096)
   let input = try gpu.tensor([15, 4096], .float32, bytes([Float](repeating: 0, count: 14 * 4096) + row))
   for turbo in [false, true] {
-    let graph = BundleSpec.image(turbo).fp32Text ? QWitness([:]) : Graph([:])
-    let tap = graph.qConditioning(15)
+    let graph = Graph([:])
+    let tap = graph.conditioning(.image(turbo), 15, 1)
     let block = try Block(gpu, graph.g, graph.feeds, [tap])
     let caption = try gpu.tensor([1, 4096], tap.dataType)
     _ = try gpu.submit { cb in
@@ -164,6 +203,21 @@ func qwenUnroundedConditioning() throws {
     let expected = turbo ? bytes([UInt16](repeating: bf(1), count: 4096)) : bytes(row)
     #expect(caption.data() == expected)
   }
+
+  let graph = Graph([:])
+  let join = graph.conditioning(.klein, 1, 1)
+  let block = try Block(gpu, graph.g, graph.feeds, [join])
+  let caption = try gpu.tensor([1, 7680], .bFloat16)
+  var taps = [String: Tensor]()
+  var expected = [UInt16]()
+  for (i, value) in [Float(1.00390625), Float(1.00390625).nextUp, -1.01171875].enumerated() {
+    taps["tap\(i)"] = try gpu.tensor([1, 2560], .float32, bytes(Array(repeating: value, count: 2560)))
+    expected += Array(repeating: bf(value), count: 2560)
+  }
+  _ = try gpu.submit { cb in
+    try block.encode(cb, taps, [caption]) { throw Failure("unexpected weight " + $0) }
+  }
+  #expect(caption.data() == bytes(expected))
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"
@@ -190,9 +244,7 @@ private func productionCaption() throws -> Tensor {
   let snapshot = try Snapshot(URL(fileURLWithPath: #require(snapshotPath)), receipts: dir)
   let p = try Pipeline(snapshot, Geometry(256, 256))
   let tokens = try snapshot.tokenizer().encode("A green pear on a white ceramic plate.")
-  let caption = try p.text(tokens)
-  #expect(!p.qWide)
-  return caption
+  return try p.text(tokens)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))

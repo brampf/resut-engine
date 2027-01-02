@@ -15,10 +15,9 @@ The current release is [`v0.7.1`](https://github.com/brampf/resut-engine/release
    Investigate any `WORSE` result against the [0.7.1 baseline](tests/fixtures/reference/accuracy-baseline.json).
 2. **Same seed, other program.** A seed gives the same image again in the Engine. It does not
    give the image another program draws from that seed. This stays a documented limit unless a client needs it.
-3. **FLUX.2 klein fails one picture.** In the [new pictures](docs/validation/V1-more-pictures.md#results), it is less accurate than
-   the 16-bit program at four points of the shop sign. This blocks 0.8. Start with the text encoder: run alone, it
-   has the largest error in FLUX.2 klein, Z-Image and Qwen-Image-2.1 Turbo. Judge a change over all open pictures, and keep night
-   and market for release.
+3. **Accuracy for 0.8.** All 40 open pictures pass since FLUX.2 klein and Qwen-Image-2.1 Turbo read the prompt in FP32.
+   [Results](docs/validation/V1-more-pictures.md#results) Open: the owner's decision on two Turbo pictures that lost part of their lead,
+   and the denoiser of Z-Image, which now has the smallest lead (0.07 bits). Keep night and market for release.
 4. **Refusal under real memory pressure** was not triggered on purpose in the physical tests.
 5. **Qwen-Image-2.1-Turbo:** the source of a small offset in the first step is not known.
 6. **Preview of the memory decision.** A command that says whether a request would fit, without

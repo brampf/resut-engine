@@ -94,6 +94,19 @@ where it can. Activity Monitor does not count such pages for the app, so it show
 a few gigabytes. That looks wonderful, but it is not the whole truth. We therefore
 measure what changes for the entire Mac.
 
+## More exact text from 0.8
+
+The development version reads the prompt in 32 bits for two models. [Why](accuracy.md#what-came-out) Median seconds, versions alternating:
+
+| Model | 512², next, 0.7.1 → new | 1024², next, 0.7.1 → new |
+|---|---:|---:|
+| FLUX.2 klein | 2.38 → 2.87 | 8.98 → 9.09 |
+| Qwen-Image-2.1 Turbo | 7.35 → 7.60 | 30.71 → 31.30 |
+
+Each value is the median of 4 to 16 pictures. The text stage itself takes 0.5 to 0.6 seconds longer for FLUX.2 klein and 0.3 for Turbo, at any
+size. At 1024² the total varies by more than that from picture to picture. FLUX.2 klein also needs about 0.3 GB more memory. Its peak stays within the
+[plan](adr/0023-memory-budget.md), at 256 × 256 by only 15 MB.
+
 ## How we measure
 
 - **Two sources.** The comparison with other tools comes from Resut Benchmark. The tables per model and version come from a small script that times the same commands.

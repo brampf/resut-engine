@@ -62,7 +62,9 @@ import struct ResutContracts.Measurement
       push(Measurement("flux_strict_fallback", "resut_profile", .count, fallback ? 1 : 0, stage: "denoiser"))
     }
     func precision(_ settings: EffectiveSettings) {
-      guard sampling.telemetry, ["qwen_image_euler", "flux3_flow_map"].contains(settings.scheduler) else { return }
+      guard sampling.telemetry,
+        ["flux2_euler", "qwen_image_euler", "flux3_flow_map"].contains(settings.scheduler)
+      else { return }
       for row in settings.precision {
         func record(_ metric: String) {
           push(Measurement(metric, "resut_profile", .count, 1, stage: row.component))

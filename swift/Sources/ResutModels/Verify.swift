@@ -30,11 +30,16 @@ enum Coverage {
 }
 
 func checkObservation(
-  _ stage: String, _ shape: [Int], _ type: MPSDataType, _ meta: Fixtures.Meta?, z: Bool = false
-)
-  throws
-{
-  if z && stage != "vae_decode" && stage != "final_image" {
+  _ stage: String, _ shape: [Int], _ type: MPSDataType, _ meta: Fixtures.Meta?,
+  bundle: BundleSpec = .klein
+) throws {
+  if bundle.qwen || bundle.flux3 {
+    guard meta?.shape == [1] + shape,
+      type == (stage == "text_encoder" ? bundle.conditioningType : .float32)
+    else { throw Failure("invalid observed " + stage) }
+    return
+  }
+  if bundle == .z && stage != "vae_decode" && stage != "final_image" {
     let scheduler = stage.hasPrefix("scheduler_")
     guard let meta, shape == meta.shape, type == (scheduler ? .float32 : .bFloat16),
       meta.dtype == (scheduler ? "float32" : "bfloat16")
@@ -159,12 +164,7 @@ private func compareReference(
     try emit(row)
   }
   func observe(_ key: String, _ x: Tensor) throws {
-    if q || flux {
-      let rounded = q && !bundle.fp32Text && key == "text_encoder"
-      guard x.type == (rounded ? .bFloat16 : .float32) else { throw Failure("wrong " + key) }
-    } else {
-      try checkObservation(key, x.shape, x.type, f.stages[key], z: z)
-    }
+    try checkObservation(key, x.shape, x.type, f.stages[key], bundle: bundle)
     try measure(key, floats(x.data(), x.type == .float32 ? "F32" : "BF16"), z ? x.shape : [1] + x.shape)
   }
   func conditioning(_ text: Tensor) throws -> Tensor {

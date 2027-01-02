@@ -25,14 +25,14 @@ import struct ResutEngine.Catalog
 
 @Test func graphShapes() throws {
   let snapshot = try Catalog()
-  func graph(_ prefix: String) -> Graph {
+  func graph(_ prefix: String, text: Bool = false) -> Graph {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {
       for (key, spec) in file where key.hasPrefix(prefix) {
         shapes[String(key.dropFirst(prefix.count))] = spec.shape
       }
     }
-    return Graph(shapes)
+    return text ? FP32TextGraph(shapes) : Graph(shapes)
   }
   func check(_ outputs: [MPSGraphTensor], _ shapes: [[Int]], _ types: [MPSDataType]? = nil) {
     #expect(outputs.map { $0.shape?.map(\.intValue) ?? [] } == shapes)
@@ -41,13 +41,15 @@ import struct ResutEngine.Catalog
   }
   let stream: MPSDataType = .float32
   let mods: MPSDataType = .float32
-  let text = graph("model.layers.0.")
+  let text = graph("model.layers.0.", text: true)
   try check(text.qwen(), [[512, 2560]], [stream])
   #expect(text.feeds["x"]?.dataType == stream)
-  #expect(text.feeds["cos"]?.dataType == .bFloat16)
+  for key in ["cos", "sin", "mask"] { #expect(text.feeds[key]?.dataType == .float32) }
+  #expect(try text.weight("self_attn.q_proj.weight").dataType == .float32)
   #expect(text.feeds["self_attn.q_proj.weight"]?.dataType == .bFloat16)
   let start = graph("")
   try check(start.start(320), [[832, 3072], [17, 3072]], [stream, mods])
+  #expect(start.feeds["text"]?.dataType == .bFloat16)
   #expect(start.feeds["latent"]?.dataType == .bFloat16)
   try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]], [stream])
   let joint = graph("single_transformer_blocks.0.attn.")
@@ -223,7 +225,8 @@ func cancelBetweenEvaluations() throws {
   let x = try model.gpu.tensor(
     snapshot.z ? geo.sample : [geo.n, snapshot.qwen ? 64 : 128], snapshot.z ? .float32 : .bFloat16)
   let text = try model.gpu.tensor(
-    snapshot.z ? [23, 2560] : snapshot.qwen ? [23, 4096] : [512, 7680])
+    snapshot.z ? [23, 2560] : snapshot.qwen ? [23, 4096] : [512, 7680],
+    snapshot.catalog.bundle.conditioningType)
   var checkpoints = 0
   var submitted = false
   do {

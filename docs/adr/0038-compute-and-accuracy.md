@@ -19,13 +19,18 @@ BF16 is the published 16-bit format, FP32 has 32 bits.
 
 | Model | Calculation |
 | --- | --- |
-| FLUX.2 klein, Z-Image | Large products and attention in BF16. Running sums, normalization and modulation in FP32 |
-| Qwen Turbo | As above, with time, velocity, sample, Euler update and decoder in FP32 |
-| Qwen, 40 steps | As Turbo, but the prompt is read in FP32 |
+| Z-Image | Large products and attention in BF16. Running sums, normalization and modulation in FP32 |
+| FLUX.2 klein | As Z-Image, with the text encoder in FP32 |
+| Qwen, both | As FLUX.2 klein, with time, velocity, sample, Euler update and decoder in FP32 |
 | FLUX 3 | FP32 throughout, with the rule below |
 
-Turbo reads the prompt in BF16 because FP32 failed one of its trajectory tests. The choice comes from
-measurements, made after we saw the results. It is fixed for each model and never depends on the prompt.
+The FP32 text encoders widen BF16 weights one layer at a time. FLUX.2 klein and Qwen Turbo round the
+result once to BF16 for the denoiser. 40-step Qwen and FLUX 3 keep it in FP32.
+
+**Why these choices.** They come from measurements, made after we saw the results. They are fixed for each model and never depend on
+the prompt. Until 0.7.1, Turbo read the prompt in BF16, because FP32 had looked worse in a single test. Over
+[nine pictures](../accuracy.md#what-came-out) FP32 is better. Handing the unrounded text to Turbo gave about the same average (seven
+pictures), but missed the accuracy rule on one of them (boat). FLUX.2 klein showed no clear difference, so it uses the simpler form. Z-Image gained nothing.
 
 **FLUX 3.** The GPU's fast FP32 products come out slightly too small. Up to 2,088,960 pixels
 (1920 × 1088) the Engine measures this on synthetic numbers and corrects it. If a second check does not

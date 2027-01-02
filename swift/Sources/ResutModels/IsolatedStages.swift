@@ -69,7 +69,7 @@ func verifyIsolated(_ snapshot: Snapshot, _ root: URL, _ name: String, _ folder:
         let axis = meta.channel_axis, let recordings = stages[key]
       else { throw Failure("missing stage metadata") }
       let output = try pipeline.isolated(teacher, ref, schedule)
-      try checkObservation(key, output.shape, output.type, meta)
+      try checkObservation(key, output.shape, output.type, meta, bundle: snapshot.catalog.bundle)
       var values = try floats(output.data(), "BF16")
       if key == "vae_decode" {
         let plane = g.width * g.height

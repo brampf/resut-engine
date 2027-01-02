@@ -63,25 +63,29 @@ value to beat. It raises the same alarm when a stage loses more than half a bit 
 
 ## What came out
 
-**39 of 40 test pictures pass. One does not:** the shop sign with FLUX.2 klein. We had 20 pictures when 0.7.1 was released, and all of
-them pass. For 0.8 we recorded [20 more](validation/V1-more-pictures.md): a sign, a portrait, a panorama and a long description for each model.
+**All 40 test pictures pass.** We had 20 when 0.7.1 was released. For 0.8 we recorded
+[20 more](validation/V1-more-pictures.md): a sign, a portrait, a panorama and a long description for each model.
 
 This is the lead over the usual 16-bit program, in bits:
 
 | Model | Pictures | Finished picture, lowest – highest | Lowest at any point |
 |---|---:|---:|---:|
-| FLUX.2 klein | 7 | 0.1 – 1.0 | **−0.2** |
+| FLUX.2 klein | 7 | 1.8 – 2.8 | 0.6 |
 | Z-Image Turbo | 7 | 0.1 – 3.1 | 0.1 |
 | FLUX 3 Image Klein | 8 | 1.7 – 6.7 | 1.7 |
-| Qwen-Image-2.1 Turbo | 9 | 0.3 – 3.0 | 0.3 |
+| Qwen-Image-2.1 Turbo | 9 | 0.9 – 3.2 | 0.6 |
 | Qwen-Image-2.1 | 9 | 0.8 – 3.6 | 0.4 |
 
-**The failure.** On the sign, FLUX.2 klein starts closer to the witness than the 16-bit program and falls behind at the later
-recorded steps. Its error there is up to 13% larger. The finished picture is just ahead again, by 0.05 bits. Every
-point counts, so the picture fails. The rule stays as it is, and the cause has to be dealt with before 0.8.
+**What the new pictures taught us.** With 0.7.1, FLUX.2 klein failed the shop sign: at four points the Engine was up to 13% further
+from the witness than the 16-bit program. The older pictures had not shown that. Checking each stage alone pointed to the
+text stage, which had by far the largest error in FLUX.2 klein, Z-Image and Qwen-Image-2.1 Turbo. So we calculated it in 32 bits:
 
-**Where the errors start.** Checked alone, the text stage shows by far the largest error in FLUX.2 klein, Z-Image and Qwen-Image-2.1 Turbo.
-In the other two models it is thousands of times smaller. That makes it the first place to look for improvements.
+- **FLUX.2 klein** got better at all 56 points after the text stage. The average lead of the finished pictures rose from 0.5 to 2.2 bits.
+- **Qwen-Image-2.1 Turbo** got better at 117 of 162 points and in 7 of 9 finished pictures, from 1.7 to 2.3 bits on average. Pear
+  and portrait lost some of their lead. They still beat the 16-bit program.
+- **Z-Image** did not gain, so it stays as it was. Its remaining error comes from the drawing steps.
+
+The price is about 0.5 seconds per picture for FLUX.2 klein and 0.3 for Turbo. [Measurements](performance.md#more-exact-text-from-08)
 
 **Do not read too much into a single picture.** Tiny rounding errors can cancel out or add up over many steps. When we made the text
 stage of Qwen-Image-2.1 much more accurate, one test picture improved and another got worse. That is why we

@@ -63,7 +63,7 @@ import struct ResutEngine.Catalog
     #expect(outputs.map { $0.shape?.map(\.intValue) ?? [] } == expected)
     #expect(outputs.allSatisfy { $0.dataType == .float32 })
   }
-  try check(QWitness(shapes("model.language_model.layers.0.")).qwen(80, 2560), [[80, 2560]])
+  try check(FP32TextGraph(shapes("model.language_model.layers.0.")).qwen(80, 2560), [[80, 2560]])
   try check(
     Graph(shapes("")).fluxStart(256),
     Array(repeating: [1, 9216], count: 4) + [[1, 6144], [256, 3072]])
