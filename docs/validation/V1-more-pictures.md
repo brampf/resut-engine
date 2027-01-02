@@ -116,7 +116,8 @@ First change: FLUX.2 klein and Qwen Turbo read the prompt in FP32. The other thr
 
 **All cases pass.** Turbo raises the alarm against 0.7.1 (`WORSE`) in two: portrait, −0.92 bits at `denoiser_03`, and the older
 pear, −0.69 at `denoiser_05`. The cause is known: with the text error gone, the rounding errors of the denoiser no longer cancel
-out the same way. The owner decides whether to accept these two before the release.
+out the same way. Both still beat the 16-bit reference at every point. **The owner accepted these two losses on 2027-01-02.** The check keeps
+reporting them until the baseline is replaced for the 0.8 release. Any other `WORSE` is new.
 
 ### Attempts that cost no time
 

@@ -70,3 +70,4 @@ Add one line per milestone: date, role, version, inputs, and any handoff or expo
 - 2027-01-02 · Implementer on `9ccd0c5`, then reviewer. FP32 text encoder for FLUX.2 klein and Qwen Turbo. Inputs: Engine code, own recordings, a throwaway experiment by the reviewer that compared two variants on the open pictures. Night and market not viewed. No exposure.
 - 2027-01-02 · Implementer on `c232556`. FLUX.2 klein workspace floor using Engine code and the supplied 256×256 peak. No exposure.
 - 2027-01-02 · Implementer on `c232556`, then reviewer. FP32 time and sample for FLUX.2 klein and a memory floor for small sizes. Inputs: Engine code, own recordings, a throwaway experiment by the reviewer. Night and market not viewed. No exposure.
+- 2027-01-02 · Owner on `ab7e611`. Accepted the losses of Qwen Turbo against 0.7.1 in pear (−0.69 bits) and portrait (−0.92 bits). Both stay better than the 16-bit reference.

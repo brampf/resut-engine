@@ -18,8 +18,9 @@ The [memory plan](docs/adr/0023-memory-budget.md) reserves at least 2.5 GiB of w
 2. **Same seed, other program.** A seed gives the same image again in the Engine. It does not
    give the image another program draws from that seed. This stays a documented limit unless a client needs it.
 3. **Accuracy for 0.8.** All 40 open pictures pass since FLUX.2 klein and Qwen-Image-2.1 Turbo read the prompt in FP32. FLUX.2 klein also keeps time and sample in FP32.
-   [Results](docs/validation/V1-more-pictures.md#results) Open: the owner's decision on two Turbo pictures that lost part of their lead,
-   and the denoiser of Z-Image, which has the smallest lead (0.07 bits). Small changes did not help there. Keep night and market for release.
+   [Results](docs/validation/V1-more-pictures.md#results) The owner accepted the smaller lead of two Turbo pictures (pear, portrait).
+   Open: Z-Image, which has the smallest lead (0.07 bits). Small changes did not help there. Keep night and market for release,
+   then replace the baseline.
 4. **Refusal under real memory pressure** was not triggered on purpose in the physical tests.
 5. **Qwen-Image-2.1-Turbo:** the source of a small offset in the first step is not known.
 6. **Preview of the memory decision.** A command that says whether a request would fit, without
