@@ -1,6 +1,6 @@
 #!/bin/sh
 # Print a candidate for owner review. Never write the fixture from a test run.
-# sh swift/Tests/accuracy-baseline.sh build/accuracy-new 0.7.1 "Apple M5 Pro" 27.3 >build/baseline.json
+# sh swift/Tests/accuracy-baseline.sh build/accuracy-new 0.7.2 "Apple M5 Pro" 27.3 >build/baseline.json
 # --missed MODEL-CASE records a known miss of the 16-bit rule, so that later changes show. It stays a FAIL.
 set -eu
 missed=

@@ -24,7 +24,7 @@ cd resut-engine
 mkdir -p build
 export RESUT_GPU_LOCK="$PWD/build/engine.lock"
 sh swift/build.sh
-release="$PWD/build/engine-0.7.1"
+release="$PWD/build/engine-0.7.2"
 sh swift/install.sh "$release"
 "$release/resut" --version
 ```
