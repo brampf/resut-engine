@@ -191,6 +191,9 @@ extension Pipeline {
           try gpu.dispatch(
             cb, "zDecode", [source, latent], [UInt32(h * width)], count: latent.count)
         } else {
+          guard source.type == .float32, source.shape == [geometry.n, 128] else {
+            throw Failure("invalid packed decoder input")
+          }
           latent = try gpu.tensor(shape)
           try gpu.dispatch(
             cb, "unpack",

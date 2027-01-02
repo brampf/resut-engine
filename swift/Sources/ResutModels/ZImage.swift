@@ -11,9 +11,7 @@ private func aligned(_ n: Int) -> Int { (n + 31) & ~31 }
 
 extension Graph {
   func zNorm(_ x: Node, _ key: String) throws -> Node {
-    try mul(
-      normalized(x, axes: [-1], center: false, epsilon: 1e-5),
-      cast(weight(key + ".weight"), .float32))
+    try rms32(x, key, epsilon: 1e-5)
   }
   func zStart(_ geo: Geometry, _ length: Int) throws -> [Node] {
     func pad(_ x: Node, _ n: Int, _ key: String) throws -> Node {
@@ -46,7 +44,6 @@ extension Graph {
     func project(_ k: String) throws -> Node {
       let v = try heads(linear(h, "attention.to_" + k), n, 30)
       if k == "v" { return v }
-      // Keep Q/K in FP32 through rotation. Round the rotated pair for SDPA.
       return try rotate(zNorm(v, "attention.norm_" + k), n, 30)
     }
     let a = try attend(project("q"), project("k"), project("v"), n, 30)
@@ -120,9 +117,7 @@ extension Pipeline {
         if let inputs { current = inputs.sample }
         let time = (1000 - schedule.times[i]) / 1000
         try checkpoint()
-        let angles = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
-        let features = try gpu.tensor(
-          [1, 256], .float32, bytes(angles.map { cosf($0) } + angles.map { sinf($0) }))
+        let features = try gpu.tensor([1, 256], .float32, timeFeatures(1000 * time))
         let raw = try gpu.tensor(geo.frame, .bFloat16)
         let next = try gpu.tensor(geo.sample, .float32)
         try submit(whileRunning: { if i == 0 { try whileRunning() } }) { cb in

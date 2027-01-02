@@ -114,10 +114,7 @@ extension Graph {
     func projection(_ key: String) throws -> Node {
       let p = try heads(linear(a, "attn.to_" + key), n, 32)
       if key == "v" { return p }
-      let wide = try mul(
-        normalized(p, axes: [-1], center: false),
-        cast(weight("attn.norm_" + key + ".weight"), .float32))
-      return rotate(wide, n, 32)
+      return try rotate(rms32(p, "attn.norm_" + key), n, 32)
     }
     let q = try projection("q")
     let k = try projection("k")
@@ -204,9 +201,7 @@ extension Pipeline {
             [1, 1, t, t], dtype, bytes(mask.map(bf)))
         }
         return { [self] input, time, out, check, prepare in
-          let a = (0..<128).map { 1000 * time * expf(-logf(10000) * Float($0) / 128) }
-          let values = a.map(cosf) + a.map(sinf)
-          let features = try gpu.tensor([1, 256], .float32, bytes(values))
+          let features = try gpu.tensor([1, 256], .float32, timeFeatures(1000 * time))
           var state = pair[0]
           try groups(32, checkpoint: check, whileRunning: prepare) { cb, i in
             if i == 0 {
@@ -250,9 +245,7 @@ extension Pipeline {
           let imageMS = lastDeviceMS
         #endif
         try submit {
-          try gpu.dispatch(
-            $0, "euler32", [x, inputs?.prediction ?? v, next],
-            [(schedule.sigmas[i + 1] - schedule.sigmas[i]).bitPattern], count: v.count)
+          try euler($0, x, inputs?.prediction ?? v, next, schedule, i)
         }
         if capture {
           outputs["denoiser_" + suffix] = v

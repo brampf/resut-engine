@@ -26,11 +26,9 @@ func phases(
   }
   return (c, s)
 }
-func timeFeatures(_ model: UInt16) -> Data {
-  let time = rounded(wide(model) * 1000)
-  let a = (0..<128).map { time * powf(10000, -Float($0) / 128) }
-  let values = a.map { cosf($0) } + a.map { sinf($0) }
-  return bytes(values.map(bf))
+func timeFeatures(_ time: Float) -> Data {
+  let angles = (0..<128).map { time * expf(-logf(10000) * Float($0) / 128) }
+  return bytes(angles.map(cosf) + angles.map(sinf))
 }
 
 // Serial ownership. Changing geometry drops the old graph and phase cache,
@@ -361,12 +359,12 @@ final class Pipeline {
   func euler(_ cb: Submission, _ sample: Tensor, _ velocity: Tensor, _ result: Tensor,
     _ schedule: Schedule, _ step: Int) throws {
     try gpu.dispatch(
-      cb, "euler", [sample, velocity, result],
+      cb, "euler32", [sample, velocity, result],
       [(schedule.sigmas[step + 1] - schedule.sigmas[step]).bitPattern], count: result.count)
   }
   func denoise(
     _ noise: Tensor, _ conditioning: Tensor, _ schedule: Schedule, capture: Bool = false,
-    isolatedTime: UInt16? = nil, witness: [Int: StepInputs]? = nil,
+    isolatedTime: Float? = nil, witness: [Int: StepInputs]? = nil,
     checkpoint: () throws -> Void = { try Task.checkCancellation() },
     completed: (Double?) throws -> Void = { _ in },
     whileRunning: () throws -> Void = {}
@@ -400,11 +398,13 @@ final class Pipeline {
       let states = try [
         gpu.tensor([n, 3072], .float32), gpu.tensor([n, 3072], .float32),
       ]
-      let velocity = try gpu.tensor([geo.n, 128])
+      let shape = [geo.n, 128]
+      let velocity = try gpu.tensor(shape, .float32)
+      // Step zero writes slot 0. Start slot 1 with the exact BF16 noise or isolated input.
       let samples = try [
-        gpu.tensor([geo.n, 128]), gpu.tensor([geo.n, 128]),
+        gpu.tensor(shape, .float32), gpu.tensor(shape, .float32, bytes(floats(noise.data(), "BF16"))),
       ]
-      var current = noise
+      var current = samples[1]
       var observed = [String: Tensor]()
       var pending: Submission?
       #if Telemetry
@@ -428,7 +428,7 @@ final class Pipeline {
           return nil
         #endif
       }
-      func evaluate(_ time: UInt16, _ dst: Tensor, update: (Submission) throws -> Void)
+      func evaluate(_ time: Float, _ dst: Tensor, update: (Submission) throws -> Void)
         throws
       {
         try checkpoint()
@@ -436,7 +436,7 @@ final class Pipeline {
           let begin = milliseconds()
         #endif
         let next = try gpu.enqueue { cb in
-          let t = try gpu.tensor([1, 256], .bFloat16, timeFeatures(time))
+          let t = try gpu.tensor([1, 256], .float32, timeFeatures(time))
           try start.encode(
             cb, ["time": t, "text": conditioning, "latent": current], [states[0], mods], weight: w.get)
           for i in 0..<25 {
@@ -476,9 +476,9 @@ final class Pipeline {
           if witness != nil && inputs == nil { continue }
           if let inputs { current = inputs.sample }
           let key = String(format: "%02d", i)
-          let v = try capture ? gpu.tensor([geo.n, 128]) : velocity
-          let dst = try capture ? gpu.tensor([geo.n, 128]) : samples[i % 2]
-          try evaluate(schedule.modelTime(i), v) { cb in
+          let v = try capture ? gpu.tensor(shape, .float32) : velocity
+          let dst = try capture ? gpu.tensor(shape, .float32) : samples[i % 2]
+          try evaluate(schedule.times[i], v) { cb in
             try euler(cb, current, inputs?.prediction ?? v, dst, schedule, i)
           }
           #if Diagnostics

@@ -70,7 +70,7 @@ func verifyIsolated(_ snapshot: Snapshot, _ root: URL, _ name: String, _ folder:
       else { throw Failure("missing stage metadata") }
       let output = try pipeline.isolated(teacher, ref, schedule)
       try checkObservation(key, output.shape, output.type, meta, bundle: snapshot.catalog.bundle)
-      var values = try floats(output.data(), "BF16")
+      var values = try floats(output.data(), output.type == .float32 ? "F32" : "BF16")
       if key == "vae_decode" {
         let plane = g.width * g.height
         values = values.indices.map { values[($0 % plane) * 3 + $0 / plane] }
@@ -102,8 +102,8 @@ private extension Pipeline {
       guard let key = teacher.inputs[arg] else { throw Failure("missing input " + arg) }
       return try ref.data(key)
     }
-    func tensor(_ arg: String, _ shape: [Int]) throws -> Tensor {
-      try gpu.tensor(shape, .bFloat16, input(arg))
+    func sample(_ arg: String) throws -> Tensor {
+      try gpu.tensor([g.n, 128], .float32, bytes(floats(input(arg), "BF16")))
     }
     switch teacher.expected {
     case "text_encoder":
@@ -126,16 +126,19 @@ private extension Pipeline {
       let time = try input("model_time")
       guard time.count == 2, try input("img_ids") == bytes(g.image),
         try input("txt_ids") == bytes(g.text) else { throw Failure("wrong time or rotary positions") }
+      // The recording stores model time in [0, 1]. Scale it after widening.
+      let modelTime = time.withUnsafeBytes { wide($0.loadUnaligned(as: UInt16.self)) }
       return try denoise(
-        tensor("hidden_states", [g.n, 128]), tensor("encoder_hidden_states", [512, 7680]),
-        schedule, isolatedTime: time.withUnsafeBytes { $0.loadUnaligned(as: UInt16.self) }).0
+        gpu.tensor([g.n, 128], .bFloat16, input("hidden_states")),
+        gpu.tensor([512, 7680], .bFloat16, input("encoder_hidden_states")),
+        schedule, isolatedTime: 1000 * modelTime).0
     case let key where key.hasPrefix("scheduler_"):
       guard let i = teacher.step_index, schedule.times.indices.contains(i),
         try input("timesteps") == bytes(schedule.times), try input("sigmas") == bytes(schedule.sigmas),
         try input("time") == bytes([schedule.times[i]]) else { throw Failure("wrong schedule") }
-      let x = try tensor("sample", [g.n, 128])
-      let v = try tensor("velocity", x.shape)
-      let y = try gpu.tensor(x.shape)
+      let x = try sample("sample")
+      let v = try sample("velocity")
+      let y = try gpu.tensor(x.shape, .float32)
       _ = try gpu.submit { try euler($0, x, v, y, schedule, i) }
       return y
     default: throw Failure("unknown isolated stage")

@@ -24,15 +24,25 @@ import struct ResutEngine.Catalog
 }
 
 @Test func graphShapes() throws {
+  final class KleinGraph: Graph {
+    var rotations = 0
+    override func rotate(_ x: Node, _ n: Int, _ heads: Int) -> Node {
+      rotations += 1
+      #expect(x.dataType == .float32)
+      let rotated = super.rotate(x, n, heads)
+      #expect(rotated.dataType == .bFloat16)
+      return rotated
+    }
+  }
   let snapshot = try Catalog()
-  func graph(_ prefix: String, text: Bool = false) -> Graph {
+  func shapes(_ prefix: String) -> [String: [Int]] {
     var shapes = [String: [Int]]()
     for file in snapshot.roles.values {
       for (key, spec) in file where key.hasPrefix(prefix) {
         shapes[String(key.dropFirst(prefix.count))] = spec.shape
       }
     }
-    return text ? FP32TextGraph(shapes) : Graph(shapes)
+    return shapes
   }
   func check(_ outputs: [MPSGraphTensor], _ shapes: [[Int]], _ types: [MPSDataType]? = nil) {
     #expect(outputs.map { $0.shape?.map(\.intValue) ?? [] } == shapes)
@@ -41,27 +51,33 @@ import struct ResutEngine.Catalog
   }
   let stream: MPSDataType = .float32
   let mods: MPSDataType = .float32
-  let text = graph("model.layers.0.", text: true)
+  let text = FP32TextGraph(shapes("model.layers.0."))
   try check(text.qwen(), [[512, 2560]], [stream])
   #expect(text.feeds["x"]?.dataType == stream)
   for key in ["cos", "sin", "mask"] { #expect(text.feeds[key]?.dataType == .float32) }
   #expect(try text.weight("self_attn.q_proj.weight").dataType == .float32)
   #expect(text.feeds["self_attn.q_proj.weight"]?.dataType == .bFloat16)
-  let start = graph("")
+  let start = Graph(shapes(""))
   try check(start.start(320), [[832, 3072], [17, 3072]], [stream, mods])
   #expect(start.feeds["text"]?.dataType == .bFloat16)
-  #expect(start.feeds["latent"]?.dataType == .bFloat16)
-  try check(graph("transformer_blocks.0.").dual(832), [[832, 3072]], [stream])
-  let joint = graph("single_transformer_blocks.0.attn.")
+  #expect(start.feeds["latent"]?.dataType == .float32)
+  #expect(start.feeds["time"]?.dataType == .float32)
+  let dual = KleinGraph(shapes("transformer_blocks.0."))
+  try check(dual.dual(832), [[832, 3072]], [stream])
+  #expect(dual.rotations == 2)
+  let joint = KleinGraph(shapes("single_transformer_blocks.0.attn."))
   try check(joint.joint(832), [[832, 3072]], [stream])
+  #expect(joint.rotations == 2)
   #expect(joint.feeds["mods"]?.dataType == mods)
   #expect(joint.feeds["x"]?.dataType == stream)
-  try check(graph("").last(320), [[320, 128]])
+  let last = Graph(shapes(""))
+  try check(last.last(320), [[320, 128]], [.float32])
+  #expect(last.modulate(last.input("image", [320, 3072], .float32), 15, final: true).dataType == .float32)
   try check(
-    graph("decoder.mid_block.attentions.0.").spatial([1, 32, 40, 512]),
+    Graph(shapes("decoder.mid_block.attentions.0.")).spatial([1, 32, 40, 512]),
     Array(repeating: [1, 1, 1280, 512], count: 3))
   try check(
-    graph("decoder.up_blocks.2.upsamplers.0.conv.").convolution([1, 128, 160, 256], 3, true),
+    Graph(shapes("decoder.up_blocks.2.upsamplers.0.conv.")).convolution([1, 128, 160, 256], 3, true),
     [[1, 256, 320, 256]])
 }
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
@@ -111,15 +127,43 @@ func offsetBinding() throws {
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
 func schedulerRounding() throws {
   let r = try Runtime()
-  let delta: Float = -0.077913
-  let x = (0..<4096).map { bf(Float($0 % 127 - 63) / 43) }
-  let v = (0..<4096).map { bf(Float($0 % 89 - 31) / 7) }
-  let expected = zip(x, v).map { bf(wide($0.0) + rounded(wide($0.1) * delta)) }
-  let a = try r.tensor([4096], .bFloat16, bytes(x))
-  let b = try r.tensor([4096], .bFloat16, bytes(v))
-  let y = try r.tensor([4096])
-  _ = try r.submit { try r.dispatch($0, "euler", [a, b, y], [delta.bitPattern], count: y.count) }
+  let delta: Float = -0.125
+  let x = (0..<4096).map { Float($0 % 127 - 63) / 43 }
+  let v = (0..<4096).map { Float($0 % 89 - 31) / 7 }
+  let expected = zip(x, v).map { $0 + $1 * delta }
+  let a = try r.tensor([4096], .float32, bytes(x))
+  let b = try r.tensor([4096], .float32, bytes(v))
+  let y = try r.tensor([4096], .float32)
+  _ = try r.submit { try r.dispatch($0, "euler32", [a, b, y], [delta.bitPattern], count: y.count) }
   #expect(y.data() == bytes(expected))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func kleinUnpack() throws {
+  let r = try Runtime()
+  let h = 2, w = 3
+  let x = (0..<(h * w * 128)).map { Float($0 - 379) / 137 }
+  let mean = (0..<128).map { bf(Float($0 - 64) / 171) }
+  let variance = (0..<128).map { bf(Float($0 % 31) / 17) }
+  let sample = try r.tensor([h * w, 128], .float32, bytes(x))
+  let m = try r.tensor([128], .bFloat16, bytes(mean))
+  let v = try r.tensor([128], .bFloat16, bytes(variance))
+  let out = try r.tensor([1, 2 * h, 2 * w, 32])
+  _ = try r.submit {
+    try r.dispatch($0, "unpack", [sample, m, v, out], [UInt32(w)], count: out.count)
+  }
+  var expected = [UInt16]()
+  for row in 0..<(2 * h) {
+    for col in 0..<(2 * w) {
+      let token = row / 2 * w + col / 2
+      for channel in 0..<32 {
+        let f = channel * 4 + row % 2 * 2 + col % 2
+        let scale = sqrtf(wide(variance[f]) + 0.0001)
+        expected.append(bf(x[token * 128 + f] * scale + wide(mean[f])))
+      }
+    }
+  }
+  #expect(out.data() == bytes(expected))
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
@@ -155,6 +199,27 @@ func residualRMS() throws {
   _ = try r.submit { try op.encode($0, ["x": x], [out]) { _ in w } }
   // Premature BF16 normalization gives 1.5 for the first lane.
   #expect(out.data() == bytes([bf(1.5078125), bf(1.4921875)]))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["RESUT_GPU_TESTS"] == "1"))
+func rotatedHeadsRoundOnce() throws {
+  let r = try Runtime()
+  let g = Graph(["norm.weight": [128]])
+  let shape = [1, 1, 1, 128]
+  let q = try g.rms32(g.input("q", shape), "norm")
+  let rotated = g.rotate(q, 1, 1)
+  let op = try Block(r, g.g, g.feeds, [rotated])
+  func pairs(_ a: Float, _ b: Float) -> Data {
+    bytes((0..<128).map { bf($0.isMultiple(of: 2) ? a : b) })
+  }
+  let x = try r.tensor(shape, .bFloat16, pairs(2, 3))
+  let w = try r.tensor([128], .bFloat16, pairs(1.5, 0.75))
+  let c = try r.tensor([1, 64, 1], .float32, bytes(Array(repeating: cosf(0.5), count: 64)))
+  let s = try r.tensor([1, 64, 1], .float32, bytes(Array(repeating: sinf(0.5), count: 64)))
+  let out = try r.tensor(shape)
+  _ = try r.submit { try op.encode($0, ["q": x, "cos": c, "sin": s], [out]) { _ in w } }
+  // Rotating (3, 2.25) / sqrt(6.5 + 1e-6) by half a radian. Rounding first gives (0.61328125, 1.34375).
+  #expect(out.data() == pairs(0.609375, 1.3359375))
 }
 
 @Test func checkedTensorLayout() throws {

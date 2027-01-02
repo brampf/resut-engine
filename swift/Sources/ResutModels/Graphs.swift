@@ -75,6 +75,11 @@ class Graph {
     let w = try weight(name + ".weight")
     return cast(mul(cast(z, x.dataType), cast(w, x.dataType)))
   }
+  func rms32(_ x: Node, _ key: String, epsilon: Double = 1e-6) throws -> Node {
+    try mul(
+      normalized(x, axes: [-1], center: false, epsilon: epsilon),
+      cast(weight(key + ".weight"), .float32))
+  }
   func heads(_ x: Node, _ n: Int, _ h: Int) -> Node {
     perm(shape(x, [1, n, h, 128]), [0, 2, 1, 3])
   }
@@ -136,7 +141,7 @@ class Graph {
   }
   func start(_ n: Int) throws -> [Node] {
     let embed = "time_guidance_embed.timestep_embedder."
-    let time = input("time", [1, 256])
+    let time = input("time", [1, 256], .float32)
     let hidden = try silu(cast(project32(time, embed + "linear_1")))
     let t = try silu(cast(project32(hidden, embed + "linear_2")))
     let mods = try [
@@ -144,7 +149,7 @@ class Graph {
       "norm_out",
     ].map { try project32(t, $0 + ".linear") }
     let text = try cast(project32(input("text", [512, 7680]), "context_embedder"))
-    let image = try cast(project32(input("latent", [n, 128]), "x_embedder"))
+    let image = try cast(project32(input("latent", [n, 128], .float32), "x_embedder"))
     let x = cat([text, image], 0)
     return [cast(x, .float32), shape(cat(mods, 1), [17, 3072])]
   }
@@ -152,14 +157,16 @@ class Graph {
   func modulate(_ a: Node, _ start: Int, final: Bool = false) -> Node {
     let x = normalized(a, axes: [1], center: true)
     let scale = add(modulation(start + (final ? 0 : 1)), scalar(1))
-    return cast(add(mul(x, scale), modulation(start + (final ? 1 : 0))))
+    let y = add(mul(x, scale), modulation(start + (final ? 1 : 0)))
+    return final ? y : cast(y)
   }
+  // Q and K stay in FP32 from RMS normalization through rotation. Round only for attention.
   func rotate(_ x: Node, _ n: Int, _ heads: Int = 24) -> Node {
     let c = input("cos", [n, 64, 1], .float32)
     let s = input("sin", [n, 64, 1], .float32)
     let pair = shape(x, [1, heads, n, 64, 2])
-    let l = cast(slice(pair, 4, 0, 1), .float32)
-    let r = cast(slice(pair, 4, 1, 1), .float32)
+    let l = slice(pair, 4, 0, 1)
+    let r = slice(pair, 4, 1, 1)
     return shape(
       cat(
         [
@@ -176,7 +183,7 @@ class Graph {
         let projection = i == 0 ? "add_" + key + "_proj" : "to_" + key
         let h = try heads(linear(mod[i], "attn." + projection), i == 0 ? 512 : n - 512, 24)
         return try key == "v"
-          ? h : rms(h, "attn.norm_" + (i == 0 ? "added_" : "") + key)
+          ? h : rms32(h, "attn.norm_" + (i == 0 ? "added_" : "") + key)
       }
       let joined = cat(parts, 2)
       return key == "v" ? joined : rotate(joined, n)
@@ -199,14 +206,14 @@ class Graph {
     let z = try linear(modulate(x, 12), "to_qkv_mlp_proj")
     func head(_ i: Int) -> Node { heads(slice(z, 1, i * 3072, 3072), n, 24) }
     let a = try attend(
-      rotate(rms(head(0), "norm_q"), n), rotate(rms(head(1), "norm_k"), n),
+      rotate(rms32(head(0), "norm_q"), n), rotate(rms32(head(1), "norm_k"), n),
       head(2), n, 24)
     let f = mul(silu(slice(z, 1, 9216, 9216)), slice(z, 1, 18432, 9216))
     return try [residual(x, linear(cat([a, f], 1), "to_out"), modulation(14))]
   }
   func last(_ n: Int) throws -> [Node] {
     let img = slice(input("x", [n + 512, 3072], .float32), 0, 512, n)
-    return try [cast(project32(modulate(img, 15, final: true), "proj_out"))]
+    return try [project32(modulate(img, 15, final: true), "proj_out")]
   }
 }
 

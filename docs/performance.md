@@ -104,8 +104,11 @@ The development version reads the prompt in 32 bits for two models. [Why](accura
 | Qwen-Image-2.1 Turbo | 7.35 → 7.60 | 30.71 → 31.30 |
 
 Each value is the median of 4 to 16 pictures. The text stage itself takes 0.5 to 0.6 seconds longer for FLUX.2 klein and 0.3 for Turbo, at any
-size. At 1024² the total varies by more than that from picture to picture. FLUX.2 klein also needs about 0.3 GB more memory. Its peak stays within the
-[plan](adr/0023-memory-budget.md), at 256 × 256 by only 15 MB.
+size. At 1024² the total varies by more than that from picture to picture. FLUX.2 klein also needs 0.3 to 0.4 GB more memory. The
+[plan](adr/0023-memory-budget.md) covers it.
+
+A second change for FLUX.2 klein, [exact step times and no rounding between steps](accuracy.md#what-came-out), cost no measurable time:
+2.95 before and 2.98 seconds after at 512², 9.17 and 9.06 at 1024².
 
 ## How we measure
 

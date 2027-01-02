@@ -79,9 +79,11 @@ extension Plan {
   {
     // Active BF16 coefficients plus packed file headers. Charge file-backed pages too.
     let weights = buffered ? 15_964_212_614 : 14_078_577_094
-    // The aligned VAE tensors coexist briefly with their source shard.
-    let workspace = (2 << 30) + width * height * 3072 + (buffered ? 168_120_878 : 0)
-    return try fit(weights, workspace, budget)
+    // The FP32 text encoder sets the workspace floor for small images.
+    let workspace = max(2560 << 20, (2 << 30) + width * height * 3072)
+    // The aligned VAE tensors coexist briefly with their buffered source shard.
+    let extra = buffered ? 168_120_878 : 0
+    return try fit(weights, workspace + extra, budget)
   }
   static func fit(_ weights: Int, _ workspace: Int, _ budget: Int, cache: Int = 0, other: Int = 0)
     throws -> Plan

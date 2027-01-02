@@ -46,7 +46,11 @@ func checkObservation(
     else { throw Failure("invalid observed " + stage) }
     return
   }
-  guard let meta, type == .bFloat16 else { throw Failure("wrong observed dtype for " + stage) }
+  // Klein records BF16 steps but the Engine keeps both velocity and sample in FP32.
+  let step = stage.hasPrefix("denoiser_") || stage.hasPrefix("scheduler_")
+  guard let meta, type == (step ? .float32 : .bFloat16) else {
+    throw Failure("wrong observed dtype for " + stage)
+  }
   let actual: [Int]
   if stage == "vae_decode" || stage == "final_image" {
     guard shape.count == 4, shape[0] == 1, shape[3] == 3 else { throw Failure("expected NHWC RGB") }

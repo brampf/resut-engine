@@ -107,7 +107,7 @@ models and stages, so read these as orders of magnitude:
 
 ### With the text encoder in FP32
 
-FLUX.2 klein and Qwen Turbo now read the prompt in FP32. The other three models give the same values as above.
+First change: FLUX.2 klein and Qwen Turbo read the prompt in FP32. The other three models give the same values as above.
 
 | Model | sign | portrait | panorama | long | Lowest stage |
 |---|---:|---:|---:|---:|---|
@@ -117,5 +117,35 @@ FLUX.2 klein and Qwen Turbo now read the prompt in FP32. The other three models 
 **All cases pass.** Turbo raises the alarm against 0.7.1 (`WORSE`) in two: portrait, −0.92 bits at `denoiser_03`, and the older
 pear, −0.69 at `denoiser_05`. The cause is known: with the text error gone, the rounding errors of the denoiser no longer cancel
 out the same way. The owner decides whether to accept these two before the release.
+
+### Attempts that cost no time
+
+Second change, tried one part at a time on the open cases. Finished image, average lead in bits:
+
+| Model | Part | Before → after |
+|---|---|---|
+| FLUX.2 klein, 6 cases | Exact step time | 2.15 → 2.43 |
+| | Velocity and sample in FP32 | 2.15 → 2.08, lowest point 0.63 → 1.68 |
+| | Q and K rounded only after rotation | 2.15 → 2.05 |
+| | Small projections in FP32 | 2.15 → 2.11 |
+| | One rounding in the gated product | No change in any value |
+| FLUX.2 klein, 7 cases | **The first three together** | **2.19 → 2.60, lowest point 0.63 → 1.37** |
+| Z-Image, 6 cases | Prediction and sample in FP32 | 1.67 → 1.17 |
+| | One rounding in the gated product | No change in any value |
+
+Averages of a few pictures move by chance. So the FLUX.2 klein parts were also compared on single stages with FP32 inputs, in three cases.
+The chosen combination lowered the error of 19 of 21 single denoiser steps in the final build, by 0.55 bits on average. The small projections added nothing there.
+
+**Where the rest comes from.** In another experiment, the large products and attention ran in FP32, with BF16 inputs and outputs. On sign and long, the
+error of a single step mostly stayed about the same in FLUX.2 klein and Z-Image. The first step of Z-Image improved most. Rounding between the operations matters more than the
+products themselves.
+
+FLUX.2 klein after both changes:
+
+| sign | portrait | panorama | long | pear | boat | pitcher | Lowest stage |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 1.47 | 2.84 | 2.12 | 2.61 | 2.59 | 2.77 | 3.78 | 1.37, sign, `denoiser_03` |
+
+Compared with the first change, 42 of 56 points improved. Sign lost 0.5 bits and pear 0.2.
 
 The reserved results follow at release time.

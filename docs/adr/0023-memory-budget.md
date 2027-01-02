@@ -12,7 +12,7 @@ refused with `resource_refused` before any model is loaded. The plan is calculat
 
 | Model | Plan |
 | --- | --- |
-| FLUX.2 klein | 14.08 GB weights + 2 GiB + 3,072 bytes per pixel |
+| FLUX.2 klein | 14.08 GB weights + the larger of 2.5 GiB for the FP32 text encoder and (2 GiB + 3,072 bytes per pixel) |
 | Z-Image Turbo | Loaded weights + 2 GiB + the larger of 4,096 bytes per pixel and the buffered transformer files. Add 32 MiB for conversion unless already converted |
 | Qwen, both | Decoder + the largest of its three stages + 768 KiB per prompt token |
 | FLUX 3 | 17.19 GB weights + 13 GiB + 3,584 bytes per pixel + 512 KiB per prompt token, in steps of 80 tokens + 384 MiB |

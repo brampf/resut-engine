@@ -211,6 +211,16 @@ private final class Fake: Generator {
   #expect(try run(s, status).first?.job?.outcome?.error?.code == .deadline_exceeded)
   #expect(throws: StructuredError.self) { try Plan.klein(512, 512, budget: 14_078_577_094) }
 }
+@Test func kleinWorkspaceFloor() throws {
+  for buffered in [false, true] {
+    let extra = buffered ? 168_120_878 : 0
+    let small = try Plan.klein(416, 416, budget: Int.max, buffered: buffered)
+    let large = try Plan.klein(432, 432, budget: Int.max, buffered: buffered)
+    #expect(small.activation_bytes == (2560 << 20) + extra)
+    #expect(large.activation_bytes == (2 << 30) + 432 * 432 * 3072 + extra)
+  }
+}
+
 @Test func socketFrames() throws {
   let t = Sandbox()
   defer { t.clean() }
@@ -1080,8 +1090,8 @@ private final class TinyStorage: WeightStorage {
     trace.stage("vae", 1)
     #if Diagnostics
       #expect(variant == .research)
-      trace.tensor("denoising", [1, 2], true, [0, 1], step: 1, last: false)
-      trace.tensor("denoising", [1, 2], true, [3, 4], step: 2)
+      trace.tensor("denoising", [1, 2], false, [0, 1], step: 1, last: false)
+      trace.tensor("denoising", [1, 2], false, [3, 4], step: 2)
     #elseif Profiling
       #expect(variant == .observable)
     #else
@@ -1100,6 +1110,7 @@ private final class TinyStorage: WeightStorage {
         })
     #endif
     #if Diagnostics
+      #expect(rows.contains { $0.stage == "denoising_steps_01_to_02" && $0.metric == "tensor_dtype_f32" })
       #expect(
         rows.contains {
           $0.stage == "denoising_steps_01_to_02" && $0.metric == "tensor_mean"

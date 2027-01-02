@@ -70,7 +70,7 @@ This is the lead over the usual 16-bit program, in bits:
 
 | Model | Pictures | Finished picture, lowest – highest | Lowest at any point |
 |---|---:|---:|---:|
-| FLUX.2 klein | 7 | 1.8 – 2.8 | 0.6 |
+| FLUX.2 klein | 7 | 1.5 – 3.8 | 1.4 |
 | Z-Image Turbo | 7 | 0.1 – 3.1 | 0.1 |
 | FLUX 3 Image Klein | 8 | 1.7 – 6.7 | 1.7 |
 | Qwen-Image-2.1 Turbo | 9 | 0.9 – 3.2 | 0.6 |
@@ -86,6 +86,15 @@ text stage, which had by far the largest error in FLUX.2 klein, Z-Image and Qwen
 - **Z-Image** did not gain, so it stays as it was. Its remaining error comes from the drawing steps.
 
 The price is about 0.5 seconds per picture for FLUX.2 klein and 0.3 for Turbo. [Measurements](performance.md#more-exact-text-from-08)
+
+**Then we looked for improvements that cost nothing.** FLUX.2 klein still rounded the picture to 16 bits after every step. It also told the
+model a slightly wrong time in the drawing process, for example 0.8867 instead of 0.8884. The usual 16-bit program does the same. Fixing both, and one
+rounding inside the attention step, raised the average lead from 2.2 to 2.6 bits and the weakest point from 0.6 to 1.4. The time did not change
+measurably. Some changes did not help and were dropped:
+
+- The same changes made Z-Image less accurate on average.
+- Calculating only the big multiplications in 32 bits barely helped, because their inputs and results are still rounded. Going much further would
+  need the whole drawing stage in 32 bits, as in FLUX 3. That costs time.
 
 **Do not read too much into a single picture.** Tiny rounding errors can cancel out or add up over many steps. When we made the text
 stage of Qwen-Image-2.1 much more accurate, one test picture improved and another got worse. That is why we

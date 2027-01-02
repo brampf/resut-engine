@@ -72,15 +72,14 @@ extension Pipeline {
 
   func witnessInputs(_ ref: References, _ steps: [Int], _ sigmas: [Float]) throws -> [Int: StepInputs] {
     guard try ref.values("sigmas", witness: true) == sigmas else { throw Failure("wrong witness schedule") }
-    let klein = model.snapshot.catalog.bundle == .klein
     let shape = z ? geometry.sample : [geometry.n, qwen ? 64 : 128]
     var inputs = [Int: StepInputs]()
     for i in steps {
       let step = try ref.witnessStep(i, sigmas: sigmas)
       inputs[i] = try StepInputs(
-        sample: witnessTensor(step.sample, shape, klein ? .bFloat16 : .float32),
+        sample: witnessTensor(step.sample, shape, .float32),
         prediction: witnessTensor(step.prediction, z ? geometry.frame : shape,
-          klein || z ? .bFloat16 : .float32))
+          z ? .bFloat16 : .float32))
     }
     return inputs
   }

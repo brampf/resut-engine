@@ -337,12 +337,20 @@ let snapshotPath = ProcessInfo.processInfo.environment["RESUT_SNAPSHOT"]
   #expect(throws: Failure.self) { try Geometry(257, 256) }
   #expect(throws: Failure.self) { try Geometry(Int.max - 15, 256) }
   #expect(throws: Failure.self) { try Schedule(g, 0) }
-  // 0.12353515625 is exactly BF16. Its scaled time rounds to 123.5.
-  let t = try floats(timeFeatures(bf(0.12353515625)), "BF16")
-  for (j, divisor) in [1.0, 10, 100, 1000].enumerated() {
-    let a = 123.5 / divisor
-    #expect(t[j * 32] == rounded(Float(cos(a))))
-    #expect(t[128 + j * 32] == rounded(Float(sin(a))))
+}
+
+@Test func kleinTimeFeatures() throws {
+  let schedule = try Schedule(Geometry(320, 256), 4)
+  let time = schedule.times[2]
+  #expect(time != rounded(time))
+  #expect(wide(schedule.modelTime(2)) == 0.875)
+  let t = try floats(timeFeatures(time), "F32")
+  try #require(t.count == 256)
+  #expect(t[0] == cosf(time) && t[128] == sinf(time))
+  for j in 1..<128 {
+    let a = Double(time) * pow(10000, -Double(j) / 128)
+    #expect(abs(Double(t[j]) - cos(a)) < 0.0001)
+    #expect(abs(Double(t[j + 128]) - sin(a)) < 0.0001)
   }
 }
 
@@ -458,6 +466,14 @@ extension Coverage {
 
 @Test func observedContract() throws {
   let f = try #require(Fixtures.load().cases["boat"])
+  for stage in ["denoiser_02", "scheduler_02"] {
+    let recorded = try #require(f.stages[stage])
+    #expect(recorded.dtype == "bfloat16")
+    try checkObservation(stage, [320, 128], .float32, recorded)
+    #expect(throws: Failure.self) {
+      try checkObservation(stage, [320, 128], .bFloat16, recorded)
+    }
+  }
   let meta = f.stages["vae_decode"]
   try checkObservation("vae_decode", [1, 256, 320, 3], .bFloat16, meta)
   #expect(throws: Failure.self) {

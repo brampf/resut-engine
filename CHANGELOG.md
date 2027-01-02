@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- FLUX.2 klein now reserves at least 2.5 GiB of workspace for small images to cover prompt encoding.
 - **More accurate:** FLUX.2 klein and Qwen-Image-2.1 Turbo now read the prompt in 32 bits. The average error of finished FLUX.2 klein
   pictures falls to less than a third. This costs about 0.5 seconds per picture, and 0.3 with Turbo.
   The same seed gives a slightly different picture than in 0.7.1. [Results](docs/accuracy.md#what-came-out)
+- **More accurate at no cost:** FLUX.2 klein uses the exact time of each step and no longer rounds the picture between steps.
 - The accuracy check now decides for all five models, no longer only for FLUX.2 klein: at every recorded point, the Engine
   must be at least as close to the exact result as the usual 16-bit program. [Results](docs/accuracy.md#what-came-out)
 - `swift/Tests/accuracy.sh` checks all models with one command and flags any stage that loses more than 0.5 bits against 0.7.1.
